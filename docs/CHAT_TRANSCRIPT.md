@@ -834,3 +834,32 @@ This is an application-level append-only history, not a tamper-proof ledger: dat
 - Concurrent duplicate snapshot inserts are handled by re-reading the row after a unique-fingerprint race.
 - README updated: volatility/liquidity metrics are implemented when history is sufficient; portfolio exposure, stablecoin, oracle and incident adapters remain outstanding.
 - Follow-up commits: `71e27a0af69ccb1816756553197f359976c17e76` (concurrent audit dedup), `60b5297e0e7d01b0a2e2fdd1721691e7f73e4f70` (stable fingerprint), `a4c76186d17e3113c0a692a25bcec6fa0ee1a2ac` (dedup test), `5d067fc34afd3785379bb523c00a288846027505`, `84fdedb4430881a27f1691c768803cee89c86bf2`, `100e49d34206763e54a25b9be6c14b3d4cc24939` (dashboard metrics), `4cf4602b96ae16bc38ad1b742703bfa8d2e2fef4` (UI assertions), `f3265b5db85b0a22ee0ed10084585fcfc4945374` (documentation), `b349b72a0aab6e529c27e25e2c200cce1eb0325f` (README).
+
+
+## 2026-12-17 — BTC pool price divergence added as a fail-closed consistency check
+
+### Implementation
+- Added `calculate_oracle_divergence()`: compares fresh Binance BTCUSDT reference price against the fresh THORChain Midgard `BTC.BTC` pool `assetPriceUSD`.
+- Added a provisional 1.0% absolute divergence review threshold. Above it the input is `review_required`, which blocks the snapshot. The threshold is explicitly uncalibrated.
+- The API now selects the BTC.BTC pool explicitly rather than relying on whichever pool happens to be the newest row.
+- The check is forced to `unknown` when either price source is missing, and `stale` when a source exists but is not fresh. Missing/invalid oracle values remain in `missing_inputs`; review-required values remain unhealthy and block the snapshot.
+- Portal panel now displays the divergence and marks a threshold breach for review.
+- Added tests for normal deviation, threshold breach, missing reference, API input contract and BTC.BTC-specific storage lookup.
+- Documentation explicitly states this is a Midgard-vs-Binance market consistency check, not direct access to every THORChain oracle/consensus feed.
+
+### Commits
+- `b23dc0ac905aee49d608d17df7bf87bfddc27f03` — divergence calculation.
+- `551404acc9d3ad07adae6bb19e57034def1c0199` — API integration.
+- `2a9f47ee19a342178a7a4207c5561c56182a1b5a` — pool-specific lookup.
+- `955a298d6d4218333645116f2198dc848ed62f0e` — use BTC.BTC consistently.
+- `a3429f0870b7a632a0a956d27c75ca22c02412ff` — freshness gate.
+- `9df44a03367546cdf9102e3a4f3d905b09a94fd4` — metric tests.
+- `d7d037546733a9b4d36e01a39cc0490c59bdfcd3` — portal display.
+- `c6b3a3b33294be9505575790eacbe3d962ab2f27` — API/UI assertions.
+- `d72c2a3846b904d80b11812c32eddcc3a126d9b4` — pool lookup test.
+- `271d518794d9f91ce9a3825d0277a3eda8b7448d` — documentation.
+
+### CI state
+- Run `50081181186` (run 283) completed with 76 passed and 1 failed. The only failure was the expected classification of a missing price source: API returned `stale` rather than `unknown`.
+- Corrected the API classification in commit `0199ec39d14d27a46570664d734d14aa7d256817`.
+- Follow-up run `50081267466` (run 284) was in progress at the time of this entry. Its final result must be checked before declaring this oracle consistency slice green.
