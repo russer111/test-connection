@@ -660,3 +660,37 @@ The latest backend news run 50075359170 (run 178) passed with 54 tests, full bac
 - This run includes the shared Telegram notifier, news alert grouping and persisted delivery state, mock tests for Telegram success/rejection/no credentials, and watchdog retry logic that keeps an operational fault active until Telegram confirms delivery.
 - No live Telegram credentials were configured; real bot/chat delivery remains unverified. Mock transport tests are the available evidence.
 - README, news pipeline guide and watchdog operations guide were updated with run 208 evidence. The transcript was re-read after update.
+
+
+
+## 2026-12-17 — Продолжение разработки и текущий статус
+
+### Пользователь
+да,продолжай,не забывай также обновлять файл диалога со  мной
+
+### Пользователь
+как продвижение?
+
+### Ассистент
+Проверено состояние проекта в GitHub, рабочая ветка `foundation/modular-bot`, репозиторий `russer111/test-connection`. Подтверждено, что файл README и документация уже содержат более поздние результаты, чем ранее использованная краткая сводка.
+
+### Подтверждённое состояние по репозиторию
+- Последний полностью проверенный CI milestone, зафиксированный в README и `docs/OPERATIONS_WATCHDOG.md`: GitHub Actions run `50076636600` (run 208), success.
+- Job steps: все этапы завершены успешно — тесты SQLite/PostgreSQL, Ruff, bash syntax, Node syntax портального JavaScript, encrypted PostgreSQL backup + isolated restore, Docker Compose config и полный Compose build/start smoke-test.
+- Документированный результат тестов: **63 passed, 1 warning**.
+- Реализован watchdog как отдельный процесс/контейнер: проверяет readiness API/БД, collector heartbeat, свежесть BTC и THORChain данных; дедуплицирует повторные сбои, отправляет recovery alert и повторяет Telegram delivery до подтверждения.
+- Реализован multi-source RSS/Atom ingestion MVP, хранение новостей, API `/v1/news/latest`, портал feed и группировка high/critical keyword alerts в Telegram с фиксацией подтверждённой доставки.
+- Реализован детерминированный Capital Protection engine как отдельная тестируемая библиотека с fail-closed правилами, pause/review/global kill-switch latch и ручным reset. Он пока не подключён к живому портфелю и рыночным сигналам.
+- Документы по watchdog и Capital Protection прочитаны из GitHub. Они прямо фиксируют ограничения: нет внешнего независимого мониторинга с другого хоста, реальная доставка Telegram не проверена без пользовательских credentials, risk thresholds — инженерные заглушки, не калиброванные на исторических данных.
+- README указывает, что APK и production deployment пока не готовы; live trading и wallet signing не реализованы.
+
+### Следующие инженерные приоритеты
+1. Сформировать версионированный risk snapshot из фактических BTC/THORChain наблюдений с timestamp, freshness и provenance.
+2. Подключить Capital Protection к этим данным в режиме observe-only; сохранять каждое решение и его входные данные в audit log.
+3. Вывести состояние риска и причины блокировок в портал; отдельно покрыть тестами stale/conflicting data и отказ источников.
+4. Добавить независимый внешний uptime monitor с другого провайдера/хоста.
+5. После этого продолжать historical replay/calibration, расширять новостную проверку и готовить Android/PWA упаковку.
+6. Подключить реального Telegram-бота только после того, как пользователь безопасно предоставит credentials через deployment secrets, не через GitHub-файлы/чат.
+
+### Архивирование
+Это обновление добавлено в `docs/CHAT_TRANSCRIPT.md` в ветке `foundation/modular-bot`. После записи требуется read-back и проверка наличия этой секции.
