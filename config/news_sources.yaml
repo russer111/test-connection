@@ -1,0 +1,45 @@
+# Feed registry for the first news-ingestion milestone.
+# Publisher terms and commercial redistribution rights must be reviewed before launch.
+sources:
+  - id: coindesk
+    name: CoinDesk
+    url: https://www.coindesk.com/arc/outboundfeeds/rss/?outputType=xml
+    type: crypto_media
+    trust_tier: editorial
+    enabled: true
+  - id: cointelegraph
+    name: Cointelegraph
+    url: https://cointelegraph.com/rss
+    type: crypto_media
+    trust_tier: editorial
+    enabled: true
+  - id: theblock
+    name: The Block
+    url: https://www.theblock.co/rss.xml
+    type: crypto_media
+    trust_tier: editorial
+    enabled: true
+  - id: decrypt
+    name: Decrypt
+    url: https://decrypt.co/feed
+    type: crypto_media
+    trust_tier: editorial
+    enabled: true
+  - id: thorchain_blog
+    name: THORChain Blog
+    url: https://blog.thorchain.org/rss.xml
+    type: protocol_primary
+    trust_tier: primary
+    enabled: true
+  - id: bitcoin_core
+    name: Bitcoin Core
+    url: https://bitcoincore.org/en/rss.xml
+    type: protocol_primary
+    trust_tier: primary
+    enabled: true
+  - id: ethereum_foundation
+    name: Ethereum Foundation
+    url: https://blog.ethereum.org/en/feed.xml
+    type: foundation_primary
+    trust_tier: primary
+    enabled: true
