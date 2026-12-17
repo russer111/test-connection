@@ -115,10 +115,6 @@ async def test_postgres_market_store_integration():
         assert stored_portfolio[0].ranking_eligible is False
         stored_portfolio_ingestions = await store.get_hyperliquid_portfolio_ingestions(account)
         assert len(stored_portfolio_ingestions) == 1
-    finally:
-        await store.close()
-
-
         from bot.providers.hyperliquid import HyperliquidAccountFamily, HyperliquidSubAccount
 
         subaccount = "0x" + "3" * 40
@@ -145,3 +141,5 @@ async def test_postgres_market_store_integration():
         assert len(family_rows) == 1
         assert family_rows[0].scope_verified is True
         assert set(family_rows[0].members) == {account, subaccount}
+    finally:
+        await store.close()
