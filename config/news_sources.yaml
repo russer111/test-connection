@@ -58,14 +58,7 @@ sources:
   # Enable only after configuring an SEC-compliant User-Agent with a real operator contact.
   - id: sec_press_releases
     name: U.S. SEC Press Releases
-    url: https://www.sec.gov/news/pressreleases.rss
-    type: regulator_primary
-    trust_tier: primary
-    enabled: false
-  # CFTC RSS feeds were reported temporarily disabled in October 2026; revalidate before enabling.
-  - id: cftc_press_releases
-    name: CFTC Press Releases
-    url: https://www.cftc.gov/RSS/RSSGP/rssgp.xml
+    url: https://www.sec.gov/rss/news/press.xml
     type: regulator_primary
     trust_tier: primary
     enabled: false
