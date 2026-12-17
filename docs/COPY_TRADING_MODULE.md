@@ -477,7 +477,7 @@ A cycle's `completed` state means all bounded collection sources were persisted 
 
 ### Administrative collection-cycle API
 
-`GET /v1/admin/hyperliquid/collection-cycles` exposes cycle status and provenance for operational diagnostics only. It requires `Authorization: Bearer <ADMIN_API_TOKEN>`. If `ADMIN_API_TOKEN` is absent or empty, the endpoint returns HTTP 503 and remains disabled; missing or invalid bearer credentials return HTTP 401. Token comparison uses constant-time comparison.
+`GET /v1/admin/hyperliquid/collection-cycles` exposes cycle status and provenance for operational diagnostics only. It requires `Authorization: Bearer <ADMIN_API_TOKEN>`. If `ADMIN_API_TOKEN` is absent or shorter than 32 characters, the endpoint returns HTTP 503 and remains disabled; missing or invalid bearer credentials return HTTP 401. Token comparison uses constant-time comparison. Responses set `Cache-Control: no-store, private` and `Pragma: no-cache`.
 
 Optional query parameters: `root_account` (validated EVM address) and `limit` (1–100). The response contains cycle status, timestamps, bounded counters, scoped error codes, per-account source snapshot IDs/statuses, audit IDs and coverage flags. It deliberately omits raw provider source payloads. Verified return and ranking flags are always false.
 
