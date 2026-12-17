@@ -102,7 +102,8 @@ async def test_news_items_upsert_and_filter_by_severity_and_tag():
     all_items = await store.get_news_items()
     critical = await store.get_news_items(severity="critical_review")
     tagged = await store.get_news_items(tag="THORCHAIN")
-    assert len(all_items) == len(critical) == len(tagged) == 1
+    incidents = await store.get_recent_high_priority_news(hours=24)
+    assert len(all_items) == len(critical) == len(tagged) == len(incidents) == 1
     assert all_items[0].trust_tier == "primary"
     await store.close()
 
