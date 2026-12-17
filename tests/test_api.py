@@ -759,3 +759,71 @@ def test_admin_token_is_optional_and_injected_only_into_api_container():
     for service_name, service in compose["services"].items():
         if service_name != "api":
             assert "ADMIN_API_TOKEN" not in service.get("environment", {})
+
+
+def test_admin_reconciliation_endpoint_exposes_coverage_report_without_raw_source_data(monkeypatch):
+    from types import SimpleNamespace
+
+    account = "0x" + "5" * 40
+
+    class AuditStore:
+        is_sqlite = True
+
+        async def initialize(self):
+            return None
+
+        async def close(self):
+            return None
+
+        async def get_hyperliquid_reconciliation_runs(self, requested_account, *, limit=100):
+            if requested_account != account:
+                return []
+            return [SimpleNamespace(
+                id=12,
+                generated_at=datetime(2026, 12, 18, tzinfo=UTC),
+                report_hash="a" * 64,
+                source_snapshot_refs={
+                    "account_family": 1, "fills": 2, "funding": 3,
+                    "non_funding_ledger": 4, "portfolio": 5, "vault_discovery": 6,
+                },
+                report_payload={
+                    "classification": "coverage_only_unverified",
+                    "report": {
+                        "account": account,
+                        "candidate_external_inflow_usdc": "100.25",
+                        "fills_history_complete": False,
+                        "flags": ["fills_history_incomplete"],
+                        "verified_return_available": False,
+                        "ranking_eligible": False,
+                    },
+                    "raw_provider_payload": {"secret": "must_not_be_exposed"},
+                },
+            )][:limit]
+
+    token = "admin-reconciliation-test-token-0123456789"
+    monkeypatch.setenv("ADMIN_API_TOKEN", token)
+    with make_client(store=AuditStore()) as client:
+        response = client.get(
+            f"/v1/admin/hyperliquid/accounts/{account}/reconciliation-runs?limit=10",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store, private"
+        body = response.json()
+        assert body["account"] == account
+        assert body["count"] == 1
+        run = body["runs"][0]
+        assert run["classification"] == "coverage_only_unverified"
+        assert run["report"]["candidate_external_inflow_usdc"] == "100.25"
+        assert run["source_snapshot_refs"]["portfolio"] == 5
+        assert run["verified_return_available"] is False
+        assert run["ranking_eligible"] is False
+        assert run["report"]["verified_return_available"] is False
+        assert run["report"]["ranking_eligible"] is False
+        assert "raw_provider_payload" not in response.text
+        assert "must_not_be_exposed" not in response.text
+        invalid = client.get(
+            "/v1/admin/hyperliquid/accounts/not-an-address/reconciliation-runs",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert invalid.status_code == 422
