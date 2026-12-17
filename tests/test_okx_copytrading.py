@@ -1,5 +1,4 @@
 from decimal import Decimal
-import json
 
 import httpx
 import pytest
