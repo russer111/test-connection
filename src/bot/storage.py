@@ -1993,6 +1993,161 @@ class MarketStore:
             )
             return list(result.all())
 
+    async def begin_hyperliquid_collection_cycle(
+        self, cycle_id: str, root_account: str, *, started_at: datetime
+    ) -> str:
+        """Create a running root-account cycle before attempting upstream collection."""
+        try:
+            normalized_cycle_id = str(uuid.UUID(str(cycle_id)))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("cycle_id must be a valid UUID") from exc
+        root_account = str(root_account or "").strip().lower()
+        if len(root_account) != 42 or not root_account.startswith("0x") or any(
+            char not in "0123456789abcdef" for char in root_account[2:]
+        ):
+            raise ValueError("A normalized Hyperliquid root account is required")
+        if not isinstance(started_at, datetime) or started_at.tzinfo is None or started_at.utcoffset() is None:
+            raise ValueError("collection cycle started_at must be timezone-aware")
+        row = HyperliquidCollectionCycle(
+            cycle_id=normalized_cycle_id,
+            venue="hyperliquid",
+            root_account=root_account,
+            started_at=_utc(started_at),
+            finished_at=None,
+            status="running",
+            cycle_payload=None,
+        )
+        async with self.sessions() as session:
+            async with session.begin():
+                if await session.get(HyperliquidCollectionCycle, normalized_cycle_id) is not None:
+                    raise ValueError("Hyperliquid collection cycle already exists")
+                session.add(row)
+        return normalized_cycle_id
+
+    async def finish_hyperliquid_collection_cycle(
+        self, cycle_id: str, *, status: str, finished_at: datetime,
+        cycle_payload: dict[str, Any],
+    ) -> str:
+        """Finalize a running cycle exactly once with account/source provenance."""
+        try:
+            normalized_cycle_id = str(uuid.UUID(str(cycle_id)))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("cycle_id must be a valid UUID") from exc
+        if status not in {"completed", "partial", "failed"}:
+            raise ValueError("invalid Hyperliquid collection cycle status")
+        if not isinstance(finished_at, datetime) or finished_at.tzinfo is None or finished_at.utcoffset() is None:
+            raise ValueError("collection cycle finished_at must be timezone-aware")
+        if not isinstance(cycle_payload, dict) or cycle_payload.get("schema_version") != "1":
+            raise ValueError("invalid Hyperliquid collection cycle payload")
+        accounts = cycle_payload.get("accounts")
+        errors = cycle_payload.get("errors")
+        summary = cycle_payload.get("summary")
+        if not isinstance(accounts, list) or not isinstance(errors, list) or not isinstance(summary, dict):
+            raise ValueError("collection cycle accounts, errors and summary are required")
+        required_sources = {
+            "account_family", "fills", "funding", "non_funding_ledger",
+            "portfolio", "vault_discovery",
+        }
+        seen_accounts: set[str] = set()
+        for item in accounts:
+            if not isinstance(item, dict):
+                raise ValueError("collection cycle account entries must be objects")
+            account = str(item.get("account") or "").strip().lower()
+            if len(account) != 42 or not account.startswith("0x") or any(
+                char not in "0123456789abcdef" for char in account[2:]
+            ) or account in seen_accounts:
+                raise ValueError("invalid or duplicate collection cycle account")
+            seen_accounts.add(account)
+            if item.get("status") not in {"completed", "partial", "failed", "skipped_duplicate"}:
+                raise ValueError("invalid collection cycle account status")
+            refs = item.get("source_snapshot_refs")
+            source_status = item.get("source_status")
+            if not isinstance(refs, dict) or set(refs) != required_sources:
+                raise ValueError("collection cycle source references are incomplete")
+            if not isinstance(source_status, dict) or set(source_status) != required_sources:
+                raise ValueError("collection cycle source statuses are incomplete")
+            for key, snapshot_id in refs.items():
+                if snapshot_id is not None and (
+                    isinstance(snapshot_id, bool) or not isinstance(snapshot_id, int) or snapshot_id <= 0
+                ):
+                    raise ValueError(f"invalid collection cycle source reference: {key}")
+                if source_status[key] not in {"saved", "failed", "not_attempted"}:
+                    raise ValueError(f"invalid collection cycle source status: {key}")
+            audit_id = item.get("audit_run_id")
+            if audit_id is not None and (
+                isinstance(audit_id, bool) or not isinstance(audit_id, int) or audit_id <= 0
+            ):
+                raise ValueError("invalid collection cycle audit_run_id")
+            flags = item.get("coverage_flags")
+            if not isinstance(flags, list) or any(not isinstance(flag, str) for flag in flags):
+                raise ValueError("collection cycle coverage_flags must be a string list")
+        for error in errors:
+            if not isinstance(error, dict) or not isinstance(error.get("scope"), str) or not isinstance(error.get("code"), str):
+                raise ValueError("collection cycle errors require scope and code")
+        for key, value in summary.items():
+            if not isinstance(key, str) or isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError("collection cycle summary counters must be non-negative integers")
+        if status == "completed" and (
+            errors or any(item["status"] in {"partial", "failed"} for item in accounts)
+        ):
+            raise ValueError("completed collection cycle cannot contain failed or partial work")
+
+        async with self.sessions() as session:
+            async with session.begin():
+                row = await session.get(HyperliquidCollectionCycle, normalized_cycle_id)
+                if row is None:
+                    raise ValueError("Hyperliquid collection cycle does not exist")
+                if row.status != "running":
+                    if row.status == status and row.cycle_payload == cycle_payload:
+                        return normalized_cycle_id
+                    raise ValueError("Hyperliquid collection cycle is already finalized")
+                for item in accounts:
+                    account = item["account"].lower()
+                    for source_key, snapshot_id in item["source_snapshot_refs"].items():
+                        if snapshot_id is None:
+                            continue
+                        snapshot = await session.get(
+                            HyperliquidCollectionSourceSnapshot, snapshot_id
+                        )
+                        if (
+                            snapshot is None or snapshot.venue != "hyperliquid"
+                            or snapshot.account != account or snapshot.source_key != source_key
+                        ):
+                            raise ValueError(
+                                f"collection cycle reference does not identify this account's {source_key} snapshot"
+                            )
+                    audit_id = item.get("audit_run_id")
+                    if audit_id is not None:
+                        audit = await session.get(HyperliquidReconciliationRun, audit_id)
+                        if audit is None or audit.venue != "hyperliquid" or audit.account != account:
+                            raise ValueError("collection cycle audit reference belongs to another account")
+                row.status = status
+                row.finished_at = _utc(finished_at)
+                row.cycle_payload = cycle_payload
+        return normalized_cycle_id
+
+    async def get_hyperliquid_collection_cycles(
+        self, root_account: str | None = None, *, limit: int = 100
+    ) -> list[HyperliquidCollectionCycle]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            statement = select(HyperliquidCollectionCycle).where(
+                HyperliquidCollectionCycle.venue == "hyperliquid"
+            )
+            if root_account is not None:
+                normalized = str(root_account).strip().lower()
+                statement = statement.where(
+                    HyperliquidCollectionCycle.root_account == normalized
+                )
+            result = await session.scalars(
+                statement.order_by(
+                    HyperliquidCollectionCycle.started_at.desc(),
+                    HyperliquidCollectionCycle.cycle_id.desc(),
+                ).limit(limit)
+            )
+            return list(result.all())
+
     async def get_hyperliquid_vault_discovery_ingestions(
         self, account: str, *, limit: int = 100
     ) -> list[HyperliquidVaultDiscoveryIngestion]:
