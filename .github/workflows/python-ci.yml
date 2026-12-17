@@ -64,3 +64,12 @@ jobs:
           curl --fail --silent http://127.0.0.1:8000/health
           curl --fail --silent http://127.0.0.1:8000/ready
           curl --fail --silent http://127.0.0.1:8000/v1/system/status
+          for attempt in $(seq 1 20); do
+            heartbeat_count="$(docker compose exec -T db psql -U portal -d portal -Atc "select count(*) from service_heartbeats where service_name='market_collector'")"
+            if [ "$heartbeat_count" = "1" ]; then
+              break
+            fi
+            sleep 2
+          done
+          test "$heartbeat_count" = "1"
+          docker compose ps --status running collector
