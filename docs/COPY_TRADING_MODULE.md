@@ -132,3 +132,22 @@ Commits:
 - `35c2f554d0ac11c7dfee9adc97aff5802bcf3e74` — remove unused test import.
 
 CI for these commits was still running when this note was prepared. No live OKX connection test or production integration has been claimed.
+
+
+
+## Implementation progress — first portal/API slice
+
+- Added `GET /v1/copy-trading/leaderboard` as a read-only wrapper around the OKX public leaderboard adapter. It validates market/sort/page/lead-days filters and returns normalized trader cards with provenance, data version, trust tier B and `ranking_eligible=false`.
+- Added a dedicated portal navigation entry and a mobile-responsive copy-trading panel with exchange sort options, Spot/Swap selector, 90-day PnL, PnL ratio, win ratio, AUM, lead-days and follower count.
+- The panel explicitly states that exchange leaderboard data is discovery-only, not independently verified performance and not a promise of follower returns. No copy order button or execution path is present.
+- The panel uses textContent for returned strings and exposes source errors rather than silently displaying stale results.
+- API tests use an injected fake provider and verify provenance flags, normalized metrics and invalid-filter rejection.
+
+Commits:
+- `c5bb5119b9bd8495aa133b812dd0bc8bc86b34f6` — read-only leaderboard API.
+- `a3ded08752076a9b4fd8dc3c5cb43227ececbda8` — API tests.
+- `ed82c83cbfac1150a12ebfdc9d01d90fd94b5dd3` — portal section/navigation.
+- `fcef2246cf1d19f216cd4c636fd87e75c23d8cf4` — frontend API integration.
+- `b01330d9275c3a7ef87863ca74b756a04b40888c` — responsive styling.
+
+The full CI run `50106944601` for commit `35c2f554` completed successfully: **136 passed, 1 warning**, lint, shell/JS syntax, encrypted PostgreSQL backup/isolated restore, Compose validation and full Compose smoke all succeeded. Earlier run `50106930342` failed only at Ruff due to an unused import in the new OKX test; it was removed in `35c2f554`, and the full subsequent run passed. API/UI commits above were still in CI at the time of this documentation update.
