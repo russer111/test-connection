@@ -13,3 +13,12 @@
 #thorchain-historical-research .table-wrap{overflow-x:auto}#thorchain-historical-research table{min-width:760px}
 
 .orderbook-summary{align-items:center;margin-bottom:12px}.orderbook-summary .metric-foot{margin:0;color:var(--muted)}#orderbook-depth td,#orderbook-simulation td{font-variant-numeric:tabular-nums}
+
+
+.filter-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0 16px;color:var(--muted);font-size:11px}
+.filter-row select{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;max-width:100%}
+.copy-trader-code{display:block;color:var(--muted);font-size:9px;margin-top:4px}
+#copy-trading .table-wrap{overflow-x:auto}
+#copy-trading table{min-width:760px}
+#copy-trading td{font-variant-numeric:tabular-nums}
+@media(max-width:600px){.filter-row{align-items:stretch}.filter-row label{width:auto}.filter-row select,.filter-row button{flex:1 1 100%}}
