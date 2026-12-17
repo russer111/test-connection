@@ -216,8 +216,13 @@ def create_app(
             await market_store.check_ready()
             btc_history = await market_store.get_btc_candles(interval="1m", limit=8)
             btc_closed = [
-                candle for candle in btc_history
-                if (candle.close_time.replace(tzinfo=UTC) if candle.close_time.tzinfo is None else candle.close_time) <= now + timedelta(seconds=1)
+                candle
+                for candle in btc_history
+                if (
+                    candle.close_time.replace(tzinfo=UTC)
+                    if candle.close_time.tzinfo is None
+                    else candle.close_time
+                ) <= now + timedelta(seconds=1)
             ]
             btc = btc_closed[-1] if btc_closed else None
             pool = await market_store.get_latest_pool_snapshot()
