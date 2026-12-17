@@ -1998,3 +1998,23 @@ Coverage report is not a full accounting reconciliation. Current vault position 
 
 ### Следующий инженерный этап
 Построить единый bounded Hyperliquid account-family collector: обновлять master/subaccount scope, fills, funding, non-funding ledger, portfolio history и vault snapshots с централизованным расписанием, лимитами запросов, idempotent persistence и отдельным completeness audit. Адреса аккаунтов должны быть явно заданы владельцем; никаких догадок о master address. Все операции остаются read-only.
+
+## 18 декабря 2026 — Bounded Hyperliquid account-family collector
+
+### Реализация
+- PR #13 объединён squash в foundation/modular-bot: `8233c7dffa55aaa41ac3d5d38c34987379faa91a`.
+- Добавлен optional scheduled service `bot.hyperliquid_collector`; пустой `HYPERLIQUID_ACCOUNTS` не выполняет upstream calls.
+- Для каждого явно заданного root сначала сохраняется account-family scope; при ошибке discovery сборщик не расширяет scope и пропускает аккаунт.
+- Последовательно собираются fills, funding, non-funding ledger, portfolio history и vault discovery.
+- Ограничены root/member/page/lookback/vault budgets; Info calls сериализованы с inter-request delay; ошибки изолируются на уровне source/account.
+- Повторяющиеся family members across roots deduplicated; funding and non-funding counters separated; source completeness passed through without coercion.
+- Никаких private keys, signatures, orders, capital movement, verified returns or ranking.
+### Проверка
+- CI run 50176533558 для точного head `5715adf6c11fa4864f1f5fdd85d2d4fd58073fa8` завершился success; SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation/build/smoke все passed.
+- PR: https://github.com/russer111/test-connection/pull/13
+
+### Ограничения
+Collector пока не включён в Railway и не получает реальные account addresses: `HYPERLIQUID_ACCOUNTS` пуст. Сборщик сохраняет source data, но не делает reconciliation, verified PnL или ranking. Production deployment/live test отсутствует.
+
+### Следующий этап
+Сохранять immutable reconciliation coverage runs с exact source ingestion IDs, report hash and unresolved flags; no verified return/ranking activation.
