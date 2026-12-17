@@ -1872,3 +1872,35 @@ Portfolio windows сохраняются отдельно и являются и
 
 ### Следующий этап
 Сделать reconciliation layer, который классифицирует ledger events (external cashflow / internal transfer / trading income / unresolved), сопоставляет funding, fees, fills и accountValueHistory и формирует отчёт покрытия/остаточных расхождений. Не выдавать verified return или рейтинг, пока все источники и scope аккаунта не согласованы.
+
+
+## 17 декабря 2026 — Hyperliquid ledger classification / reconciliation coverage
+
+### Реализация
+- Добавлен модуль src/bot/copy_trader_reconciliation.py.
+- Классификация следует официальным Hyperliquid non-funding ledger event types:
+  - deposit/withdraw — только external cash-flow candidates; withdraw fee остаётся отдельным полем.
+  - internalTransfer/subAccountTransfer/spotTransfer/accountClassTransfer — internal-transfer candidates, не внешние потоки без подтверждённой account-family scope.
+  - liquidation — liquidation event, не external cash flow.
+  - vaultCreate/vaultDeposit/vaultDistribution/vaultWithdraw — unresolved vault flows.
+  - vaultLeaderCommission/rewardsClaim — income candidates, не deposits.
+  - spotGenesis — unresolved initial balance.
+  - неизвестные, отсутствующие или противоречивые event types — unresolved.
+- Все суммы разбираются как finite Decimal; bool/NaN/Infinity и отсутствующие обязательные поля отмечаются как invalid.
+- Каждая классификация содержит raw delta, amount fields, related addresses, issues и verified_external_cashflow=false.
+- History dataclasses теперь сохраняют account scope, чтобы reconciliation мог отклонять смешение разных аккаунтов; storage также проверяет account scope на write.
+- Добавлен coverage report по allTime account value, кандидатам deposits/withdrawals, внутренним/vault/unresolved events, funding, fill closed PnL/fees и полноте источников.
+- Неполные ledger/funding histories не дают net cashflow/funding total. При внутренних переводах, vault flows, unknown events или invalid amounts candidate net flow withheld.
+- Report явно не вычисляет ROI/Sharpe/verified return; account value change не называется прибылью. verified_return_available=false, ranking_eligible=false всегда.
+
+### Проверка
+- PR #8 успешно объединён squash в foundation/modular-bot.
+- Последний CI run для точного head commit PR: 50152362737, conclusion success. Полностью прошли SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation и Docker build/smoke test.
+- Merge commit: 87df151aea3ba6f6931738b9c9ca792d5f9cff0d.
+- PR: https://github.com/russer111/test-connection/pull/8
+
+### Ограничения
+Классификация — это не доказательство того, что депозит/вывод является внешним по отношению к группе master/subaccounts. Internal transfers требуют account-family mapping; vault flows пока unresolved. Account value delta, funding, closed PnL и fees ещё не образуют проверенную доходность, поскольку не учтены все unrealized position mark changes, fees/flow semantics и полная lifetime coverage. Ranking disabled.
+
+### Следующий этап
+Сделать независимый account-family/scope model и сверить source payload semantics; затем построить reconciliation run с coverage, residuals и audit trail. До этого никакие candidate flows не повышаются до verified external cashflows и никакие trader rankings не активируются.
