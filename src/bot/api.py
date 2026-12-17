@@ -419,6 +419,7 @@ def create_app(
             raise HTTPException(status_code=400, detail="Invalid market symbol.")
         try:
             rows = await market_store.get_order_book_samples(normalized, hours=hours, limit=limit)
+            analysis_rows = await market_store.get_order_book_samples(normalized, hours=min(hours, 1), limit=240)
         except SQLAlchemyError as exc:
             raise HTTPException(status_code=503, detail="Order-book history storage is unavailable.") from exc
         return {
@@ -437,7 +438,7 @@ def create_app(
                 }
                 for row in rows
             ],
-            "liquidity_analysis": analyze_order_book_history(rows),
+            "liquidity_analysis": analyze_order_book_history(analysis_rows),
             "retention_days": 30,
         }
 
