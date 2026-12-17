@@ -202,6 +202,61 @@ class HyperliquidLedgerIngestion(Base):
     complete: Mapped[bool] = mapped_column(default=False)
 
 
+
+
+class HyperliquidFillEvent(Base):
+    __tablename__ = "hyperliquid_fill_events"
+    __table_args__ = (
+        UniqueConstraint("venue", "account", "event_id", name="uq_hyperliquid_fill_event_identity"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venue: Mapped[str] = mapped_column(String(30), index=True)
+    account: Mapped[str] = mapped_column(String(42), index=True)
+    event_id: Mapped[str] = mapped_column(String(128))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    symbol: Mapped[str] = mapped_column(String(80), index=True)
+    side: Mapped[str] = mapped_column(String(8))
+    direction: Mapped[str] = mapped_column(String(80))
+    quantity: Mapped[str] = mapped_column(String(80))
+    price: Mapped[str] = mapped_column(String(80))
+    closed_pnl: Mapped[str] = mapped_column(String(80))
+    fee: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    fee_token: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    transaction_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    source: Mapped[str] = mapped_column(String(100), index=True)
+    trust_tier: Mapped[str] = mapped_column(String(20), default="A")
+    ranking_eligible: Mapped[bool] = mapped_column(default=False)
+    raw_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class HyperliquidFillIngestion(Base):
+    __tablename__ = "hyperliquid_fill_ingestions"
+    __table_args__ = (
+        UniqueConstraint(
+            "venue", "account", "source", "start_time_ms", "end_time_ms",
+            name="uq_hyperliquid_fill_ingestion_window",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venue: Mapped[str] = mapped_column(String(30), index=True)
+    account: Mapped[str] = mapped_column(String(42), index=True)
+    source: Mapped[str] = mapped_column(String(100), index=True)
+    start_time_ms: Mapped[int] = mapped_column(BigInteger)
+    end_time_ms: Mapped[int] = mapped_column(BigInteger)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    events_count: Mapped[int] = mapped_column(Integer)
+    pagination_complete: Mapped[bool] = mapped_column(default=False)
+    possible_truncation: Mapped[bool] = mapped_column(default=True)
+    history_cap_may_apply: Mapped[bool] = mapped_column(default=True)
+    history_cap_reached: Mapped[bool] = mapped_column(default=False)
+    api_history_limit: Mapped[int] = mapped_column(Integer)
+    estimated_request_weight: Mapped[int] = mapped_column(Integer)
+    request_weight_budget: Mapped[int] = mapped_column(Integer)
+    stop_reason: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
+
 class MarketStore:
     """Small async repository. Defaults to local SQLite; accepts PostgreSQL URLs."""
 
@@ -234,7 +289,7 @@ class MarketStore:
             tables = await connection.run_sync(
                 lambda sync_connection: set(inspect(sync_connection).get_table_names())
             )
-        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations", "order_book_samples", "copy_trader_snapshots", "hyperliquid_ledger_events", "hyperliquid_ledger_ingestions"}
+        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations", "order_book_samples", "copy_trader_snapshots", "hyperliquid_ledger_events", "hyperliquid_ledger_ingestions", "hyperliquid_fill_events", "hyperliquid_fill_ingestions"}
         missing = required - tables
         if missing:
             raise RuntimeError(f"Database schema is incomplete; missing tables: {sorted(missing)}")
@@ -903,6 +958,205 @@ class MarketStore:
                 select(HyperliquidLedgerIngestion)
                 .where(HyperliquidLedgerIngestion.venue == "hyperliquid", HyperliquidLedgerIngestion.account == account)
                 .order_by(HyperliquidLedgerIngestion.fetched_at.desc())
+                .limit(limit)
+            )
+            return list(result.all())
+
+    async def save_hyperliquid_fill_history(self, account: str, history: Any) -> int:
+        """Persist a bounded Hyperliquid fills history without losing decimal precision."""
+        account = str(account or "").strip().lower()
+        if len(account) != 42 or not account.startswith("0x") or any(
+            char not in "0123456789abcdef" for char in account[2:]
+        ):
+            raise ValueError("A normalized Hyperliquid account address is required")
+        start = getattr(history, "start_time_ms", None)
+        end = getattr(history, "end_time_ms", None)
+        source = str(getattr(history, "source", "") or "").strip()
+        if (
+            isinstance(start, bool) or not isinstance(start, int) or start <= 0
+            or isinstance(end, bool) or not isinstance(end, int) or end < start
+            or source != "userFillsByTime"
+        ):
+            raise ValueError("Hyperliquid fill history has invalid range or source")
+
+        pagination_complete = getattr(history, "pagination_complete", None)
+        possible_truncation = getattr(history, "possible_truncation", None)
+        history_cap_may_apply = getattr(history, "history_cap_may_apply", None)
+        history_cap_reached = getattr(history, "history_cap_reached", None)
+        for name, value in (
+            ("pagination_complete", pagination_complete),
+            ("possible_truncation", possible_truncation),
+            ("history_cap_may_apply", history_cap_may_apply),
+            ("history_cap_reached", history_cap_reached),
+        ):
+            if not isinstance(value, bool):
+                raise ValueError(f"{name} must be a boolean")
+        if pagination_complete == possible_truncation:
+            raise ValueError("Hyperliquid fills completeness and truncation flags are inconsistent")
+        if history_cap_reached and (pagination_complete or not history_cap_may_apply):
+            raise ValueError("History-cap-reached fills cannot be marked complete or lack a source cap")
+        stop_reason = getattr(history, "stop_reason", None)
+        if stop_reason is not None and (not isinstance(stop_reason, str) or len(stop_reason) > 80):
+            raise ValueError("Hyperliquid fills history stop_reason is invalid")
+        if pagination_complete and stop_reason is not None:
+            raise ValueError("Complete Hyperliquid fills history cannot have a stop_reason")
+        if not pagination_complete and not stop_reason:
+            raise ValueError("Incomplete Hyperliquid fills history must include a stop_reason")
+
+        api_history_limit = getattr(history, "api_history_limit", None)
+        estimated_weight = getattr(history, "estimated_request_weight", None)
+        weight_budget = getattr(history, "request_weight_budget", None)
+        if (
+            isinstance(api_history_limit, bool) or not isinstance(api_history_limit, int) or api_history_limit <= 0
+            or isinstance(estimated_weight, bool) or not isinstance(estimated_weight, int) or estimated_weight < 0
+            or isinstance(weight_budget, bool) or not isinstance(weight_budget, int) or weight_budget <= 0
+            or estimated_weight > weight_budget
+        ):
+            raise ValueError("Hyperliquid fills history has invalid API limit or request-weight metadata")
+
+        fills = tuple(getattr(history, "fills", ()))
+        normalized: list[dict[str, Any]] = []
+        for fill in fills:
+            fill_account = str(getattr(fill, "account", "") or "").strip().lower()
+            venue = str(getattr(fill, "venue", "") or "").strip().lower()
+            event_id = str(getattr(fill, "event_id", "") or "").strip()
+            timestamp = getattr(fill, "timestamp", None)
+            symbol = str(getattr(fill, "symbol", "") or "").strip()
+            side = str(getattr(fill, "side", "") or "").strip().lower()
+            direction = str(getattr(fill, "direction", "") or "")
+            raw_payload = getattr(fill, "raw_payload", None)
+            if fill_account != account or venue != "hyperliquid":
+                raise ValueError("Hyperliquid fill account or venue mismatch")
+            if not event_id or len(event_id) > 128:
+                raise ValueError("Hyperliquid fill event_id is invalid")
+            if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
+                raise ValueError("Hyperliquid fill timestamp must be timezone-aware")
+            try:
+                timestamp_ms = int(timestamp.timestamp() * 1000)
+            except (OverflowError, OSError, ValueError) as exc:
+                raise ValueError("Hyperliquid fill timestamp is out of range") from exc
+            if timestamp_ms < start or timestamp_ms > end:
+                raise ValueError("Hyperliquid fill timestamp falls outside requested range")
+            if not symbol or len(symbol) > 80 or side not in {"buy", "sell"} or len(direction) > 80:
+                raise ValueError("Hyperliquid fill symbol, side or direction is invalid")
+            if not isinstance(raw_payload, dict):
+                raise ValueError("Hyperliquid fill must preserve its raw payload")
+            quantity = getattr(fill, "quantity", None)
+            price = getattr(fill, "price", None)
+            closed_pnl = getattr(fill, "closed_pnl", None)
+            fee = getattr(fill, "fee", None)
+            decimals = [quantity, price, closed_pnl] + ([fee] if fee is not None else [])
+            if any(not isinstance(value, Decimal) or not value.is_finite() for value in decimals):
+                raise ValueError("Hyperliquid fill contains invalid or non-finite Decimal values")
+            if quantity <= 0 or price <= 0:
+                raise ValueError("Hyperliquid fill quantity and price must be positive")
+            decimal_texts = [str(quantity), str(price), str(closed_pnl)] + (
+                [str(fee)] if fee is not None else []
+            )
+            if any(len(value) > 80 for value in decimal_texts):
+                raise ValueError("Hyperliquid fill Decimal value exceeds storage limit")
+            fee_token = getattr(fill, "fee_token", None)
+            tx_hash = getattr(fill, "transaction_hash", None)
+            if fee_token is not None and len(str(fee_token)) > 20:
+                raise ValueError("Hyperliquid fill fee token exceeds storage limit")
+            if tx_hash is not None and len(str(tx_hash)) > 128:
+                raise ValueError("Hyperliquid fill transaction hash exceeds storage limit")
+            fill_source = str(getattr(fill, "source", "") or "").strip()
+            if not fill_source or len(fill_source) > 100:
+                raise ValueError("Hyperliquid fill source exceeds storage contract")
+            normalized.append({
+                "venue": "hyperliquid", "account": account, "event_id": event_id,
+                "occurred_at": _utc(timestamp), "symbol": symbol, "side": side,
+                "direction": direction, "quantity": str(quantity), "price": str(price),
+                "closed_pnl": str(closed_pnl), "fee": str(fee) if fee is not None else None,
+                "fee_token": str(fee_token) if fee_token is not None else None,
+                "transaction_hash": str(tx_hash) if tx_hash is not None else None,
+                "source": fill_source, "trust_tier": str(getattr(fill, "trust_tier", "A"))[:20],
+                "ranking_eligible": False, "raw_payload": raw_payload,
+            })
+
+        async def persist() -> int:
+            saved = 0
+            async with self.sessions() as session:
+                async with session.begin():
+                    for values in normalized:
+                        existing = await session.scalar(
+                            select(HyperliquidFillEvent).where(
+                                HyperliquidFillEvent.venue == "hyperliquid",
+                                HyperliquidFillEvent.account == account,
+                                HyperliquidFillEvent.event_id == values["event_id"],
+                            )
+                        )
+                        if existing is None:
+                            session.add(HyperliquidFillEvent(**values))
+                            saved += 1
+                    ingestion = await session.scalar(
+                        select(HyperliquidFillIngestion).where(
+                            HyperliquidFillIngestion.venue == "hyperliquid",
+                            HyperliquidFillIngestion.account == account,
+                            HyperliquidFillIngestion.source == source,
+                            HyperliquidFillIngestion.start_time_ms == start,
+                            HyperliquidFillIngestion.end_time_ms == end,
+                        )
+                    )
+                    metadata = {
+                        "fetched_at": datetime.now(UTC),
+                        "events_count": len(normalized),
+                        "pagination_complete": pagination_complete,
+                        "possible_truncation": possible_truncation,
+                        "history_cap_may_apply": history_cap_may_apply,
+                        "history_cap_reached": history_cap_reached,
+                        "api_history_limit": api_history_limit,
+                        "estimated_request_weight": estimated_weight,
+                        "request_weight_budget": weight_budget,
+                        "stop_reason": stop_reason,
+                    }
+                    if ingestion is None:
+                        session.add(HyperliquidFillIngestion(
+                            venue="hyperliquid", account=account, source=source,
+                            start_time_ms=start, end_time_ms=end, **metadata,
+                        ))
+                    else:
+                        for name, value in metadata.items():
+                            setattr(ingestion, name, value)
+            return saved
+
+        try:
+            return await persist()
+        except IntegrityError:
+            # Resolve a concurrent duplicate insert once after rolling back.
+            return await persist()
+
+    async def get_hyperliquid_fills(
+        self, account: str, *, source: str | None = None, limit: int = 500
+    ) -> list[HyperliquidFillEvent]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 10000:
+            raise ValueError("limit must be between 1 and 10000")
+        async with self.sessions() as session:
+            statement = select(HyperliquidFillEvent).where(
+                HyperliquidFillEvent.venue == "hyperliquid",
+                HyperliquidFillEvent.account == account,
+            )
+            if source is not None:
+                statement = statement.where(HyperliquidFillEvent.source == source)
+            result = await session.scalars(
+                statement.order_by(HyperliquidFillEvent.occurred_at.asc(), HyperliquidFillEvent.event_id.asc())
+                .limit(limit)
+            )
+            return list(result.all())
+
+    async def get_hyperliquid_fill_ingestions(
+        self, account: str, *, limit: int = 100
+    ) -> list[HyperliquidFillIngestion]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(HyperliquidFillIngestion)
+                .where(HyperliquidFillIngestion.venue == "hyperliquid", HyperliquidFillIngestion.account == account)
+                .order_by(HyperliquidFillIngestion.fetched_at.desc())
                 .limit(limit)
             )
             return list(result.all())

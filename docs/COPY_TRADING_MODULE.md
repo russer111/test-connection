@@ -358,3 +358,15 @@ A bounded read-only adapter for the documented userFillsByTime endpoint has been
 The twenty-page cap is also a conservative per-invocation request budget: the documented per-IP limit is 1,200 REST weight per minute, and userFillsByTime adds weight per 20 returned fills. Twenty pages of 500 fills consume about 900 weight; if pages return 2,000 fills, the 10,000-fill cap is reached after five pages (about 600 weight). The client also enforces a 1,000-weight estimated budget per invocation and reserves the worst-case 120 weight before each page request; if heavy boundary overlap would exceed that budget, it returns partial history with request_weight_budget rather than continuing. This does not replace a shared limiter across all services and users.
 
 The fills adapter is not yet wired to a persistent fills table or the collector, and it does not by itself reconcile open positions, funding, external transfers or equity. Ranking eligibility remains disabled.
+
+
+## Implementation progress — persistent Hyperliquid fills
+
+Migration 0010 adds two tables:
+
+- hyperliquid_fill_events stores individual fills, unique by venue + account + event ID. It preserves raw payload, stable trade ID, UTC timestamp, symbol, side, direction, transaction hash, fee fields and exact Decimal text values. Decimal values are stored as strings to avoid silently rounding high-precision quantities/prices in SQLite.
+- hyperliquid_fill_ingestions stores the requested time window, page completeness, possible truncation, source-history-cap flags, stop reason, API history limit and estimated request-weight budget.
+
+The storage method is idempotent, validates account/venue, event IDs, timestamp bounds, finite Decimals, side/symbol and completeness metadata, and forces ranking_eligible=false. Partial histories (cursor stall, request-weight budget, page limit, HTTP error or API cap) remain explicitly incomplete. Both SQLite unit tests and PostgreSQL migration/integration tests cover the new persistence path.
+
+The provider's fills history is now persistable but is not yet wired to a continuously running collector or a user-facing API endpoint. No account is marked verified, and no trade execution or wallet signing is introduced.

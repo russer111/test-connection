@@ -40,5 +40,36 @@ async def test_postgres_market_store_integration():
         await store.save_btc_candles([candle])
         rows = await store.get_btc_candles()
         assert any(row.source == "postgres-integration-test" for row in rows)
+
+        from bot.providers.hyperliquid import HyperliquidFill, HyperliquidFillHistory
+
+        account = "0x" + "2" * 40
+        observed_at = datetime.now(UTC).replace(microsecond=0)
+        observed_ms = int(observed_at.timestamp() * 1000)
+        fill = HyperliquidFill(
+            venue="hyperliquid", account=account, event_id="postgres-test-fill-1",
+            timestamp=observed_at, symbol="BTC", side="buy", direction="Open Long",
+            quantity=Decimal("0.001"), price=Decimal("65000.123456789012345"),
+            closed_pnl=Decimal("-0.12"), fee=Decimal("0.00001"),
+            fee_token="USDC", transaction_hash="0xpostgres-test",
+            raw_payload={"tid": "postgres-test-fill-1", "coin": "BTC"},
+            source="hyperliquid_info_user_fills_by_time",
+        )
+        history = HyperliquidFillHistory(
+            fills=(fill,), start_time_ms=observed_ms - 1000, end_time_ms=observed_ms + 1000,
+            pages_fetched=1, pagination_complete=True, possible_truncation=False,
+            api_history_limit=10000, history_cap_may_apply=True,
+            history_cap_reached=False, source="userFillsByTime",
+            stop_reason=None, estimated_request_weight=21, request_weight_budget=1000,
+        )
+        assert await store.save_hyperliquid_fill_history(account, history) == 1
+        assert await store.save_hyperliquid_fill_history(account, history) == 0
+        stored_fills = await store.get_hyperliquid_fills(account)
+        assert len(stored_fills) == 1
+        assert stored_fills[0].price == str(fill.price)
+        assert stored_fills[0].ranking_eligible is False
+        stored_ingestions = await store.get_hyperliquid_fill_ingestions(account)
+        assert len(stored_ingestions) == 1
+        assert stored_ingestions[0].pagination_complete is True
     finally:
         await store.close()
