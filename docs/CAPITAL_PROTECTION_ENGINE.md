@@ -111,3 +111,15 @@ These are descriptive short-window metrics, not calibrated risk limits or predic
 The input snapshot compares the latest fresh BTCUSDT close from Binance with the latest fresh `BTC.BTC` Midgard pool `assetPriceUSD`. It reports percentage divergence and a provisional 1.0% review threshold. A larger absolute deviation changes the input state to `review_required`, which blocks the snapshot. If either source is stale or unavailable, the metric is stale/unknown and also blocks.
 
 This is an external-market-vs-pool price consistency check, not a direct read of every THORChain oracle or consensus feed. The 1.0% threshold is explicitly uncalibrated and must be validated against historical data, normal spreads, latency and market conditions before production use.
+
+
+## Stablecoin price depeg monitoring
+
+A read-only DeFiLlama adapter polls the public stablecoins endpoint with current prices enabled. The default configurable watchlist is `USDT,USDC,DAI,USDS,USDE`; only USD-pegged entries with a numeric quote are persisted. Missing quotes are not converted to zero, duplicate symbols are treated as ambiguous provider data, and stale observations block the input.
+
+The collector persists observations in `stablecoin_price_observations` (Alembic revision `0006_stablecoin_price_observations`). The API evaluates the latest quote for every configured symbol and reports per-asset prices/deviations plus the worst absolute deviation. The provisional review threshold is 0.5%; a breach becomes `review_required` and blocks the snapshot. The threshold is uncalibrated and should be validated against historical data, provider methodology and market conditions.
+
+Important limits:
+- DeFiLlama is one aggregated price source here, not an independent multi-oracle consensus.
+- A price near $1 is not proof of collateral quality, reserve sufficiency, legal claim, redemption liquidity or issuer solvency.
+- Stablecoin reserve/redemption attestation remains an explicit missing input and continues to block the complete Capital Protection snapshot.
