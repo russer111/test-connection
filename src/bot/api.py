@@ -373,10 +373,10 @@ def create_app(
             result["stale"] = False
             result["live_stream_status"] = "not_yet_synchronised"
             return result
-        except (httpx.HTTPError, OSError, ValueError) as exc:
+        except (httpx.HTTPError, SQLAlchemyError, OSError, ValueError) as exc:
             raise HTTPException(
                 status_code=503,
-                detail="Order-book snapshot is unavailable or invalid; liquidity status is unknown.",
+                detail="Order-book data is unavailable or invalid; liquidity status is unknown.",
             ) from exc
 
     @app.get("/v1/market/orderbook/{symbol}/history", tags=["market-liquidity"])
