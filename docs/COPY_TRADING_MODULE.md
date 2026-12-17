@@ -246,3 +246,22 @@ The copy-trading portal section follows a freemium access model:
 ### Access boundaries
 
 Free preview must not expose private user portfolios, watchlists, account-level analytics or personal alerts. Paid access remains read-only until paper-copy is implemented and separately tested. A subscription does not authorize live trading or exchange credentials. Live copy execution remains disabled pending the existing security, explicit-consent and legal gates.
+
+
+## Scheduled refresh worker — conservative deployment defaults
+
+The one-shot OKX discovery collector can also run as a dedicated scheduled service:
+
+- Docker Compose service: `copy-trading-collector`; it is separate from the public API and runs only the read-only discovery/snapshot job.
+- Default refresh interval: 21,600 seconds (6 hours). The allowed interval is 900–86,400 seconds; more aggressive polling is rejected.
+- Default discovery budget: five leaders per market (SWAP and SPOT), with the existing OKX per-client request spacing. The interval and discovery budget are configurable through environment variables.
+- The worker writes shared snapshots to PostgreSQL. Portal page views continue to read the shared database; they do not start a per-visitor collection job.
+- The service starts after database migrations, restarts on process failure and logs each failed cycle. A failure does not trigger a rapid retry loop; the next attempt occurs on the configured schedule.
+- This is a single-instance scheduler. Do not scale it horizontally until a distributed lease/lock and shared per-IP rate limiter are implemented. Deploy only one replica per environment.
+- No live trading or user exchange credentials are involved.
+
+Configuration:
+- `COPY_TRADING_LOOP=1` enables loop mode for the collector process.
+- `COPY_TRADING_REFRESH_INTERVAL_SECONDS=21600` sets the refresh cadence.
+- `COPY_TRADING_DISCOVERY_LIMIT=5` caps discovered leaders per market.
+- `COPY_TRADING_MARKETS=SWAP,SPOT` selects supported markets.
