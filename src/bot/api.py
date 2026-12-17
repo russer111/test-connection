@@ -267,6 +267,8 @@ def create_app(
             pool_age = max(0, int((now - pool_time).total_seconds())) if pool_time else None
             orderbook_latest = await market_store.get_latest_order_book_sample("BTCUSDT")
             orderbook_rune_latest = await market_store.get_latest_order_book_sample("RUNEUSDT")
+            orderbook_rune_history = await market_store.get_order_book_samples("RUNEUSDT", hours=1, limit=240)
+            orderbook_rune_analysis = analyze_order_book_history(orderbook_rune_history)
             orderbook_history = await market_store.get_order_book_samples("BTCUSDT", hours=1, limit=240)
             orderbook_history_analysis = analyze_order_book_history(orderbook_history)
             orderbook_rune_raw_age = None
