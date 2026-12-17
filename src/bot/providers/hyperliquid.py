@@ -39,6 +39,20 @@ class HyperliquidLedgerPage:
     source: str
 
 
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidLedgerHistory:
+    events: tuple[HyperliquidLedgerUpdate, ...]
+    start_time_ms: int
+    end_time_ms: int
+    pages_fetched: int
+    complete: bool
+    possible_truncation: bool
+    source: str
+    stop_reason: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class HyperliquidFill:
     venue: str
@@ -253,6 +267,112 @@ class HyperliquidPublicDataClient:
             update_type="userNonFundingLedgerUpdates",
             start_time_ms=start_time_ms,
             end_time_ms=end_time_ms,
+        )
+
+
+
+    async def _get_paginated_ledger_updates(
+        self,
+        address: str,
+        *,
+        update_type: str,
+        start_time_ms: int,
+        end_time_ms: int | None = None,
+        max_pages: int = 20,
+    ) -> HyperliquidLedgerHistory:
+        account = self.validate_address(address)
+        start, end = self._validate_time_range(start_time_ms, end_time_ms)
+        if isinstance(max_pages, bool) or not isinstance(max_pages, int) or not 1 <= max_pages <= 100:
+            raise ValueError("max_pages must be an integer between 1 and 100")
+        if update_type not in {"userFunding", "userNonFundingLedgerUpdates"}:
+            raise ValueError("Unsupported Hyperliquid ledger update type")
+
+        cursor = start
+        seen: dict[str, HyperliquidLedgerUpdate] = {}
+        pages_fetched = 0
+        complete = False
+        stop_reason: str | None = "max_pages"
+        for _ in range(max_pages):
+            try:
+                page = await self._get_ledger_updates(
+                    account,
+                    update_type=update_type,
+                    start_time_ms=cursor,
+                    end_time_ms=end,
+                )
+            except httpx.HTTPError:
+                stop_reason = "upstream_error"
+                break
+            pages_fetched += 1
+            new_events = 0
+            for event in page.events:
+                if event.event_id not in seen:
+                    seen[event.event_id] = event
+                    new_events += 1
+
+            if not page.possible_truncation:
+                complete = True
+                stop_reason = None
+                break
+            if not page.events:
+                stop_reason = "full_page_without_events"
+                break
+            if new_events == 0:
+                stop_reason = "cursor_no_progress"
+                break
+
+            # The API's next startTime is the last returned timestamp and is
+            # inclusive. Re-query that boundary and deduplicate by event ID.
+            last_timestamp_ms = int(page.events[-1].timestamp.timestamp() * 1000)
+            if last_timestamp_ms > cursor:
+                cursor = last_timestamp_ms
+            # If timestamps are equal, keep the same cursor. A bounded retry can
+            # collect more events in that block; a repeated page is detected above.
+
+        events = tuple(sorted(seen.values(), key=lambda event: (event.timestamp, event.event_id)))
+        return HyperliquidLedgerHistory(
+            events=events,
+            start_time_ms=start,
+            end_time_ms=end,
+            pages_fetched=pages_fetched,
+            complete=complete,
+            possible_truncation=not complete,
+            source=update_type,
+            stop_reason=stop_reason,
+        )
+
+    async def get_user_funding_history_paginated(
+        self,
+        address: str,
+        *,
+        start_time_ms: int,
+        end_time_ms: int | None = None,
+        max_pages: int = 20,
+    ) -> HyperliquidLedgerHistory:
+        """Fetch a bounded, deduplicated funding history; never overstate completeness."""
+        return await self._get_paginated_ledger_updates(
+            address,
+            update_type="userFunding",
+            start_time_ms=start_time_ms,
+            end_time_ms=end_time_ms,
+            max_pages=max_pages,
+        )
+
+    async def get_user_non_funding_ledger_updates_paginated(
+        self,
+        address: str,
+        *,
+        start_time_ms: int,
+        end_time_ms: int | None = None,
+        max_pages: int = 20,
+    ) -> HyperliquidLedgerHistory:
+        """Fetch a bounded, deduplicated non-funding ledger history."""
+        return await self._get_paginated_ledger_updates(
+            address,
+            update_type="userNonFundingLedgerUpdates",
+            start_time_ms=start_time_ms,
+            end_time_ms=end_time_ms,
+            max_pages=max_pages,
         )
 
     async def get_user_portfolio(self, address: str) -> dict[str, Any]:
