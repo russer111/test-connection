@@ -268,3 +268,46 @@ async def test_copy_trader_profile_snapshot_is_append_only_and_forced_unverified
     assert rows[0].payload["ranking_eligible"] is False
     assert rows[0].payload["stats"]["win_ratio"] == "0.65"
     await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_copy_trader_snapshot_rejects_naive_timestamp_and_oversized_identity():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    base = {
+        "venue": "okx",
+        "unique_code": "ABCDEF0123456789",
+        "inst_type": "SWAP",
+        "source": "okx_public_copytrading_profile",
+        "observed_at": "2026-12-17T00:00:00",
+    }
+    with pytest.raises(ValueError, match="timezone-aware"):
+        await store.save_copy_trader_snapshot(base)
+    with pytest.raises(ValueError, match="exceed storage limits"):
+        await store.save_copy_trader_snapshot({
+            **base,
+            "observed_at": datetime(2026, 12, 17, tzinfo=UTC).isoformat(),
+            "unique_code": "X" * 33,
+        })
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_copy_trader_snapshot_normalizes_identity_and_utc_timestamp():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    snapshot = {
+        "venue": " OKX ",
+        "unique_code": " ABCDEF0123456789 ",
+        "inst_type": "swap",
+        "source": " okx_public_copytrading_profile ",
+        "observed_at": "2026-12-17T02:00:00+02:00",
+    }
+    assert await store.save_copy_trader_snapshot(snapshot) is True
+    rows = await store.get_copy_trader_snapshots("okx", "ABCDEF0123456789")
+    assert len(rows) == 1
+    assert rows[0].instrument_type == "SWAP"
+    assert rows[0].observed_at.replace(tzinfo=UTC) == datetime(2026, 12, 17, tzinfo=UTC)
+    assert rows[0].payload["observed_at"] == "2026-12-17T00:00:00+00:00"
+    await store.close()
