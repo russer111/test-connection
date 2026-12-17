@@ -27,6 +27,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Mandatory change preservation and backup policy](docs/BACKUP_AND_CHANGE_POLICY.md)
 - [Commercialisation and monetisation strategy](docs/COMMERCIALISATION_STRATEGY.md)
 - [Portal product master plan: concept, modules, architecture, phases, monetisation and promotion](docs/PORTAL_PRODUCT_MASTER_PLAN.md)
+- [Market data ingestion and storage](docs/MARKET_DATA_AND_STORAGE.md)
 - [Portable chat transcript](docs/CHAT_TRANSCRIPT.md)
 - [Chat archive and recovery guide](docs/CHAT_ARCHIVE_AND_RECOVERY.md)
 
