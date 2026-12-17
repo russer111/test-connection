@@ -1820,3 +1820,29 @@ Fills пока не сохраняются в отдельную постоян�
 
 ### Следующий инженерный этап
 Добавить отдельные append-only таблицы Hyperliquid fills и fill-ingestion metadata, идемпотентную запись и тесты SQLite/PostgreSQL. Затем связать ledger/fills/accountValue history и отдельно классифицировать внешние cash flows и внутренние переводы, не превращая переводы в прибыль или убыток.
+
+
+## 17 декабря 2026 — Hyperliquid fills persistence, migration 0010
+
+### Реализация
+- Добавлены модели/tables hyperliquid_fill_events и hyperliquid_fill_ingestions.
+- Fill events уникальны по venue + account + event_id; сохраняются UTC timestamp, symbol, side, direction, stable tid/fallback ID, source transaction hash, fee fields и полный raw payload.
+- Quantity, price, closed PnL и fee хранятся строками Decimal, чтобы не терять высокую точность в SQLite и PostgreSQL.
+- Ingestion metadata хранит исходный time window, pagination_complete, possible_truncation, history_cap_may_apply/reached, API history limit, estimated request weight, request budget и stop_reason.
+- save_hyperliquid_fill_history идемпотентен; проверяет account/venue, event ID, timezone-aware timestamp/time bounds, finite positive size/price, finite PnL/fee, source, symbol/side, decimal storage length и consistency flags.
+- ranking_eligible принудительно false. Incomplete/limited history не может стать complete при сохранении.
+- Добавлена migration 0010_hyperliquid_fill_storage; readiness check требует новые таблицы; CI migration assertion обновлён на 0010.
+- SQLite tests проверяют idempotency, exact Decimal text, raw payload, incomplete metadata и отказ при invalid data.
+- PostgreSQL integration test выполняет alembic upgrade head, проверяет readiness, insert/read and idempotent duplicate.
+
+### Проверка
+- PR #6 успешно объединён squash в foundation/modular-bot.
+- Последний CI run для точного head commit PR: 50149451686, conclusion success. Полностью прошли SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation и Docker build/smoke test.
+- Merge commit: e300fc26e8d3aa446150a1465d26d6fc5a0aa82c.
+- PR: https://github.com/russer111/test-connection/pull/6
+
+### Ограничения
+Fills теперь можно сохранять в БД, но постоянный collector ещё не подключён. Нет автоматического discovery Hyperliquid lead traders, equity/cash-flow reconciliation, verified ranking, public deployment or live execution.
+
+### Следующий этап
+Получить и хранить accountValueHistory, затем построить reconciliation ledger + fills + funding + fees + account-value observations. External deposits/withdrawals должны быть отделены от internal transfers; неизвестные события исключать из verified return calculations. До завершения reconciliation ranking remains disabled.
