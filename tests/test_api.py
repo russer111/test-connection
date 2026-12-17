@@ -416,7 +416,7 @@ def test_daily_btc_pool_correlation_aligns_midgard_end_of_day_and_requires_sampl
         pool.append({
             "timestamp": start + timedelta(days=index + 1),
             "asset_depth": Decimal(str(1000 + index * 5)),
-            "rune_depth": Decimal(str(5000 - index * 3)),
+            "rune_depth": Decimal(str(5000 + index * index * 3)),
             "liquidity_usd": None,
         })
     report = correlate_daily_returns(btc, pool, min_samples=30)
