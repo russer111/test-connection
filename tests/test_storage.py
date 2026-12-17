@@ -1063,3 +1063,103 @@ async def test_hyperliquid_collection_source_snapshots_are_immutable_and_content
             account, "unsupported", source
         )
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_collection_cycle_lifecycle_and_reference_validation():
+    from dataclasses import dataclass
+    from uuid import uuid4
+
+    @dataclass(frozen=True)
+    class Source:
+        account: str
+        payload: dict
+
+    @dataclass(frozen=True)
+    class Family:
+        requested_account: str
+        members: tuple[str, ...]
+
+    account = "0x" + "1" * 40
+    foreign_account = "0x" + "2" * 40
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    portfolio_id = await store.save_hyperliquid_collection_source_snapshot(
+        account, "portfolio", Source(account, {"equity": "100"})
+    )
+    foreign_portfolio_id = await store.save_hyperliquid_collection_source_snapshot(
+        foreign_account, "portfolio", Source(foreign_account, {"equity": "200"})
+    )
+
+    refs = {
+        "account_family": None, "fills": None, "funding": None,
+        "non_funding_ledger": None, "portfolio": portfolio_id,
+        "vault_discovery": None,
+    }
+    source_status = {
+        "account_family": "failed", "fills": "failed", "funding": "failed",
+        "non_funding_ledger": "failed", "portfolio": "saved",
+        "vault_discovery": "failed",
+    }
+    payload = {
+        "schema_version": "1",
+        "accounts": [{
+            "account": account, "status": "partial",
+            "source_snapshot_refs": refs, "source_status": source_status,
+            "audit_run_id": None, "coverage_flags": ["missing_fills_history"],
+        }],
+        "errors": [{"scope": "fills", "code": "TimeoutError"}],
+        "summary": {"accounts_collected": 1, "source_failures": 4},
+    }
+    cycle_id = str(uuid4())
+    started_at = datetime(2026, 12, 18, tzinfo=UTC)
+    await store.begin_hyperliquid_collection_cycle(
+        cycle_id, account, started_at=started_at
+    )
+    running = await store.get_hyperliquid_collection_cycles(account, limit=10)
+    assert len(running) == 1 and running[0].status == "running"
+    with pytest.raises(ValueError, match="already exists"):
+        await store.begin_hyperliquid_collection_cycle(
+            cycle_id, account, started_at=started_at
+        )
+    with pytest.raises(ValueError, match="timezone-aware"):
+        await store.finish_hyperliquid_collection_cycle(
+            cycle_id, status="partial", finished_at=datetime(2026, 12, 18),
+            cycle_payload=payload,
+        )
+    await store.finish_hyperliquid_collection_cycle(
+        cycle_id, status="partial", finished_at=datetime(2026, 12, 18, 1, tzinfo=UTC),
+        cycle_payload=payload,
+    )
+    finalized = await store.get_hyperliquid_collection_cycles(account, limit=10)
+    assert finalized[0].status == "partial"
+    assert finalized[0].cycle_payload == payload
+    # Retrying the same finalization is idempotent; changing it is forbidden.
+    await store.finish_hyperliquid_collection_cycle(
+        cycle_id, status="partial", finished_at=datetime(2026, 12, 18, 2, tzinfo=UTC),
+        cycle_payload=payload,
+    )
+    with pytest.raises(ValueError, match="already finalized"):
+        await store.finish_hyperliquid_collection_cycle(
+            cycle_id, status="completed", finished_at=datetime(2026, 12, 18, 2, tzinfo=UTC),
+            cycle_payload=payload,
+        )
+
+    foreign_cycle_id = str(uuid4())
+    await store.begin_hyperliquid_collection_cycle(
+        foreign_cycle_id, account, started_at=started_at
+    )
+    foreign_refs = {**refs, "portfolio": foreign_portfolio_id}
+    with pytest.raises(ValueError, match="this account's portfolio snapshot"):
+        await store.finish_hyperliquid_collection_cycle(
+            foreign_cycle_id, status="partial",
+            finished_at=datetime(2026, 12, 18, 1, tzinfo=UTC),
+            cycle_payload={
+                **payload,
+                "accounts": [{
+                    **payload["accounts"][0],
+                    "source_snapshot_refs": foreign_refs,
+                }],
+            },
+        )
+    await store.close()
