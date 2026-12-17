@@ -19,6 +19,8 @@ def test_order_book_reports_spread_depth_imbalance_and_exit_simulation():
     assert -1 <= result["depth_usd"]["1"]["imbalance"] <= 1
     assert "10000" in result["simulated_execution"]
     assert result["simulated_execution"]["10000"]["sell"]["fully_filled"] is True
+    assert result["simulated_execution"]["10000"]["sell"]["quote_amount_usd"] < 10000
+    assert result["simulated_execution"]["10000"]["sell"]["estimated_slippage_pct"] > 0
     assert result["data_status"] == "snapshot_only"
 
 
