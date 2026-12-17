@@ -434,3 +434,31 @@ Recommended defaults:
 - Backups: GitHub plus independent private mirror/archive; GitLab remains pending user setup.
 
 **North-star outcome:** a trustworthy portal that helps users understand the crypto market and manage information and operational risk—not a black-box bot promising profits.
+
+
+## 16. Reliability-first execution policy (added 2026-12-17)
+
+Reliability is the primary product requirement, not a later infrastructure task. A stale or contradictory feed must never be shown as healthy merely because the API responds. When a critical dependency or data-quality check fails, dependent signals and automated proposals must fail closed, visibly degrade and require recovery/revalidation.
+
+A dedicated mandatory workstream is documented in [Reliability Engineering & Operations](RELIABILITY_ENGINEERING_AND_OPERATIONS.md). It covers failure behaviour, readiness versus liveness, provider timeouts/retries/circuit breakers, data freshness and gap detection, database migrations, encrypted off-host backups, restore drills, monitoring, incident response and staged release gates.
+
+### Newly verified CI milestone
+
+GitHub Actions run `50064091967` completed successfully on the working branch. It passed:
+- SQLite and PostgreSQL test suites.
+- Ruff lint.
+- Docker Compose configuration validation.
+- Full Compose build/start smoke test with PostgreSQL, API and collector, including successful HTTP checks of `/health` and `/v1/system/status`.
+
+This is a meaningful integration check, but it does not prove production uptime or disaster recovery. Production hosting, Alembic migrations, dependency-aware readiness, encrypted off-host backup/restore, external monitoring, provider failover, live deployed-provider connectivity, load/security testing and measured SLOs remain release gates.
+
+### Mandatory next implementation order
+
+1. Add Alembic migrations and a single controlled migration step; remove reliance on concurrent startup schema creation.
+2. Separate liveness/readiness and make readiness verify the database and required schema.
+3. Add provider timeout/retry/backoff/circuit-breaker policies, source freshness and gap detection, plus collector heartbeat/watchdog.
+4. Implement encrypted off-host PostgreSQL backups and a repeatable isolated restore drill; GitLab/off-site code mirror remains pending its repository URL.
+5. Add external uptime/metrics/alerting and an incident/rollback runbook.
+6. Only then deepen news ingestion, historical analytics and deterministic Capital Protection; add fault-injection tests before any public beta.
+
+Proposed SLO values in the reliability document are targets for later measurement, not current guarantees. No production deployment, APK or capital-protection guarantee is claimed.
