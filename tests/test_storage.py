@@ -470,3 +470,110 @@ async def test_hyperliquid_paginated_history_can_be_saved_as_complete_window():
     assert ingestions[0].complete is True
     assert ingestions[0].possible_truncation is False
     await store.close()
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fill_history_storage_is_idempotent_and_preserves_decimal_strings():
+    from bot.providers.hyperliquid import HyperliquidFill, HyperliquidFillHistory
+
+    account = "0x" + "1" * 40
+    raw = {
+        "coin": "BTC", "side": "B", "dir": "Open Long",
+        "sz": "0.1234567890123456789012345",
+        "px": "60000.1234567890123456789",
+        "time": 2000, "closedPnl": "-1.2300", "fee": "0.000100",
+        "feeToken": "USDC", "tid": 123, "hash": "0xabc",
+    }
+    fill = HyperliquidFill(
+        venue="hyperliquid", account=account, event_id="123",
+        timestamp=datetime.fromtimestamp(2, tz=UTC), symbol="BTC",
+        side="buy", direction="Open Long",
+        quantity=Decimal(raw["sz"]), price=Decimal(raw["px"]),
+        closed_pnl=Decimal(raw["closedPnl"]), fee=Decimal(raw["fee"]),
+        fee_token="USDC", transaction_hash="0xabc", raw_payload=raw,
+    )
+    history = HyperliquidFillHistory(
+        fills=(fill,), start_time_ms=1000, end_time_ms=3000,
+        pages_fetched=1, pagination_complete=True, possible_truncation=False,
+        api_history_limit=10000, history_cap_may_apply=True,
+        history_cap_reached=False, source="userFillsByTime",
+        stop_reason=None, estimated_request_weight=21, request_weight_budget=1000,
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    assert await store.save_hyperliquid_fill_history(account, history) == 1
+    assert await store.save_hyperliquid_fill_history(account, history) == 0
+    rows = await store.get_hyperliquid_fills(account)
+    assert len(rows) == 1
+    assert rows[0].quantity == raw["sz"]
+    assert rows[0].price == raw["px"]
+    assert rows[0].closed_pnl == raw["closedPnl"]
+    assert rows[0].fee == raw["fee"]
+    assert rows[0].raw_payload == raw
+    assert rows[0].ranking_eligible is False
+    ingestions = await store.get_hyperliquid_fill_ingestions(account)
+    assert len(ingestions) == 1
+    assert ingestions[0].pagination_complete is True
+    assert ingestions[0].history_cap_may_apply is True
+    assert ingestions[0].history_cap_reached is False
+    assert ingestions[0].estimated_request_weight == 21
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_incomplete_fill_history_is_stored_as_incomplete():
+    from bot.providers.hyperliquid import HyperliquidFillHistory
+
+    account = "0x" + "1" * 40
+    history = HyperliquidFillHistory(
+        fills=(), start_time_ms=1000, end_time_ms=3000,
+        pages_fetched=8, pagination_complete=False, possible_truncation=True,
+        api_history_limit=10000, history_cap_may_apply=True,
+        history_cap_reached=False, source="userFillsByTime",
+        stop_reason="request_weight_budget",
+        estimated_request_weight=960, request_weight_budget=1000,
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    assert await store.save_hyperliquid_fill_history(account, history) == 0
+    rows = await store.get_hyperliquid_fill_ingestions(account)
+    assert len(rows) == 1
+    assert rows[0].pagination_complete is False
+    assert rows[0].possible_truncation is True
+    assert rows[0].stop_reason == "request_weight_budget"
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fill_storage_rejects_mismatched_account_and_inconsistent_flags():
+    from bot.providers.hyperliquid import HyperliquidFill, HyperliquidFillHistory
+
+    account = "0x" + "1" * 40
+    fill = HyperliquidFill(
+        venue="hyperliquid", account="0x" + "2" * 40, event_id="tid-1",
+        timestamp=datetime.fromtimestamp(2, tz=UTC), symbol="BTC",
+        side="buy", direction="Open Long", quantity=Decimal("1"),
+        price=Decimal("10"), closed_pnl=Decimal("0"), fee=None,
+        fee_token=None, transaction_hash=None, raw_payload={"tid": 1},
+    )
+    history = HyperliquidFillHistory(
+        fills=(fill,), start_time_ms=1000, end_time_ms=3000,
+        pages_fetched=1, pagination_complete=True, possible_truncation=False,
+        api_history_limit=10000, history_cap_may_apply=True,
+        history_cap_reached=False, source="userFillsByTime",
+        stop_reason=None, estimated_request_weight=21, request_weight_budget=1000,
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    with pytest.raises(ValueError, match="account or venue mismatch"):
+        await store.save_hyperliquid_fill_history(account, history)
+    invalid = HyperliquidFillHistory(
+        fills=(), start_time_ms=1000, end_time_ms=3000,
+        pages_fetched=1, pagination_complete=False, possible_truncation=False,
+        api_history_limit=10000, history_cap_may_apply=True,
+        history_cap_reached=False, source="userFillsByTime",
+        stop_reason="cursor_no_progress",
+        estimated_request_weight=21, request_weight_budget=1000,
+    )
+    with pytest.raises(ValueError, match="completeness and truncation flags"):
+        await store.save_hyperliquid_fill_history(account, invalid)
+    await store.close()
