@@ -289,31 +289,44 @@ def test_historical_research_endpoint_rejects_invalid_horizons():
 
 
 def test_historical_research_endpoint_uses_closed_cached_candles_and_reports_gaps():
-    store = MarketStore("sqlite+aiosqlite:///:memory:")
-    app = create_app(FakeThorchainClient(), FakeBTCClient(), store)
+    class HistoricalStore:
+        is_sqlite = True
+
+        def __init__(self, candles):
+            self.candles = candles
+
+        async def initialize(self):
+            return None
+
+        async def close(self):
+            return None
+
+        async def get_btc_candles(self, symbol="BTCUSDT", interval="1d", limit=365):
+            assert symbol == "BTCUSDT"
+            assert interval == "1d"
+            return self.candles[-limit:]
+
     now = datetime.now(UTC)
+    candles = []
+    for index in range(140):
+        opened = (now - timedelta(days=141 - index)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        if index >= 70:
+            opened += timedelta(days=1)
+        candles.append(SimpleNamespace(
+            symbol="BTCUSDT", interval="1d",
+            open_time=opened,
+            close_time=opened + timedelta(days=1) - timedelta(seconds=1),
+            close=Decimal(str(100 + index)),
+        ))
+    app = create_app(FakeThorchainClient(), FakeBTCClient(), HistoricalStore(candles))
     with TestClient(app) as client:
-        candles = []
-        for index in range(140):
-            opened = now - timedelta(days=140 - index)
-            opened = opened.replace(hour=0, minute=0, second=0, microsecond=0)
-            if index >= 70:
-                opened += timedelta(days=1)
-            candles.append({
-                "symbol": "BTCUSDT", "interval": "1d",
-                "open_time": opened, "close_time": opened + timedelta(days=1) - timedelta(seconds=1),
-                "open": Decimal("100"), "high": Decimal("102"), "low": Decimal("99"),
-                "close": Decimal(str(100 + index)), "volume": Decimal("1"),
-                "source": "test",
-            })
-        candles[-1]["close_time"] = now + timedelta(days=1)
-        import asyncio
-        asyncio.run(store.save_btc_candles(candles))
         response = client.get("/v1/research/btc/history?days=365&horizons=1,7")
         assert response.status_code == 200
         body = response.json()
         assert body["data_quality"]["only_closed_candles"] is True
-        assert body["data_quality"]["candle_count"] == 139
+        assert body["data_quality"]["candle_count"] == 140
         assert body["data_quality"]["gap_count"] > 0
         assert body["horizons"]["1"]["sample_count"] < body["data_quality"]["candle_count"]
         assert body["execution_authorized"] is False
