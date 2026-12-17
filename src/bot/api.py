@@ -238,6 +238,13 @@ def create_app(
                 btc.close if btc else None,
                 pool.asset_price_usd if pool else None,
             )
+            if btc_state["status"] != "healthy" or pool_state["status"] != "healthy":
+                oracle_metrics = {
+                    "status": "stale",
+                    "reason": "one_or_both_price_sources_not_fresh",
+                    "reference_price_usd": float(btc.close) if btc else None,
+                    "pool_price_usd": float(pool.asset_price_usd) if pool and pool.asset_price_usd else None,
+                }
             if collector is None:
                 collector_state = _protection_source_state(None, now, 180)
             else:
