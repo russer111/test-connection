@@ -379,6 +379,24 @@ class MarketStore:
                     saved += 1
         return saved
 
+
+    async def get_recent_high_priority_news(
+        self, hours: int = 24, limit: int = 30
+    ) -> list[NewsArticle]:
+        """Return recent high/critical news for conservative incident triage."""
+        cutoff = datetime.now(UTC) - timedelta(hours=max(1, hours))
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(NewsArticle)
+                .where(
+                    NewsArticle.severity.in_({"critical_review", "high_review"}),
+                    NewsArticle.fetched_at >= cutoff,
+                )
+                .order_by(NewsArticle.impact_score.desc(), NewsArticle.fetched_at.desc())
+                .limit(max(1, min(limit, 200)))
+            )
+            return list(result.all())
+
     async def get_unalerted_news_items(self, limit: int = 20) -> list[NewsArticle]:
         cutoff = datetime.now(UTC) - timedelta(hours=24)
         async with self.sessions() as session:
