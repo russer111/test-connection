@@ -444,3 +444,29 @@ async def test_hyperliquid_ledger_storage_rejects_out_of_window_timestamp_and_no
     with pytest.raises(ValueError, match="complete must be a boolean"):
         await store.save_hyperliquid_ledger_page(account, page, complete="yes")
     await store.close()
+
+@pytest.mark.asyncio
+async def test_hyperliquid_paginated_history_can_be_saved_as_complete_window():
+    from bot.providers.hyperliquid import HyperliquidLedgerHistory, HyperliquidLedgerUpdate
+
+    account = "0x" + "1" * 40
+    event = HyperliquidLedgerUpdate(
+        venue="hyperliquid", account=account, event_id="e" * 64,
+        timestamp=datetime.fromtimestamp(2, tz=UTC), event_type="deposit",
+        delta={"type": "deposit", "usdc": "10"},
+        raw_payload={"time": 2000, "delta": {"type": "deposit", "usdc": "10"}},
+        transaction_hash=None, source="hyperliquid_info_user_non_funding_ledger_updates",
+    )
+    history = HyperliquidLedgerHistory(
+        events=(event,), start_time_ms=1000, end_time_ms=3000,
+        pages_fetched=2, complete=True, possible_truncation=False,
+        source="userNonFundingLedgerUpdates", stop_reason=None,
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    assert await store.save_hyperliquid_ledger_page(account, history, complete=history.complete) == 1
+    ingestions = await store.get_hyperliquid_ledger_ingestions(account)
+    assert len(ingestions) == 1
+    assert ingestions[0].complete is True
+    assert ingestions[0].possible_truncation is False
+    await store.close()
