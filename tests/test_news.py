@@ -61,11 +61,13 @@ def test_parse_atom_feed_and_preserve_utc_timestamp():
     assert items[0].published_at == datetime(2026, 12, 17, 9, tzinfo=UTC)
 
 
-def test_invalid_xml_and_oversized_feed_are_rejected():
+def test_invalid_xml_oversized_feed_and_dtd_are_rejected():
     with pytest.raises(ValueError, match="valid RSS/Atom XML"):
         parse_feed(b"<not-xml", source())
     with pytest.raises(ValueError, match="3 MB"):
         parse_feed(b"x" * 3_000_001, source())
+    with pytest.raises(ValueError, match="DTD"):
+        parse_feed(b'<!DOCTYPE feed [<!ENTITY x "boom">]><rss/>', source())
 
 
 def test_load_news_source_registry():
@@ -88,3 +90,17 @@ async def test_aggregator_isolates_failed_sources_and_keeps_good_items():
         result = await aggregator.fetch_all(client)
     assert len(result.items) == 1
     assert result.errors == ("bad: HTTPStatusError",)
+
+
+
+@pytest.mark.asyncio
+async def test_aggregator_rejects_cross_domain_redirects():
+    def handler(request):
+        return httpx.Response(302, headers={"Location": "https://internal.example/secret"})
+
+    transport = httpx.MockTransport(handler)
+    aggregator = NewsAggregator((source("redirect", "https://public.example/feed"),))
+    async with httpx.AsyncClient(transport=transport, follow_redirects=True) as client:
+        result = await aggregator.fetch_all(client)
+    assert result.items == ()
+    assert result.errors == ("redirect: ValueError",)
