@@ -221,8 +221,6 @@ async def test_collector_isolates_source_failure_and_continues_other_sources():
 async def test_collector_audit_references_exact_immutable_source_snapshot_ids(monkeypatch):
     import bot.copy_trader_reconciliation as reconciliation
 
-    expected_report = object()
-
     from types import SimpleNamespace
     expected_report = SimpleNamespace(flags=())
 
@@ -265,3 +263,23 @@ async def test_collector_audit_references_exact_immutable_source_snapshot_ids(mo
         "account_family": 11, "fills": 12, "funding": 13,
         "non_funding_ledger": 14, "portfolio": 15, "vault_discovery": 16,
     }
+
+
+@pytest.mark.asyncio
+async def test_family_cap_never_excludes_explicit_root_when_provider_orders_it_later():
+    class RootListedLast(FakeClient):
+        async def get_user_account_family(self, address):
+            self.calls.append(("family", address))
+            return SimpleNamespace(members=(SUB, ROOT, VAULT))
+
+    client, store = RootListedLast(), FakeStore()
+    result = await collect_hyperliquid_once(
+        store, client, accounts=(ROOT,), max_family_accounts=1
+    )
+    assert result["accounts_discovered"] == 3
+    assert result["accounts_collected"] == 1
+    assert result["accounts_skipped_by_family_cap"] == 2
+    assert [call[1] for call in client.calls if call[0] == "fills"] == [ROOT]
+    cycle = next(call for call in store.calls if call[0] == "cycle_finish")
+    assert cycle[4]["accounts"][0]["account"] == ROOT
+    assert cycle[2] == "partial"
