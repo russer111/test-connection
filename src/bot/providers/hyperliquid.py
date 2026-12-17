@@ -722,13 +722,7 @@ class HyperliquidPublicDataClient:
 
     async def get_user_role(self, address: str) -> dict[str, Any]:
         account = self.validate_address(address)
-        response = await self._client.post(
-            self.info_url,
-            json={"type": "userRole", "user": account},
-            timeout=self.timeout,
-        )
-        response.raise_for_status()
-        raw = response.json()
+        raw = await self._post_info({"type": "userRole", "user": account})
         if not isinstance(raw, dict):
             raise ValueError("Malformed Hyperliquid userRole response")
         role = raw.get("role")
@@ -738,13 +732,7 @@ class HyperliquidPublicDataClient:
 
     async def get_user_subaccounts(self, address: str) -> tuple[HyperliquidSubAccount, ...]:
         account = self.validate_address(address)
-        response = await self._client.post(
-            self.info_url,
-            json={"type": "subAccounts", "user": account},
-            timeout=self.timeout,
-        )
-        response.raise_for_status()
-        raw = response.json()
+        raw = await self._post_info({"type": "subAccounts", "user": account})
         if not isinstance(raw, list):
             raise ValueError("Malformed Hyperliquid subAccounts response")
         subaccounts: list[HyperliquidSubAccount] = []
