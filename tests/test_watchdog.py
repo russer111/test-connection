@@ -62,8 +62,8 @@ def test_assess_health_requires_a_real_collector_heartbeat():
         "Market collector state: unknown",
         "News collector state: unknown",
         "Stablecoin monitor state: unknown",
-        "Protocol incident monitor state: unknown",
         "Portfolio valuation state: unknown",
+        "Protocol incident monitor state: unknown",
         "Market data bitcoin_1m state: unknown",
         "Market data thorchain_pools state: unknown",
     ]
