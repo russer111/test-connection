@@ -720,8 +720,6 @@ def test_hyperliquid_collection_cycle_admin_endpoint_requires_bearer_token(monke
 
 
 def test_hyperliquid_collection_cycle_admin_endpoint_is_disabled_without_token(monkeypatch):
-    from types import SimpleNamespace
-
     class EmptyCycleStore:
         is_sqlite = True
 
