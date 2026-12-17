@@ -137,7 +137,7 @@ def create_app(
             raise HTTPException(
                 status_code=503,
                 detail="THORChain history is unavailable and no cached observations exist.",
-            ) from exc
+            )
         return {
             "pool": pool,
             "interval": interval,
