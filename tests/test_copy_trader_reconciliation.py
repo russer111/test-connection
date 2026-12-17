@@ -8,6 +8,7 @@ from bot.copy_trader_reconciliation import (
     classify_hyperliquid_ledger_update,
 )
 from bot.providers.hyperliquid import (
+    HyperliquidAccountFamily,
     HyperliquidFill,
     HyperliquidFillHistory,
     HyperliquidLedgerHistory,
@@ -43,7 +44,7 @@ def _update(event_id: str, delta: dict, event_type: str | None = None) -> Hyperl
         ({"type": "withdraw", "usdc": "20", "fee": "1"}, "external_cashflow_candidate", "outflow_candidate"),
         (
             {"type": "internalTransfer", "usdc": "30", "fee": "0.1", "user": ACCOUNT, "destination": OTHER_ACCOUNT},
-            "internal_transfer_candidate", "internal",
+            "transfer_scope_unresolved", "unresolved",
         ),
         (
             {"type": "subAccountTransfer", "usdc": "15", "user": ACCOUNT, "destination": OTHER_ACCOUNT},
@@ -173,7 +174,9 @@ def test_reconciliation_report_reports_coverage_not_verified_return():
     assert report.candidate_external_outflow_usdc == Decimal("20")
     assert report.candidate_net_external_flow_usdc is None
     assert report.internal_transfer_events == 1
-    assert report.unresolved_ledger_events == 1
+    assert report.internal_transfer_scope_unresolved_events == 1
+    assert report.account_family_scope_verified is False
+    assert report.unresolved_ledger_events == 2
     assert report.funding_net_usdc == Decimal("-5")
     assert report.fills_closed_pnl_observed_sum == Decimal("2")
     assert report.fills_fee_observed_sum == Decimal("0.1")
@@ -229,3 +232,66 @@ def test_reconciliation_report_withholds_totals_from_incomplete_histories():
     assert report.funding_history_complete is False
     assert "non_funding_ledger_history_incomplete" in report.flags
     assert "funding_history_incomplete" in report.flags
+
+
+def _verified_family() -> HyperliquidAccountFamily:
+    return HyperliquidAccountFamily(
+        requested_account=ACCOUNT,
+        role="user",
+        master_account=ACCOUNT,
+        members=(ACCOUNT, OTHER_ACCOUNT),
+        subaccounts=(),
+        scope_verified=True,
+        observed_at=NOW,
+        source="userRole+subAccounts",
+        completeness="master_and_all_reported_subaccounts_observed",
+        raw_role_payload={"role": "user"},
+        raw_subaccounts_payload=(),
+    )
+
+
+def test_internal_transfer_is_confirmed_only_when_both_addresses_are_in_verified_family():
+    update = _update(
+        "internal-family",
+        {"type": "internalTransfer", "usdc": "30", "fee": "0", "user": ACCOUNT, "destination": OTHER_ACCOUNT},
+    )
+    unresolved = classify_hyperliquid_ledger_update(update)
+    assert unresolved.category == "transfer_scope_unresolved"
+
+    confirmed = classify_hyperliquid_ledger_update(update, _verified_family())
+    assert confirmed.category == "internal_transfer_confirmed"
+    assert confirmed.cashflow_role == "internal"
+    assert confirmed.verified_external_cashflow is False
+
+
+def test_reconciliation_can_exclude_verified_internal_transfers_from_candidate_external_flow():
+    non_funding = HyperliquidLedgerHistory(
+        events=(
+            _update("deposit", {"type": "deposit", "usdc": "100"}),
+            _update("withdraw", {"type": "withdraw", "usdc": "20", "fee": "1"}),
+            _update(
+                "internal",
+                {"type": "internalTransfer", "usdc": "30", "fee": "0", "user": ACCOUNT, "destination": OTHER_ACCOUNT},
+            ),
+        ),
+        start_time_ms=1, end_time_ms=1797465600000, pages_fetched=1,
+        complete=True, possible_truncation=False,
+        source="userNonFundingLedgerUpdates", account=ACCOUNT,
+    )
+    report = build_hyperliquid_reconciliation_report(
+        portfolio_history=_portfolio(),
+        non_funding_history=non_funding,
+        funding_history=HyperliquidLedgerHistory(
+            events=(), start_time_ms=1, end_time_ms=1797465600000,
+            pages_fetched=1, complete=True, possible_truncation=False,
+            source="userFunding", account=ACCOUNT,
+        ),
+        fills_history=None,
+        account_family=_verified_family(),
+    )
+    assert report.account_family_scope_verified is True
+    assert report.internal_transfer_events == 1
+    assert report.internal_transfer_scope_unresolved_events == 0
+    assert report.candidate_net_external_flow_usdc == Decimal("80")
+    assert report.verified_return_available is False
+    assert "internal_transfer_scope_not_verified" not in report.flags
