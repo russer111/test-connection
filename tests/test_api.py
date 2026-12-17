@@ -12,6 +12,7 @@ from bot.api import (
     create_app,
 )
 from bot.storage import MarketStore
+from bot.providers.okx_copytrading import OKXLeadTrader, OKXLeaderboardPage
 
 
 class FakeThorchainClient:
@@ -61,11 +62,36 @@ class FakeBTCClient:
         }]
 
 
-def make_client():
+class FakeOKXCopyTradingClient:
+    async def get_leaderboard(self, **kwargs):
+        return OKXLeaderboardPage(
+            traders=(OKXLeadTrader(
+                venue="okx",
+                unique_code="ABCDEF0123456789",
+                nickname="Test trader",
+                aum=Decimal("10000"),
+                pnl_90d=Decimal("1500"),
+                pnl_ratio_90d=Decimal("0.15"),
+                win_ratio=Decimal("0.62"),
+                lead_days=180,
+                copy_trader_count=25,
+                instruments=("BTC-USDT-SWAP",),
+                profile_image_url=None,
+                data_version="20261217120000",
+                observed_at=datetime(2026, 12, 17, tzinfo=UTC),
+            ),),
+            page=kwargs.get("page", 1),
+            total_pages=3,
+            data_version="20261217120000",
+        )
+
+
+def make_client(okx_client=None):
     app = create_app(
         FakeThorchainClient(),
         FakeBTCClient(),
         MarketStore("sqlite+aiosqlite:///:memory:"),
+        okx_client or FakeOKXCopyTradingClient(),
     )
     return TestClient(app)
 
@@ -490,3 +516,29 @@ def test_protection_inputs_keep_order_book_missing_until_stream_is_synchronised(
         assert "sequence_synchronised_centralized_order_book_depth_and_exit_cost" in body["missing_inputs"]
         assert body["inputs"]["centralized_order_book_liquidity"]["status"] == "unknown"
         assert body["new_risk_allowed"] is False
+
+
+
+def test_copy_trading_leaderboard_is_exchange_reported_and_not_verified():
+    with make_client() as client:
+        response = client.get(
+            "/v1/copy-trading/leaderboard?inst_type=SWAP&sort_type=pnl_ratio&page=2&limit=5"
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["source"] == "okx_public_lead_traders"
+        assert body["trust_tier"] == "B"
+        assert body["ranking_eligible"] is False
+        assert body["page"] == 2
+        trader = body["traders"][0]
+        assert trader["nickname"] == "Test trader"
+        assert trader["pnl_90d"] == "1500"
+        assert trader["pnl_ratio_90d"] == "0.15"
+        assert trader["ranking_eligible"] is False
+        assert "не является" in body["notice"]
+
+
+def test_copy_trading_leaderboard_rejects_unsupported_filters():
+    with make_client() as client:
+        response = client.get("/v1/copy-trading/leaderboard?sort_type=unknown")
+        assert response.status_code == 422
