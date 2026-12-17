@@ -176,6 +176,17 @@ class MarketStore:
                             setattr(existing, name, value)
             return len(candles)
 
+    async def get_latest_btc_candle(
+        self, symbol: str = "BTCUSDT", interval: str = "1m"
+    ) -> BTCCandle | None:
+        async with self.sessions() as session:
+            return await session.scalar(
+                select(BTCCandle)
+                .where(BTCCandle.symbol == symbol, BTCCandle.interval == interval)
+                .order_by(BTCCandle.close_time.desc())
+                .limit(1)
+            )
+
     async def get_btc_candles(
         self, symbol: str = "BTCUSDT", interval: str = "1d", limit: int = 365
     ) -> list[BTCCandle]:
@@ -187,6 +198,15 @@ class MarketStore:
                 .limit(limit)
             )
             return list(reversed(result.all()))
+
+    async def get_latest_pool_snapshot(self) -> ThorchainPoolSnapshot | None:
+        async with self.sessions() as session:
+            return await session.scalar(
+                select(ThorchainPoolSnapshot)
+                .where(ThorchainPoolSnapshot.source == "thorchain_midgard")
+                .order_by(ThorchainPoolSnapshot.observed_at.desc())
+                .limit(1)
+            )
 
     async def save_pool_snapshots(self, pools: list[dict[str, Any]]) -> int:
         if not pools:
