@@ -379,7 +379,9 @@ async function loadThorchainResearch() {
     "Качество: " + (quality.status || "unknown") + " · пропусков: " +
     (quality.gap_count ?? "—") + " · последняя точка: " +
     (quality.last_observation_at ? new Date(quality.last_observation_at).toLocaleString() : "нет данных") +
-    " · USD liquidity observations: " + String(report.liquidity_usd?.observation_count ?? 0);
+    " · USD liquidity observations: " + String(report.liquidity_usd?.observation_count ?? 0) +
+    " · исключено неположительных значений BTC/RUNE: " +
+    String((report.asset_depth?.excluded_nonpositive_observations ?? 0) + (report.rune_depth?.excluded_nonpositive_observations ?? 0));
   const state = byId("thorchain-research-status");
   state.className = "provider-pill " + (quality.status === "checked" ? "ok" : "pending");
   state.textContent = "ИСТОРИЯ: " + String(quality.status || "unknown").toUpperCase();
