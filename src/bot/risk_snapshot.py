@@ -228,6 +228,73 @@ def calculate_stablecoin_depeg(
     }
 
 
+
+def calculate_protocol_incident_status(
+    items: list[Any],
+    news_heartbeat: Any | None,
+    *,
+    now: datetime | None = None,
+    max_age_seconds: int = 600,
+) -> dict[str, Any]:
+    """Conservatively triage recent high-priority news; never infer global safety."""
+    timestamp = now or datetime.now(UTC)
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=UTC)
+    else:
+        timestamp = timestamp.astimezone(UTC)
+    if news_heartbeat is None or news_heartbeat.last_success_at is None:
+        return {"status": "unknown", "reason": "news_collector_has_no_successful_poll"}
+    last_success = news_heartbeat.last_success_at
+    if last_success.tzinfo is None:
+        last_success = last_success.replace(tzinfo=UTC)
+    else:
+        last_success = last_success.astimezone(UTC)
+    age = (timestamp - last_success).total_seconds()
+    if age < -1 or age > max_age_seconds:
+        return {
+            "status": "stale",
+            "reason": "news_collection_not_fresh",
+            "age_seconds": max(0, int(age)),
+        }
+    incidents = [
+        {
+            "title": item.title,
+            "source_name": item.source_name,
+            "trust_tier": item.trust_tier,
+            "severity": item.severity,
+            "tags": [tag for tag in item.tags.strip("|").split("|") if tag],
+            "url": item.url,
+            "fetched_at": item.fetched_at.isoformat(),
+        }
+        for item in items
+    ]
+    if incidents:
+        return {
+            "status": "review_required",
+            "incident_count": len(incidents),
+            "incidents": incidents,
+            "news_heartbeat_status": news_heartbeat.status,
+            "age_seconds": max(0, int(age)),
+            "note": "Keyword-triaged reports require human verification; not confirmed incidents.",
+        }
+    if news_heartbeat.status != "healthy":
+        return {
+            "status": "degraded",
+            "reason": "one_or_more_news_sources_unavailable",
+            "news_heartbeat_status": news_heartbeat.status,
+            "age_seconds": max(0, int(age)),
+        }
+    return {
+        "status": "healthy",
+        "incident_count": 0,
+        "incidents": [],
+        "news_heartbeat_status": news_heartbeat.status,
+        "age_seconds": max(0, int(age)),
+        "window_hours": 24,
+        "note": "No high-priority reports detected in monitored feeds; not proof that no incident exists.",
+    }
+
+
 def build_risk_snapshot(
     *,
     inputs: dict[str, dict[str, Any]],
