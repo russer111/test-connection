@@ -594,3 +594,17 @@ async def test_hyperliquid_fills_by_time_marks_500_distinct_blocks_as_truncated(
         )
     assert len(page.fills) == 500
     assert page.possible_truncation is True
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_by_time_marks_500_row_boundary_as_truncated():
+    rows = [_fill_row(1000, index) for index in range(500)]
+
+    async def handler(request):
+        return httpx.Response(200, json=rows)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await HyperliquidPublicDataClient(client=client).get_user_fills_by_time(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert len(page.fills) == 500
+    assert page.possible_truncation is True
