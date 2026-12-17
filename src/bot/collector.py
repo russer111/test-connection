@@ -1,0 +1,62 @@
+"""Background read-only collector for BTC candles and THORChain pool snapshots."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+
+import httpx
+
+from bot.providers.binance import BinanceMarketDataClient
+from bot.providers.thorchain import ThorchainClient
+from bot.storage import MarketStore
+
+logger = logging.getLogger("bot.collector")
+
+
+async def collect_once(
+    bitcoin: BinanceMarketDataClient,
+    thorchain: ThorchainClient,
+    store: MarketStore,
+) -> dict[str, int]:
+    """Fetch one recent BTC candle window and current THORChain pool state."""
+    results = {"btc_candles": 0, "thorchain_pools": 0}
+    try:
+        candles = await bitcoin.get_klines(interval="1m", limit=3)
+        results["btc_candles"] = await store.save_btc_candles(candles)
+    except (httpx.HTTPError, ValueError):
+        logger.exception("BTC market-data collection failed")
+    try:
+        pools = await thorchain.get_pools(status="available")
+        results["thorchain_pools"] = await store.save_pool_snapshots(pools)
+    except (httpx.HTTPError, ValueError):
+        logger.exception("THORChain pool collection failed")
+    return results
+
+
+async def run_collector() -> None:
+    interval_seconds = max(15, int(os.getenv("COLLECTOR_INTERVAL_SECONDS", "60")))
+    store = MarketStore()
+    bitcoin = BinanceMarketDataClient()
+    thorchain = ThorchainClient()
+    await store.initialize()
+    logger.info("Market collector started; interval=%s seconds", interval_seconds)
+    try:
+        while True:
+            result = await collect_once(bitcoin, thorchain, store)
+            logger.info("Market collection completed: %s", result)
+            await asyncio.sleep(interval_seconds)
+    finally:
+        await store.close()
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=os.getenv("LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    asyncio.run(run_collector())
+
+
+if __name__ == "__main__":
+    main()
