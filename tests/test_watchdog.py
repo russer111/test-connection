@@ -1,0 +1,72 @@
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+
+from bot.watchdog import AlertManager, assess_health, check_once
+
+
+def healthy_status():
+    return {
+        "storage": "ready",
+        "collector": {"status": "healthy", "age_seconds": 12},
+    }
+
+
+def test_assess_health_detects_api_database_and_collector_faults():
+    issues = assess_health(503, {
+        "storage": "degraded",
+        "collector": {"status": "stale", "age_seconds": 240},
+    })
+    assert "API/database readiness check failed" in issues
+    assert "Database storage state: degraded" in issues
+    assert "Market collector state: stale" in issues
+
+
+def test_assess_health_requires_a_real_collector_heartbeat():
+    issues = assess_health(200, {
+        "storage": "ready",
+        "collector": {"status": "unknown", "age_seconds": None},
+    })
+    assert issues == ["Market collector state: unknown"]
+
+
+@pytest.mark.asyncio
+async def test_alert_manager_deduplicates_faults_and_sends_recovery():
+    notifier = AsyncMock()
+    alerts = AlertManager(notifier)
+    fault = ["Market collector state: stale"]
+    await alerts.update(fault)
+    await alerts.update(fault)
+    assert notifier.send.await_count == 1
+    await alerts.update([])
+    assert notifier.send.await_count == 2
+    assert "восстановлена" in notifier.send.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_check_once_reports_unreachable_api_and_database():
+    transport = httpx.MockTransport(lambda request: httpx.Response(503))
+    notifier = AsyncMock()
+    alerts = AlertManager(notifier)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        issues = await check_once(client, alerts)
+    assert "API/database readiness check failed" in issues
+    assert "System status endpoint is unavailable" in issues
+    notifier.send.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_check_once_accepts_healthy_system():
+    def handler(request):
+        if request.url.path == "/ready":
+            return httpx.Response(200)
+        return httpx.Response(200, json=healthy_status())
+
+    transport = httpx.MockTransport(handler)
+    notifier = AsyncMock()
+    alerts = AlertManager(notifier)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        issues = await check_once(client, alerts)
+    assert issues == []
+    notifier.send.assert_not_awaited()
