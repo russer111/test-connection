@@ -2099,10 +2099,6 @@ class MarketStore:
             flags = item.get("coverage_flags")
             if not isinstance(flags, list) or any(not isinstance(flag, str) for flag in flags):
                 raise ValueError("collection cycle coverage_flags must be a string list")
-        if accounts and not any(item["account"].strip().lower() == (
-            await self._get_hyperliquid_collection_cycle_root(normalized_cycle_id)
-        ) for item in accounts):
-            raise ValueError("collection cycle account list must include its configured root")
         if not accounts and status != "failed":
             raise ValueError("a collection cycle without accounts must be failed")
         for error in errors:
@@ -2121,6 +2117,8 @@ class MarketStore:
                 row = await session.get(HyperliquidCollectionCycle, normalized_cycle_id)
                 if row is None:
                     raise ValueError("Hyperliquid collection cycle does not exist")
+                if accounts and row.root_account not in seen_accounts:
+                    raise ValueError("collection cycle account list must include its configured root")
                 if row.status != "running":
                     if row.status == status and row.cycle_payload == cycle_payload:
                         return normalized_cycle_id
