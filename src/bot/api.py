@@ -1124,11 +1124,11 @@ def create_app(
         dependencies=[Depends(require_admin_token)],
     )
     async def hyperliquid_collection_cycles(
+        response: Response,
         root_account: str | None = Query(
             default=None, pattern=r"^0x[a-fA-F0-9]{40}$"
         ),
         limit: int = Query(default=50, ge=1, le=100),
-        response: Response,
     ) -> dict[str, Any]:
         """Return safe cycle metadata only; never expose raw provider payloads."""
         response.headers["Cache-Control"] = "no-store, private"
