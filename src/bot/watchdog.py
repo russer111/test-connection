@@ -31,6 +31,12 @@ def assess_health(ready_status: int | None, system_status: Mapping[str, Any] | N
     age = collector.get("age_seconds")
     if isinstance(age, (int, float)) and age > 180 and collector_state != "stale":
         problems.append(f"Collector heartbeat is {int(age)} seconds old")
+
+    market_data = system_status.get("market_data") or {}
+    for source in ("bitcoin_1m", "thorchain_pools"):
+        source_state = (market_data.get(source) or {}).get("status", "unknown")
+        if source_state != "healthy":
+            problems.append(f"Market data {source} state: {source_state}")
     return problems
 
 
