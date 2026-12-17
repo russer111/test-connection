@@ -639,3 +639,14 @@ News UI and final JavaScript syntax-check changes are newer than run 178 and are
 
 ### CI status
 The latest backend news run 50075359170 (run 178) passed with 54 tests, full backup/restore and Compose smoke. Migration 0004 and Telegram alert tests were added afterward; current CI runs 193–200 are pending or have failed on intermediate commits while the new changes are being integrated. Final green status for the Telegram alert milestone is not yet confirmed.
+
+
+## 2026-12-17 — Telegram news alerts and persistence passed full CI
+
+- GitHub Actions run 50076320246 (run 200), commit 7a69dca4293827801e41c497b54c24cac46836aa, completed with conclusion `success`.
+- Test summary: **61 passed, 1 warning**.
+- Full workflow passed: pytest (SQLite + PostgreSQL), Ruff, shell syntax, Node JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Compose configuration and full Compose build/start smoke-test.
+- This run validates the new `0004_news_alert_delivery` migration, persisted `alerted_at`, Telegram notifier mock tests, grouping duplicate headlines across sources, marking delivery only after Telegram confirms, retaining failed sends for retry, and Compose passing credentials to collector via environment.
+- No real Telegram bot/chat credentials were provided. Mock transport tests verify protocol behavior, but real delivery is not claimed.
+- README and news pipeline guide now record run 200.
+- A subsequent fix improves retry behavior for watchdog operational alerts if Telegram delivery fails. It is being tested separately; run 200 predates that small watchdog retry refinement.
