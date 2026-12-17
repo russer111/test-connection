@@ -79,7 +79,7 @@ The API endpoint and contract have targeted tests for incomplete coverage, unhea
 
 Every distinct `GET /v1/protection/inputs` observation is now persisted in `protection_audit_events`. A canonical SHA-256 fingerprint excludes only the generation timestamp, so repeated dashboard polling with identical inputs is deduplicated while a changed source timestamp/status or changed missing-input set creates a new event.
 
-The record stores event type, schema version, protection state, UTC generation timestamp, fingerprint and the complete JSON snapshot payload. The table is created by Alembic revision `0004_protection_audit_events`; production PostgreSQL schema remains migration-managed.
+The record stores event type, schema version, protection state, UTC generation timestamp, fingerprint and the complete JSON snapshot payload. The table is created by Alembic revision `0005_protection_audit_events` (file `migrations/versions/0005_protection_audit_events.py`); production PostgreSQL schema remains migration-managed.
 
 - `GET /v1/protection/events?limit=50` returns the latest persisted snapshots for review.
 - `GET /v1/protection/inputs` returns the audit event ID associated with the current snapshot.
@@ -87,3 +87,20 @@ The record stores event type, schema version, protection state, UTC generation t
 - The snapshot remains fail-closed: no risk or execution authorization is ever granted.
 
 This is an append-only application-level audit history for input snapshots, not a tamper-proof ledger. Database administrators can still alter records; production hardening should add restricted DB roles, external immutable/WORM retention, access logging and backup verification. It records input coverage, not portfolio actions or executed transactions.
+
+
+## Market-derived risk metrics — first calculation slice
+
+The protection input endpoint now requests the six latest persisted BTCUSDT 1-minute candles and the two latest observations for the latest THORChain pool.
+
+BTC metrics:
+- Five-minute percentage move from first to last close.
+- Five-minute realized volatility using the square root of the sum of squared close-to-close log returns.
+- Requires six consecutive one-minute candles and a fresh latest close; gaps, insufficient history, non-positive closes and stale/future timestamps are not treated as healthy.
+
+Pool metric:
+- Percentage change in reported USD liquidity between the two latest observations.
+- Includes pool name, both liquidity values, elapsed observation seconds and latest observation age.
+- Requires two time-ordered observations with valid positive prior liquidity and a fresh latest observation.
+
+These are descriptive short-window metrics, not calibrated risk limits or predictive signals. They do not yet establish a portfolio risk score. Portfolio NAV/exposure, stablecoin reserve/depeg, oracle divergence and protocol incident inputs remain missing; the engine continues to prohibit new risk and execution.
