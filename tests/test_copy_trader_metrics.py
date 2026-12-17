@@ -31,7 +31,7 @@ def test_metrics_calculate_drawdown_and_returns_without_claiming_unreconciled_da
     assert result.cumulative_return == pytest.approx(0.1)
     assert result.max_drawdown == pytest.approx(0.25)
     assert result.ranking_eligible is False
-    assert result.data_quality == "incomplete_reconciliation_or_gaps"
+    assert result.data_quality == "incomplete_reconciliation_or_gaps_or_sampling"
 
 
 def test_only_complete_tier_a_long_history_can_become_ranking_candidate():
@@ -55,7 +55,7 @@ def test_missing_reconciliation_blocks_ranking():
         fees_and_funding_reconciled=True,
     )
     assert result.ranking_eligible is False
-    assert result.data_quality == "incomplete_reconciliation_or_gaps"
+    assert result.data_quality == "incomplete_reconciliation_or_gaps_or_sampling"
 
 
 def test_long_data_gap_blocks_ranking():
@@ -104,3 +104,24 @@ def test_malformed_equity_data_is_rejected(rows):
             transfers_reconciled=True,
             fees_and_funding_reconciled=True,
         )
+
+def test_irregular_sampling_does_not_publish_daily_annualized_metrics():
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    rows = [
+        EquityObservation(start, 100),
+        EquityObservation(start + timedelta(hours=12), 101),
+        EquityObservation(start + timedelta(days=1), 102),
+        EquityObservation(start + timedelta(days=2), 103),
+    ]
+    result = calculate_trader_metrics(
+        rows,
+        source_tier="A",
+        transfers_reconciled=True,
+        fees_and_funding_reconciled=True,
+        minimum_history_days=1,
+        minimum_returns=2,
+    )
+    assert result.annualized_volatility is None
+    assert result.sharpe_ratio is None
+    assert result.ranking_eligible is False
+    assert result.data_quality == "incomplete_reconciliation_or_gaps_or_sampling"
