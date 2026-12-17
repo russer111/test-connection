@@ -104,7 +104,7 @@ class ProtectionAuditEvent(Base):
 
 class OrderBookSample(Base):
     __tablename__ = "order_book_samples"
-    __table_args__ = (UniqueConstraint("symbol", "observed_at"),)
+    __table_args__ = (UniqueConstraint("symbol", "observed_at", name="uq_order_book_samples_symbol_observed_at"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     symbol: Mapped[str] = mapped_column(String(20), index=True)
