@@ -179,6 +179,22 @@ def test_protection_inputs_endpoint_fails_closed_when_required_metrics_are_missi
         assert body["inputs"]["thorchain_pool"]["status"] == "unknown"
 
 
+
+def test_protection_snapshots_are_persisted_and_available_as_audit_events():
+    with make_client() as client:
+        response = client.get("/v1/protection/inputs")
+        assert response.status_code == 200
+        body = response.json()
+        assert isinstance(body["audit_event_id"], int)
+        events = client.get("/v1/protection/events?limit=10")
+        assert events.status_code == 200
+        assert events.json()["count"] == 1
+        event = events.json()["data"][0]
+        assert event["id"] == body["audit_event_id"]
+        assert event["payload"]["new_risk_allowed"] is False
+        assert event["payload"]["execution_authorized"] is False
+
+
 def test_news_latest_endpoint_returns_persisted_feed_contract():
     with make_client() as client:
         response = client.get("/v1/news/latest?limit=10")
