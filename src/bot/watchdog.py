@@ -74,7 +74,8 @@ class AlertManager:
         if signature == self.active_signature:
             return
         if not getattr(self.notifier, "enabled", True):
-            self.active_signature = signature
+            # Do not mark an alert as active before it has actually been delivered.
+            # If credentials are configured later, the current fault must still notify.
             return
         if signature:
             delivered = await self.notifier.send(
