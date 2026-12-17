@@ -723,3 +723,31 @@ GitHub Actions run `50077913962` (run 225), связанный с кодовым
 
 ### Ограничения
 Это первый read-only input-coverage slice, а не полноценное подключение Capital Protection к портфелю. Решения пока не сохраняются как audit events; исторические вычисления волатильности и ликвидности, stablecoin/oracle/incident adapters и portfolio integration ещё впереди. Live trading и wallet signing остаются выключенными.
+
+
+## 2026-12-17 — Capital Protection input contract passed CI; dashboard panel added
+
+### CI result for backend contract
+- GitHub Actions run `50077913962` (run 225) completed with conclusion `success`.
+- **68 passed, 1 warning**.
+- Passed: SQLite/PostgreSQL test suite, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose config validation, full Compose build/start smoke-test.
+- Logs show the THORChain provider was DNS-unavailable in the CI environment; the collector correctly reported `degraded` rather than claiming healthy. BTC and news collector heartbeats were present. This is an intentional fail-safe behavior, not a successful THORChain live-connectivity check.
+
+### Portal UI integration
+- Capital Protection navigation is now enabled.
+- Replaced the placeholder panel with a live data-coverage panel calling `/v1/protection/inputs`.
+- Panel displays blocked state, unhealthy/unknown source count, missing metric groups and explicit no-risk/no-execution authorization.
+- Missing input names are rendered via DOM text nodes, not HTML interpolation.
+- If the endpoint fails, the UI explicitly shows protection data unavailable and treats risk as blocked.
+- CSS and API/UI test assertions were updated.
+
+### UI-related commits and CI
+- `a2df7f972ef258067ad1b831409129af169e5bac` — dashboard protection panel.
+- `6b235b89221b149250678db28802f96d43c3a35e` — dashboard endpoint fetch and fail-closed display.
+- `add00d23e43e9e984cae1967191d0a55cabd7ebe` — styles.
+- `7317a976ccfead62ea7e0c46358db17df7066b21` — UI/API test assertions.
+- `8022d6fcb0c18af64aff1cce8230305904101c8e` — enabled Capital Protection navigation.
+- GitHub Actions runs `50078299892` (run 231) and `50078353929` (run 232) were detected as in progress. Their final results must be checked before declaring the UI milestone green.
+
+### Boundary
+The portal now visualizes the coverage gate, but it does not yet show a portfolio-level risk score or persisted protection decisions. No capital is managed and no transactions are executed.
