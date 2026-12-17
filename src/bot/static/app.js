@@ -95,6 +95,8 @@ async function loadProtection() {
       + " USD; imbalance: " + (Number(orderbook.depth_imbalance_0_5pct) * 100).toFixed(1) + "%"
       + "; модель выхода $10k: " + Number(orderbook.simulated_10k_sell_slippage_pct).toFixed(3) + "%"
     );
+  } else if (orderbook?.status === "warming_up") {
+    metricLines.push("Стакан BTCUSDT · поток синхронизирован, но часовая история глубины ещё не набрана; защита ликвидности пока неполная");
   } else {
     metricLines.push("Стакан BTCUSDT · синхронизированная книга неизвестна/устарела; риск выхода не подтверждён");
   }
@@ -449,9 +451,11 @@ async function loadOrderBook() {
   const synchronized = book.data_status === "sequence_synchronised" && !book.stale;
   const staleBook = book.data_status === "stale" || book.stale;
   const liquidityReview = book.liquidity_history_analysis?.status === "review_required";
-  byId("orderbook-status").className = "provider-pill " + (staleBook || liquidityReview ? "error" : synchronized ? "ok" : "pending");
+  const historyWarming = book.liquidity_history_analysis?.status === "warming_up";
+  byId("orderbook-status").className = "provider-pill " + (staleBook || liquidityReview ? "error" : synchronized && !historyWarming ? "ok" : "pending");
   byId("orderbook-status").textContent = staleBook ? "ПОТОК УСТАРЕЛ · ЛИКВИДНОСТЬ НЕИЗВЕСТНА"
     : liquidityReview ? "РЕЗКОЕ СОКРАЩЕНИЕ ГЛУБИНЫ · ПРОВЕРИТЬ"
+    : synchronized && historyWarming ? "LIVE BOOK · ИСТОРИЧЕСКАЯ БАЗА ПРОГРЕВАЕТСЯ"
     : synchronized ? "LIVE BOOK · СИНХРОНИЗИРОВАН" : "REST SNAPSHOT / НЕПРОВЕРЕННЫЙ ПОТОК";
   byId("orderbook-spread").textContent = "Спред: " + book.spread_bps.toFixed(2) + " bps";
   byId("orderbook-mid").textContent = "Mid: " + formatRaw(book.mid_price);
@@ -503,7 +507,7 @@ async function loadOrderBook() {
       + "; текущих отслеживаемых крупных заявок: " + String((resilience.current_wall_persistence || []).length)
       + ". Это наблюдение, не доказательство spoofing.";
   } else {
-    byId("orderbook-liquidity-alerts").textContent = "Анализ устойчивости глубины прогревается: нужно минимум 4 синхронизированные выборки.";
+    byId("orderbook-liquidity-alerts").textContent = "Анализ устойчивости глубины прогревается: нужно не менее 200 выборок примерно за 45 минут с контролем пропусков.";
   }
   byId("orderbook-error").hidden = true;
   try {
