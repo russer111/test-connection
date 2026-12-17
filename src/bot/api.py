@@ -17,6 +17,53 @@ from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
 
 
+_INTERVAL_SECONDS = {
+    "1m": 60,
+    "5m": 300,
+    "15m": 900,
+    "30m": 1800,
+    "1h": 3600,
+    "4h": 14400,
+    "1d": 86400,
+    "1w": 604800,
+    "1M": 2592000,
+}
+
+
+def _btc_data_quality(candles: list[Any], interval: str, stale_fallback: bool) -> dict[str, Any]:
+    """Assess observation age and missing candle buckets without hiding uncertainty."""
+    interval_seconds = _INTERVAL_SECONDS.get(interval)
+    if not candles or interval_seconds is None:
+        return {
+            "status": "no_data" if not candles else "unknown_interval",
+            "is_stale": True,
+            "gap_count": 0,
+            "last_close_at": None,
+            "age_seconds": None,
+            "max_age_seconds": None,
+        }
+    last_close = candles[-1].close_time
+    if last_close.tzinfo is None:
+        last_close = last_close.replace(tzinfo=UTC)
+    age_seconds = max(0, int((datetime.now(UTC) - last_close).total_seconds()))
+    max_age_seconds = int(interval_seconds * 2.5)
+    gap_count = 0
+    for previous, current in zip(candles, candles[1:]):
+        difference = (current.open_time - previous.open_time).total_seconds()
+        if difference > interval_seconds * 1.5:
+            gap_count += 1
+    is_stale = stale_fallback or age_seconds > max_age_seconds
+    status = "stale" if is_stale else ("gaps_detected" if gap_count else "healthy")
+    return {
+        "status": status,
+        "is_stale": is_stale,
+        "gap_count": gap_count,
+        "last_close_at": last_close.isoformat(),
+        "age_seconds": age_seconds,
+        "max_age_seconds": max_age_seconds,
+    }
+
+
 def create_app(
     thorchain_client: ThorchainClient | None = None,
     btc_client: BinanceMarketDataClient | None = None,
@@ -134,6 +181,7 @@ def create_app(
             "interval": interval,
             "count": len(candles),
             "stale_fallback": stale,
+            "data_quality": _btc_data_quality(candles, interval, stale),
             "data": [
                 {
                     "open_time": item.open_time.isoformat(),
