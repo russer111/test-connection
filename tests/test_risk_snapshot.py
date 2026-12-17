@@ -48,7 +48,7 @@ def test_btc_risk_metrics_calculate_five_minute_move_and_realized_volatility():
     now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)
     candles = [
         SimpleNamespace(
-            open_time=now - timedelta(minutes=5 - index),
+            open_time=now - timedelta(minutes=6 - index),
             close_time=now - timedelta(minutes=5 - index) + timedelta(seconds=59),
             close=Decimal(str(100 + index)),
         )
