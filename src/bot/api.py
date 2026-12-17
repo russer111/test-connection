@@ -239,8 +239,10 @@ def create_app(
                 pool.asset_price_usd if pool else None,
             )
             if btc_state["status"] != "healthy" or pool_state["status"] != "healthy":
+                source_statuses = {btc_state["status"], pool_state["status"]}
+                oracle_status = "unknown" if "unknown" in source_statuses else "stale"
                 oracle_metrics = {
-                    "status": "stale",
+                    "status": oracle_status,
                     "reason": "one_or_both_price_sources_not_fresh",
                     "reference_price_usd": float(btc.close) if btc else None,
                     "pool_price_usd": float(pool.asset_price_usd) if pool and pool.asset_price_usd else None,
