@@ -218,6 +218,7 @@ async def collect_hyperliquid_once(
                     family_snapshot_id = await store.save_hyperliquid_collection_source_snapshot(
                         account, "account_family", family
                     )
+                    result["family_snapshots_saved"] += 1
                 except Exception as exc:
                     result["source_failures"] += 1
                     logger.warning(
