@@ -1038,4 +1038,28 @@ async def test_hyperliquid_collection_source_snapshots_are_immutable_and_content
         await store.save_hyperliquid_collection_source_snapshot(
             "0x" + "2" * 40, "portfolio", source
         )
+
+    @dataclass(frozen=True)
+    class InvalidNumericSource:
+        account: str
+        value: Decimal
+
+    with pytest.raises(ValueError, match="non-finite Decimal"):
+        await store.save_hyperliquid_collection_source_snapshot(
+            account, "portfolio", InvalidNumericSource(account, Decimal("NaN"))
+        )
+
+    @dataclass(frozen=True)
+    class OversizedSource:
+        account: str
+        content: str
+
+    with pytest.raises(ValueError, match="10 MB limit"):
+        await store.save_hyperliquid_collection_source_snapshot(
+            account, "portfolio", OversizedSource(account, "x" * 10_000_001)
+        )
+    with pytest.raises(ValueError, match="Unsupported"):
+        await store.save_hyperliquid_collection_source_snapshot(
+            account, "unsupported", source
+        )
     await store.close()
