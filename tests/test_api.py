@@ -113,11 +113,11 @@ class FakeOKXCopyTradingClient:
         )
 
 
-def make_client(okx_client=None):
+def make_client(okx_client=None, store=None):
     app = create_app(
         FakeThorchainClient(),
         FakeBTCClient(),
-        MarketStore("sqlite+aiosqlite:///:memory:"),
+        store or MarketStore("sqlite+aiosqlite:///:memory:"),
         okx_client or FakeOKXCopyTradingClient(),
     )
     return TestClient(app)
@@ -648,3 +648,96 @@ def test_copy_trading_profile_serves_marked_stale_cache_on_upstream_failure(monk
         assert stale.json()["cache"]["status"] == "stale"
         assert stale.json()["cache"]["age_seconds"] == 1801
         assert source.profile_calls == 2
+
+
+def test_hyperliquid_collection_cycle_admin_endpoint_requires_bearer_token(monkeypatch):
+    from types import SimpleNamespace
+
+    class CycleStore:
+        is_sqlite = True
+
+        async def initialize(self):
+            return None
+
+        async def close(self):
+            return None
+
+        async def get_hyperliquid_collection_cycles(self, root_account=None, *, limit=100):
+            cycle = SimpleNamespace(
+                cycle_id="b7c05b4f-31a5-43d6-baf2-8d0f9f72d69a",
+                root_account="0x" + "1" * 40,
+                started_at=datetime(2026, 12, 18, tzinfo=UTC),
+                finished_at=datetime(2026, 12, 18, 1, tzinfo=UTC),
+                status="partial",
+                cycle_payload={
+                    "summary": {"accounts_collected": 1, "source_failures": 1},
+                    "errors": [{"scope": "fills", "code": "TimeoutError"}],
+                    "accounts": [{
+                        "account": "0x" + "1" * 40,
+                        "status": "partial",
+                        "source_snapshot_refs": {
+                            "account_family": 1, "fills": None, "funding": 3,
+                            "non_funding_ledger": 4, "portfolio": 5, "vault_discovery": 6,
+                        },
+                        "source_status": {
+                            "account_family": "saved", "fills": "failed", "funding": "saved",
+                            "non_funding_ledger": "saved", "portfolio": "saved",
+                            "vault_discovery": "saved",
+                        },
+                        "audit_run_id": 7,
+                        "coverage_flags": ["fills_history_incomplete"],
+                        "raw_provider_payload": {"must_not_be_exposed": True},
+                    }],
+                },
+            )
+            if root_account is not None and root_account.lower() != cycle.root_account:
+                return []
+            return [cycle][:limit]
+
+    monkeypatch.setenv("ADMIN_API_TOKEN", "test-admin-token")
+    with make_client(store=CycleStore()) as client:
+        assert client.get("/v1/admin/hyperliquid/collection-cycles").status_code == 401
+        assert client.get(
+            "/v1/admin/hyperliquid/collection-cycles",
+            headers={"Authorization": "Bearer wrong-token"},
+        ).status_code == 401
+        response = client.get(
+            "/v1/admin/hyperliquid/collection-cycles?limit=10",
+            headers={"Authorization": "Bearer test-admin-token"},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["count"] == 1
+        cycle = body["cycles"][0]
+        assert cycle["status"] == "partial"
+        assert cycle["accounts"][0]["source_snapshot_refs"]["fills"] is None
+        assert cycle["accounts"][0]["source_status"]["fills"] == "failed"
+        assert cycle["accounts"][0]["audit_run_id"] == 7
+        assert cycle["verified_return_available"] is False
+        assert cycle["ranking_eligible"] is False
+        assert "raw_provider_payload" not in response.text
+        assert "must_not_be_exposed" not in response.text
+
+
+def test_hyperliquid_collection_cycle_admin_endpoint_is_disabled_without_token(monkeypatch):
+    from types import SimpleNamespace
+
+    class EmptyCycleStore:
+        is_sqlite = True
+
+        async def initialize(self):
+            return None
+
+        async def close(self):
+            return None
+
+        async def get_hyperliquid_collection_cycles(self, root_account=None, *, limit=100):
+            return []
+
+    monkeypatch.delenv("ADMIN_API_TOKEN", raising=False)
+    with make_client(store=EmptyCycleStore()) as client:
+        response = client.get(
+            "/v1/admin/hyperliquid/collection-cycles",
+            headers={"Authorization": "Bearer any-token"},
+        )
+        assert response.status_code == 503
