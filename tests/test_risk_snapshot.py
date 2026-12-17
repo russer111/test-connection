@@ -70,7 +70,7 @@ def test_btc_risk_metrics_fail_closed_on_candle_gap():
                 now - timedelta(minutes=6 - index)
                 + (timedelta(minutes=1) if index == 3 else timedelta())
             ),
-            close_time=now - timedelta(minutes=5 - index) + timedelta(seconds=59),
+            close_time=now - timedelta(minutes=6 - index) + timedelta(seconds=59),
             close=Decimal("100"),
         )
         for index in range(6)
