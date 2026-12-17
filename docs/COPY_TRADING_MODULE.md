@@ -181,3 +181,22 @@ Official API reference: https://www.okx.com/docs-v5/en/ (Copy Trading → Lead t
 
 ### OKX public API rate limiting
 The adapter now routes both leaderboard and trader-profile requests through a per-client shared asynchronous limiter, spacing requests by at least 400 ms (maximum five requests per two-second window) to respect the documented public endpoint IP limit. Five profile enrichments are still concurrent at the orchestration layer, but the limiter serializes their outbound HTTP starts. Multi-process deployments will require a distributed per-IP limiter because an in-process lock cannot coordinate separate workers/containers.
+
+
+
+## Implementation progress — append-only profile history storage
+
+- Added SQLAlchemy model `CopyTraderSnapshot` and migration `0008_copy_trader_snapshots`.
+- Profile observations are stored as append-only JSON snapshots keyed by venue, public trader code, instrument type, source and observation timestamp. A duplicate observation is idempotently ignored.
+- Storage enforces trust tier B and `ranking_eligible=false` even if an upstream payload attempts to claim a higher trust level. The database readiness check now requires the new table.
+- The profile API persists each successfully fetched public profile before returning it. This starts building our own longitudinal observation history, rather than relying solely on the exchange's current response.
+- Added storage tests for idempotency, payload retention and fail-closed provenance flags; API fixture updated to include snapshot identity/timestamp.
+- No continuous scheduler or automatic leaderboard polling has been added yet. History grows when a profile is viewed; next step is a bounded discovery/refresh worker with per-IP rate limiting and explicit retention policy.
+
+Commits:
+- `dd8eeb2617c90fdea9c7ca990a4a965c74cb189c` — storage model and methods.
+- `ad18a356fe279c0e5bdd64f9e515878fdb20f563` — Alembic migration 0008.
+- `ff29ba4cb4644d7bbbf7e5eabb92ddbc41c817f9` — persist profiles from API.
+- `182ff9617514eb74f4e25bc131d43a771e56de04` — storage tests.
+- `37e9c6124268c9520a2351934466b822653b4fd4` — API test fixture.
+- `1d2e97af4192b4ea794162be95b96c7caf6871df` — transcript archive before persistence stage.
