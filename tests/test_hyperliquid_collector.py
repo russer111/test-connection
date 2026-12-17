@@ -51,21 +51,23 @@ class FakeStore:
         self.calls.append(("family", family))
         return 1
 
-    async def save_hyperliquid_fill_history(self, account, history):
-        self.calls.append(("fills", account, history))
-        return 1
+    async def save_hyperliquid_fill_history(self, account, history, *, return_ingestion_id=False):
+        self.calls.append(("fills", account, history, return_ingestion_id))
+        return 101 if return_ingestion_id else 1
 
-    async def save_hyperliquid_ledger_page(self, account, history, *, complete):
-        self.calls.append(("ledger", account, complete, history))
-        return 1
+    async def save_hyperliquid_ledger_page(
+        self, account, history, *, complete, return_ingestion_id=False
+    ):
+        self.calls.append(("ledger", account, complete, history, return_ingestion_id))
+        return (201 if history.account == ROOT else 202) if return_ingestion_id else 1
 
-    async def save_hyperliquid_portfolio_history(self, history):
-        self.calls.append(("portfolio", history))
-        return 1
+    async def save_hyperliquid_portfolio_history(self, history, *, return_ingestion_id=False):
+        self.calls.append(("portfolio", history, return_ingestion_id))
+        return 301 if return_ingestion_id else 1
 
     async def save_hyperliquid_vault_discovery(self, discovery):
         self.calls.append(("vaults", discovery))
-        return {"equities": 0, "details": 0}
+        return {"equities": 0, "details": 0, "ingestion_id": 401}
 
 
 def test_parse_configured_accounts_normalizes_and_rejects_duplicates():
@@ -93,9 +95,14 @@ async def test_collector_fetches_and_persists_each_source_for_explicit_family():
     assert result["portfolio_ingestions_saved"] == 2
     assert result["vault_ingestions_saved"] == 2
     assert result["source_failures"] == 0
+    # Fake histories are deliberately insufficient for a full report; the
+    # collector must surface the audit failure rather than fabricate an audit.
+    assert result["audit_failures"] == 2
+    assert result["audit_runs_saved"] == 0
     assert ("fills", ROOT) in client.calls and ("fills", SUB) in client.calls
-    assert ("ledger", ROOT, False, next(c[3] for c in store.calls if c[0] == "ledger" and c[1] == ROOT)) in store.calls
-    assert all(not getattr(c[-1], "ranking_eligible", False) for c in store.calls if c[0] == "fills")
+    assert any(c[0] == "fills" and c[1] == ROOT and c[3] is True for c in store.calls)
+    assert any(c[0] == "ledger" and c[1] == ROOT and c[4] is True for c in store.calls)
+    assert all(not getattr(c[2], "ranking_eligible", False) for c in store.calls if c[0] == "fills")
 
 
 @pytest.mark.asyncio
@@ -150,6 +157,7 @@ async def test_overlapping_explicit_roots_do_not_collect_same_family_member_twic
     assert result["accounts_discovered"] == 3
     assert result["accounts_collected"] == 2
     assert result["fill_ingestions_saved"] == 2
+    assert result["audit_failures"] == 2
     assert [call for call in client.calls if call[0] == "fills"] == [
         ("fills", ROOT), ("fills", SUB)
     ]
