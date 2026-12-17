@@ -122,6 +122,7 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
         sampled_at = str(raw_book["sampled_at"])
         metrics = analyze_order_book(raw_book, symbol=symbol, observed_at=sampled_at)
         metrics["source"] = "Binance Spot diff-depth WebSocket + REST snapshot bridge"
+        metrics["sampled_at"] = sampled_at
         metrics["data_status"] = "sequence_synchronised"
         metrics["last_update_id"] = int(raw_book["lastUpdateId"])
         metrics["last_exchange_event_time_ms"] = raw_book.get("event_time_ms")
