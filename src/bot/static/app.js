@@ -552,6 +552,82 @@ async function refreshOrderBook() {
   }
 }
 
+
+function formatRatio(value) {
+  if (value === undefined || value === null || value === "") return "—";
+  const number = Number(value);
+  return Number.isFinite(number) ? (number * 100).toFixed(1) + "%" : "—";
+}
+
+async function loadCopyTrading() {
+  const market = byId("copy-trading-market").value;
+  const sort = byId("copy-trading-sort").value;
+  const query = new URLSearchParams({
+    inst_type: market,
+    sort_type: sort,
+    page: "1",
+    limit: "10",
+    min_lead_days: "3"
+  });
+  const response = await fetch("/v1/copy-trading/leaderboard?" + query.toString(), { cache: "no-store" });
+  if (!response.ok) throw new Error("OKX leaderboard returned " + response.status);
+  const data = await response.json();
+  const body = byId("copy-trading-table");
+  body.replaceChildren();
+  if (!Array.isArray(data.traders) || data.traders.length === 0) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 7;
+    cell.className = "empty-state";
+    cell.textContent = "Биржа не вернула трейдеров по выбранным фильтрам.";
+    row.appendChild(cell);
+    body.appendChild(row);
+  }
+  for (const trader of data.traders || []) {
+    const row = document.createElement("tr");
+    const nameCell = document.createElement("td");
+    const name = document.createElement("strong");
+    name.textContent = trader.nickname || "Без имени";
+    const code = document.createElement("small");
+    code.className = "copy-trader-code";
+    code.textContent = "OKX · " + (trader.unique_code || "—");
+    nameCell.append(name, code);
+    const values = [
+      trader.pnl_90d === null ? "—" : formatRaw(trader.pnl_90d),
+      formatRatio(trader.pnl_ratio_90d),
+      formatRatio(trader.win_ratio),
+      trader.aum === null ? "—" : formatRaw(trader.aum),
+      trader.lead_days ?? "—",
+      trader.copy_trader_count ?? "—"
+    ];
+    row.appendChild(nameCell);
+    for (const value of values) {
+      const cell = document.createElement("td");
+      cell.textContent = String(value);
+      row.appendChild(cell);
+    }
+    body.appendChild(row);
+  }
+  byId("copy-trading-status").className = "provider-pill " + (data.traders?.length ? "ok" : "pending");
+  byId("copy-trading-status").textContent = data.traders?.length ? "OKX · EXCHANGE DATA" : "НЕТ ДАННЫХ";
+  byId("copy-trading-version").textContent =
+    "Версия рейтинга: " + (data.data_version || "—") + " · Страница " + data.page + " из " + data.total_pages;
+  byId("copy-trading-quality").textContent = data.notice;
+  byId("copy-trading-error").hidden = true;
+}
+
+async function refreshCopyTrading() {
+  try {
+    await loadCopyTrading();
+  } catch (problem) {
+    byId("copy-trading-status").className = "provider-pill error";
+    byId("copy-trading-status").textContent = "OKX НЕДОСТУПЕН";
+    byId("copy-trading-error").textContent = "Не удалось получить публичный рейтинг: " +
+      (problem instanceof Error ? problem.message : String(problem));
+    byId("copy-trading-error").hidden = false;
+  }
+}
+
 async function refreshDashboard() {
   const button = byId("refresh-button");
   const error = byId("pool-error");
@@ -559,7 +635,7 @@ async function refreshDashboard() {
   error.hidden = true;
   try {
     await loadStatus();
-    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews(), loadProtection(), loadHistoricalResearch(), loadThorchainResearch(), loadOrderBook()]);
+    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews(), loadProtection(), loadHistoricalResearch(), loadThorchainResearch(), loadOrderBook(), loadCopyTrading()]);
     const failures = [];
     if (results[0].status === "rejected") {
       byId("btc-source-status").className = "provider-pill error";
@@ -598,6 +674,14 @@ async function refreshDashboard() {
       byId("orderbook-error").hidden = false;
       failures.push("Order book: " + String(results[6].reason));
     }
+
+    if (results[7].status === "rejected") {
+      byId("copy-trading-status").className = "provider-pill error";
+      byId("copy-trading-status").textContent = "OKX НЕДОСТУПЕН";
+      byId("copy-trading-error").textContent = "Публичный рейтинг недоступен: " + String(results[7].reason);
+      byId("copy-trading-error").hidden = false;
+      failures.push("Copy trading: " + String(results[7].reason));
+    }
     if (failures.length) {
       error.textContent = failures.join(" · ");
       error.hidden = false;
@@ -618,4 +702,7 @@ async function refreshDashboard() {
 byId("refresh-button").addEventListener("click", refreshDashboard);
 byId("research-days").addEventListener("change", () => { refreshHistoricalResearch(); refreshThorchainResearch(); });
 byId("orderbook-symbol").addEventListener("change", refreshOrderBook);
+byId("copy-trading-refresh").addEventListener("click", refreshCopyTrading);
+byId("copy-trading-market").addEventListener("change", refreshCopyTrading);
+byId("copy-trading-sort").addEventListener("change", refreshCopyTrading);
 refreshDashboard();
