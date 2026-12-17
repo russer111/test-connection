@@ -82,7 +82,10 @@ def calculate_pool_liquidity_change(
     latest_value = float(latest.liquidity_usd)
     if previous_value <= 0 or latest_value < 0:
         return {"status": "invalid", "reason": "invalid_liquidity_value"}
-    elapsed = (observed - previous.observed_at).total_seconds()
+    previous_observed = previous.observed_at
+    if previous_observed.tzinfo is None:
+        previous_observed = previous_observed.replace(tzinfo=UTC)
+    elapsed = (observed - previous_observed).total_seconds()
     if elapsed <= 0:
         return {"status": "unknown", "reason": "non_increasing_observation_time"}
     return {
