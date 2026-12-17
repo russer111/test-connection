@@ -490,6 +490,7 @@ async def test_hyperliquid_fill_history_storage_is_idempotent_and_preserves_deci
         quantity=Decimal(raw["sz"]), price=Decimal(raw["px"]),
         closed_pnl=Decimal(raw["closedPnl"]), fee=Decimal(raw["fee"]),
         fee_token="USDC", transaction_hash="0xabc", raw_payload=raw,
+        source="hyperliquid_info_user_fills_by_time",
     )
     history = HyperliquidFillHistory(
         fills=(fill,), start_time_ms=1000, end_time_ms=3000,
