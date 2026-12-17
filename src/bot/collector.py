@@ -9,6 +9,7 @@ import time
 from bot.news import NewsAggregator, load_news_sources
 from bot.notifications import TelegramNotifier
 from bot.providers.binance import BinanceMarketDataClient
+from bot.providers.defillama import DefiLlamaStablecoinClient
 from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
 
@@ -52,11 +53,14 @@ async def collect_once(
     bitcoin: BinanceMarketDataClient,
     thorchain: ThorchainClient,
     store: MarketStore,
+    stablecoins: DefiLlamaStablecoinClient | None = None,
+    stablecoin_symbols: list[str] | None = None,
 ) -> dict[str, object]:
     """Fetch one recent BTC candle window and current THORChain pool state."""
     results: dict[str, object] = {
         "btc_candles": 0,
         "thorchain_pools": 0,
+        "stablecoin_prices": 0,
         "source_status": {"bitcoin": "pending", "thorchain": "pending"},
         "errors": [],
     }
@@ -78,6 +82,17 @@ async def collect_once(
         source_status["thorchain"] = "error"
         errors.append(f"thorchain: {type(exc).__name__}: {exc}")
         logger.exception("THORChain pool collection failed")
+    if stablecoins is not None:
+        source_status["stablecoins"] = "pending"
+        try:
+            symbols = stablecoin_symbols or ["USDT", "USDC", "DAI", "USDS", "USDE"]
+            quotes = await stablecoins.get_prices(symbols)
+            results["stablecoin_prices"] = await store.save_stablecoin_prices(quotes)
+            source_status["stablecoins"] = "ok"
+        except Exception as exc:
+            source_status["stablecoins"] = "error"
+            errors.append(f"stablecoins: {type(exc).__name__}: {exc}")
+            logger.exception("Stablecoin price collection failed")
     return results
 
 
@@ -86,6 +101,12 @@ async def run_collector() -> None:
     store = MarketStore()
     bitcoin = BinanceMarketDataClient()
     thorchain = ThorchainClient()
+    stablecoins = DefiLlamaStablecoinClient()
+    stablecoin_symbols = [
+        symbol.strip().upper()
+        for symbol in os.getenv("MONITORED_USD_STABLECOINS", "USDT,USDC,DAI,USDS,USDE").split(",")
+        if symbol.strip()
+    ]
     if store.is_sqlite:
         await store.initialize()
     else:
@@ -105,7 +126,9 @@ async def run_collector() -> None:
     try:
         while True:
             try:
-                result = await collect_once(bitcoin, thorchain, store)
+                result = await collect_once(
+                    bitcoin, thorchain, store, stablecoins, stablecoin_symbols
+                )
                 errors = result["errors"]
                 status = "healthy" if not errors else "degraded"
                 await store.update_service_heartbeat(
