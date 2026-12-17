@@ -22,6 +22,7 @@
         <a class="nav-item" href="#thorchain"><span>⌘</span> THORChain</a>
         <a class="nav-item" href="#orderbook"><span>≋</span> Стакан / ликвидность</a>
         <a class="nav-item disabled" href="#btc"><span>₿</span> BTC Accumulator <em>скоро</em></a>
+        <a class="nav-item" href="#copy-trading"><span>⇄</span> Копи-трейдинг</a>
         <a class="nav-item" href="#news"><span>▤</span> Новости</a>
         <a class="nav-item disabled" href="#research"><span>⌁</span> Исследования <em>скоро</em></a>
         <a class="nav-item disabled" href="#lp"><span>◈</span> DEX / LP <em>скоро</em></a>
@@ -183,6 +184,37 @@
           </table>
         </div>
         <div class="table-note">* Значения отображаются в исходных единицах, возвращаемых Midgard. Это не нормализованные USD-оценки.</div>
+      </section>
+
+
+      <section id="copy-trading" class="panel">
+        <div class="panel-heading">
+          <div><div class="eyebrow">TRADER DISCOVERY · EXCHANGE DATA</div><h2>Копи-трейдинг — обзор трейдеров</h2><p>Публичный рейтинг OKX · собственная проверка качества и риска будет отдельным этапом</p></div>
+          <span id="copy-trading-status" class="provider-pill pending">ЗАГРУЗКА</span>
+        </div>
+        <div class="filter-row">
+          <label for="copy-trading-market">Рынок</label>
+          <select id="copy-trading-market"><option value="SWAP">Фьючерсы</option><option value="SPOT">Спот</option></select>
+          <label for="copy-trading-sort">Сортировка</label>
+          <select id="copy-trading-sort">
+            <option value="overview">Общий рейтинг OKX</option>
+            <option value="pnl_ratio">Доходность 90 дней</option>
+            <option value="pnl">Прибыль 90 дней</option>
+            <option value="aum">Активы под управлением</option>
+            <option value="win_ratio">Доля прибыльных сделок</option>
+            <option value="current_copy_trader_pnl">Результат копирующих</option>
+          </select>
+          <button id="copy-trading-refresh" class="refresh-button" type="button">Обновить список</button>
+        </div>
+        <div id="copy-trading-error" class="error-box" hidden></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ТРЕЙДЕР</th><th>PNL 90Д</th><th>PNL % 90Д</th><th>WIN RATIO</th><th>AUM</th><th>СТАЖ, ДНИ</th><th>КОПИРОВЩИКИ</th></tr></thead>
+            <tbody id="copy-trading-table"><tr><td colspan="7" class="empty-state">Загружаем публичный рейтинг…</td></tr></tbody>
+          </table>
+        </div>
+        <p id="copy-trading-quality" class="table-note">Рейтинг биржи — только источник обнаружения. Он не подтверждает полную историю счёта, не показывает все переводы и не гарантирует, что копирующий получит такую же доходность.</p>
+        <p id="copy-trading-version" class="risk-footnote">Данные рейтинга: —</p>
       </section>
 
       <section id="news" class="panel news-panel">
