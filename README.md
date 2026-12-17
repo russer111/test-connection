@@ -28,6 +28,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Commercialisation and monetisation strategy](docs/COMMERCIALISATION_STRATEGY.md)
 - [Portal product master plan: concept, modules, architecture, phases, monetisation and promotion](docs/PORTAL_PRODUCT_MASTER_PLAN.md)
 - [Market data ingestion and storage](docs/MARKET_DATA_AND_STORAGE.md)
+- [Reliability engineering and operations gates](docs/RELIABILITY_ENGINEERING_AND_OPERATIONS.md)
 - [Portable chat transcript](docs/CHAT_TRANSCRIPT.md)
 - [Chat archive and recovery guide](docs/CHAT_ARCHIVE_AND_RECOVERY.md)
 
@@ -45,4 +46,12 @@ python -m bot
 The starter validates configuration and starts a safe paper-mode process. For local API development use `pip install -e ".[api]"` then `uvicorn bot.api:app --host 0.0.0.0 --port 8000`. Open `/` for the dashboard. The API exposes `/health`, `/v1/system/status`, `/v1/thorchain/pools`, `/v1/thorchain/pools/{pool}/history`, and `/v1/market/btc/candles`. BTC candles are fetched from Binance public market-data endpoints; THORChain pool snapshots and historical depth buckets come from Midgard. Both are persisted. SQLite is the local default; PostgreSQL is supported with `DATABASE_URL`. For a persistent multi-container setup, copy `.env.example` to `.env`, set a long URL-safe `POSTGRES_PASSWORD`, then run `docker compose up --build -d`. This starts PostgreSQL, the portal API and a background collector (default interval 60 seconds). Never commit `.env` or production credentials. News, LP analytics and the full risk engine are not connected yet. Market adapters, intelligence services and strategy implementations are added incrementally.
 
 ## Status
-Architecture scaffold plus a mobile-responsive portal dashboard, read-only FastAPI endpoints, Binance BTC candle provider, Midgard pool history provider, SQLAlchemy persistence (SQLite locally / PostgreSQL supported), Dockerfile and GitHub Actions test/lint workflow. Automated market-data collection is request-triggered at this stage; a background scheduler and retention/backup policy for the database remain future work. The intelligence/news pipeline, LP manager and production risk controls are not yet implemented. GitHub Actions validation at commit `e8fcf42b538760af2b85a0003ce8846ba64a027a` passed: 14 tests passed (1 warning) and Ruff reported all checks passed. GitHub Actions run `50063829953` passed: 15 tests passed (including PostgreSQL 16 persistence integration), Ruff all checks passed, and the Docker image built successfully. This does not yet verify a full Docker Compose startup, live external provider connectivity, backup/restore or production deployment. This is not a profitable strategy or a production trading system. Never add wallet seed phrases or withdrawal-enabled API keys.
+Architecture scaffold plus a mobile-responsive portal dashboard, read-only FastAPI endpoints, Binance BTC candle provider, Midgard pool history provider, SQLAlchemy persistence (SQLite locally / PostgreSQL supported), Dockerfile, Docker Compose API/collector/PostgreSQL stack, and GitHub Actions validation.
+
+The background collector polls recent BTC 1-minute candles and available THORChain pools (default 60 seconds). The dashboard displays BTC daily closes (not a live tick) and THORChain pool data. API history endpoints persist observations and expose cached BTC data with an explicit stale flag when appropriate.
+
+Verified GitHub Actions:
+- Run `50063829953`: 15 tests passed (1 warning), PostgreSQL 16 persistence integration passed, Ruff passed, Docker image built.
+- Run `50064091967`: SQLite/PostgreSQL tests passed, Ruff passed, Docker Compose configuration validation passed, and full Compose build/start smoke test passed, including HTTP `/health` and `/v1/system/status`.
+
+This is CI evidence, not proof of production availability. Alembic migrations, dependency-aware readiness, encrypted off-host backup/restore, external monitoring, provider failover, real deployed-provider connectivity, the news pipeline, LP analytics and deterministic production risk controls remain unfinished. No APK or production deployment is claimed. This is not a profitable strategy or a production trading system. Never add wallet seed phrases or withdrawal-enabled API keys.
