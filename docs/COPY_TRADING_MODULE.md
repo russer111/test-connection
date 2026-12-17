@@ -293,3 +293,8 @@ A standalone conservative metrics engine is now available in `src/bot/copy_trade
 A profile can become a ranking candidate only when all gates pass: tier-A source provenance, at least 180 calendar days and 120 return observations, no observation gap above 36 hours, reconciled transfers, and reconciled fees/funding. Tier-B exchange-reported profiles remain research-only even when the arithmetic is available. Insufficient or malformed data is rejected or explicitly labelled; missing observations are not treated as zero.
 
 This is a pure calculation component with unit tests, not yet wired to live ingestion or the portal. Existing OKX and Hyperliquid profiles remain ranking-ineligible until a trustworthy equity reconstruction pipeline supplies the required inputs. A ranking-candidate result is not a recommendation to copy a trader.
+
+
+### Sampling-frequency guard for risk statistics
+
+Annualized volatility and the Sharpe-style statistic are emitted only when consecutive equity observations are approximately daily (20–28 hours apart). Irregular, intraday or multi-day observations are not silently treated as daily returns; annualized fields remain null and ranking eligibility is blocked. This guard is deliberately conservative. A future generalized estimator must explicitly model elapsed time and irregular sampling before relaxing this rule.
