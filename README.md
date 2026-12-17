@@ -24,6 +24,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Roadmap](docs/ROADMAP.md)
 - [DEX LP research and management](docs/LP_RESEARCH_AND_MANAGEMENT.md)
 - [Intelligence, historical research and capital protection](docs/ANALYTICS_INTELLIGENCE_AND_CAPITAL_PROTECTION.md)
+- [Mandatory change preservation and backup policy](docs/BACKUP_AND_CHANGE_POLICY.md)
 
 ## Quick start
 Python 3.11+.
