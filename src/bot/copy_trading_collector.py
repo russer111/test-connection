@@ -64,6 +64,32 @@ async def collect_copy_traders_once(
     return {"discovered": discovered, "snapshots_saved": saved, "failed": failed}
 
 
+def get_refresh_interval_seconds(raw: str | None = None) -> int:
+    """Return a conservative refresh interval; reject aggressive polling."""
+    value = raw if raw is not None else os.getenv(
+        "COPY_TRADING_REFRESH_INTERVAL_SECONDS", "21600"
+    )
+    try:
+        interval = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("COPY_TRADING_REFRESH_INTERVAL_SECONDS must be an integer") from exc
+    if not 900 <= interval <= 86400:
+        raise ValueError("copy-trading refresh interval must be between 900 and 86400 seconds")
+    return interval
+
+
+async def run_collection_loop() -> None:
+    """Refresh the shared trader cache on a conservative fixed schedule."""
+    interval = get_refresh_interval_seconds()
+    logger.info("Copy-trading scheduled refresh enabled; interval=%s seconds", interval)
+    while True:
+        try:
+            await run_collection()
+        except Exception:
+            logger.exception("Copy-trading scheduled refresh failed")
+        await asyncio.sleep(interval)
+
+
 async def run_collection() -> None:
     markets = tuple(
         item.strip().upper()
@@ -97,7 +123,10 @@ def main() -> None:
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
-    asyncio.run(run_collection())
+    if os.getenv("COPY_TRADING_LOOP", "0").strip().lower() in {"1", "true", "yes"}:
+        asyncio.run(run_collection_loop())
+    else:
+        asyncio.run(run_collection())
 
 
 if __name__ == "__main__":
