@@ -637,18 +637,57 @@ class MarketStore:
         observed_raw = snapshot.get("observed_at")
         if not isinstance(observed_raw, str):
             raise ValueError("Copy trader snapshot requires an ISO observed_at timestamp")
-        observed_at = _utc(datetime.fromisoformat(observed_raw.replace("Z", "+00:00")))
-        venue = str(snapshot.get("venue") or "")
-        unique_code = str(snapshot.get("unique_code") or "")
-        instrument_type = str(snapshot.get("inst_type") or "SWAP")
-        source = str(snapshot.get("source") or "")
+        try:
+            parsed_observed_at = datetime.fromisoformat(observed_raw.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("Copy trader snapshot observed_at must be valid ISO-8601") from exc
+        if parsed_observed_at.tzinfo is None or parsed_observed_at.utcoffset() is None:
+            raise ValueError("Copy trader snapshot observed_at must be timezone-aware")
+        observed_at = _utc(parsed_observed_at)
+        venue = str(snapshot.get("venue") or "").strip().lower()
+        unique_code = str(snapshot.get("unique_code") or "").strip()
+        instrument_type = str(snapshot.get("inst_type") or "SWAP").strip().upper()
+        source = str(snapshot.get("source") or "").strip()
         if not venue or not unique_code or not source:
             raise ValueError("Copy trader snapshot is missing identity or source fields")
+        if len(venue) > 30 or len(unique_code) > 32 or len(instrument_type) > 12 or len(source) > 80:
+            raise ValueError("Copy trader snapshot identity fields exceed storage limits")
         payload = dict(snapshot)
+        payload["venue"] = venue
+        payload["unique_code"] = unique_code
+        payload["inst_type"] = instrument_type
+        payload["source"] = source
+        payload["observed_at"] = observed_at.isoformat()
         payload["trust_tier"] = "B"
         payload["ranking_eligible"] = False
-        async with self.sessions() as session:
-            async with session.begin():
+        try:
+            async with self.sessions() as session:
+                async with session.begin():
+                    existing = await session.scalar(
+                        select(CopyTraderSnapshot).where(
+                            CopyTraderSnapshot.venue == venue,
+                            CopyTraderSnapshot.unique_code == unique_code,
+                            CopyTraderSnapshot.instrument_type == instrument_type,
+                            CopyTraderSnapshot.source == source,
+                            CopyTraderSnapshot.observed_at == observed_at,
+                        )
+                    )
+                    if existing is not None:
+                        return False
+                    session.add(CopyTraderSnapshot(
+                        venue=venue,
+                        unique_code=unique_code,
+                        instrument_type=instrument_type,
+                        source=source,
+                        observed_at=observed_at,
+                        trust_tier="B",
+                        ranking_eligible=False,
+                        payload=payload,
+                    ))
+            return True
+        except IntegrityError:
+            # API and scheduled collector may persist the same observation concurrently.
+            async with self.sessions() as session:
                 existing = await session.scalar(
                     select(CopyTraderSnapshot).where(
                         CopyTraderSnapshot.venue == venue,
@@ -660,17 +699,7 @@ class MarketStore:
                 )
                 if existing is not None:
                     return False
-                session.add(CopyTraderSnapshot(
-                    venue=venue,
-                    unique_code=unique_code,
-                    instrument_type=instrument_type,
-                    source=source,
-                    observed_at=observed_at,
-                    trust_tier="B",
-                    ranking_eligible=False,
-                    payload=payload,
-                ))
-        return True
+            raise
 
     async def get_copy_trader_snapshots(
         self, venue: str, unique_code: str, instrument_type: str = "SWAP", limit: int = 100
