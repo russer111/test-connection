@@ -73,7 +73,7 @@ def test_system_status_is_read_only_by_default():
         body = response.json()
         assert body["mode"] == "read_only_paper"
         assert body["live_execution_enabled"] is False
-        assert body["storage"] == "ready"
+        assert body["storage"] == "ready"\n        assert body["collector"]["status"] == "unknown"
 
 
 def test_thorchain_pools_are_persisted_and_history_is_available():
