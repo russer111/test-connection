@@ -20,6 +20,56 @@ async function loadStatus() {
   byId("system-mode").textContent = data.live_execution_enabled ? "LIVE" : "READ-ONLY";
 }
 
+async function loadBTC() {
+  const response = await fetch("/v1/market/btc/candles?interval=1d&limit=90", { cache: "no-store" });
+  if (!response.ok) throw new Error("BTC market-data endpoint returned " + response.status);
+  const result = await response.json();
+  if (!result.data.length) throw new Error("BTC history is currently empty");
+  const candles = result.data;
+  const latest = Number(candles[candles.length - 1].close);
+  const previous = candles.length > 1 ? Number(candles[candles.length - 2].close) : latest;
+  const change = previous ? ((latest - previous) / previous) * 100 : 0;
+  byId("btc-price").textContent = "$" + new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(latest);
+  byId("btc-change").textContent = (change >= 0 ? "+" : "") + change.toFixed(2) + "% vs previous daily close";
+  byId("btc-change").className = "metric-foot " + (change >= 0 ? "positive" : "negative");
+  const status = byId("btc-source-status");
+  status.className = "provider-pill " + (result.stale_fallback ? "pending" : "ok");
+  status.textContent = result.stale_fallback ? "CACHED DATA" : "BINANCE: LIVE FETCH";
+  drawBTCChart(candles);
+}
+
+function drawBTCChart(candles) {
+  const host = byId("btc-chart");
+  host.replaceChildren();
+  const values = candles.map((item) => Number(item.close)).filter(Number.isFinite);
+  if (!values.length) return;
+  const width = 900, height = 230, pad = 12;
+  const min = Math.min(...values), max = Math.max(...values);
+  const spread = max - min || 1;
+  const points = values.map((value, index) => {
+    const x = pad + (index / Math.max(values.length - 1, 1)) * (width - 2 * pad);
+    const y = height - pad - ((value - min) / spread) * (height - 2 * pad);
+    return x.toFixed(1) + "," + y.toFixed(1);
+  }).join(" ");
+  const svgNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "BTC USDT daily closing price over the latest " + values.length + " days");
+  const line = document.createElementNS(svgNS, "polyline");
+  line.setAttribute("points", points);
+  line.setAttribute("class", "price-line");
+  svg.append(line);
+  const last = document.createElementNS(svgNS, "circle");
+  last.setAttribute("cx", String(width - pad));
+  last.setAttribute("cy", String(height - pad - ((values[values.length - 1] - min) / spread) * (height - 2 * pad)));
+  last.setAttribute("r", "4");
+  last.setAttribute("class", "price-point");
+  svg.append(last);
+  host.append(svg);
+  byId("btc-period").textContent = candles.length + " дневных свечей";
+}
+
 async function loadPools() {
   const response = await fetch("/v1/thorchain/pools?status=available", { cache: "no-store" });
   if (!response.ok) throw new Error("Midgard returned HTTP " + response.status);
@@ -65,7 +115,7 @@ async function refreshDashboard() {
   error.hidden = true;
   try {
     await loadStatus();
-    await loadPools();
+    await Promise.all([loadBTC(), loadPools()]);
     byId("health-line").innerHTML = '<span class="status-dot"></span><span>API отвечает; данные THORChain получены</span>';
     byId("last-refresh").textContent = "Последнее обновление: " + new Date().toLocaleString();
   } catch (problem) {
