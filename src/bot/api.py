@@ -24,7 +24,7 @@ from bot.risk_snapshot import (
 )
 from bot.providers.thorchain import ThorchainClient
 from bot.portfolio import calculate_portfolio_nav, load_portfolio_positions
-from bot.historical_research import analyze_price_history
+from bot.historical_research import analyze_price_history, correlate_daily_returns
 from bot.storage import MarketStore
 
 
@@ -661,6 +661,35 @@ def create_app(
             if cutoff <= observed_at <= now:
                 selected.append(item)
 
+        btc_cached = await market_store.get_btc_candles(
+            symbol="BTCUSDT", interval="1d", limit=min(days + 1, 500)
+        )
+        btc_closed = [
+            item for item in btc_cached
+            if (item.close_time.replace(tzinfo=UTC) if item.close_time.tzinfo is None else item.close_time) <= now
+        ]
+        btc_cutoff = now - timedelta(days=days)
+        btc_selected = [
+            item for item in btc_closed
+            if btc_cutoff <= (item.open_time.replace(tzinfo=UTC) if item.open_time.tzinfo is None else item.open_time) <= now
+        ]
+        correlation = correlate_daily_returns(
+            [
+                {"timestamp": item.open_time, "close": item.close}
+                for item in btc_selected
+            ],
+            [
+                {
+                    "timestamp": item.observed_at,
+                    "asset_depth": item.asset_depth,
+                    "rune_depth": item.rune_depth,
+                    "liquidity_usd": item.liquidity_usd,
+                }
+                for item in selected
+            ],
+            min_samples=30,
+        )
+
         def series_report(field: str) -> dict[str, Any]:
             observations = [
                 {"timestamp": item.observed_at, "close": getattr(item, field)}
@@ -709,6 +738,12 @@ def create_app(
             "asset_depth": series_report("asset_depth"),
             "rune_depth": series_report("rune_depth"),
             "liquidity_usd": series_report("liquidity_usd"),
+            "btc_pool_correlation": correlation,
+            "btc_data_quality": {
+                "daily_candle_count": len(btc_selected),
+                "first_candle_at": btc_selected[0].open_time.isoformat() if btc_selected else None,
+                "last_candle_at": btc_selected[-1].close_time.isoformat() if btc_selected else None,
+            },
             "research_only": True,
             "live_threshold_updated": False,
             "live_risk_gate_changed": False,
