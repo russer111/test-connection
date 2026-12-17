@@ -331,3 +331,60 @@ def test_historical_research_endpoint_uses_closed_cached_candles_and_reports_gap
         assert body["data_quality"]["gap_count"] > 0
         assert body["horizons"]["1"]["sample_count"] < body["data_quality"]["candle_count"]
         assert body["execution_authorized"] is False
+
+
+def test_thorchain_historical_research_uses_only_cached_daily_source_and_keeps_units_separate():
+    class PoolHistoryStore:
+        is_sqlite = True
+
+        def __init__(self, rows):
+            self.rows = rows
+            self.requested_source = None
+
+        async def initialize(self):
+            return None
+
+        async def close(self):
+            return None
+
+        async def get_pool_snapshots(self, pool, limit=365, source=None):
+            assert pool == "BTC.BTC"
+            self.requested_source = source
+            return self.rows[-limit:]
+
+    now = datetime.now(UTC)
+    rows = []
+    for index in range(130):
+        observed = (now - timedelta(days=131 - index)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        if index >= 65:
+            observed += timedelta(days=1)
+        rows.append(SimpleNamespace(
+            observed_at=observed,
+            asset_depth=Decimal(str(10 + index)),
+            rune_depth=Decimal(str(100 + index * 2)),
+            liquidity_usd=None,
+        ))
+    store = PoolHistoryStore(rows)
+    app = create_app(FakeThorchainClient(), FakeBTCClient(), store)
+    with TestClient(app) as client:
+        response = client.get("/v1/research/thorchain/btc-pool?days=365&horizons=1,7")
+        assert response.status_code == 200
+        body = response.json()
+        assert store.requested_source == "thorchain_midgard_history"
+        assert body["pool"] == "BTC.BTC"
+        assert body["data_quality"]["observation_count"] == 130
+        assert body["data_quality"]["gap_count"] > 0
+        assert body["asset_depth"]["research_only"] is True
+        assert body["rune_depth"]["research_only"] is True
+        assert body["liquidity_usd"]["observation_count"] == 0
+        assert body["notice"].startswith("Asset and RUNE depths are separate units")
+        assert body["live_threshold_updated"] is False
+        assert body["execution_authorized"] is False
+
+
+def test_thorchain_historical_research_rejects_invalid_horizons():
+    with make_client() as client:
+        response = client.get("/v1/research/thorchain/btc-pool?horizons=0,999")
+        assert response.status_code == 422
