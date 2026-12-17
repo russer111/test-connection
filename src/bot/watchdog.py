@@ -169,11 +169,11 @@ async def run_watchdog() -> None:
     interval = max(10, int(os.getenv("WATCHDOG_INTERVAL_SECONDS", "30")))
     base_url = os.getenv("WATCHDOG_API_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
     store = MarketStore()
-    if store.is_sqlite:
-        await store.initialize()
-    alerts = AlertManager(TelegramNotifier(), store=store)
-    logger.info("System watchdog started; target=%s interval=%ss", base_url, interval)
     try:
+        if store.is_sqlite:
+            await store.initialize()
+        alerts = AlertManager(TelegramNotifier(), store=store)
+        logger.info("System watchdog started; target=%s interval=%ss", base_url, interval)
         async with httpx.AsyncClient(base_url=base_url, timeout=8) as client:
             while True:
                 try:
