@@ -1034,12 +1034,14 @@ def create_app(
     ) -> dict[str, Any]:
         """Public exchange-reported trader profile; never marked independently verified."""
         try:
-            return await copy_trading_source.get_trader_profile(
+            profile = await copy_trading_source.get_trader_profile(
                 unique_code,
                 inst_type=inst_type,
                 last_days=last_days,
                 position_limit=position_limit,
             )
+            await market_store.save_copy_trader_snapshot(profile)
+            return profile
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(
                 status_code=503,
