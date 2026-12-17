@@ -1,6 +1,12 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
 
-from bot.risk_snapshot import build_risk_snapshot
+from bot.risk_snapshot import (
+    build_risk_snapshot,
+    calculate_btc_risk_metrics,
+    calculate_pool_liquidity_change,
+)
 
 
 def test_incomplete_risk_snapshot_fails_closed():
@@ -36,3 +42,54 @@ def test_complete_inputs_only_become_ready_for_manual_review_not_trade_authorize
     assert snapshot["coverage_complete"] is True
     assert snapshot["new_risk_allowed"] is False
     assert snapshot["execution_authorized"] is False
+
+
+def test_btc_risk_metrics_calculate_five_minute_move_and_realized_volatility():
+    now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)
+    candles = [
+        SimpleNamespace(
+            open_time=now - timedelta(minutes=5 - index),
+            close_time=now - timedelta(minutes=5 - index) + timedelta(seconds=59),
+            close=Decimal(str(100 + index)),
+        )
+        for index in range(6)
+    ]
+    metrics = calculate_btc_risk_metrics(candles, now=now)
+    assert metrics["status"] == "healthy"
+    assert metrics["window_candles"] == 6
+    assert metrics["five_minute_move_pct"] > 0
+    assert metrics["realized_volatility_5m_pct"] > 0
+    assert metrics["method"] == "sqrt_sum_squared_log_returns"
+
+
+def test_btc_risk_metrics_fail_closed_on_candle_gap():
+    now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)
+    candles = [
+        SimpleNamespace(
+            open_time=now - timedelta(minutes=5 - index) + (timedelta(minutes=1) if index == 3 else timedelta()),
+            close_time=now - timedelta(minutes=5 - index) + timedelta(seconds=59),
+            close=Decimal("100"),
+        )
+        for index in range(6)
+    ]
+    metrics = calculate_btc_risk_metrics(candles, now=now)
+    assert metrics["status"] == "unknown"
+    assert metrics["reason"] == "one_minute_candle_gap"
+
+
+def test_pool_liquidity_change_uses_two_fresh_observations():
+    now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)
+    snapshots = [
+        SimpleNamespace(pool="BTC.BTC", observed_at=now - timedelta(minutes=2), liquidity_usd=Decimal("1000000")),
+        SimpleNamespace(pool="BTC.BTC", observed_at=now - timedelta(seconds=30), liquidity_usd=Decimal("900000")),
+    ]
+    metrics = calculate_pool_liquidity_change(snapshots, now=now)
+    assert metrics["status"] == "healthy"
+    assert metrics["change_pct"] == -10
+    assert metrics["elapsed_seconds"] == 90
+
+
+def test_pool_liquidity_change_requires_two_observations():
+    metrics = calculate_pool_liquidity_change([])
+    assert metrics["status"] == "unknown"
+    assert metrics["reason"] == "need_two_pool_observations"
