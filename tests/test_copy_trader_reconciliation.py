@@ -483,6 +483,8 @@ def test_reconciliation_audit_payload_requires_timezone_aware_generated_at():
 
 def test_hyperliquid_accounting_semantics_prevent_double_counting_and_verified_return_claims():
     semantics = hyperliquid_accounting_semantics()
+    assert semantics["semantics_source"] == "official_hyperliquid_documentation"
+    assert len(semantics["source_urls"]) == 4
     assert semantics["portfolio_pnl_definition"] == "account_value + deposits - withdrawals"
     assert semantics["portfolio_graph_sampling"] == "every_15_minutes_and_on_deposits_withdrawals"
     assert semantics["portfolio_graph_precise_accounting"] is False
