@@ -194,11 +194,13 @@ def create_app(
                 if observed_at is None:
                     return {"status": "unknown", "observed_at": None, "age_seconds": None}
                 timestamp = observed_at.replace(tzinfo=UTC) if observed_at.tzinfo is None else observed_at
-                age = max(0, int((now - timestamp).total_seconds()))
+                raw_age = int((now - timestamp).total_seconds())
+                age = max(0, raw_age)
                 return {
-                    "status": "stale" if age > max_age else "healthy",
+                    "status": "stale" if raw_age < -1 or raw_age > max_age else "healthy",
                     "observed_at": timestamp.isoformat(),
                     "age_seconds": age,
+                    "future_dated": raw_age < -1,
                 }
 
             btc_state = source_state(btc.close_time if btc else None, 180)
