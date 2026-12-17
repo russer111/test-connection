@@ -1267,3 +1267,72 @@ async def test_hyperliquid_completed_collection_cycle_requires_all_sources_and_a
             cycle_payload=incomplete_payload,
         )
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_notification_outbox_persists_transitions_retries_and_preserves_order():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    now = datetime(2026, 12, 18, tzinfo=UTC)
+    fault = ["API/database readiness check failed"]
+    fault_id = await store.record_watchdog_alert_transition(
+        fault, fault_message="fault message", recovery_message="recovery message", now=now
+    )
+    assert fault_id is not None
+    assert await store.record_watchdog_alert_transition(
+        fault, fault_message="fault message", recovery_message="recovery message",
+        now=now + timedelta(seconds=1),
+    ) is None
+
+    first_claim = await store.claim_notification_outbox_event(now=now)
+    assert first_claim["id"] == fault_id
+    assert first_claim["event_type"] == "fault"
+    assert first_claim["attempts"] == 1
+    # A live lease prevents a second worker from claiming the same event.
+    assert await store.claim_notification_outbox_event(
+        now=now + timedelta(seconds=30)
+    ) is None
+
+    # Simulate a process crash: an expired lease makes the event claimable again.
+    second_claim = await store.claim_notification_outbox_event(
+        now=now + timedelta(seconds=61)
+    )
+    assert second_claim["id"] == fault_id
+    assert second_claim["attempts"] == 2
+    await store.complete_notification_outbox_event(
+        fault_id, delivered=False, now=now + timedelta(seconds=61)
+    )
+
+    recovery_id = await store.record_watchdog_alert_transition(
+        [], fault_message="fault message", recovery_message="recovery message",
+        now=now + timedelta(seconds=62),
+    )
+    assert recovery_id is not None
+    # A recovery cannot overtake the failed fault while its backoff is active.
+    assert await store.claim_notification_outbox_event(
+        now=now + timedelta(seconds=120)
+    ) is None
+    retry_claim = await store.claim_notification_outbox_event(
+        now=now + timedelta(seconds=121)
+    )
+    assert retry_claim["id"] == fault_id
+    assert retry_claim["attempts"] == 3
+    await store.complete_notification_outbox_event(
+        fault_id, delivered=True, now=now + timedelta(seconds=122)
+    )
+
+    recovery_claim = await store.claim_notification_outbox_event(
+        now=now + timedelta(seconds=123)
+    )
+    assert recovery_claim["id"] == recovery_id
+    assert recovery_claim["event_type"] == "recovery"
+    assert recovery_claim["message"] == "recovery message"
+    await store.complete_notification_outbox_event(
+        recovery_id, delivered=True, now=now + timedelta(seconds=124)
+    )
+
+    rows = await store.get_notification_outbox_events(limit=10)
+    assert [row.status for row in rows] == ["sent", "sent"]
+    assert [row.attempts for row in rows] == [3, 1]
+    assert [row.event_type for row in rows] == ["fault", "recovery"]
+    await store.close()
