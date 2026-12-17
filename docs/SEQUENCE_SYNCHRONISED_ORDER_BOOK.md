@@ -19,7 +19,7 @@ This follows Binance Spot's documented diff-depth snapshot-bridging procedure. I
 ## Sampling, persistence and API
 
 - A synchronized summary is sampled every 15 seconds per symbol.
-- Rolling analysis compares ±0.5% bid/ask depth with the previous sample and the one-hour median. A provisional drop greater than 50% is flagged for human review; visible large orders are matched within 5 bps to estimate persistence and identify orders that disappeared between adjacent samples.
+- Rolling analysis compares ±0.5% bid/ask depth with the previous sample and the one-hour median. It remains in warm-up until at least 200 samples span at least 45 minutes, at least 75% of expected 15-second samples are present, and no gap exceeds 45 seconds. A provisional drop greater than 50% is then flagged for human review; visible large orders are matched within 5 bps to estimate persistence and identify orders that disappeared between adjacent samples.
 - The dashboard and watchdog surface depth-collapse review flags. These are deliberately heuristic and uncalibrated; a disappearance does not prove spoofing or manipulation.
 - The sample contains spread, mid-price, cumulative USD depth at ±0.1%, ±0.5%, ±1%, bid/ask imbalance, visible large-order heuristic and indicative buy/sell execution simulation.
 - Samples are persisted in `order_book_samples` by Alembic migration `0007_orderbook_samples`.
@@ -32,7 +32,7 @@ This follows Binance Spot's documented diff-depth snapshot-bridging procedure. I
 
 The BTCUSDT order-book input is now part of the protection snapshot. It is healthy only when a recent sequence-synchronised sample exists. Missing, stale, or unsynchronised data adds `sequence_synchronised_centralized_order_book_depth_and_exit_cost` to the missing-input list. This does not make the overall system trade-ready: the risk snapshot still has other mandatory missing controls and `new_risk_allowed=false`, `execution_authorized=false`.
 
-Freshness limit (30 seconds), sampling interval (15 seconds), 5 bps wall matching tolerance and 50% depth-collapse threshold are operational/provisional heuristics, not statistically calibrated risk thresholds. Future-dated samples are stale. No automatic sell, buy, rebalancing or signing has been introduced.
+Freshness limit (30 seconds), sampling interval (15 seconds), history warm-up requirements, 5 bps wall matching tolerance and 50% depth-collapse threshold are operational/provisional heuristics, not statistically calibrated risk thresholds. Future-dated samples are stale. No automatic sell, buy, rebalancing or signing has been introduced.
 
 ## Interpretation limits
 
