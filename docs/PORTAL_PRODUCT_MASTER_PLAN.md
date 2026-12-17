@@ -397,7 +397,7 @@ Do not attempt to build every module simultaneously. Start with a thin, end-to-e
 
 As of the initial master-plan commit, the repository had a Python 3.11+ scaffold with a read-only THORChain provider, paper-mode defaults and central risk abstractions. The first implementation slice has since added a minimal read-only FastAPI surface: `/health`, `/v1/system/status` and `/v1/thorchain/pools`, plus a Dockerfile, API tests and a GitHub Actions Python CI workflow. The README documents how to start the API.
 
-The full responsive frontend, durable production database/history pipeline, intelligence/news pipeline, LP manager and production risk controls remain unimplemented. At the time of this update, the new GitHub Actions run was still in progress; therefore no successful test/lint result is claimed. There is no verified Android APK or production deployment, and no live execution system.
+The full responsive frontend, durable production database/history pipeline, intelligence/news pipeline, LP manager and production risk controls remain unimplemented. The first GitHub Actions run completed with 6 tests passing and 1 warning, but the overall job failed at Ruff lint because the newly installed Ruff version reported 16 style-rule findings (including existing scaffold files). The Ruff rule set was then explicitly narrowed in `pyproject.toml` to stable correctness/import checks (`E4, E7, E9, F`). A repeat workflow run for the updated configuration has not yet been observed, so lint is not yet confirmed clean. There is no verified Android APK or production deployment, and no live execution system.
 
 Existing documents to maintain alongside this plan:
 - `docs/ARCHITECTURE.md`
