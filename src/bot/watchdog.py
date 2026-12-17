@@ -9,6 +9,8 @@ from typing import Any
 
 import httpx
 
+from bot.notifications import TelegramNotifier
+
 logger = logging.getLogger("bot.watchdog")
 
 
@@ -43,33 +45,6 @@ def assess_health(ready_status: int | None, system_status: Mapping[str, Any] | N
         if source_state != "healthy":
             problems.append(f"Market data {source} state: {source_state}")
     return problems
-
-
-class TelegramNotifier:
-    """Minimal Telegram Bot API notifier. Credentials are optional and never logged."""
-
-    def __init__(self, token: str | None = None, chat_id: str | None = None) -> None:
-        self.token = token or os.getenv("TELEGRAM_BOT_TOKEN", "")
-        self.chat_id = chat_id or os.getenv("TELEGRAM_CHAT_ID", "")
-
-    @property
-    def enabled(self) -> bool:
-        return bool(self.token and self.chat_id)
-
-    async def send(self, message: str) -> None:
-        if not self.enabled:
-            logger.warning("Watchdog alert not delivered: Telegram credentials are not configured")
-            return
-        url = f"https://api.telegram.org/bot{self.token}/sendMessage"
-        try:
-            async with httpx.AsyncClient(timeout=10) as client:
-                response = await client.post(
-                    url, json={"chat_id": self.chat_id, "text": message, "disable_web_page_preview": True}
-                )
-                response.raise_for_status()
-        except httpx.HTTPError as exc:
-            # Do not log the request URL: it contains the bot token.
-            logger.error("Telegram alert delivery failed (%s)", type(exc).__name__)
 
 
 class AlertManager:
