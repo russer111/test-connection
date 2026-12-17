@@ -137,7 +137,7 @@ async def collect_hyperliquid_once(
         try:
             family = await client.get_user_account_family(root)
             await store.save_hyperliquid_account_family(family)
-            family_snapshot_id = await store.save_hyperliquid_collection_source_snapshot(
+            root_family_snapshot_id = await store.save_hyperliquid_collection_source_snapshot(
                 root, "account_family", family
             )
             result["family_snapshots_saved"] += 1
@@ -161,8 +161,22 @@ async def collect_hyperliquid_once(
                 continue
             collected_accounts.add(account)
             result["accounts_collected"] += 1
+            family_snapshot_id: int | None = (
+                int(root_family_snapshot_id) if account == root else None
+            )
+            if family_snapshot_id is None:
+                try:
+                    family_snapshot_id = await store.save_hyperliquid_collection_source_snapshot(
+                        account, "account_family", family
+                    )
+                except Exception as exc:
+                    result["source_failures"] += 1
+                    logger.warning(
+                        "Hyperliquid account-family snapshot failed for %s: %s",
+                        account, exc,
+                    )
             refs: dict[str, int | None] = {
-                "account_family": int(family_snapshot_id),
+                "account_family": int(family_snapshot_id) if family_snapshot_id is not None else None,
                 "fills": None,
                 "funding": None,
                 "non_funding_ledger": None,
@@ -255,7 +269,7 @@ async def collect_hyperliquid_once(
                         non_funding_history=ledger_histories["non_funding_ledger"],
                         funding_history=ledger_histories["funding"],
                         fills_history=fill_history,
-                        account_family=family,
+                        account_family=family if family_snapshot_id is not None else None,
                     )
                     payload = build_hyperliquid_reconciliation_audit_payload(
                         report,
