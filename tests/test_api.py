@@ -78,6 +78,7 @@ def test_system_status_is_read_only_by_default():
         assert body["collector"]["status"] == "unknown"
         assert body["news_collector"]["status"] == "unknown"
         assert body["stablecoins"]["status"] == "unknown"
+        assert body["protocol_incidents"]["status"] == "unknown"
         assert body["market_data"]["bitcoin_1m"]["status"] == "unknown"
         assert body["market_data"]["thorchain_pools"]["status"] == "unknown"
 
@@ -183,7 +184,9 @@ def test_protection_inputs_endpoint_fails_closed_when_required_metrics_are_missi
         assert "portfolio_exposure_and_nav" in body["missing_inputs"]
         assert body["inputs"]["btc_pool_price_divergence"]["status"] == "unknown"
         assert body["inputs"]["stablecoin_depeg"]["status"] == "unknown"
+        assert body["inputs"]["protocol_incidents"]["status"] == "unknown"
         assert "stablecoin_depeg_status" in body["missing_inputs"]
+        assert "protocol_incident_status" in body["missing_inputs"]
         assert "stablecoin_reserve_and_redemption_status" in body["missing_inputs"]
         assert body["inputs"]["bitcoin_1m"]["status"] == "unknown"
         assert body["inputs"]["thorchain_pool"]["status"] == "unknown"
