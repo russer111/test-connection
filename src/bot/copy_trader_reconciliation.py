@@ -614,3 +614,74 @@ def build_hyperliquid_vault_reconciliation_coverage(
         ranking_eligible=False,
         flags=tuple(dict.fromkeys(flags)),
     )
+
+def build_hyperliquid_reconciliation_audit_payload(
+    report: HyperliquidReconciliationReport,
+    *,
+    source_snapshot_refs: dict[str, int | None],
+    generated_at: datetime,
+) -> dict[str, Any]:
+    """Freeze a coverage report with exact source-ingestion IDs and no return claim."""
+    if not isinstance(report, HyperliquidReconciliationReport):
+        raise TypeError("report must be a HyperliquidReconciliationReport")
+    if not isinstance(generated_at, datetime) or generated_at.tzinfo is None or generated_at.utcoffset() is None:
+        raise ValueError("generated_at must be timezone-aware")
+    allowed_sources = {
+        "account_family", "fills", "funding", "non_funding_ledger",
+        "portfolio", "vault_discovery",
+    }
+    if not isinstance(source_snapshot_refs, dict) or set(source_snapshot_refs) != allowed_sources:
+        raise ValueError("source_snapshot_refs must contain exactly the six supported source keys")
+    refs: dict[str, int | None] = {}
+    for key, value in source_snapshot_refs.items():
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, int) or value <= 0
+        ):
+            raise ValueError(f"{key} source snapshot reference must be a positive integer or null")
+        refs[key] = value
+
+    def decimal_text(value: Decimal | None) -> str | None:
+        return str(value) if value is not None else None
+
+    report_payload = {
+        "account": report.account,
+        "as_of": report.as_of.astimezone(UTC).isoformat() if report.as_of else None,
+        "account_value_observations": report.account_value_observations,
+        "account_value_start": decimal_text(report.account_value_start),
+        "account_value_end": decimal_text(report.account_value_end),
+        "observed_account_value_change": decimal_text(report.observed_account_value_change),
+        "candidate_external_inflow_usdc": decimal_text(report.candidate_external_inflow_usdc),
+        "candidate_external_outflow_usdc": decimal_text(report.candidate_external_outflow_usdc),
+        "candidate_net_external_flow_usdc": decimal_text(report.candidate_net_external_flow_usdc),
+        "internal_transfer_events": report.internal_transfer_events,
+        "internal_transfer_scope_unresolved_events": report.internal_transfer_scope_unresolved_events,
+        "account_family_scope_verified": report.account_family_scope_verified,
+        "vault_events": report.vault_events,
+        "income_candidate_events": report.income_candidate_events,
+        "liquidation_events": report.liquidation_events,
+        "unresolved_ledger_events": report.unresolved_ledger_events,
+        "funding_events": report.funding_events,
+        "funding_net_usdc": decimal_text(report.funding_net_usdc),
+        "fills_count": report.fills_count,
+        "fills_closed_pnl_observed_sum": decimal_text(report.fills_closed_pnl_observed_sum),
+        "fills_fee_observed_sum": decimal_text(report.fills_fee_observed_sum),
+        "non_funding_history_complete": report.non_funding_history_complete,
+        "funding_history_complete": report.funding_history_complete,
+        "fills_pagination_complete": report.fills_pagination_complete,
+        "fills_history_cap_may_apply": report.fills_history_cap_may_apply,
+        "fills_history_cap_reached": report.fills_history_cap_reached,
+        "verified_return_available": False,
+        "ranking_eligible": False,
+        "flags": list(report.flags),
+    }
+    return {
+        "schema_version": "1",
+        "venue": "hyperliquid",
+        "account": report.account.lower(),
+        "generated_at": generated_at.astimezone(UTC).isoformat(),
+        "source_snapshot_refs": refs,
+        "report": report_payload,
+        "verified_return_available": False,
+        "ranking_eligible": False,
+        "classification": "coverage_only_unverified",
+    }
