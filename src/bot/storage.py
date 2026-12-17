@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import JSON, DateTime, Integer, Numeric, String, Text, UniqueConstraint, func, inspect, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -96,7 +97,7 @@ class ProtectionAuditEvent(Base):
     schema_version: Mapped[str] = mapped_column(String(20))
     state: Mapped[str] = mapped_column(String(50), index=True)
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    snapshot_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    snapshot_hash: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
@@ -196,24 +197,38 @@ class MarketStore:
         digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
         generated_at = datetime.fromisoformat(str(snapshot["generated_at"]).replace("Z", "+00:00"))
         generated_at = _utc(generated_at)
-        async with self.sessions() as session:
-            async with session.begin():
+        try:
+            async with self.sessions() as session:
+                async with session.begin():
+                    existing = await session.scalar(
+                        select(ProtectionAuditEvent).where(
+                            ProtectionAuditEvent.snapshot_hash == digest
+                        )
+                    )
+                    if existing is not None:
+                        return existing.id
+                    event = ProtectionAuditEvent(
+                        event_type="input_snapshot",
+                        schema_version=str(snapshot.get("schema_version", "unknown")),
+                        state=str(snapshot.get("state", "unknown")),
+                        generated_at=generated_at,
+                        snapshot_hash=digest,
+                        payload=snapshot,
+                    )
+                    session.add(event)
+                    await session.flush()
+                    return event.id
+        except IntegrityError:
+            # Concurrent identical snapshots can race on the unique fingerprint.
+            async with self.sessions() as session:
                 existing = await session.scalar(
-                    select(ProtectionAuditEvent).where(ProtectionAuditEvent.snapshot_hash == digest)
+                    select(ProtectionAuditEvent).where(
+                        ProtectionAuditEvent.snapshot_hash == digest
+                    )
                 )
                 if existing is not None:
                     return existing.id
-                event = ProtectionAuditEvent(
-                    event_type="input_snapshot",
-                    schema_version=str(snapshot.get("schema_version", "unknown")),
-                    state=str(snapshot.get("state", "unknown")),
-                    generated_at=generated_at,
-                    snapshot_hash=digest,
-                    payload=snapshot,
-                )
-                session.add(event)
-                await session.flush()
-                return event.id
+            raise
 
     async def get_protection_events(self, limit: int = 100) -> list[ProtectionAuditEvent]:
         async with self.sessions() as session:
