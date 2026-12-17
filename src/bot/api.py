@@ -24,6 +24,7 @@ from bot.risk_snapshot import (
 )
 from bot.providers.thorchain import ThorchainClient
 from bot.portfolio import calculate_portfolio_nav, load_portfolio_positions
+from bot.historical_research import analyze_price_history
 from bot.storage import MarketStore
 
 
@@ -518,6 +519,66 @@ def create_app(
             "data": pools,
             "persisted": True,
         }
+
+    @app.get("/v1/research/btc/history", tags=["historical-research"])
+    async def btc_historical_research(
+        days: int = Query(default=365, ge=30, le=365),
+        horizons: str = Query(default="1,7,30", min_length=1, max_length=30),
+    ) -> dict[str, Any]:
+        """Analyze cached, fully closed daily BTC candles; never fetches live data or changes risk policy."""
+        try:
+            selected_horizons = sorted({int(value.strip()) for value in horizons.split(",")})
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Horizons must be comma-separated integers.") from exc
+        if not selected_horizons or any(value < 1 or value > 90 for value in selected_horizons):
+            raise HTTPException(status_code=422, detail="Horizons must be between 1 and 90 observations.")
+        now = datetime.now(UTC)
+        try:
+            cached = await market_store.get_btc_candles(
+                symbol="BTCUSDT", interval="1d", limit=min(days + max(selected_horizons) + 1, 500)
+            )
+        except SQLAlchemyError as exc:
+            raise HTTPException(status_code=503, detail="Historical research storage is unavailable.") from exc
+        closed = []
+        for candle in cached:
+            close_time = candle.close_time.replace(tzinfo=UTC) if candle.close_time.tzinfo is None else candle.close_time
+            if close_time <= now:
+                closed.append(candle)
+        cutoff = now - timedelta(days=days)
+        selected = [
+            candle for candle in closed
+            if (candle.open_time.replace(tzinfo=UTC) if candle.open_time.tzinfo is None else candle.open_time) >= cutoff
+        ]
+        observations = [
+            {"timestamp": item.close_time, "close": item.close}
+            for item in selected
+        ]
+        report = analyze_price_history(
+            observations,
+            horizons=tuple(selected_horizons),
+            expected_interval_seconds=86400,
+            min_calibration_samples=100,
+        )
+        gap_count = sum(
+            1 for previous, current in zip(selected, selected[1:])
+            if (
+                (current.open_time.replace(tzinfo=UTC) if current.open_time.tzinfo is None else current.open_time)
+                - (previous.open_time.replace(tzinfo=UTC) if previous.open_time.tzinfo is None else previous.open_time)
+            ).total_seconds() != 86400
+        )
+        report["requested_days"] = days
+        report["source"] = "Binance Spot public market data · local database cache"
+        report["interval"] = "1d"
+        report["data_quality"] = {
+            "status": "no_data" if not selected else ("gaps_detected" if gap_count else "checked"),
+            "candle_count": len(selected),
+            "gap_count": gap_count,
+            "first_candle_at": selected[0].open_time.isoformat() if selected else None,
+            "last_candle_at": selected[-1].close_time.isoformat() if selected else None,
+            "only_closed_candles": True,
+        }
+        report["notice"] = "Research only. Does not update live thresholds or authorize execution."
+        return report
 
     @app.get("/v1/market/btc/candles", tags=["market-data"])
     async def btc_candles(
