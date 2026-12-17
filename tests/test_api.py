@@ -827,3 +827,71 @@ def test_admin_reconciliation_endpoint_exposes_coverage_report_without_raw_sourc
             headers={"Authorization": f"Bearer {token}"},
         )
         assert invalid.status_code == 422
+
+
+def test_admin_notification_outbox_endpoint_exposes_status_but_not_message_content(monkeypatch):
+    from types import SimpleNamespace
+
+    class OutboxStore:
+        is_sqlite = True
+
+        async def initialize(self):
+            return None
+
+        async def close(self):
+            return None
+
+        async def get_notification_outbox_status(self):
+            return {
+                "total": 2, "pending": 1, "sending": 0, "sent": 1,
+                "oldest_pending_at": datetime(2026, 12, 18, tzinfo=UTC),
+                "oldest_sending_at": None,
+            }
+
+        async def get_notification_outbox_events(self, *, limit=100):
+            return [
+                SimpleNamespace(
+                    id=1, channel="telegram", event_type="fault", status="pending",
+                    attempts=2, created_at=datetime(2026, 12, 18, tzinfo=UTC),
+                    next_attempt_at=datetime(2026, 12, 18, 0, 1, tzinfo=UTC),
+                    lease_until=None, sent_at=None,
+                    last_error_code="telegram_delivery_failed",
+                    message="sensitive alert body", signature=["private fault details"],
+                ),
+                SimpleNamespace(
+                    id=2, channel="telegram", event_type="recovery", status="sent",
+                    attempts=1, created_at=datetime(2026, 12, 18, 0, 2, tzinfo=UTC),
+                    next_attempt_at=datetime(2026, 12, 18, 0, 2, tzinfo=UTC),
+                    lease_until=None, sent_at=datetime(2026, 12, 18, 0, 3, tzinfo=UTC),
+                    last_error_code=None,
+                    message="sensitive recovery body", signature=["private fault details"],
+                ),
+            ][:limit]
+
+    token = "admin-outbox-test-token-0123456789-abcdef"
+    monkeypatch.setenv("ADMIN_API_TOKEN", token)
+    with make_client(store=OutboxStore()) as client:
+        response = client.get(
+            "/v1/admin/notifications/outbox?status=pending&limit=10",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store, private"
+        body = response.json()
+        assert body["summary"]["pending"] == 1
+        assert body["summary"]["sent"] == 1
+        assert body["filter"] == {"status": "pending", "limit": 10}
+        assert len(body["events"]) == 1
+        event = body["events"][0]
+        assert event["event_type"] == "fault"
+        assert event["status"] == "pending"
+        assert event["attempts"] == 2
+        assert "message" not in event
+        assert "signature" not in event
+        assert "sensitive alert body" not in response.text
+        assert "private fault details" not in response.text
+        invalid = client.get(
+            "/v1/admin/notifications/outbox?status=failed",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert invalid.status_code == 422
