@@ -77,7 +77,7 @@ def create_app(
 
     @app.get("/v1/market/btc/candles", tags=["market-data"])
     async def btc_candles(
-        interval: str = Query(default="1d", min_length=2, max_length=2),
+        interval: str = Query(default="1d", min_length=2, max_length=3),
         limit: int = Query(default=365, ge=1, le=1000),
     ) -> dict[str, Any]:
         try:
