@@ -455,3 +455,38 @@ Backup/restore run подтверждает CI-сценарий на ephemeral P
 - README исправлен: run 50063829953 действительно имел 15 passed, а не 20; актуальный run 50070634559 имеет 20 passed. README commit: 851ae9a086a5a5f36b71ccc1a2c89c5838d0aaa8.
 - Disaster recovery runbook дополнен доказательством CI backup/restore test: da334a62f1e9749b5893c7c29fbc208a8f815b47.
 - Read-back выполнен для README, disaster recovery runbook, reliability plan, master plan и transcript.
+
+## 2026-12-17 — Independent watchdog and Telegram operational alerts
+
+### Пользователь
+да,продолжай,не забывай также обновлять файл диалога со мной
+
+### Продолжение работы
+- Повторно проверен GitHub Actions run 50071328201 (run 125): статус `completed`, conclusion `success`. Документационный workflow завершился успешно.
+- Добавлен `src/bot/watchdog.py`: отдельный процесс опрашивает `/ready` и `/v1/system/status`, проверяет готовность API/БД и heartbeat collector; сбой API, degraded storage, неизвестный/зависший/устаревший collector превращаются в явные faults.
+- Добавлен Telegram notifier на Bot API. Оповещения отправляются только если заданы оба параметра `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHAT_ID`; URL с токеном не попадает в логи.
+- Добавлен AlertManager: одинаковый непрерывный fault не спамит каждую итерацию; при восстановлении отправляется recovery notification.
+- Добавлены `tests/test_watchdog.py`: fault detection, unknown heartbeat, недоступность API, healthy response, deduplication и recovery.
+- Docker Compose дополнен отдельным сервисом watchdog, который ждёт готовности API. Добавлена настройка `WATCHDOG_INTERVAL_SECONDS` (default 30s) и документирование Telegram environment variables.
+- CI smoke-test расширен проверкой, что watchdog контейнер остаётся running.
+- Добавлен `docs/OPERATIONS_WATCHDOG.md`, README обновлён со схемой запуска и ограничениями.
+
+### Важные ограничения и честный статус
+Watchdog является отдельным процессом/контейнером, но пока работает на том же хосте и в той же Compose-среде. Он может сообщить о падении API, пока хост и сеть живы, но не способен оповестить о полном отказе самого хоста/интернета. Это ещё не полноценный внешний мониторинг от независимого провайдера. Watchdog также не перезапускает зависший collector и не выполняет торговых действий. Telegram delivery не проверялась на реальном bot/chat, так как пользовательские credentials не подключены.
+Новый код, tests и Compose CI smoke-test добавлены, но на момент этой записи результаты нового workflow ещё ожидаются. Нельзя считать реализацию проверенной CI до завершения этого запуска.
+
+### Коммиты текущего этапа
+- Watchdog implementation: 087f29111874ce648f0c2542c4f72ffe4c788822
+- Watchdog tests: 22bf646bd508ad5e0551c67ccc197164a0609979
+- Compose watchdog service: 4c03ed7ecd4fa7525351a3eacfac22e59d3f49a6
+- Watchdog env config: 3c285617fd9770e38d171abaffe7b9653f422c7b
+- Compose CI smoke check: 58574d26818ec7020b67cb60c02e464d7a799026
+- Watchdog operations guide: b79b2cf5ca5da9402424861ab4a9b41302e92709
+- README watchdog integration: 9ebf791c936a468230a61f9ccc92ab5a02d478ff
+
+### Следующие шаги
+1. Дождаться CI, исправить обнаруженные проблемы, повторно проверить полный Compose smoke-test и перечитать обновлённый transcript.
+2. Добавить мониторинг свежести BTC и THORChain данных непосредственно в watchdog status contract, чтобы не ограничиваться только heartbeat.
+3. Реализовать deterministic Capital Protection engine: data-quality gate, volatility/liquidity/depeg/protocol incident triggers, proposal-only pause/reduce exposure, latched kill switch и audit trail с fault-injection tests.
+4. После подключения независимого хостинга/внешнего провайдера добавить внешний uptime monitor и alert-on-silence.
+5. Настроить GitLab mirror и отдельное off-site backup storage, когда будет предоставлена ссылка/доступ.
