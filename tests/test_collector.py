@@ -31,6 +31,6 @@ class FakeStore:
 async def test_collect_once_persists_both_market_sources():
     store = FakeStore()
     result = await collect_once(FakeBitcoin(), FakeThorchain(), store)
-    assert result == {"btc_candles": 1, "thorchain_pools": 1}
+    assert result["btc_candles"] == 1\n    assert result["thorchain_pools"] == 1\n    assert result["source_status"] == {"bitcoin": "ok", "thorchain": "ok"}\n    assert result["errors"] == []
     assert store.candles[0]["symbol"] == "BTCUSDT"
     assert store.pools[0]["asset"] == "BTC.BTC"
