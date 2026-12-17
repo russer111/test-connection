@@ -380,7 +380,7 @@ async function loadThorchainResearch() {
   if (!host.children.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
-    cell.colSpan = 7;
+    cell.colSpan = 8;
     cell.className = "empty-state";
     cell.textContent = "Нет исторических наблюдений.";
     row.append(cell);
@@ -606,6 +606,14 @@ async function loadCopyTrading() {
       cell.textContent = String(value);
       row.appendChild(cell);
     }
+    const profileCell = document.createElement("td");
+    const profileButton = document.createElement("button");
+    profileButton.type = "button";
+    profileButton.className = "refresh-button copy-profile-button";
+    profileButton.dataset.traderCode = trader.unique_code || "";
+    profileButton.textContent = "Подробнее";
+    profileCell.appendChild(profileButton);
+    row.appendChild(profileCell);
     body.appendChild(row);
   }
   byId("copy-trading-status").className = "provider-pill " + (data.traders?.length ? "ok" : "pending");
@@ -614,6 +622,62 @@ async function loadCopyTrading() {
     "Версия рейтинга: " + (data.data_version || "—") + " · Страница " + data.page + " из " + data.total_pages;
   byId("copy-trading-quality").textContent = data.notice;
   byId("copy-trading-error").hidden = true;
+}
+
+
+async function loadCopyTradingProfile(code) {
+  const panel = byId("copy-trading-profile");
+  panel.hidden = false;
+  panel.textContent = "Загружаем публичную историю трейдера…";
+  const market = byId("copy-trading-market").value;
+  const response = await fetch("/v1/copy-trading/traders/" + encodeURIComponent(code) +
+    "?inst_type=" + encodeURIComponent(market) + "&last_days=4&position_limit=100", { cache: "no-store" });
+  if (!response.ok) throw new Error("Trader profile returned " + response.status);
+  const profile = await response.json();
+  panel.replaceChildren();
+  const heading = document.createElement("h3");
+  heading.textContent = "Профиль OKX · " + profile.unique_code;
+  panel.appendChild(heading);
+  const notice = document.createElement("p");
+  notice.textContent = "Биржевые данные, не независимый аудит. История закрытых позиций ограничена последними тремя месяцами; переводы и полный lifetime PnL не сверены.";
+  panel.appendChild(notice);
+  const stats = document.createElement("p");
+  stats.textContent = "Win ratio: " + formatRatio(profile.stats?.win_ratio) +
+    " · Прибыльных дней: " + (profile.stats?.profit_days ?? "—") +
+    " · Убыточных дней: " + (profile.stats?.loss_days ?? "—") +
+    " · PnL копирующих: " + (profile.stats?.copy_trader_pnl ?? "—") +
+    " " + (profile.stats?.currency ?? "");
+  panel.appendChild(stats);
+  const positionsTitle = document.createElement("h4");
+  positionsTitle.textContent = "Текущие позиции (" + (profile.current_positions?.length ?? 0) + ")";
+  panel.appendChild(positionsTitle);
+  const positions = document.createElement("ul");
+  for (const position of profile.current_positions || []) {
+    const item = document.createElement("li");
+    item.textContent = [position.instId, position.posSide, "плечо " + (position.lever ?? "—"),
+      "UPnL " + (position.upl ?? "—"), "открыта " + (position.openTime ?? "—")].filter(Boolean).join(" · ");
+    positions.appendChild(item);
+  }
+  if (!positions.children.length) {
+    const item = document.createElement("li");
+    item.textContent = "Открытых позиций не возвращено.";
+    positions.appendChild(item);
+  }
+  panel.appendChild(positions);
+  const historyTitle = document.createElement("h4");
+  historyTitle.textContent = "Закрытые позиции (доступная выборка)";
+  panel.appendChild(historyTitle);
+  const history = document.createElement("ul");
+  for (const position of (profile.closed_positions_last_three_months || []).slice(0, 10)) {
+    const item = document.createElement("li");
+    item.textContent = [position.instId, position.posSide, "PnL " + (position.pnl ?? "—"),
+      "PnL % " + formatRatio(position.pnlRatio), "плечо " + (position.lever ?? "—")].join(" · ");
+    history.appendChild(item);
+  }
+  panel.appendChild(history);
+  const coverage = document.createElement("p");
+  coverage.textContent = "Полная кривая капитала подтверждена: нет. Verified ranking: нет. Данные профиля используются только для исследования.";
+  panel.appendChild(coverage);
 }
 
 async function refreshCopyTrading() {
@@ -705,4 +769,14 @@ byId("orderbook-symbol").addEventListener("change", refreshOrderBook);
 byId("copy-trading-refresh").addEventListener("click", refreshCopyTrading);
 byId("copy-trading-market").addEventListener("change", refreshCopyTrading);
 byId("copy-trading-sort").addEventListener("change", refreshCopyTrading);
+byId("copy-trading-table").addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-trader-code]");
+  if (!button) return;
+  try { await loadCopyTradingProfile(button.dataset.traderCode); }
+  catch (problem) {
+    const panel = byId("copy-trading-profile");
+    panel.hidden = false;
+    panel.textContent = "Не удалось загрузить профиль: " + (problem instanceof Error ? problem.message : String(problem));
+  }
+});
 refreshDashboard();
