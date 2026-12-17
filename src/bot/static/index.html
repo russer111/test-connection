@@ -82,6 +82,29 @@
         <div class="chart-legend"><span>Цена закрытия, USDT</span><span id="btc-period">Последние 90 дней</span></div>
       </section>
 
+      <section id="historical-research" class="panel">
+        <div class="panel-heading">
+          <div><div class="eyebrow">QUANTITATIVE RESEARCH</div><h2>Историческая проверка BTC</h2><p>Расчёты только по закрытым дневным свечам из локальной базы · без изменения защитных порогов</p></div>
+          <label class="research-period">Период
+            <select id="research-days" aria-label="Период исторического анализа">
+              <option value="90">90 дней</option>
+              <option value="180">180 дней</option>
+              <option value="365" selected>365 дней</option>
+            </select>
+          </label>
+        </div>
+        <div id="research-error" class="error-box" hidden></div>
+        <p id="research-summary" class="research-summary">Загружаем историческую статистику…</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ГОРИЗОНТ</th><th>НАБЛЮДЕНИЯ</th><th>RMS VOLATILITY</th><th>ABS MOVE P95</th><th>ABS MOVE P99</th><th>HOLDOUT EXCEEDANCE</th></tr></thead>
+            <tbody id="research-table"><tr><td colspan="6" class="empty-state">Ожидание данных…</td></tr></tbody>
+          </table>
+        </div>
+        <p id="research-quality" class="table-note">Статус качества данных появится после загрузки.</p>
+        <p class="risk-footnote">Эмпирические процентили — исследовательская статистика, не торговые сигналы и не гарантированные пределы риска. При недостатке данных калибровка не выполняется.</p>
+      </section>
+
       <section id="thorchain" class="panel">
         <div class="panel-heading">
           <div><div class="eyebrow">ON-CHAIN DATA</div><h2>Пулы THORChain</h2><p>Данные публичного Midgard API</p></div>
