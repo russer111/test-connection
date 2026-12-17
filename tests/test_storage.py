@@ -138,7 +138,7 @@ async def test_protection_snapshots_are_persisted_and_deduplicated():
         "schema_version": "1.0",
         "generated_at": datetime(2026, 12, 17, tzinfo=UTC).isoformat(),
         "state": "blocked_incomplete_inputs",
-        "inputs": {"bitcoin_1m": {"status": "healthy"}},
+        "inputs": {"bitcoin_1m": {"status": "healthy", "observed_at": "2026-12-17T00:00:00+00:00", "age_seconds": 5}},
         "missing_inputs": ["portfolio_exposure"],
         "new_risk_allowed": False,
         "execution_authorized": False,
@@ -147,6 +147,7 @@ async def test_protection_snapshots_are_persisted_and_deduplicated():
     second_id = await store.record_protection_snapshot({
         **snapshot,
         "generated_at": datetime(2026, 12, 17, 0, 1, tzinfo=UTC).isoformat(),
+        "inputs": {"bitcoin_1m": {"status": "healthy", "observed_at": "2026-12-17T00:00:00+00:00", "age_seconds": 65}},
     })
     events = await store.get_protection_events()
     assert first_id == second_id
