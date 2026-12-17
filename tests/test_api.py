@@ -132,6 +132,7 @@ def test_portal_homepage_is_served():
         assert "btc_pool_price_divergence" in script.text
         assert "stablecoin_depeg" in script.text
         assert "protocol_incidents" in script.text
+        assert "portfolio_exposure_and_nav" in script.text
 
 
 def test_btc_data_quality_marks_old_observations_stale():
@@ -187,6 +188,7 @@ def test_protection_inputs_endpoint_fails_closed_when_required_metrics_are_missi
         assert body["inputs"]["btc_pool_price_divergence"]["status"] == "unknown"
         assert body["inputs"]["stablecoin_depeg"]["status"] == "unknown"
         assert body["inputs"]["protocol_incidents"]["status"] == "unknown"
+        assert body["inputs"]["portfolio_exposure_and_nav"]["status"] == "unknown"
         assert "stablecoin_depeg_status" in body["missing_inputs"]
         assert "protocol_incident_status" in body["missing_inputs"]
         assert "stablecoin_reserve_and_redemption_status" in body["missing_inputs"]
