@@ -1374,3 +1374,11 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 - Run `50101035127` completed successfully after wall-persistence tests: 127 passed, 1 warning; full CI passed.
 - Run `50101352963` failed at `test_system_status_is_read_only_by_default` and `test_system_status_exposes_market_data_freshness` because the new RUNE health status referenced `orderbook_rune_analysis` before assigning it. The missing RUNE history query and analysis assignment were added in `8bec60f`. Do not hide this failed run; the corrected run `50101564030` is pending at the time of this archive update.
 - All successful CI runs above include PostgreSQL integration, Ruff, portal JS syntax, encrypted backup + isolated restore and full Docker Compose smoke tests.
+
+
+### Исправление RUNE health status и дополнительная защита от исчезновения стенок
+- Исправлен NameError в `/v1/system/status`: для RUNEUSDT теперь действительно загружается часовая история перед анализом. Исправление commit `8bec60f1818e45d67a5a87e9ed5e5175dded1a0c`.
+- Исправленный CI run `50101564030` завершился `success`: **129 passed, 1 warning**; PostgreSQL integration, Ruff, shell/JS syntax, encrypted PostgreSQL backup + isolated restore, Compose validation и полный Compose smoke — все прошли.
+- Дополнительно добавлено: исчезновение видимой крупной заявки между двумя соседними выборками с прежним notional не менее $50,000 теперь выставляет `review_required`, даже если глубина пока не упала более чем на 50%. Это только сигнал на ручную проверку, не утверждение о spoofing.
+- Коммиты wall-disappearance: `fac6e228eb430fa05262727bf74d16969256f4cf` — аналитика; `5a0ccc74b466d4809f54b648b37b8c336a718d22` — тест; `474e3852125831dbb71638f8a073cf757a5716ab` — портал; `d99e841f1daea54bdc75c8cca0ae0bb13f8725fa` — документация.
+- CI runs `50101940392`, `50101978528`, `50102015243`, `50102039986` проверяют изменения wall-disappearance и transcript; на момент этой записи они выполняются/стоят в очереди. Не заявлять, что последние изменения уже прошли полный CI, пока эти запуски не завершены.
