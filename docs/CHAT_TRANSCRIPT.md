@@ -2116,3 +2116,16 @@ Collector пока не включён в Railway и не получает ре�
 - Successful delivery deduplication and retry after transient Telegram failures remain intact. Recovery is cleared only after a confirmed recovery message.
 - Documentation now explicitly states deduplication state is process-local and resets on watchdog restart; this is not yet a durable notification outbox.
 - No Telegram credentials configured, no message sent, no deployment and no trade execution.
+
+
+## 2026-12-18 — Durable watchdog Telegram notification outbox (PR #21 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/21
+- CI run `50185010739` passed on exact head `80982125f8407d0653d5961b0dbe39a3d1f65280`: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation, Docker build and smoke test.
+- Squash merge commit: `1f978f97c0326c793b5bae45875dc207d9c35d6a`.
+- Migration `0017_notification_outbox` adds singleton persistent watchdog state and append-only Telegram notification outbox.
+- Fault/recovery transitions are persisted before sending. Unchanged signatures are deduplicated across watchdog restarts. Events remain pending without Telegram credentials and deliver in order once configured.
+- Delivery uses row-locked leases, expired-lease recovery, bounded exponential retry backoff (30 seconds to 15 minutes) and FIFO ordering so recovery cannot overtake an earlier failed fault.
+- Delivery is at-least-once, not exactly-once: a process crash after Telegram accepts a message but before DB acknowledgement can cause a duplicate.
+- Watchdog connects to shared Postgres in Compose but starts independently of API/database startup. If storage is unavailable it falls back to best-effort process-local delivery so infrastructure faults can still be alerted; that fallback may duplicate after DB recovery.
+- Outbox stores operational message text only; no Telegram token/chat ID. No Telegram credentials configured, no messages sent, no deployment.
