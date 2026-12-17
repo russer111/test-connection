@@ -66,3 +66,14 @@ def test_order_book_history_tracks_wall_persistence_and_disappearance():
     report = analyze_order_book_history(samples)
     assert report["status"] == "observed"
     assert report["previous_sample_walls_disappeared"] == [wall]
+
+
+def test_order_book_history_measures_wall_persistence_across_samples():
+    wall = {"side": "ask", "price": 101.0, "notional_usd": 75000.0}
+    samples = [
+        {"payload": {"depth_usd": {"0.5": {"bid_usd": 100, "ask_usd": 100}}, "visible_large_orders": [wall]}}
+        for _ in range(4)
+    ]
+    report = analyze_order_book_history(samples)
+    assert report["current_wall_persistence"][0]["observed_samples"] == 4
+    assert report["current_wall_persistence"][0]["persistence_pct"] == 100
