@@ -130,6 +130,7 @@ def test_portal_homepage_is_served():
         assert "pool.change_pct" in script.text
         assert "btc_pool_price_divergence" in script.text
         assert "stablecoin_depeg" in script.text
+        assert "protocol_incidents" in script.text
 
 
 def test_btc_data_quality_marks_old_observations_stale():
