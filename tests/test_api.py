@@ -206,6 +206,8 @@ def test_portal_homepage_is_served():
         assert "stablecoin_depeg" in script.text
         assert "protocol_incidents" in script.text
         assert "portfolio_exposure_and_nav" in script.text
+        assert "УСТАРЕВШИЕ ДАННЫЕ" in script.text
+        assert "Состояние кэша:" in script.text
 
 
 def test_btc_data_quality_marks_old_observations_stale():
