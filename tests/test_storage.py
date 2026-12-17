@@ -337,3 +337,19 @@ async def test_copy_trader_snapshot_deduplicates_equivalent_timezone_offsets():
     rows = await store.get_copy_trader_snapshots("okx", "ABCDEF0123456789")
     assert len(rows) == 1
     await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_copy_trader_snapshot_rejects_blank_normalized_instrument_type():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    with pytest.raises(ValueError, match="missing identity"):
+        await store.save_copy_trader_snapshot({
+            "venue": "okx",
+            "unique_code": "ABCDEF0123456789",
+            "inst_type": "   ",
+            "source": "okx_public_copytrading_profile",
+            "observed_at": datetime(2026, 12, 17, tzinfo=UTC).isoformat(),
+        })
+    await store.close()
