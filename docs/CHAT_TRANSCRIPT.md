@@ -1748,3 +1748,27 @@ CI diagnostics:
 Спроектировать и добавить отдельное хранилище Hyperliquid ledger events с идемпотентной дедупликацией по venue/account/event_id, исходным payload, source transaction hash, event timestamp/type и метаданными полноты ingestion. Затем реализовать bounded pagination с защитой от повторяющихся timestamps и неполного диапазона, с тестами SQLite и PostgreSQL. После этого отдельно проектировать reconciliation с accountValue history, fills, fees, funding и cash flows.
 
 Production deployment не выполнялся. Railway остаётся неподтверждённым к использованию trial credits; никаких платных ресурсов не запускать без отдельного согласования.
+
+
+## 17 декабря 2026 — Hyperliquid ledger persistence, migration 0009 и полный CI
+
+### Реализация
+- Добавлена модель и таблица hyperliquid_ledger_events: уникальность по venue + account + event_id; сохраняются timestamp, event type, source transaction hash, trust tier, normalized delta и полный исходный raw payload.
+- Добавлена таблица hyperliquid_ledger_ingestions: account, источник, исходный временной диапазон, время загрузки, количество событий, possible_truncation и complete.
+- Реализован idempotent storage method save_hyperliquid_ledger_page; дубликаты не создают повторных строк. При конкурентной вставке выполняется один повтор после IntegrityError, чтобы подтвердить существующую запись.
+- Валидация проверяет формат аккаунта, соответствие venue/account события, SHA-256 event ID, timezone-aware timestamp, временные границы страницы, длину source/type/transaction hash, словари delta/raw payload и boolean completeness flags.
+- Сохранение принудительно устанавливает ranking_eligible=false. Страница по умолчанию incomplete; страницу с possible_truncation нельзя пометить complete.
+- Добавлена Alembic migration 0009_hyperliquid_ledger_storage; readiness check требует обе новые таблицы. CI assertion для encrypted backup/restore обновлён на migration head 0009.
+- Документ COPY_TRADING_MODULE.md дополнен описанием таблиц и ограничений.
+
+### Проверка
+- PR #3 успешно объединён squash в foundation/modular-bot.
+- Последний CI run для точного head commit PR: 50145787099, conclusion success. Все этапы прошли: SQLite/PostgreSQL tests, lint, shell syntax, portal JS syntax, encrypted backup/isolated restore, Docker Compose config, Docker build и smoke test.
+- Merge commit: 3a0f6a2e3a82d3550dcf5dcb7c48d9ab8ecda1e9.
+- PR: https://github.com/russer111/test-connection/pull/3
+
+### Ограничения
+Пока нет автоматической bounded pagination, worker/collector для Hyperliquid ledger и сводного reconciliation с fills, funding и accountValue history. Таблицы готовы принимать сохранённые страницы, но сама история не загружается автоматически. Ни verified ranking, ни live trading не включены.
+
+### Следующий этап
+Реализовать пагинацию ledger endpoints с повторным использованием последнего timestamp как следующего startTime, overlap deduplication, строгой проверкой прогресса курсора и жёстким лимитом страниц. При отсутствии прогресса или достижении лимита помечать историю incomplete, не пропуская события и не заявляя полноту.
