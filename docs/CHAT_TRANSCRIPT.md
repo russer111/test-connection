@@ -2105,3 +2105,14 @@ Collector пока не включён в Railway и не получает ре�
 - Additional report flags expose these precision and double-counting hazards. No return calculation was introduced.
 - Verified returns and ranking remain hard-disabled.
 - Official sources are listed in `docs/COPY_TRADING_MODULE.md` and embedded as provenance in the audit payload.
+
+
+## 2026-12-18 — Watchdog deferred Telegram alert delivery (PR #20 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/20
+- CI run `50183589701` passed on exact head `819e86589195df6f18734a6ba850b2724210a873`: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation, Docker build and smoke test.
+- Squash merge commit: `0373abd85c28e757aebdb63939cc4ef412f3c186`.
+- AlertManager no longer records a fault signature as active when Telegram credentials are absent. If the same fault remains when credentials later become available, the next watchdog cycle delivers it.
+- Successful delivery deduplication and retry after transient Telegram failures remain intact. Recovery is cleared only after a confirmed recovery message.
+- Documentation now explicitly states deduplication state is process-local and resets on watchdog restart; this is not yet a durable notification outbox.
+- No Telegram credentials configured, no message sent, no deployment and no trade execution.
