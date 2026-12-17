@@ -238,7 +238,37 @@ def create_app(
             "realized_volatility_and_5m_btc_move",
             "pool_liquidity_change_over_time",
         ]
-        return build_risk_snapshot(inputs=inputs, missing_inputs=missing, generated_at=now)
+        snapshot = build_risk_snapshot(inputs=inputs, missing_inputs=missing, generated_at=now)
+        try:
+            event_id = await market_store.record_protection_snapshot(snapshot)
+        except (SQLAlchemyError, RuntimeError, OSError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail="Protection audit storage is unavailable.") from exc
+        return {**snapshot, "audit_event_id": event_id}
+
+    @app.get("/v1/protection/events", tags=["capital-protection"])
+    async def protection_events(
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> dict[str, Any]:
+        """Return persisted protection input snapshots for audit and review."""
+        try:
+            events = await market_store.get_protection_events(limit=limit)
+        except (SQLAlchemyError, RuntimeError, OSError) as exc:
+            raise HTTPException(status_code=503, detail="Protection audit storage is unavailable.") from exc
+        return {
+            "count": len(events),
+            "data": [
+                {
+                    "id": event.id,
+                    "event_type": event.event_type,
+                    "schema_version": event.schema_version,
+                    "state": event.state,
+                    "generated_at": event.generated_at.isoformat(),
+                    "snapshot_hash": event.snapshot_hash,
+                    "payload": event.payload,
+                }
+                for event in events
+            ],
+        }
 
     @app.get("/v1/news/latest", tags=["news"])
     async def latest_news(
