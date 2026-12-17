@@ -96,7 +96,9 @@ async def test_aggregator_isolates_failed_sources_and_keeps_good_items():
 @pytest.mark.asyncio
 async def test_aggregator_rejects_cross_domain_redirects():
     def handler(request):
-        return httpx.Response(302, headers={"Location": "https://internal.example/secret"})
+        if request.url.host == "public.example":
+            return httpx.Response(302, headers={"Location": "https://internal.example/secret"})
+        return httpx.Response(200, content=RSS)
 
     transport = httpx.MockTransport(handler)
     aggregator = NewsAggregator((source("redirect", "https://public.example/feed"),))
