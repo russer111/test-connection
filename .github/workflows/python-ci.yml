@@ -107,6 +107,8 @@ jobs:
             sleep 2
           done
           test "$heartbeat_count" = "1"
+          news_heartbeat_count="$(docker compose exec -T db psql -U portal -d portal -Atc "select count(*) from service_heartbeats where service_name='news_collector'")"
+          test "$news_heartbeat_count" = "1"
           running_services="$(docker compose ps --status running --services)"
           printf '%s\n' "$running_services"
           grep -qx "collector" <<< "$running_services"
