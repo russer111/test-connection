@@ -313,3 +313,16 @@ Profile snapshots are append-only and remain trust tier B / ranking-ineligible. 
 The read-only Hyperliquid adapter now exposes bounded time-range methods for `userFunding` and `userNonFundingLedgerUpdates`. Funding events validate finite USDC amounts; non-funding events preserve the original delta payload so deposits, withdrawals and transfers are not flattened into an assumed common schema. Events are normalized with UTC timestamps and a stable SHA-256 event identifier derived from the complete canonical event payload. The source transaction hash is retained separately; this avoids collisions when one transaction contains multiple ledger deltas. A response containing 500 records is explicitly marked `possible_truncation=true`, because the official Info API documents a 500-element/time-range response ceiling; such a page is not evidence of complete history. Requested-range violations, malformed events and boolean timestamps fail closed. Hyperliquid requires the actual master/sub-account address for the account being queried; an agent wallet address can legitimately return an empty result. These methods are ingestion primitives only: they do not yet reconcile cash flows against fills, funding and account-value observations, and no Hyperliquid account is ranking-eligible.
 
 Official source documentation: `https://hyperliquid.gitbook.io/Hyperliquid-docs/for-developers/api/info-endpoint` (user fills and time-range pagination) and `https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals` (funding history and non-funding ledger updates). The docs describe user fills by time as at most 2,000 records per response and the 10,000 most recent fills; time-range endpoints generally require pagination and explicit completeness tracking.
+
+
+## Implementation progress — Hyperliquid ledger persistence foundation
+
+The Hyperliquid public ledger adapter now retains the complete source event payload in addition to the normalized delta. The next persistence layer adds:
+
+- Alembic migration 0009_hyperliquid_ledger_storage with an append-only hyperliquid_ledger_events table, unique on venue + account + event ID.
+- A separate hyperliquid_ledger_ingestions table keyed by account, source and requested time window. It records fetch time, event count, possible truncation and an explicit complete flag.
+- Idempotent storage methods that preserve raw payload and normalized delta, keep the source transaction hash separately, normalize UTC timestamps and force ranking_eligible=false.
+- Defensive checks for account/venue mismatch, SHA-256 event ID shape, page time bounds, timezone-aware timestamps, source/type lengths and completeness metadata types.
+- A page is stored as incomplete by default. A caller may mark a window complete only after pagination has independently established exhaustion; a 500-row possibly truncated page cannot be marked complete.
+
+This stage persists pages but does not yet implement automatic pagination, collector scheduling, cursor-progress guarantees or reconciliation with fills/account-value history. No account is promoted to the verified ranking, and no signing or trading endpoint exists. CI and migration validation must pass before this change is merged.
