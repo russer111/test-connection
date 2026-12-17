@@ -100,11 +100,11 @@ class AlertManager:
         fault_message = (
             "🚨 THORCHAIN BTC ACCUMULATOR — SYSTEM ALERT\n"
             + "\n".join(f"• {problem}" for problem in signature)
-        )
+        )[:4000]
         recovery_message = (
             "✅ THORCHAIN BTC ACCUMULATOR — система восстановлена. "
             "Проверьте портал перед принятием решений."
-        )
+        )[:4000]
         try:
             await self.store.record_watchdog_alert_transition(
                 signature,
