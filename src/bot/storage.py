@@ -2099,19 +2099,12 @@ class MarketStore:
             flags = item.get("coverage_flags")
             if not isinstance(flags, list) or any(not isinstance(flag, str) for flag in flags):
                 raise ValueError("collection cycle coverage_flags must be a string list")
-        if not accounts and status != "failed":
-            raise ValueError("a collection cycle without accounts must be failed")
         for error in errors:
             if not isinstance(error, dict) or not isinstance(error.get("scope"), str) or not isinstance(error.get("code"), str):
                 raise ValueError("collection cycle errors require scope and code")
         for key, value in summary.items():
             if not isinstance(key, str) or isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ValueError("collection cycle summary counters must be non-negative integers")
-        if status == "completed" and (
-            errors or any(item["status"] in {"partial", "failed"} for item in accounts)
-        ):
-            raise ValueError("completed collection cycle cannot contain failed or partial work")
-
         async with self.sessions() as session:
             async with session.begin():
                 row = await session.get(HyperliquidCollectionCycle, normalized_cycle_id)
@@ -2123,6 +2116,12 @@ class MarketStore:
                     if row.status == status and row.cycle_payload == cycle_payload:
                         return normalized_cycle_id
                     raise ValueError("Hyperliquid collection cycle is already finalized")
+                if not accounts and status != "failed":
+                    raise ValueError("a collection cycle without accounts must be failed")
+                if status == "completed" and (
+                    errors or any(item["status"] in {"partial", "failed"} for item in accounts)
+                ):
+                    raise ValueError("completed collection cycle cannot contain failed or partial work")
                 for item in accounts:
                     account = item["account"].lower()
                     for source_key, snapshot_id in item["source_snapshot_refs"].items():
