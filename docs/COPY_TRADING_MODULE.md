@@ -275,3 +275,12 @@ To keep public browsing from turning into one OKX request per visitor:
 - Trader profile snapshots continue to be persisted to PostgreSQL; repeated cache hits are idempotent under the existing observation key.
 - This is a single-API-process cache, suitable for the current single-instance Compose deployment. Before running multiple API replicas, replace/extend it with Redis or a database-backed shared cache and a distributed request limiter.
 - TTL caching reduces repeated calls but is not a substitute for authentication, per-account quotas or a future subscription entitlement layer.
+
+## Cache freshness and stale-if-error behavior
+
+The API copy-trading cache now distinguishes three states in each response:
+- `fresh`: the upstream exchange response was fetched during this request.
+- `cached`: a successful response was reused within its configured TTL.
+- `stale`: the upstream request failed after the TTL expired, so the last successful response is served with its age in seconds.
+
+Stale data is never presented as current: consumers must display the cache status and age. If no successful response exists, the API continues to return an upstream-unavailable error. Errors are not cached as successful responses. This behavior reduces short upstream outages and avoids making the portal disappear during a transient exchange API failure; it does not make old data suitable for a new trading decision. The central protection gate remains fail-closed and must not treat a stale copy-trading profile as permission to add exposure.
