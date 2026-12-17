@@ -329,6 +329,75 @@ async function refreshHistoricalResearch() {
   }
 }
 
+async function loadThorchainResearch() {
+  const days = Number(byId("research-days").value || 365);
+  const response = await fetch("/v1/research/thorchain/btc-pool?days=" + encodeURIComponent(days) + "&horizons=1,7,30", { cache: "no-store" });
+  if (!response.ok) throw new Error("THORChain historical research returned HTTP " + response.status);
+  const report = await response.json();
+  const host = byId("thorchain-research-table");
+  host.replaceChildren();
+  const horizonLabels = { "1": "1 день", "7": "7 дней", "30": "30 дней" };
+  const series = [
+    ["Глубина BTC (BTC)", report.asset_depth],
+    ["Глубина RUNE (RUNE)", report.rune_depth],
+    ["Ликвидность (USD)", report.liquidity_usd]
+  ];
+  for (const [seriesLabel, seriesReport] of series) {
+    for (const [horizon, item] of Object.entries(seriesReport?.horizons || {})) {
+      const row = document.createElement("tr");
+      const values = [
+        seriesLabel,
+        horizonLabels[horizon] || (horizon + " наблюдений"),
+        String(item.sample_count),
+        item.realized_volatility_pct == null ? "Недостаточно данных" : item.realized_volatility_pct.toFixed(4) + "%",
+        item.absolute_move_p95_pct == null ? "—" : item.absolute_move_p95_pct.toFixed(4) + "%",
+        item.absolute_move_p99_pct == null ? "—" : item.absolute_move_p99_pct.toFixed(4) + "%",
+        item.holdout_exceedance_rate_pct == null ? "Не рассчитано" : item.holdout_exceedance_rate_pct.toFixed(2) + "%"
+      ];
+      for (const value of values) {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.append(cell);
+      }
+      host.append(row);
+    }
+  }
+  if (!host.children.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 7;
+    cell.className = "empty-state";
+    cell.textContent = "Нет исторических наблюдений.";
+    row.append(cell);
+    host.append(row);
+  }
+  const quality = report.data_quality || {};
+  byId("thorchain-research-summary").textContent =
+    "Пул " + report.pool + " · период " + report.requested_days + " дней · точек " +
+    quality.observation_count + " · " + (report.research_only ? "ТОЛЬКО ИССЛЕДОВАНИЕ" : "СТАТУС НЕИЗВЕСТЕН");
+  byId("thorchain-research-quality").textContent =
+    "Качество: " + (quality.status || "unknown") + " · пропусков: " +
+    (quality.gap_count ?? "—") + " · последняя точка: " +
+    (quality.last_observation_at ? new Date(quality.last_observation_at).toLocaleString() : "нет данных") +
+    " · USD liquidity observations: " + String(report.liquidity_usd?.observation_count ?? 0);
+  const state = byId("thorchain-research-status");
+  state.className = "provider-pill " + (quality.status === "checked" ? "ok" : "pending");
+  state.textContent = "ИСТОРИЯ: " + String(quality.status || "unknown").toUpperCase();
+  byId("thorchain-research-error").hidden = true;
+}
+
+async function refreshThorchainResearch() {
+  try {
+    await loadThorchainResearch();
+  } catch (problem) {
+    byId("thorchain-research-error").textContent = "Аналитика пула недоступна: " +
+      (problem instanceof Error ? problem.message : "неизвестная ошибка");
+    byId("thorchain-research-error").hidden = false;
+    byId("thorchain-research-status").className = "provider-pill error";
+    byId("thorchain-research-status").textContent = "ОШИБКА ИСТОРИИ";
+  }
+}
+
 async function refreshDashboard() {
   const button = byId("refresh-button");
   const error = byId("pool-error");
@@ -336,7 +405,7 @@ async function refreshDashboard() {
   error.hidden = true;
   try {
     await loadStatus();
-    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews(), loadProtection(), loadHistoricalResearch()]);
+    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews(), loadProtection(), loadHistoricalResearch(), loadThorchainResearch()]);
     const failures = [];
     if (results[0].status === "rejected") {
       byId("btc-source-status").className = "provider-pill error";
@@ -363,6 +432,11 @@ async function refreshDashboard() {
       byId("research-error").hidden = false;
       failures.push("Historical research: " + String(results[4].reason));
     }
+    if (results[5].status === "rejected") {
+      byId("thorchain-research-error").textContent = "THORChain research: " + String(results[5].reason);
+      byId("thorchain-research-error").hidden = false;
+      failures.push("THORChain research: " + String(results[5].reason));
+    }
     if (failures.length) {
       error.textContent = failures.join(" · ");
       error.hidden = false;
@@ -381,5 +455,5 @@ async function refreshDashboard() {
 }
 
 byId("refresh-button").addEventListener("click", refreshDashboard);
-byId("research-days").addEventListener("change", refreshHistoricalResearch);
+byId("research-days").addEventListener("change", () => { refreshHistoricalResearch(); refreshThorchainResearch(); });
 refreshDashboard();
