@@ -4,7 +4,7 @@
 
 The watchdog is a separate Python process (`python -m bot.watchdog`) that polls the API independently of the market collector:
 - `/ready`: API/database/schema readiness. A non-200 response is a fault.
-- `/v1/system/status`: storage state and collector heartbeat.
+- `/v1/system/status`: storage state, collector heartbeat, and freshness of the latest stored BTC 1-minute candle and THORChain pool snapshot. Both feeds are marked `unknown` until a first observation exists and `stale` when older than 180 seconds.
 - Collector status must be exactly `healthy`. `unknown`, `starting`, `degraded`, `stale`, and missing status are treated as faults.
 - A heartbeat older than 180 seconds is considered stale by the API; the watchdog also checks the returned age.
 
