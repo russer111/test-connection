@@ -853,6 +853,7 @@ async def test_hyperliquid_vault_discovery_storage_preserves_equity_and_details_
 async def test_hyperliquid_vault_discovery_storage_rejects_unlinked_details():
     from bot.providers.hyperliquid import (
         HyperliquidUserVaultEquities,
+        HyperliquidUserVaultPosition,
         HyperliquidVaultDiscovery,
         HyperliquidVaultDetails,
     )
@@ -861,8 +862,12 @@ async def test_hyperliquid_vault_discovery_storage_rejects_unlinked_details():
     vault = "0x" + "3" * 40
     other_vault = "0x" + "5" * 40
     observed_at = datetime.now(UTC)
+    position = HyperliquidUserVaultPosition(
+        account=account, vault_address=vault, equity=Decimal("10"),
+        observed_at=observed_at, raw_payload={"vaultAddress": vault, "equity": "10"},
+    )
     equities = HyperliquidUserVaultEquities(
-        account=account, positions=(), observed_at=observed_at,
+        account=account, positions=(position,), observed_at=observed_at,
         source="hyperliquid_info_user_vault_equities",
         completeness="point_in_time_equity_snapshot_not_historical_return",
     )
