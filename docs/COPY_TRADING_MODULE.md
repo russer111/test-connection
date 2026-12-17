@@ -223,3 +223,26 @@ CI sequencing notes:
 - Earlier runs for the new persistence stage exposed two expected integration-order issues: before migration 0008 was added, PostgreSQL readiness correctly failed because the new table was absent; after migration 0008, the encrypted-restore CI assertion still expected the old migration head `0007_orderbook_samples`. The workflow assertion has now been updated to expect `0008_copy_trader_snapshots`.
 - An API test run before the fixture update also returned 503 because the fake profile omitted the newly required observation timestamp/identity fields. The fixture was corrected in `37e9c6124268c9520a2351934466b822653b4fd4`.
 - Final full CI for the latest collector, API, migration and workflow changes remains pending; do not treat intermediate failures as resolved until a complete latest run passes.
+
+
+## Commercial access model — free preview and paid use
+
+The copy-trading portal section follows a freemium access model:
+
+- **Free preview (discovery only):** visitors can see a limited, shared, cached leaderboard sample, a small set of headline fields, source/provenance labels, methodology explanations and selected public profile excerpts. Free access is informational only; it does not provide unlimited search, full history, bulk export, alerts, watchlists or copy simulation.
+- **Paid access:** authenticated subscribers can use full trader profiles and available history, richer filters and comparisons, performance/risk visualizations, watchlists, alerts and paper-copy simulation as those capabilities become available.
+- **Higher paid tier (VIP/Pro):** may include advanced risk breakdowns, expanded monitoring quotas, portfolio-level paper-copy analysis and priority refresh capacity. Exact entitlements and prices are a later commercial decision; do not hard-code prices into this specification.
+
+### Load and cost controls
+
+- Exchange ingestion is centralized and scheduled; page views must read from our database/cache and must never trigger one upstream request per visitor.
+- Free preview uses a deliberately small, shared snapshot with a defined refresh cadence and stale-data timestamp. Anonymous traffic must not increase OKX/other venue API calls.
+- Paid entitlements unlock richer already-collected data and higher product quotas, not arbitrary unbounded upstream polling. Any premium refresh request is queued, deduplicated and subject to a global per-venue/IP request budget.
+- Enforce rate limits and quotas server-side by account/tier; hiding UI controls is not access control. Cache identical queries, paginate with hard limits, and apply retention policies.
+- Degrade gracefully when a source is stale, rate-limited or unavailable; show last-updated time and data-quality status instead of retry storms.
+- Separate subscription/billing state from trader ranking and risk scores. Payment, sponsorship or referral status must never influence ranking eligibility, performance metrics or capital-protection decisions.
+- No payment provider, subscription enforcement or paywall is claimed implemented by this product decision. Implement only after choosing a provider and defining authentication, billing webhooks, entitlement checks, cancellation/refund handling, tax/VAT and EU consumer-law requirements.
+
+### Access boundaries
+
+Free preview must not expose private user portfolios, watchlists, account-level analytics or personal alerts. Paid access remains read-only until paper-copy is implemented and separately tested. A subscription does not authorize live trading or exchange credentials. Live copy execution remains disabled pending the existing security, explicit-consent and legal gates.
