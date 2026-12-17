@@ -1567,3 +1567,30 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 - Run `50108032345` (profile UI commit) completed tests with **142 passed, 1 warning**, but overall failed on Ruff due to an unused `Decimal` import in a newly added profile test. The import was removed in `a706422c45b303cbd95ac0184e687ad82a228264`.
 - Run `50108153584` for the profile specification update completed successfully.
 - Runs for the rate limiter, profile persistence, migration, API and storage test commits were still running when this note was prepared. Latest complete full CI for these changes is not yet confirmed.
+
+
+
+### Продолжение: автоматизированный one-shot discovery
+- Добавлен `src/bot/copy_trading_collector.py`: ограниченный read-only цикл получает до 20 лидеров на выбранный рынок из OKX leaderboard, затем собирает профиль каждого и сохраняет snapshots в БД.
+- Поддерживает SWAP/SPOT, лимит лидеров, фильтр минимального стажа и период профиля. Ошибки отдельного рынка/профиля считаются и логируются, не маскируются как полный успех.
+- CLI: `python -m bot.copy_trading_collector`.
+- Настройки: `COPY_TRADING_MARKETS=SWAP,SPOT`, `COPY_TRADING_DISCOVERY_LIMIT=10`, `COPY_TRADING_MIN_LEAD_DAYS=3`, `COPY_TRADING_PROFILE_PERIOD=4`.
+- Это one-shot job, не постоянно работающий daemon. Production schedule, distributed IP rate limiter, retention and monitoring ещё не настроены.
+- Добавлены тесты bounded discovery, snapshot persistence, validation.
+- CI workflow обновлён: restore test теперь ожидает Alembic head `0008_copy_trader_snapshots`, а не старую ревизию 0007.
+- API source exceptions теперь отделены от storage exceptions, чтобы ошибки записи не выдавались как ошибки OKX.
+
+Коммиты:
+- `e1861ffabd9b8bcc8fad51ba71aef73a22d307a8` — discovery collector.
+- `d11d84a2c68188d64929870e099433272fff46ce` — collector tests.
+- `e2e133ee7cd51d66e6254c2cc02e4ac582176902` — CI migration head check.
+- `e4971804524fa39540a0b6aceaf44540b93dab5a` — separate provider/storage failure handling.
+- `7a6c689ba642f08876446d3f9eeb7e73d5750e84` — copy-trading spec update.
+
+CI diagnostics:
+- Earlier run `50108434420` failed PostgreSQL integration because model/readiness was committed before migration 0008 existed in that commit.
+- Run `50108458759` / later backup restore runs failed because CI restore verification still hard-coded migration head 0007. Workflow now expects 0008.
+- Run `50108473620` failed one API profile test because its fake profile lacked the new timestamp/identity fields. Fixture corrected in `37e9c6124268c9520a2351934466b822653b4fd4`.
+- Run `50108032345` had 142 passed but Ruff failed due to unused Decimal import; corrected in `a706422c45b303cbd95ac0184e687ad82a228264`.
+- Run `50108193234` (OKX rate limiter) passed, and run `50108153584` (profile spec docs) passed.
+- At this transcript update, full CI for latest migration/collector/API/CI workflow commits still running; no green status claimed yet.
