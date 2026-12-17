@@ -102,6 +102,18 @@ class ProtectionAuditEvent(Base):
 
 
 
+class OrderBookSample(Base):
+    __tablename__ = "order_book_samples"
+    __table_args__ = (UniqueConstraint("symbol", "observed_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    last_update_id: Mapped[int] = mapped_column(Integer)
+    data_status: Mapped[str] = mapped_column(String(40))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class StablecoinPriceObservation(Base):
     __tablename__ = "stablecoin_price_observations"
     __table_args__ = (UniqueConstraint("symbol", "observed_at", name="uq_stablecoin_price_symbol_observed_at"),)
@@ -161,7 +173,7 @@ class MarketStore:
             tables = await connection.run_sync(
                 lambda sync_connection: set(inspect(sync_connection).get_table_names())
             )
-        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations"}
+        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations", "order_book_samples"}
         missing = required - tables
         if missing:
             raise RuntimeError(f"Database schema is incomplete; missing tables: {sorted(missing)}")
@@ -310,6 +322,56 @@ class MarketStore:
                 .limit(limit)
             )
             return list(result.all())
+
+    async def save_order_book_sample(self, symbol: str, payload: dict[str, Any]) -> int:
+        """Persist a sampled, sequence-synchronised local book summary."""
+        observed_at = _utc(datetime.fromisoformat(str(payload["sampled_at"]).replace("Z", "+00:00")))
+        async with self.sessions() as session:
+            async with session.begin():
+                session.add(OrderBookSample(
+                    symbol=symbol.upper(),
+                    observed_at=observed_at,
+                    last_update_id=int(payload["lastUpdateId"]),
+                    data_status=str(payload.get("data_status", "sequence_synchronised")),
+                    payload=payload,
+                ))
+            return 1
+
+    async def get_latest_order_book_sample(self, symbol: str) -> OrderBookSample | None:
+        async with self.sessions() as session:
+            return await session.scalar(
+                select(OrderBookSample)
+                .where(OrderBookSample.symbol == symbol.upper())
+                .order_by(OrderBookSample.observed_at.desc(), OrderBookSample.id.desc())
+                .limit(1)
+            )
+
+    async def get_order_book_samples(
+        self, symbol: str, hours: int = 24, limit: int = 5000
+    ) -> list[OrderBookSample]:
+        cutoff = datetime.now(UTC) - timedelta(hours=max(1, min(hours, 720)))
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(OrderBookSample)
+                .where(
+                    OrderBookSample.symbol == symbol.upper(),
+                    OrderBookSample.observed_at >= cutoff,
+                )
+                .order_by(OrderBookSample.observed_at.desc())
+                .limit(max(1, min(limit, 20000)))
+            )
+            return list(reversed(result.all()))
+
+    async def prune_order_book_samples(self, retention_days: int = 30) -> int:
+        from sqlalchemy import delete
+
+        cutoff = datetime.now(UTC) - timedelta(days=max(1, retention_days))
+        async with self.sessions() as session:
+            async with session.begin():
+                result = await session.execute(
+                    delete(OrderBookSample).where(OrderBookSample.observed_at < cutoff)
+                )
+                return int(result.rowcount or 0)
 
     async def get_service_heartbeat(self, service_name: str) -> ServiceHeartbeat | None:
         async with self.sessions() as session:
