@@ -1202,6 +1202,11 @@ def create_app(
         response.headers["Cache-Control"] = "no-store, private"
         response.headers["Pragma"] = "no-cache"
         normalized_account = account.lower()
+
+        def format_timestamp(value: datetime) -> str:
+            normalized = value.replace(tzinfo=UTC) if value.tzinfo is None else value
+            return normalized.astimezone(UTC).isoformat()
+
         try:
             runs = await market_store.get_hyperliquid_reconciliation_runs(
                 normalized_account, limit=limit
@@ -1219,7 +1224,7 @@ def create_app(
             "runs": [
                 {
                     "id": run.id,
-                    "generated_at": iso_utc(run.generated_at),
+                    "generated_at": format_timestamp(run.generated_at),
                     "report_hash": run.report_hash,
                     "classification": run.report_payload.get(
                         "classification", "coverage_only_unverified"
