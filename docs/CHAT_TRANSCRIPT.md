@@ -1173,3 +1173,58 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 
 ### Следующий шаг
 Дождаться CI последнего коммита, устранить возможные ошибки. Затем оценить полноту реальной исторической Midgard выгрузки и подключить сравнение BTC volatility с изменениями BTC.BTC pool depth; не подменять отсутствие USD liquidity расчётными догадками. Следом — резервные/issuer данные stablecoins и независимые протокольные инцидент-фиды.
+
+
+---
+
+## 2026-12-17 — Сопоставление BTC и исторической глубины THORChain
+
+### Пользователь
+Да, продолжай.
+
+### Ассистент
+Продолжил развитие исследовательской аналитики. Перед работой проверены GitHub Actions run 395 и архивный run 396: оба завершились успешно.
+
+### Реализовано
+- В `src/bot/historical_research.py` добавлен `correlate_daily_returns`: исследовательская Pearson-корреляция дневных процентных изменений BTCUSDT и BTC.BTC pool depth.
+- Учитывается документированная семантика Midgard: depth values — состояние на конец интервала. Конец дневного UTC-бакета сопоставляется с завершившимся UTC-днём BTC candle.
+- Используются только совпадающие UTC-дни и соседние наблюдения с точным интервалом 24 часа; пропущенные дни не интерполируются и не склеиваются.
+- Отдельно рассчитываются BTC return ↔ BTC asset depth, BTC return ↔ RUNE depth и BTC return ↔ USD liquidity. USD-ряд остаётся пустым, если Midgard не предоставил USD liquidity.
+- Для публикации коэффициента требуется минимум 30 совпавших дневных пар. При малой выборке или нулевой дисперсии коэффициент не показывается.
+- В endpoint `GET /v1/research/thorchain/btc-pool` добавлены `btc_pool_correlation` и `btc_data_quality.daily_candle_count`.
+- В портале добавлена таблица сопоставления: количество пар, Pearson r и статус для трёх рядов.
+- В документации зафиксировано, что корреляция не доказывает причинность, не является прогнозом/сигналом и не влияет на live risk gate.
+- `live_threshold_updated=false`, `live_risk_gate_changed=false`, `execution_authorized=false` сохранены.
+
+### Изменённые файлы
+- `src/bot/historical_research.py`
+- `src/bot/api.py`
+- `tests/test_api.py`
+- `docs/HISTORICAL_RISK_RESEARCH.md`
+- `src/bot/static/index.html`
+- `src/bot/static/app.js`
+- `docs/CHAT_TRANSCRIPT.md`
+
+### Коммиты
+- `86ca04d0e9a63c129d30e1d3fcef97764a677754` — корреляционная функция.
+- `fc03eeae866713a5adfa51a4f3e4c413f8e8f167` — API.
+- `bd752bc26bb193df40ba5acfe74d96caacde7287` — тесты.
+- `11e4e9ae44f6ff39a50ce738805329fe4daceb0b` — методология.
+- `2f63d4f7f1f668208f20ebc63ccab7445b5ad420` — BTC cache stub для API тестов.
+- `05f83a4d75cef9aa3c61d0c6c6925ded847e148d` — таблица корреляции в HTML.
+- `945862507ed2589236883a81e118feffb658a30a` — frontend rendering.
+- `d8a35eb84e666b9e1f3a0d3927bf27894dc3d526` — проверка API response.
+- `f5c5d3ed3abdfdfc9307ec9f43face11022d271f` — уточнение статистических тестов.
+- `e996809fea1782a6615c60e0d209d0bc1e798aaf` — исправление синтетического тестового ряда для отрицательной корреляции.
+
+### CI и верификация
+- Первые тестовые запуски выявили несоответствие двух ожиданий в новых тестах; это были ошибки тестовых предположений о коэффициенте и размере выборки, исправленные последующими коммитами.
+- Последний run на commit `e996809fea1782a6615c60e0d209d0bc1e798aaf` (run 406, ID `50094171666`) подтвердил успешное выполнение SQLite/PostgreSQL test suite, Ruff lint, shell syntax, JavaScript syntax, encrypted backup/isolated restore и Docker Compose config.
+- На момент архивации полный Docker Compose build/smoke test ещё выполнялся. Полный CI пока не объявляется успешным до завершения этого шага.
+- Источником методологии бакетов является официальная документация Midgard: https://midgard.thorchain.network/v2/doc.
+
+### Ограничения и следующий шаг
+- Реальная полнота истории в развёрнутой базе ещё не измерена: endpoint читает только локальный кеш и не инициирует backfill. Нельзя считать, что 365 дней уже доступны, пока система не развернута и не выполнен backfill.
+- Корреляция является только описательной; короткая или неполная история приводит к withheld coefficient.
+- После завершения CI следующий приоритет — расширить качество данных и coverage report для Midgard/BTC, затем построить отдельный stablecoin issuer/reserve/redemption risk monitor. Spot price deviation не будет выдаваться за доказательство резервного обеспечения.
+- Режим остаётся read-only/paper; нет live execution, signing, production deployment, Telegram credentials или APK.
