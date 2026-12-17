@@ -5,8 +5,6 @@ import asyncio
 import logging
 import os
 
-import httpx
-
 from bot.providers.binance import BinanceMarketDataClient
 from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
@@ -52,12 +50,27 @@ async def run_collector() -> None:
     store = MarketStore()
     bitcoin = BinanceMarketDataClient()
     thorchain = ThorchainClient()
-    await store.initialize()
-    await store.update_service_heartbeat("market_collector", "starting", started=True)\n    logger.info("Market collector started; interval=%s seconds", interval_seconds)
+    if store.is_sqlite:
+        await store.initialize()
+    else:
+        await store.check_ready()
+    await store.update_service_heartbeat("market_collector", "starting", started=True)
+    logger.info("Market collector started; interval=%s seconds", interval_seconds)
     try:
         while True:
-            result = await collect_once(bitcoin, thorchain, store)
-            logger.info("Market collection completed: %s", result)
+            try:
+                result = await collect_once(bitcoin, thorchain, store)
+                errors = result["errors"]
+                status = "healthy" if not errors else "degraded"
+                await store.update_service_heartbeat(
+                    "market_collector",
+                    status,
+                    last_error="; ".join(errors) if errors else None,
+                    mark_success=not errors,
+                )
+                logger.info("Market collection completed: %s", result)
+            except Exception:
+                logger.exception("Collector cycle or heartbeat update failed; retrying next cycle")
             await asyncio.sleep(interval_seconds)
     finally:
         await store.close()
