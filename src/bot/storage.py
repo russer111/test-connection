@@ -538,12 +538,16 @@ class MarketStore:
                     saved += 1
         return saved
 
-    async def get_pool_snapshots(self, pool: str, limit: int = 365) -> list[ThorchainPoolSnapshot]:
+    async def get_pool_snapshots(
+        self, pool: str, limit: int = 365, source: str | None = None
+    ) -> list[ThorchainPoolSnapshot]:
         async with self.sessions() as session:
+            statement = select(ThorchainPoolSnapshot).where(
+                ThorchainPoolSnapshot.pool == pool
+            )
+            if source is not None:
+                statement = statement.where(ThorchainPoolSnapshot.source == source)
             result = await session.scalars(
-                select(ThorchainPoolSnapshot)
-                .where(ThorchainPoolSnapshot.pool == pool)
-                .order_by(ThorchainPoolSnapshot.observed_at.desc())
-                .limit(limit)
+                statement.order_by(ThorchainPoolSnapshot.observed_at.desc()).limit(limit)
             )
             return list(reversed(result.all()))
