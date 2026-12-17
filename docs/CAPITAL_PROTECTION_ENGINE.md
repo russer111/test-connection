@@ -135,3 +135,15 @@ The protection snapshot now reads recent `critical_review` and `high_review` art
 The same state is exposed in `/v1/system/status`; the watchdog raises a deduplicated operational alert for stale monitoring or review-required incident reports. The portal displays the number of reports requiring review.
 
 This is keyword triage over configured RSS/Atom feeds, not confirmed incident intelligence and not exhaustive coverage of the crypto ecosystem. A feed with no flagged articles is not proof that no incident exists. Critical decisions still require verification against primary protocol, exchange and chain sources. No LLM can clear this gate.
+
+
+## Read-only portfolio NAV and exposure input
+
+A local, git-ignored `config/portfolio.yaml` can contain public asset quantities and quote references only. The example template is `config/portfolio.example.yaml`. Supported price sources are:
+- `binance`: a stored 1-minute candle for a configured market symbol (default collector symbol: BTCUSDT; add additional symbols to `PORTFOLIO_BINANCE_SYMBOLS`).
+- `stablecoin`: a fresh DeFiLlama quote for the configured USD stablecoin symbol.
+- `thorchain_pool`: a fresh Midgard `assetPriceUSD` observation for the configured pool.
+
+`GET /v1/protection/portfolio` and the protection input snapshot calculate market value, total NAV and concentration only when every configured position has a fresh valid quote. Missing configuration, missing quotes, stale prices or invalid quantities never produce a partial NAV presented as complete. The configuration parser rejects private keys, seed phrases and unknown fields. No wallet signing or transaction execution is involved.
+
+This is a manual quantity configuration, not wallet balance discovery. It does not yet include LP position composition, unclaimed fees, debt/liabilities, derivatives, cross-chain balances or off-chain assets. Until the actual holdings configuration is supplied and independently reconciled, portfolio coverage remains unknown and the protection gate stays blocked.
