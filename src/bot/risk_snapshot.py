@@ -148,6 +148,86 @@ def calculate_oracle_divergence(
     }
 
 
+
+def calculate_stablecoin_depeg(
+    observations: list[Any],
+    expected_symbols: list[str],
+    *,
+    now: datetime | None = None,
+    max_age_seconds: int = 180,
+    max_depeg_pct: float = 0.5,
+) -> dict[str, Any]:
+    """Assess configured USD stablecoin prices without implying reserve solvency."""
+    timestamp = now or datetime.now(UTC)
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=UTC)
+    else:
+        timestamp = timestamp.astimezone(UTC)
+    expected = sorted({symbol.strip().upper() for symbol in expected_symbols if symbol.strip()})
+    if not expected:
+        return {"status": "unknown", "reason": "empty_stablecoin_watchlist"}
+    by_symbol = {str(item.symbol).upper(): item for item in observations}
+    missing = [symbol for symbol in expected if symbol not in by_symbol]
+    if missing:
+        return {
+            "status": "unknown",
+            "reason": "stablecoin_quotes_missing",
+            "missing_symbols": missing,
+        }
+    prices: dict[str, dict[str, Any]] = {}
+    worst_depeg = 0.0
+    stale_symbols = []
+    review_symbols = []
+    invalid_symbols = []
+    for symbol in expected:
+        item = by_symbol[symbol]
+        observed_at = item.observed_at
+        if observed_at.tzinfo is None:
+            observed_at = observed_at.replace(tzinfo=UTC)
+        else:
+            observed_at = observed_at.astimezone(UTC)
+        age = (timestamp - observed_at).total_seconds()
+        if age < -1 or age > max_age_seconds:
+            stale_symbols.append(symbol)
+            continue
+        price = float(item.price_usd)
+        if price <= 0:
+            invalid_symbols.append(symbol)
+            continue
+        depeg_pct = (price - 1.0) * 100
+        worst_depeg = max(worst_depeg, abs(depeg_pct))
+        prices[symbol] = {
+            "name": item.name,
+            "price_usd": price,
+            "depeg_pct": round(depeg_pct, 6),
+            "age_seconds": max(0, int(age)),
+        }
+        if abs(depeg_pct) > max_depeg_pct:
+            review_symbols.append(symbol)
+    if invalid_symbols:
+        status = "invalid"
+    elif stale_symbols:
+        status = "stale"
+    elif review_symbols:
+        status = "review_required"
+    else:
+        status = "healthy"
+    return {
+        "status": status,
+        "prices": prices,
+        "expected_symbols": expected,
+        "missing_symbols": [],
+        "stale_symbols": stale_symbols,
+        "invalid_symbols": invalid_symbols,
+        "review_symbols": review_symbols,
+        "worst_absolute_depeg_pct": round(worst_depeg, 6),
+        "review_threshold_pct": max_depeg_pct,
+        "threshold_calibrated": False,
+        "source": "DeFiLlama stablecoins API",
+        "reserve_attestation_checked": False,
+    }
+
+
 def build_risk_snapshot(
     *,
     inputs: dict[str, dict[str, Any]],
