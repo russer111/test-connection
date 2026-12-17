@@ -199,3 +199,19 @@ def test_watchdog_uses_shared_postgres_without_waiting_for_api_or_database_start
     )
     # It must start independently to report API/database startup failures.
     assert "depends_on" not in watchdog
+
+
+@pytest.mark.asyncio
+async def test_alert_manager_falls_back_to_direct_telegram_when_outbox_storage_is_unavailable():
+    class FailingStore:
+        async def record_watchdog_alert_transition(self, *args, **kwargs):
+            raise RuntimeError("database unavailable")
+
+    notifier = AsyncMock()
+    notifier.enabled = True
+    notifier.send.return_value = True
+    alerts = AlertManager(notifier, store=FailingStore())
+    fault = ["API/database readiness check failed"]
+    await alerts.update(fault)
+    notifier.send.assert_awaited_once()
+    assert alerts.active_signature == tuple(fault)
