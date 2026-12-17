@@ -9,6 +9,8 @@ import time
 from bot.news import NewsAggregator, load_news_sources
 from bot.notifications import TelegramNotifier
 from bot.providers.binance import BinanceMarketDataClient
+from bot.orderbook_stream import BinanceOrderBookStream
+from bot.market_liquidity import analyze_order_book
 from bot.providers.defillama import DefiLlamaStablecoinClient
 from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
@@ -106,6 +108,55 @@ async def collect_once(
             errors.append(f"stablecoins: {type(exc).__name__}: {exc}")
             logger.exception("Stablecoin price collection failed")
     return results
+
+
+async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, store: MarketStore, *, sample_interval_seconds: float = 15.0) -> None:
+    """Continuously resynchronise and persist local order-book liquidity samples."""
+    service_name = "orderbook_" + symbol.lower()
+    await store.update_service_heartbeat(service_name, "starting", started=True)
+    backoff = 1.0
+    last_prune = time.monotonic()
+
+    async def persist_sample(raw_book: dict[str, object]) -> None:
+        nonlocal last_prune
+        sampled_at = str(raw_book["sampled_at"])
+        metrics = analyze_order_book(raw_book, symbol=symbol, observed_at=sampled_at)
+        metrics["source"] = "Binance Spot diff-depth WebSocket + REST snapshot bridge"
+        metrics["data_status"] = "sequence_synchronised"
+        metrics["last_update_id"] = int(raw_book["lastUpdateId"])
+        metrics["last_exchange_event_time_ms"] = raw_book.get("event_time_ms")
+        metrics["sequence_status"] = "synchronised"
+        await store.save_order_book_sample(symbol, metrics)
+        await store.update_service_heartbeat(service_name, "healthy", mark_success=True)
+        if time.monotonic() - last_prune >= 3600:
+            await store.prune_order_book_samples(retention_days=30)
+            last_prune = time.monotonic()
+
+    while True:
+        try:
+            await stream.run_once(symbol, persist_sample, sample_interval_seconds=sample_interval_seconds)
+            backoff = 1.0
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("Order-book stream failed for %s; discarding local book and resyncing", symbol)
+            await store.update_service_heartbeat(service_name, "degraded", last_error=f"{type(exc).__name__}: {exc}")
+            await asyncio.sleep(backoff)
+            backoff = min(30.0, backoff * 2)
+
+
+async def run_order_book_collector(bitcoin: BinanceMarketDataClient, store: MarketStore, symbols: list[str]) -> None:
+    """Run independent sequence-checked streams for each configured Spot symbol."""
+    stream = BinanceOrderBookStream(bitcoin)
+    tasks = [asyncio.create_task(run_order_book_symbol(symbol, stream, store)) for symbol in sorted({item.upper() for item in symbols if item.strip()})]
+    if not tasks:
+        return
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def run_collector() -> None:
