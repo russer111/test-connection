@@ -373,6 +373,23 @@ class HyperliquidVaultDiscoveryIngestion(Base):
     raw_equities_payload: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
 
 
+class HyperliquidReconciliationRun(Base):
+    __tablename__ = "hyperliquid_reconciliation_runs"
+    __table_args__ = (
+        UniqueConstraint("venue", "account", "report_hash", name="uq_hyperliquid_reconciliation_report_hash"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venue: Mapped[str] = mapped_column(String(30), index=True)
+    account: Mapped[str] = mapped_column(String(42), index=True)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    report_hash: Mapped[str] = mapped_column(String(64))
+    source_snapshot_refs: Mapped[dict[str, Any]] = mapped_column(JSON)
+    report_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    verified_return_available: Mapped[bool] = mapped_column(default=False)
+    ranking_eligible: Mapped[bool] = mapped_column(default=False)
+
+
 class MarketStore:
     """Small async repository. Defaults to local SQLite; accepts PostgreSQL URLs."""
 
@@ -1723,6 +1740,79 @@ class MarketStore:
                 statement = statement.where(HyperliquidVaultDetailsSnapshot.user == str(user).lower())
             result = await session.scalars(
                 statement.order_by(HyperliquidVaultDetailsSnapshot.observed_at.desc()).limit(limit)
+            )
+            return list(result.all())
+
+
+    async def save_hyperliquid_reconciliation_run(self, payload: dict[str, Any]) -> int:
+        """Persist a content-addressed, coverage-only reconciliation audit run."""
+        if not isinstance(payload, dict) or payload.get("venue") != "hyperliquid":
+            raise ValueError("invalid Hyperliquid reconciliation payload")
+        account = str(payload.get("account") or "").strip().lower()
+        if len(account) != 42 or not account.startswith("0x"):
+            raise ValueError("invalid Hyperliquid reconciliation account")
+        if payload.get("schema_version") != "1" or payload.get("classification") != "coverage_only_unverified":
+            raise ValueError("unsupported Hyperliquid reconciliation payload schema")
+        if payload.get("verified_return_available") is not False or payload.get("ranking_eligible") is not False:
+            raise ValueError("Hyperliquid reconciliation runs cannot enable verified returns or ranking")
+        report = payload.get("report")
+        refs = payload.get("source_snapshot_refs")
+        report_account = report.get("account") if isinstance(report, dict) else None
+        if not isinstance(report_account, str) or report_account.lower() != account:
+            raise ValueError("reconciliation report account mismatch")
+        if report.get("verified_return_available") is not False or report.get("ranking_eligible") is not False:
+            raise ValueError("reconciliation report cannot enable verified returns or ranking")
+        required_refs = {
+            "account_family", "fills", "funding", "non_funding_ledger", "portfolio", "vault_discovery"
+        }
+        if not isinstance(refs, dict) or set(refs) != required_refs:
+            raise ValueError("reconciliation source references are incomplete")
+        for key, value in refs.items():
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int) or value <= 0
+            ):
+                raise ValueError(f"invalid source reference: {key}")
+        generated_at = datetime.fromisoformat(str(payload.get("generated_at", "")).replace("Z", "+00:00"))
+        if generated_at.tzinfo is None or generated_at.utcoffset() is None:
+            raise ValueError("reconciliation generated_at must be timezone-aware")
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        report_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        async with self.sessions() as session:
+            async with session.begin():
+                existing = await session.scalar(
+                    select(HyperliquidReconciliationRun).where(
+                        HyperliquidReconciliationRun.venue == "hyperliquid",
+                        HyperliquidReconciliationRun.account == account,
+                        HyperliquidReconciliationRun.report_hash == report_hash,
+                    )
+                )
+                if existing is not None:
+                    return int(existing.id)
+                row = HyperliquidReconciliationRun(
+                    venue="hyperliquid", account=account,
+                    generated_at=_utc(generated_at), report_hash=report_hash,
+                    source_snapshot_refs=refs, report_payload=payload,
+                    verified_return_available=False, ranking_eligible=False,
+                )
+                session.add(row)
+                await session.flush()
+                return int(row.id)
+
+    async def get_hyperliquid_reconciliation_runs(
+        self, account: str, *, limit: int = 100
+    ) -> list[HyperliquidReconciliationRun]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(HyperliquidReconciliationRun)
+                .where(
+                    HyperliquidReconciliationRun.venue == "hyperliquid",
+                    HyperliquidReconciliationRun.account == account,
+                )
+                .order_by(HyperliquidReconciliationRun.generated_at.desc())
+                .limit(limit)
             )
             return list(result.all())
 

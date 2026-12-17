@@ -889,3 +889,40 @@ async def test_hyperliquid_vault_discovery_storage_rejects_unlinked_details():
     with pytest.raises(ValueError, match="not linked"):
         await store.save_hyperliquid_vault_discovery(discovery)
     await store.close()
+
+@pytest.mark.asyncio
+async def test_hyperliquid_reconciliation_runs_are_content_addressed_and_fail_closed():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    payload = {
+        "schema_version": "1",
+        "venue": "hyperliquid",
+        "account": "0x" + "1" * 40,
+        "generated_at": "2026-12-18T00:00:00+00:00",
+        "source_snapshot_refs": {
+            "account_family": 1, "fills": 2, "funding": 3,
+            "non_funding_ledger": 4, "portfolio": 5, "vault_discovery": 6,
+        },
+        "report": {
+            "account": "0x" + "1" * 40,
+            "verified_return_available": False,
+            "ranking_eligible": False,
+            "flags": ["coverage_only"],
+        },
+        "verified_return_available": False,
+        "ranking_eligible": False,
+        "classification": "coverage_only_unverified",
+    }
+    first = await store.save_hyperliquid_reconciliation_run(payload)
+    duplicate = await store.save_hyperliquid_reconciliation_run(payload)
+    assert first == duplicate
+    rows = await store.get_hyperliquid_reconciliation_runs("0x" + "1" * 40)
+    assert len(rows) == 1
+    assert rows[0].verified_return_available is False
+    assert rows[0].ranking_eligible is False
+    assert rows[0].source_snapshot_refs == payload["source_snapshot_refs"]
+
+    invalid = {**payload, "ranking_eligible": True}
+    with pytest.raises(ValueError, match="cannot enable"):
+        await store.save_hyperliquid_reconciliation_run(invalid)
+    await store.close()

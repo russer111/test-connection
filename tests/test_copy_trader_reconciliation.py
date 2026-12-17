@@ -5,6 +5,7 @@ import pytest
 
 from bot.copy_trader_reconciliation import (
     build_hyperliquid_reconciliation_report,
+    build_hyperliquid_reconciliation_audit_payload,
     build_hyperliquid_vault_reconciliation_coverage,
     classify_hyperliquid_ledger_update,
 )
@@ -402,3 +403,70 @@ def test_vault_reconciliation_coverage_requires_matching_account_and_sources():
     assert coverage.non_funding_history_complete is False
     assert "missing_non_funding_ledger_history" in coverage.flags
     assert coverage.verified_return_available is False
+
+def test_reconciliation_audit_payload_binds_exact_sources_and_never_promotes_return():
+    report = build_hyperliquid_reconciliation_report(
+        portfolio_history=_portfolio(),
+        non_funding_history=None,
+        funding_history=None,
+        fills_history=None,
+    )
+    refs = {
+        "account_family": 11,
+        "fills": 12,
+        "funding": 13,
+        "non_funding_ledger": 14,
+        "portfolio": 15,
+        "vault_discovery": 16,
+    }
+    payload = build_hyperliquid_reconciliation_audit_payload(
+        report, source_snapshot_refs=refs, generated_at=NOW
+    )
+    assert payload["source_snapshot_refs"] == refs
+    assert payload["account"] == ACCOUNT
+    assert payload["classification"] == "coverage_only_unverified"
+    assert payload["verified_return_available"] is False
+    assert payload["ranking_eligible"] is False
+    assert payload["report"]["verified_return_available"] is False
+    assert payload["report"]["ranking_eligible"] is False
+    assert payload["report"]["account_value_start"] == "1000"
+    assert "missing_non_funding_ledger_history" in payload["report"]["flags"]
+
+
+@pytest.mark.parametrize(
+    "refs",
+    [
+        {},
+        {"account_family": True, "fills": 12, "funding": 13, "non_funding_ledger": 14, "portfolio": 15, "vault_discovery": 16},
+        {"account_family": 11, "fills": 12, "funding": 13, "non_funding_ledger": 14, "portfolio": 15, "vault_discovery": 0},
+    ],
+)
+def test_reconciliation_audit_payload_rejects_invalid_source_refs(refs):
+    report = build_hyperliquid_reconciliation_report(
+        portfolio_history=_portfolio(),
+        non_funding_history=None,
+        funding_history=None,
+        fills_history=None,
+    )
+    with pytest.raises(ValueError):
+        build_hyperliquid_reconciliation_audit_payload(
+            report, source_snapshot_refs=refs, generated_at=NOW
+        )
+
+
+def test_reconciliation_audit_payload_requires_timezone_aware_generated_at():
+    report = build_hyperliquid_reconciliation_report(
+        portfolio_history=_portfolio(),
+        non_funding_history=None,
+        funding_history=None,
+        fills_history=None,
+    )
+    with pytest.raises(ValueError, match="timezone-aware"):
+        build_hyperliquid_reconciliation_audit_payload(
+            report,
+            source_snapshot_refs={
+                "account_family": None, "fills": None, "funding": None,
+                "non_funding_ledger": None, "portfolio": 15, "vault_discovery": None,
+            },
+            generated_at=datetime(2026, 12, 17),
+        )
