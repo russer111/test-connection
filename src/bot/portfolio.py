@@ -36,6 +36,9 @@ def load_portfolio_positions(path: str | Path) -> tuple[PortfolioPosition, ...]:
             raise ValueError("Each portfolio position must be a mapping")
         if any(key.lower() in {"private_key", "seed", "mnemonic", "password", "secret"} for key in item):
             raise ValueError("Portfolio config must not contain secrets or signing material")
+        allowed_fields = {"asset", "quantity", "price_source", "reference"}
+        if set(item) - allowed_fields:
+            raise ValueError("Unsupported portfolio fields; only public quantities and quote references are allowed")
         asset = str(item.get("asset", "")).strip().upper()
         source = str(item.get("price_source", "")).strip().lower()
         reference = str(item.get("reference", "")).strip().upper()
