@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 import pytest
 
 from bot.market_liquidity import analyze_order_book
