@@ -955,3 +955,28 @@ The stablecoin code, tests, migration and updated workflow have been committed. 
 
 ### CI state
 Run 318 validates stablecoin work but predates the new protocol incident gate. A fresh CI run on the combined incident-gate code and tests is still required.
+
+
+## 2026-12-17 — Protocol incident gate passed CI; historical backfill added
+
+### User
+да,иди по плану
+
+### Protocol incident gate CI result
+- GitHub Actions run `50082633627` (run 328) completed successfully.
+- **86 passed, 1 warning**.
+- Passed SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation and full Compose build/start smoke-test.
+- This run includes the protocol incident review gate, system status and watchdog integration, portal display, and tests for news triage/freshness.
+- This remains keyword triage over configured RSS/Atom feeds, not verified or exhaustive incident intelligence.
+
+### Historical backfill
+- Added `src/bot/backfill.py` with `backfill_once()` and `python -m bot.backfill`.
+- Fetches up to 365 daily BTCUSDT candles from Binance and daily BTC.BTC pool depth/price buckets from Midgard.
+- Persists through existing idempotent storage methods; does not execute transactions.
+- Added `HISTORY_BACKFILL_DAYS` (1–365) to `.env.example` and Docker Compose.
+- Documented Compose command: `docker compose run --rm --entrypoint python collector -m bot.backfill`.
+- Added tests for persisted counts and request bounds.
+- Backfill commits: `4f2f6d69d3ceb64076364273d2e6a37ecee0c0ea` (module), `de265f59135bd7f1c5a56d813104b5b9006b2f27` (tests), `1d8e14674b8d206299dd5f94352730f8c0ccc6ea` (env), `74c8243369fa892190acc8642634a116bf179c74` (Compose), `38ba6cef5535434419ebb18f96d74fdac21b0dfb` (README), `dc717117d13c4e1956a3621457f156e1b442080d` (market data docs).
+
+### Current CI boundary
+Run 328 validates the incident-gate code but predates the new historical backfill module and Compose command. A new CI run on the backfill changes is required before that slice is marked green.
