@@ -777,7 +777,10 @@ class MarketStore:
             raise ValueError("A normalized Hyperliquid account address is required")
         if not isinstance(complete, bool):
             raise ValueError("complete must be a boolean")
-        if bool(getattr(page, "possible_truncation", False)) and complete:
+        possible_truncation = getattr(page, "possible_truncation", None)
+        if not isinstance(possible_truncation, bool):
+            raise ValueError("possible_truncation must be a boolean")
+        if possible_truncation and complete:
             raise ValueError("A possibly truncated Hyperliquid page cannot be marked complete")
         start = getattr(page, "start_time_ms", None)
         end = getattr(page, "end_time_ms", None)
@@ -850,7 +853,7 @@ class MarketStore:
                     metadata = {
                         "fetched_at": datetime.now(UTC),
                         "events_count": len(normalized),
-                        "possible_truncation": bool(page.possible_truncation),
+                        "possible_truncation": possible_truncation,
                         "complete": bool(complete),
                     }
                     if ingestion is None:
