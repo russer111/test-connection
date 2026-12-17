@@ -17,6 +17,7 @@ from bot.risk_snapshot import (
     build_risk_snapshot,
     calculate_btc_risk_metrics,
     calculate_pool_liquidity_change,
+    calculate_oracle_divergence,
 )
 from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
@@ -233,6 +234,10 @@ def create_app(
             pool_state = _protection_source_state(pool.observed_at if pool else None, now, 180)
             btc_metrics = calculate_btc_risk_metrics(btc_history, now=now)
             liquidity_metrics = calculate_pool_liquidity_change(pool_history, now=now)
+            oracle_metrics = calculate_oracle_divergence(
+                btc.close if btc else None,
+                pool.asset_price_usd if pool else None,
+            )
             if collector is None:
                 collector_state = _protection_source_state(None, now, 180)
             else:
@@ -249,6 +254,10 @@ def create_app(
                 "pool_liquidity_change": {
                     **liquidity_metrics, "source": "THORChain Midgard pool snapshots"
                 },
+                "btc_pool_price_divergence": {
+                    **oracle_metrics,
+                    "source": "Midgard BTC.BTC pool vs Binance BTCUSDT",
+                },
             }
         except (SQLAlchemyError, RuntimeError, OSError) as exc:
             raise HTTPException(status_code=503, detail="Protection input storage is unavailable.") from exc
@@ -256,13 +265,14 @@ def create_app(
         missing = [
             "portfolio_exposure_and_nav",
             "stablecoin_depeg_and_reserve_status",
-            "oracle_divergence",
             "protocol_incident_status",
         ]
         if inputs["btc_realized_volatility_and_5m_move"]["status"] != "healthy":
             missing.append("realized_volatility_and_5m_btc_move")
         if inputs["pool_liquidity_change"]["status"] != "healthy":
             missing.append("pool_liquidity_change_over_time")
+        if inputs["btc_pool_price_divergence"]["status"] in {"unknown", "invalid"}:
+            missing.append("oracle_divergence")
         snapshot = build_risk_snapshot(inputs=inputs, missing_inputs=missing, generated_at=now)
         try:
             event_id = await market_store.record_protection_snapshot(snapshot)
