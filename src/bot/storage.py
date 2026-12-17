@@ -109,7 +109,7 @@ class MarketStore:
             tables = await connection.run_sync(
                 lambda sync_connection: set(inspect(sync_connection).get_table_names())
             )
-        required = {"btc_candles", "thorchain_pool_snapshots"}
+        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats"}
         missing = required - tables
         if missing:
             raise RuntimeError(f"Database schema is incomplete; missing tables: {sorted(missing)}")
