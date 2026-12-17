@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 import os
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Path as APIPath, Query, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
@@ -1185,6 +1185,55 @@ def create_app(
             "notice": (
                 "Administrative provenance metadata only. Collection completion does not "
                 "verify returns, historical completeness or trader ranking."
+            ),
+        }
+
+    @app.get(
+        "/v1/admin/hyperliquid/accounts/{account}/reconciliation-runs",
+        tags=["admin"],
+        dependencies=[Depends(require_admin_token)],
+    )
+    async def hyperliquid_reconciliation_runs(
+        response: Response,
+        account: str = APIPath(pattern=r"^0x[a-fA-F0-9]{40}$"),
+        limit: int = Query(default=50, ge=1, le=100),
+    ) -> dict[str, Any]:
+        """Return persisted coverage reports to authenticated operators only."""
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
+        normalized_account = account.lower()
+        try:
+            runs = await market_store.get_hyperliquid_reconciliation_runs(
+                normalized_account, limit=limit
+            )
+        except SQLAlchemyError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Hyperliquid reconciliation storage is unavailable.",
+            ) from exc
+        return {
+            "schema_version": "1",
+            "source": "internal_hyperliquid_reconciliation_audit",
+            "account": normalized_account,
+            "count": len(runs),
+            "runs": [
+                {
+                    "id": run.id,
+                    "generated_at": iso_utc(run.generated_at),
+                    "report_hash": run.report_hash,
+                    "classification": run.report_payload.get(
+                        "classification", "coverage_only_unverified"
+                    ),
+                    "source_snapshot_refs": run.source_snapshot_refs,
+                    "report": run.report_payload.get("report", {}),
+                    "verified_return_available": False,
+                    "ranking_eligible": False,
+                }
+                for run in runs
+            ],
+            "notice": (
+                "Coverage and reconciliation evidence only. Candidate flows and observed "
+                "PnL components are not verified returns and must not be used for rankings."
             ),
         }
 
