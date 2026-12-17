@@ -48,6 +48,7 @@ async function loadProtection() {
   const oracle = data.inputs?.btc_pool_price_divergence;
   const stablecoins = data.inputs?.stablecoin_depeg;
   const incidents = data.inputs?.protocol_incidents;
+  const portfolio = data.inputs?.portfolio_exposure_and_nav;
   const metricLines = [];
   if (btc?.status === "healthy") {
     metricLines.push(
@@ -83,6 +84,14 @@ async function loadProtection() {
     );
   } else {
     metricLines.push("Стейблкоины · нет полного свежего набора котировок");
+  }
+  if (portfolio?.status === "healthy") {
+    metricLines.push(
+      "Портфель · NAV: $" + Number(portfolio.total_nav_usd).toLocaleString("en-US", { maximumFractionDigits: 2 })
+      + " · позиций: " + portfolio.position_count
+    );
+  } else {
+    metricLines.push("Портфель · NAV не рассчитан: нет полного свежего набора котировок/настроек");
   }
   if (incidents?.status === "review_required") {
     metricLines.push(
