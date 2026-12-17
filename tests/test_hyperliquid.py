@@ -438,7 +438,7 @@ async def test_hyperliquid_fills_pagination_reuses_inclusive_cursor_and_deduplic
 
 @pytest.mark.asyncio
 async def test_hyperliquid_fills_pagination_stops_on_repeated_full_page():
-    same_page = [_fill_row(1000 + index, index) for index in range(2000)]
+    same_page = [_fill_row(1000, index) for index in range(2000)]
     requests = 0
 
     async def handler(request):
@@ -470,7 +470,7 @@ async def test_hyperliquid_fills_pagination_marks_api_history_cap(monkeypatch):
         page_number += 1
         fill = HyperliquidFill(
             venue="hyperliquid", account=ADDRESS.lower(), event_id=str(trade_id),
-            timestamp=datetime.fromtimestamp(1000 + trade_id, tz=UTC),
+            timestamp=datetime.fromtimestamp((1000 + trade_id) / 1000, tz=UTC),
             symbol="BTC", side="buy", direction="Open Long",
             quantity=Decimal("1"), price=Decimal("10"), closed_pnl=Decimal("0"),
             fee=None, fee_token=None, transaction_hash=None,
