@@ -1,0 +1,90 @@
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+import pytest
+
+from bot.news import NewsAggregator, NewsSource, canonicalize_url, load_news_sources, parse_feed
+
+
+RSS = b"""<?xml version="1.0"?>
+<rss version="2.0"><channel><item>
+<title>THORChain pauses swaps after critical vulnerability</title>
+<link>https://example.com/security?utm_source=rss</link>
+<pubDate>Wed, 17 Dec 2026 10:00:00 GMT</pubDate>
+<description><![CDATA[<p>Security breach and exploit response.</p><script>ignore()</script>]]></description>
+</item><item>
+<title>THORChain pauses swaps after critical vulnerability</title>
+<link>https://example.com/security?utm_source=duplicate</link>
+<pubDate>Wed, 17 Dec 2026 10:00:00 GMT</pubDate>
+</item></channel></rss>"""
+
+
+ATOM = b"""<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+<title>Bitcoin Core release notes</title>
+<link href="https://example.org/release#top" rel="alternate"/>
+<updated>2026-12-17T09:00:00Z</updated>
+<summary>New Bitcoin software release.</summary>
+</entry></feed>"""
+
+
+def source(source_id="thor", url="https://example.com/feed.xml"):
+    return NewsSource(source_id, "Example", url, "protocol_primary", "primary")
+
+
+def test_canonicalize_url_removes_tracking_and_fragment():
+    assert canonicalize_url("HTTPS://Example.com/a/?utm_source=x&b=2#top") == (
+        "https://example.com/a?b=2"
+    )
+    assert canonicalize_url("file:///etc/passwd") == ""
+
+
+def test_parse_rss_deduplicates_and_marks_security_item_critical():
+    items = parse_feed(RSS, source(), datetime(2026, 12, 17, tzinfo=UTC))
+    assert len(items) == 1
+    item = items[0]
+    assert item.url == "https://example.com/security"
+    assert item.severity == "critical_review"
+    assert item.impact_score == 95
+    assert "THORCHAIN" in item.tags
+    assert "SECURITY" in item.tags
+    assert "ignore()" not in item.summary
+    assert item.timestamp_quality == "publisher_timestamp"
+
+
+def test_parse_atom_feed_and_preserve_utc_timestamp():
+    items = parse_feed(ATOM, source("btc"), datetime(2026, 12, 17, tzinfo=UTC))
+    assert len(items) == 1
+    assert items[0].title == "Bitcoin Core release notes"
+    assert items[0].url == "https://example.org/release"
+    assert items[0].published_at == datetime(2026, 12, 17, 9, tzinfo=UTC)
+
+
+def test_invalid_xml_and_oversized_feed_are_rejected():
+    with pytest.raises(ValueError, match="valid RSS/Atom XML"):
+        parse_feed(b"<not-xml", source())
+    with pytest.raises(ValueError, match="3 MB"):
+        parse_feed(b"x" * 3_000_001, source())
+
+
+def test_load_news_source_registry():
+    path = Path(__file__).parents[1] / "config" / "news_sources.yaml"
+    sources = load_news_sources(path)
+    assert len(sources) >= 7
+    assert any(item.source_id == "thorchain_blog" and item.trust_tier == "primary" for item in sources)
+
+
+@pytest.mark.asyncio
+async def test_aggregator_isolates_failed_sources_and_keeps_good_items():
+    def handler(request):
+        if request.url.host == "bad.example":
+            return httpx.Response(503)
+        return httpx.Response(200, content=RSS)
+
+    transport = httpx.MockTransport(handler)
+    aggregator = NewsAggregator((source("good", "https://good.example/feed"), source("bad", "https://bad.example/feed")))
+    async with httpx.AsyncClient(transport=transport) as client:
+        result = await aggregator.fetch_all(client)
+    assert len(result.items) == 1
+    assert result.errors == ("bad: HTTPStatusError",)
