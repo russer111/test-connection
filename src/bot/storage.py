@@ -188,8 +188,19 @@ class MarketStore:
 
     async def record_protection_snapshot(self, snapshot: dict[str, Any]) -> int:
         """Persist a deduplicated, immutable audit record for a protection snapshot."""
+        def stable_value(value: Any) -> Any:
+            if isinstance(value, dict):
+                return {
+                    key: stable_value(item)
+                    for key, item in value.items()
+                    if key not in {"generated_at", "age_seconds"}
+                }
+            if isinstance(value, list):
+                return [stable_value(item) for item in value]
+            return value
+
         canonical = json.dumps(
-            {key: value for key, value in snapshot.items() if key != "generated_at"},
+            stable_value(snapshot),
             sort_keys=True,
             separators=(",", ":"),
             default=str,
