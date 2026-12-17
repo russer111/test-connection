@@ -2099,6 +2099,12 @@ class MarketStore:
             flags = item.get("coverage_flags")
             if not isinstance(flags, list) or any(not isinstance(flag, str) for flag in flags):
                 raise ValueError("collection cycle coverage_flags must be a string list")
+        if accounts and not any(item["account"].strip().lower() == (
+            await self._get_hyperliquid_collection_cycle_root(normalized_cycle_id)
+        ) for item in accounts):
+            raise ValueError("collection cycle account list must include its configured root")
+        if not accounts and status != "failed":
+            raise ValueError("a collection cycle without accounts must be failed")
         for error in errors:
             if not isinstance(error, dict) or not isinstance(error.get("scope"), str) or not isinstance(error.get("code"), str):
                 raise ValueError("collection cycle errors require scope and code")
@@ -2137,8 +2143,13 @@ class MarketStore:
                     audit_id = item.get("audit_run_id")
                     if audit_id is not None:
                         audit = await session.get(HyperliquidReconciliationRun, audit_id)
-                        if audit is None or audit.venue != "hyperliquid" or audit.account != account:
+                        if (
+                            audit is None or audit.venue != "hyperliquid"
+                            or audit.account != account
+                        ):
                             raise ValueError("collection cycle audit reference belongs to another account")
+                        if audit.source_snapshot_refs != item["source_snapshot_refs"]:
+                            raise ValueError("collection cycle audit reference/source snapshot mismatch")
                 row.status = status
                 row.finished_at = _utc(finished_at)
                 row.cycle_payload = cycle_payload
