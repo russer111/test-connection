@@ -1,0 +1,40 @@
+# Watchdog and operational alerts
+
+## What is monitored
+
+The watchdog is a separate Python process (`python -m bot.watchdog`) that polls the API independently of the market collector:
+- `/ready`: API/database/schema readiness. A non-200 response is a fault.
+- `/v1/system/status`: storage state and collector heartbeat.
+- Collector status must be exactly `healthy`. `unknown`, `starting`, `degraded`, `stale`, and missing status are treated as faults.
+- A heartbeat older than 180 seconds is considered stale by the API; the watchdog also checks the returned age.
+
+The watchdog sends one Telegram alert for a new fault signature and a recovery notice when all monitored checks return to healthy. Repeated identical faults do not create a message every polling cycle. Alert delivery errors are logged without printing the Telegram bot token.
+
+## Configuration
+
+Set these values in the deployment environment or `.env`:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `WATCHDOG_API_BASE_URL` | `http://127.0.0.1:8000` | API URL reachable from watchdog |
+| `WATCHDOG_INTERVAL_SECONDS` | `30` | Poll interval; minimum 10 seconds |
+| `TELEGRAM_BOT_TOKEN` | empty | Telegram bot token |
+| `TELEGRAM_CHAT_ID` | empty | Destination chat ID |
+
+In Docker Compose the watchdog uses `http://api:8000` and waits for API health. Configure both Telegram values to enable delivery. If they are absent, health checks still run and issues are written to the watchdog logs.
+
+## Run and inspect
+
+```bash
+docker compose up --build -d
+docker compose ps
+docker compose logs -f watchdog
+curl http://localhost:8000/ready
+curl http://localhost:8000/v1/system/status
+```
+
+## Important limits
+
+This watchdog is a separate process/container, not an external monitoring provider. It can detect API failure while its own host and network remain operational, but it cannot report total host failure, power loss, loss of internet connectivity, or Telegram outage. A production deployment must add a second monitor from a different host/provider (for example an uptime probe with an independent notification channel), alert on watchdog silence, and test that failure path.
+
+The watchdog does not restart a hung collector or make capital-protection decisions. It reports operational faults only. A stale/degraded collector must be investigated; the user must not interpret a green API liveness check as proof that market data are safe for trading. Live execution remains disabled.
