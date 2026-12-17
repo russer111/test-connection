@@ -378,13 +378,17 @@ class MarketStore:
             )
             return list(reversed(result.all()))
 
-    async def get_latest_pool_snapshot(self) -> ThorchainPoolSnapshot | None:
+    async def get_latest_pool_snapshot(
+        self, pool: str | None = None
+    ) -> ThorchainPoolSnapshot | None:
         async with self.sessions() as session:
+            statement = select(ThorchainPoolSnapshot).where(
+                ThorchainPoolSnapshot.source == "thorchain_midgard"
+            )
+            if pool:
+                statement = statement.where(ThorchainPoolSnapshot.pool == pool)
             return await session.scalar(
-                select(ThorchainPoolSnapshot)
-                .where(ThorchainPoolSnapshot.source == "thorchain_midgard")
-                .order_by(ThorchainPoolSnapshot.observed_at.desc())
-                .limit(1)
+                statement.order_by(ThorchainPoolSnapshot.observed_at.desc()).limit(1)
             )
 
     async def save_pool_snapshots(self, pools: list[dict[str, Any]]) -> int:
