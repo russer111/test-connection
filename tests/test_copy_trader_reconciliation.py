@@ -6,6 +6,7 @@ import pytest
 from bot.copy_trader_reconciliation import (
     build_hyperliquid_reconciliation_report,
     build_hyperliquid_reconciliation_audit_payload,
+    hyperliquid_accounting_semantics,
     build_hyperliquid_vault_reconciliation_coverage,
     classify_hyperliquid_ledger_update,
 )
@@ -191,6 +192,11 @@ def test_reconciliation_report_reports_coverage_not_verified_return():
     assert report.verified_return_available is False
     assert report.ranking_eligible is False
     assert "account_value_change_is_not_return" in report.flags
+    assert "portfolio_graph_sampling_is_not_precise_accounting" in report.flags
+    assert "account_value_includes_unrealized_pnl_and_vault_balances" in report.flags
+    assert "funding_and_trading_fees_already_affect_account_balance" in report.flags
+    assert "closed_pnl_may_already_include_closing_fill_fee" in report.flags
+    assert "avoid_double_counting_funding_or_fees" in report.flags
     assert "internal_transfer_scope_not_verified" in report.flags
     assert "unresolved_non_funding_ledger_events" in report.flags
 
@@ -430,6 +436,9 @@ def test_reconciliation_audit_payload_binds_exact_sources_and_never_promotes_ret
     assert payload["report"]["verified_return_available"] is False
     assert payload["report"]["ranking_eligible"] is False
     assert payload["report"]["account_value_start"] == "1000"
+    assert payload["report"]["accounting_semantics"] == hyperliquid_accounting_semantics()
+    assert payload["report"]["accounting_semantics"]["portfolio_graph_precise_accounting"] is False
+    assert payload["report"]["accounting_semantics"]["verified_return_available"] is False
     assert "missing_non_funding_ledger_history" in payload["report"]["flags"]
 
 
@@ -470,3 +479,19 @@ def test_reconciliation_audit_payload_requires_timezone_aware_generated_at():
             },
             generated_at=datetime(2026, 12, 17),
         )
+
+
+def test_hyperliquid_accounting_semantics_prevent_double_counting_and_verified_return_claims():
+    semantics = hyperliquid_accounting_semantics()
+    assert semantics["portfolio_pnl_definition"] == "account_value + deposits - withdrawals"
+    assert semantics["portfolio_graph_sampling"] == "every_15_minutes_and_on_deposits_withdrawals"
+    assert semantics["portfolio_graph_precise_accounting"] is False
+    assert semantics["account_value_includes_unrealized_pnl"] is True
+    assert semantics["account_value_includes_vault_balances"] is True
+    assert semantics["funding_payments_post_to_account_balance"] is True
+    assert semantics["closing_fill_closed_pnl_includes_fee"] is True
+    assert semantics["opening_fill_closed_pnl_is_fee_only"] is True
+    assert semantics["add_funding_separately_to_account_value_change"] is False
+    assert semantics["add_fill_fees_separately_to_closed_pnl_or_account_value_change"] is False
+    assert semantics["verified_return_available"] is False
+    assert semantics["ranking_eligible"] is False
