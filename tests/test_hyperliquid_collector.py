@@ -71,7 +71,7 @@ class FakeStore:
 def test_parse_configured_accounts_normalizes_and_rejects_duplicates():
     assert parse_configured_accounts(f" {ROOT[:2]}{ROOT[2:].upper()}, {SUB} ") == (ROOT, SUB)
     with pytest.raises(ValueError, match="duplicate"):
-        parse_configured_accounts(f"{ROOT},{ROOT.upper()}")
+        parse_configured_accounts(f"{ROOT},{ROOT[:2]}{ROOT[2:].upper()}")
     with pytest.raises(ValueError):
         parse_configured_accounts("0x1234")
 
@@ -88,7 +88,8 @@ async def test_collector_fetches_and_persists_each_source_for_explicit_family():
     assert result["accounts_collected"] == 2
     assert result["family_snapshots_saved"] == 1
     assert result["fill_ingestions_saved"] == 2
-    assert result["ledger_ingestions_saved"] == 4
+    assert result["funding_ingestions_saved"] == 2
+    assert result["non_funding_ledger_ingestions_saved"] == 2
     assert result["portfolio_ingestions_saved"] == 2
     assert result["vault_ingestions_saved"] == 2
     assert result["source_failures"] == 0
