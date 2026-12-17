@@ -578,3 +578,45 @@ async def test_hyperliquid_fill_storage_rejects_mismatched_account_and_inconsist
     with pytest.raises(ValueError, match="completeness and truncation flags"):
         await store.save_hyperliquid_fill_history(account, invalid)
     await store.close()
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fill_storage_rejects_non_finite_decimal_and_out_of_window_timestamp():
+    from bot.providers.hyperliquid import HyperliquidFill, HyperliquidFillHistory
+
+    account = "0x" + "1" * 40
+    base_fill = HyperliquidFill(
+        venue="hyperliquid", account=account, event_id="tid-invalid",
+        timestamp=datetime.fromtimestamp(2, tz=UTC), symbol="BTC",
+        side="buy", direction="Open Long", quantity=Decimal("NaN"),
+        price=Decimal("10"), closed_pnl=Decimal("0"), fee=None,
+        fee_token=None, transaction_hash=None, raw_payload={"tid": "tid-invalid"},
+    )
+    history = HyperliquidFillHistory(
+        fills=(base_fill,), start_time_ms=1000, end_time_ms=3000,
+        pages_fetched=1, pagination_complete=True, possible_truncation=False,
+        api_history_limit=10000, history_cap_may_apply=True,
+        history_cap_reached=False, source="userFillsByTime",
+        stop_reason=None, estimated_request_weight=21, request_weight_budget=1000,
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    with pytest.raises(ValueError, match="non-finite Decimal"):
+        await store.save_hyperliquid_fill_history(account, history)
+
+    out_of_range = HyperliquidFill(
+        venue="hyperliquid", account=account, event_id="tid-outside",
+        timestamp=datetime.fromtimestamp(4, tz=UTC), symbol="BTC",
+        side="buy", direction="Open Long", quantity=Decimal("1"),
+        price=Decimal("10"), closed_pnl=Decimal("0"), fee=None,
+        fee_token=None, transaction_hash=None, raw_payload={"tid": "tid-outside"},
+    )
+    invalid_history = HyperliquidFillHistory(
+        fills=(out_of_range,), start_time_ms=1000, end_time_ms=3000,
+        pages_fetched=1, pagination_complete=True, possible_truncation=False,
+        api_history_limit=10000, history_cap_may_apply=True,
+        history_cap_reached=False, source="userFillsByTime",
+        stop_reason=None, estimated_request_weight=21, request_weight_budget=1000,
+    )
+    with pytest.raises(ValueError, match="outside requested range"):
+        await store.save_hyperliquid_fill_history(account, invalid_history)
+    await store.close()
