@@ -164,10 +164,16 @@ def _entry_link(entry: ET.Element) -> str:
     return _child_text(entry, {"guid", "id"})
 
 
+def _matches_term(text: str, term: str) -> bool:
+    if len(term) <= 4:
+        return re.search(rf"(?<!\\w){re.escape(term)}(?!\\w)", text) is not None
+    return term in text
+
+
 def _triage(title: str, summary: str) -> tuple[tuple[str, ...], str, int]:
     text = f"{title} {summary}".lower()
     tags = tuple(
-        tag for tag, terms in _TAG_TERMS.items() if any(term in text for term in terms)
+        tag for tag, terms in _TAG_TERMS.items() if any(_matches_term(text, term) for term in terms)
     )
     if any(term in text for term in _CRITICAL_TERMS):
         return tags, "critical_review", 95
