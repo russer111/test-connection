@@ -56,7 +56,16 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y age rclone postgresql-client
+          sudo apt-get install -y age rclone
+          mkdir -p "$RUNNER_TEMP/pg-bin"
+          for tool in pg_dump pg_restore createdb psql; do
+            cat > "$RUNNER_TEMP/pg-bin/$tool" <<EOF
+          #!/usr/bin/env bash
+          exec docker run --rm --network host -i postgres:16 $tool "\$@"
+          EOF
+            chmod +x "$RUNNER_TEMP/pg-bin/$tool"
+          done
+          export PATH="$RUNNER_TEMP/pg-bin:$PATH"
           mkdir -p "$BACKUP_DIR"
           age-keygen -o "$AGE_IDENTITY_FILE"
           export AGE_RECIPIENT="$(sed -n 's/^# public key: //p' "$AGE_IDENTITY_FILE")"
