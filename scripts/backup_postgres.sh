@@ -43,7 +43,7 @@ chmod 600 "$encrypted_tmp"
 mv "$encrypted_tmp" "$final_file"
 
 echo "Uploading encrypted backup off-site..."
-rclone copyto "$final_file" "$remote_file"
+rclone mkdir "$OFFSITE_RCLONE_REMOTE"\nrclone copyto "$final_file" "$remote_file"
 rclone check "$final_file" "$remote_file" --one-way
 
 # Local retention only. Remote retention/lifecycle is configured on the storage provider.
