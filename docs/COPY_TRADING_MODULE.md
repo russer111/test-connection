@@ -482,3 +482,6 @@ A cycle's `completed` state means all bounded collection sources were persisted 
 Optional query parameters: `root_account` (validated EVM address) and `limit` (1–100). The response contains cycle status, timestamps, bounded counters, scoped error codes, per-account source snapshot IDs/statuses, audit IDs and coverage flags. It deliberately omits raw provider source payloads. Verified return and ranking flags are always false.
 
 Provision a strong random token only through the hosting provider's secret manager when administrative access is actually needed. Never commit a real token or place it in frontend JavaScript, query strings, logs or source control. The endpoint is not a public customer API and must remain disabled until secret provisioning and deployment access controls are reviewed.
+
+
+The same administrative bearer token also protects `GET /v1/admin/hyperliquid/accounts/{account}/reconciliation-runs`. It returns persisted coverage reports, their content hashes and exact six-source references for one validated account. Responses are private/no-store and expose report-level candidate flow and coverage evidence only; they do not expose raw provider payloads. The route hard-codes `verified_return_available=false` and `ranking_eligible=false`. This remains an operator diagnostics interface, not a public performance or trader-ranking feed.
