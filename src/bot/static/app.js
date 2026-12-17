@@ -34,7 +34,7 @@ async function loadBTC() {
   byId("btc-change").className = "metric-foot " + (change >= 0 ? "positive" : "negative");
   const status = byId("btc-source-status");
   status.className = "provider-pill " + (result.stale_fallback ? "pending" : "ok");
-  status.textContent = result.stale_fallback ? "CACHED DATA" : "BINANCE: LIVE FETCH";
+  status.textContent = result.stale_fallback ? "CACHED DATA" : "BINANCE: UPDATED";
   drawBTCChart(candles);
 }
 
@@ -115,12 +115,27 @@ async function refreshDashboard() {
   error.hidden = true;
   try {
     await loadStatus();
-    await Promise.all([loadBTC(), loadPools()]);
-    byId("health-line").innerHTML = '<span class="status-dot"></span><span>API отвечает; данные THORChain получены</span>';
-    byId("last-refresh").textContent = "Последнее обновление: " + new Date().toLocaleString();
+    const results = await Promise.allSettled([loadBTC(), loadPools()]);
+    const failures = [];
+    if (results[0].status === "rejected") {
+      byId("btc-source-status").className = "provider-pill error";
+      byId("btc-source-status").textContent = "BTC SOURCE ERROR";
+      failures.push("BTC: " + String(results[0].reason));
+    }
+    if (results[1].status === "rejected") {
+      setProviderState("error", "MIDGARD: НЕДОСТУПЕН");
+      failures.push("THORChain: " + String(results[1].reason));
+    }
+    if (failures.length) {
+      error.textContent = failures.join(" · ");
+      error.hidden = false;
+      byId("health-line").innerHTML = '<span class="status-dot amber"></span><span>Часть источников недоступна</span>';
+    } else {
+      byId("health-line").innerHTML = '<span class="status-dot"></span><span>API отвечает; BTC и THORChain данные получены</span>';
+    }
+    byId("last-refresh").textContent = "Последняя проверка: " + new Date().toLocaleString();
   } catch (problem) {
-    setProviderState("error", "ИСТОЧНИК НЕДОСТУПЕН");
-    byId("health-line").innerHTML = '<span class="status-dot amber"></span><span>Ошибка получения данных</span>';
+    byId("health-line").innerHTML = '<span class="status-dot amber"></span><span>API недоступен</span>';
     error.textContent = problem instanceof Error ? problem.message : "Неизвестная ошибка";
     error.hidden = false;
   } finally {
