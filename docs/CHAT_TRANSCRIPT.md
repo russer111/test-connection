@@ -536,3 +536,20 @@ Default thresholds — инженерные placeholders, а не статист
 - Tests: c8889570a4a5d4e2c1c23b28d0014375e70f3c8c
 - Documentation: fcb1a7c193235f811d98596ff08722c2f9583b55
 - README: fd06b441e2d52bf625bfe5e0e01d863696ba1a99
+
+
+## 2026-12-17 — CI verification update after watchdog and protection work
+
+### Watchdog / data freshness — verified
+- GitHub Actions run 50073514250 (run 141, commit 5678712dc0f29261fdd51b45479c89a482a679b4) completed with `success`.
+- Full workflow stages passed: pytest, Ruff, shell syntax, encrypted PostgreSQL backup/isolated restore, Compose configuration and full Compose startup smoke-test.
+- Test result from job log: **26 passed, 1 warning**.
+- This run covers watchdog health assessment, Telegram alert deduplication/recovery logic, API/DB readiness, collector heartbeat, BTC 1m freshness and THORChain pool snapshot freshness.
+
+### Capital Protection — partial CI result
+- Run 50073773610 (run 143, commit c8889570a4a5d4e2c1c23b28d0014375e70f3c8c) has completed pytest, Ruff, shell syntax, encrypted backup/restore and Compose config successfully at the time of this note.
+- Full Compose build/start smoke-test was still in progress when checked. Therefore the protection engine's full end-to-end CI status remains pending until this run or a later run reaches conclusion `success`.
+- The earlier run 50073375939 failure was due to tests not yet updated for the new market_data status fields; corrected commits are included in run 141 and it passed all 26 tests.
+
+### Transcript maintenance
+This update supersedes the earlier note that runs 137–141 were still executing: run 141 is now verified successful. The protection module remains a proposal-only library with placeholder thresholds and is not connected to live portfolio or execution systems.
