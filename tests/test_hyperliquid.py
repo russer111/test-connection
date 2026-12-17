@@ -234,3 +234,102 @@ async def test_hyperliquid_ledger_page_exposes_full_raw_payload():
         )
     assert page.events[0].raw_payload["extra"] == "preserve-me"
     assert page.events[0].raw_payload["delta"] == page.events[0].delta
+
+def _ledger_row(timestamp_ms: int, marker: int) -> dict:
+    return {
+        "time": timestamp_ms,
+        "hash": f"0x{marker:064x}",
+        "delta": {"type": "deposit", "usdc": str(marker + 1), "marker": marker},
+    }
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_pagination_reuses_inclusive_cursor_and_deduplicates():
+    first = [_ledger_row(1000 + index, index) for index in range(500)]
+    second = [first[-1], _ledger_row(1500, 500)]
+    starts = []
+
+    async def handler(request):
+        payload = json.loads(request.content)
+        starts.append(payload["startTime"])
+        if len(starts) == 1:
+            return httpx.Response(200, json=first)
+        return httpx.Response(200, json=second)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        history = await HyperliquidPublicDataClient(client=client).get_user_non_funding_ledger_updates_paginated(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert starts == [1000, 1499]
+    assert history.pages_fetched == 2
+    assert history.complete is True
+    assert history.possible_truncation is False
+    assert history.stop_reason is None
+    assert len(history.events) == 501
+    assert len({event.event_id for event in history.events}) == 501
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_pagination_stops_on_repeated_full_page():
+    same_page = [_ledger_row(1000, index) for index in range(500)]
+    requests = 0
+
+    async def handler(request):
+        nonlocal requests
+        requests += 1
+        return httpx.Response(200, json=same_page)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        history = await HyperliquidPublicDataClient(client=client).get_user_non_funding_ledger_updates_paginated(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert requests == 2
+    assert history.pages_fetched == 2
+    assert len(history.events) == 500
+    assert history.complete is False
+    assert history.possible_truncation is True
+    assert history.stop_reason == "cursor_no_progress"
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_pagination_marks_page_limit_incomplete():
+    rows = [_ledger_row(1000 + index, index) for index in range(500)]
+
+    async def handler(request):
+        return httpx.Response(200, json=rows)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        history = await HyperliquidPublicDataClient(client=client).get_user_non_funding_ledger_updates_paginated(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000, max_pages=1
+        )
+    assert history.pages_fetched == 1
+    assert history.complete is False
+    assert history.stop_reason == "max_pages"
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_pagination_preserves_partial_data_on_upstream_error():
+    rows = [_ledger_row(1000 + index, index) for index in range(500)]
+    requests = 0
+
+    async def handler(request):
+        nonlocal requests
+        requests += 1
+        if requests == 1:
+            return httpx.Response(200, json=rows)
+        return httpx.Response(503, json={"error": "temporarily unavailable"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        history = await HyperliquidPublicDataClient(client=client).get_user_non_funding_ledger_updates_paginated(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert history.pages_fetched == 1
+    assert len(history.events) == 500
+    assert history.complete is False
+    assert history.stop_reason == "upstream_error"
+
+
+def test_hyperliquid_ledger_pagination_rejects_unbounded_page_limits():
+    client = HyperliquidPublicDataClient()
+    with pytest.raises(ValueError, match="max_pages"):
+        client._validate_time_range(1000, 2000)
