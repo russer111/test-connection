@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import os
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,6 +19,7 @@ from bot.risk_snapshot import (
     calculate_btc_risk_metrics,
     calculate_pool_liquidity_change,
     calculate_oracle_divergence,
+    calculate_stablecoin_depeg,
 )
 from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
@@ -229,6 +231,14 @@ def create_app(
             pool = await market_store.get_latest_pool_snapshot(pool="BTC.BTC")
             pool_history = await market_store.get_pool_snapshots("BTC.BTC", limit=2) if pool else []
             collector = await market_store.get_service_heartbeat("market_collector")
+            expected_stablecoins = [
+                symbol.strip().upper()
+                for symbol in os.getenv(
+                    "MONITORED_USD_STABLECOINS", "USDT,USDC,DAI,USDS,USDE"
+                ).split(",")
+                if symbol.strip()
+            ]
+            stablecoin_rows = await market_store.get_latest_stablecoin_prices(expected_stablecoins)
 
             btc_state = _protection_source_state(btc.close_time if btc else None, now, 180)
             pool_state = _protection_source_state(pool.observed_at if pool else None, now, 180)
@@ -237,6 +247,11 @@ def create_app(
             oracle_metrics = calculate_oracle_divergence(
                 btc.close if btc else None,
                 pool.asset_price_usd if pool else None,
+            )
+            stablecoin_metrics = calculate_stablecoin_depeg(
+                stablecoin_rows,
+                expected_stablecoins,
+                now=now,
             )
             if btc_state["status"] != "healthy" or pool_state["status"] != "healthy":
                 source_statuses = {btc_state["status"], pool_state["status"]}
@@ -267,13 +282,14 @@ def create_app(
                     **oracle_metrics,
                     "source": "Midgard BTC.BTC pool vs Binance BTCUSDT",
                 },
+                "stablecoin_depeg": stablecoin_metrics,
             }
         except (SQLAlchemyError, RuntimeError, OSError) as exc:
             raise HTTPException(status_code=503, detail="Protection input storage is unavailable.") from exc
 
         missing = [
             "portfolio_exposure_and_nav",
-            "stablecoin_depeg_and_reserve_status",
+            "stablecoin_reserve_and_redemption_status",
             "protocol_incident_status",
         ]
         if inputs["btc_realized_volatility_and_5m_move"]["status"] != "healthy":
@@ -282,6 +298,8 @@ def create_app(
             missing.append("pool_liquidity_change_over_time")
         if inputs["btc_pool_price_divergence"]["status"] in {"unknown", "invalid"}:
             missing.append("oracle_divergence")
+        if inputs["stablecoin_depeg"]["status"] in {"unknown", "invalid"}:
+            missing.append("stablecoin_depeg_status")
         snapshot = build_risk_snapshot(inputs=inputs, missing_inputs=missing, generated_at=now)
         try:
             event_id = await market_store.record_protection_snapshot(snapshot)
