@@ -1336,3 +1336,67 @@ async def test_notification_outbox_persists_transitions_retries_and_preserves_or
     assert [row.attempts for row in rows] == [3, 1]
     assert [row.event_type for row in rows] == ["fault", "recovery"]
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_notification_outbox_retention_deletes_only_old_sent_events():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    now = datetime(2026, 12, 18, tzinfo=UTC)
+    old = now - timedelta(days=100)
+
+    await store.record_watchdog_alert_transition(
+        ["old fault"], fault_message="old fault", recovery_message="recovered", now=old
+    )
+    old_fault = await store.claim_notification_outbox_event(now=old)
+    await store.complete_notification_outbox_event(
+        old_fault["id"], delivered=True, now=old
+    )
+    await store.record_watchdog_alert_transition(
+        [], fault_message="old fault", recovery_message="recovered",
+        now=old + timedelta(seconds=1),
+    )
+    old_recovery = await store.claim_notification_outbox_event(
+        now=old + timedelta(seconds=1)
+    )
+    await store.complete_notification_outbox_event(
+        old_recovery["id"], delivered=True, now=old + timedelta(seconds=1)
+    )
+    await store.record_watchdog_alert_transition(
+        ["old pending"], fault_message="old pending", recovery_message="recovered",
+        now=old + timedelta(seconds=2),
+    )
+
+    deleted = await store.prune_notification_outbox(now=now, keep_days=90)
+    assert deleted == 2
+    rows = await store.get_notification_outbox_events(limit=10)
+    assert len(rows) == 1
+    assert rows[0].event_type == "fault"
+    assert rows[0].status == "pending"
+    with pytest.raises(ValueError, match="between 7 and 365"):
+        await store.prune_notification_outbox(now=now, keep_days=1)
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_notification_outbox_recent_events_are_returned_newest_first():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    now = datetime(2026, 12, 18, tzinfo=UTC)
+    await store.record_watchdog_alert_transition(
+        ["first"], fault_message="first", recovery_message="recovered", now=now
+    )
+    first = await store.claim_notification_outbox_event(now=now)
+    await store.complete_notification_outbox_event(first["id"], delivered=True, now=now)
+    await store.record_watchdog_alert_transition(
+        [], fault_message="second", recovery_message="recovered",
+        now=now + timedelta(seconds=1),
+    )
+    second = await store.claim_notification_outbox_event(now=now + timedelta(seconds=1))
+    await store.complete_notification_outbox_event(
+        second["id"], delivered=True, now=now + timedelta(seconds=1)
+    )
+    recent = await store.get_recent_notification_outbox_events(limit=1)
+    assert len(recent) == 1
+    assert recent[0].id == second["id"]
+    await store.close()
