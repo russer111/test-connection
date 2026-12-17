@@ -329,7 +329,14 @@ async def test_hyperliquid_ledger_pagination_preserves_partial_data_on_upstream_
     assert history.stop_reason == "upstream_error"
 
 
-def test_hyperliquid_ledger_pagination_rejects_unbounded_page_limits():
-    client = HyperliquidPublicDataClient()
-    with pytest.raises(ValueError, match="max_pages"):
-        client._validate_time_range(1000, 2000)
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_pagination_rejects_unbounded_page_limits():
+    async def handler(request):
+        return httpx.Response(200, json=[])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = HyperliquidPublicDataClient(client=client)
+        with pytest.raises(ValueError, match="max_pages"):
+            await provider.get_user_non_funding_ledger_updates_paginated(
+                ADDRESS, start_time_ms=1000, end_time_ms=2000, max_pages=True
+            )
