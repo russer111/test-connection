@@ -1544,3 +1544,26 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 - Runs `50108032345`, `50108009896`, `50107977519`, `50107956239` failed at Ruff, not at tests. The cause was one unused `Decimal` import in `tests/test_okx_copytrading_profile.py`; test stage itself showed **142 passed, 1 warning** on run `50108032345`.
 - Removed the unused import in `a706422c45b303cbd95ac0184e687ad82a228264`.
 - At the time of this transcript update, CI runs `50108104710` (cleanup commit), `50108153584` (profile docs), `50108193234` (rate limiter) and `50108224631` (limiter docs) were still in progress. Do not claim final green status until a complete full CI run on the latest source/docs commits finishes.
+
+
+
+### Продолжение: собственная история наблюдений трейдеров
+- Добавлена SQLAlchemy-модель `CopyTraderSnapshot` и Alembic migration `0008_copy_trader_snapshots`.
+- Профиль OKX сохраняется в append-only JSON snapshots с ключом venue + unique_code + instrument_type + source + observed_at. Повтор той же временной записи идемпотентно пропускается.
+- Storage принудительно выставляет `trust_tier=B` и `ranking_eligible=false`, независимо от входного payload. DB readiness теперь требует таблицу `copy_trader_snapshots`.
+- Endpoint профиля сохраняет каждое успешно полученное наблюдение. Так постепенно формируется собственная временная история системы.
+- Добавлен storage test на round-trip, idempotency, сохранение payload и запрет повышения trust/ranking flags. Обновлён API test fixture.
+- Пока данные сохраняются при открытии профиля; автоматического discovery scheduler/periodic refresh ещё нет. Следующий шаг — ограниченный worker для выборочного обновления трейдеров с учётом OKX rate limit, retention и budget.
+
+Коммиты persistence:
+- `dd8eeb2617c90fdea9c7ca990a4a965c74cb189c` — storage model/methods.
+- `ad18a356fe279c0e5bdd64f9e515878fdb20f563` — migration 0008.
+- `ff29ba4cb4644d7bbbf7e5eabb92ddbc41c817f9` — profile endpoint persistence.
+- `182ff9617514eb74f4e25bc131d43a771e56de04` — storage tests.
+- `37e9c6124268c9520a2351934466b822653b4fd4` — API fixture correction.
+- `7ff2f6a7d772c5012f96aa314df2d6f934fbe46e` — specification update.
+
+### CI status during this stage
+- Run `50108032345` (profile UI commit) completed tests with **142 passed, 1 warning**, but overall failed on Ruff due to an unused `Decimal` import in a newly added profile test. The import was removed in `a706422c45b303cbd95ac0184e687ad82a228264`.
+- Run `50108153584` for the profile specification update completed successfully.
+- Runs for the rate limiter, profile persistence, migration, API and storage test commits were still running when this note was prepared. Latest complete full CI for these changes is not yet confirmed.
