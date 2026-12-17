@@ -451,3 +451,7 @@ Backup/restore run подтверждает CI-сценарий на ephemeral P
 3. Настроить настоящий отдельный off-site storage и GitLab mirror, когда пользователь предоставит адрес/доступ.
 4. Провести восстановление с off-site копии в отдельную БД и зафиксировать измеренные RPO/RTO.
 5. Затем переходить к расширенной news intelligence и deterministic Capital Protection с fault-injection тестами.
+### Финальная фиксация документации
+- README исправлен: run 50063829953 действительно имел 15 passed, а не 20; актуальный run 50070634559 имеет 20 passed. README commit: 851ae9a086a5a5f36b71ccc1a2c89c5838d0aaa8.
+- Disaster recovery runbook дополнен доказательством CI backup/restore test: da334a62f1e9749b5893c7c29fbc208a8f815b47.
+- Read-back выполнен для README, disaster recovery runbook, reliability plan, master plan и transcript.
