@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from statistics import median
 from typing import Any
 
 BANDS = (Decimal("0.001"), Decimal("0.005"), Decimal("0.01"))
@@ -160,7 +161,7 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
         valid = [value for value in values if value is not None and value >= 0]
         current_value = depth_of(current, side)
         previous_value = depth_of(previous, side)
-        baseline = sorted(valid)[len(valid) // 2] if valid else None
+        baseline = median(valid) if valid else None
         change = (
             (current_value / previous_value - 1) * 100
             if current_value is not None and previous_value not in (None, 0)
