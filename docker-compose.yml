@@ -87,11 +87,6 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       LOG_LEVEL: INFO
-    depends_on:
-      db:
-        condition: service_healthy
-      api:
-        condition: service_healthy
 
   collector:
     build: .
