@@ -243,3 +243,28 @@ async def test_order_book_sample_round_trip_and_history():
     assert len(history) == 1
     assert await store.prune_order_book_samples(retention_days=30) == 0
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_copy_trader_profile_snapshot_is_append_only_and_forced_unverified():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    snapshot = {
+        "venue": "okx",
+        "unique_code": "ABCDEF0123456789",
+        "inst_type": "SWAP",
+        "source": "okx_public_copytrading_profile",
+        "observed_at": datetime(2026, 12, 17, tzinfo=UTC).isoformat(),
+        "trust_tier": "A",
+        "ranking_eligible": True,
+        "stats": {"win_ratio": "0.65"},
+    }
+    assert await store.save_copy_trader_snapshot(snapshot) is True
+    assert await store.save_copy_trader_snapshot(snapshot) is False
+    rows = await store.get_copy_trader_snapshots("okx", "ABCDEF0123456789")
+    assert len(rows) == 1
+    assert rows[0].trust_tier == "B"
+    assert rows[0].ranking_eligible is False
+    assert rows[0].payload["ranking_eligible"] is False
+    assert rows[0].payload["stats"]["win_ratio"] == "0.65"
+    await store.close()
