@@ -470,3 +470,23 @@ def test_order_book_endpoint_rejects_unsupported_depth_limit():
     with make_client() as client:
         response = client.get("/v1/market/orderbook/BTCUSDT?limit=2000")
         assert response.status_code == 400
+
+
+def test_order_book_api_falls_back_to_explicit_rest_snapshot_and_history_endpoint():
+    with make_client() as client:
+        response = client.get("/v1/market/orderbook/BTCUSDT?limit=1000")
+        assert response.status_code == 200
+        assert response.json()["data_status"] == "snapshot_only"
+        history = client.get("/v1/market/orderbook/BTCUSDT/history?hours=1")
+        assert history.status_code == 200
+        assert history.json()["count"] == 0
+
+
+def test_protection_inputs_keep_order_book_missing_until_stream_is_synchronised():
+    with make_client() as client:
+        response = client.get("/v1/protection/inputs")
+        assert response.status_code == 200
+        body = response.json()
+        assert "sequence_synchronised_centralized_order_book_depth_and_exit_cost" in body["missing_inputs"]
+        assert body["inputs"]["centralized_order_book_liquidity"]["status"] == "unknown"
+        assert body["new_risk_allowed"] is False
