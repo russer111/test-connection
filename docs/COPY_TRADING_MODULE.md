@@ -301,3 +301,8 @@ Annualized volatility and the Sharpe-style statistic are emitted only when conse
 
 
 Input validation also rejects mixed naive/aware timestamps before sorting and rejects finite equity values whose ratio overflows to a non-finite return. These checks prevent malformed history from failing with an incidental sorting error or leaking infinity into downstream risk statistics.
+
+
+### Snapshot persistence integrity
+
+Profile snapshots are append-only and remain trust tier B / ranking-ineligible. Persistence now requires a valid timezone-aware ISO-8601 observation time, normalizes venue/instrument/source identifiers and UTC timestamps, and rejects identity values that exceed database column limits. The unique snapshot key remains venue + trader ID + instrument type + source + observation timestamp. If the API and scheduled collector race to persist the same observation, the unique constraint is treated as an idempotent duplicate only after the winning row is confirmed; unrelated integrity failures are re-raised.
