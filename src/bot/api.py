@@ -1261,7 +1261,7 @@ def create_app(
         response.headers["Pragma"] = "no-cache"
         try:
             summary = await market_store.get_notification_outbox_status()
-            stored_events = await market_store.get_notification_outbox_events(limit=1000)
+            stored_events = await market_store.get_recent_notification_outbox_events(limit=1000)
         except SQLAlchemyError as exc:
             raise HTTPException(
                 status_code=503,
@@ -1272,7 +1272,7 @@ def create_app(
             event for event in stored_events
             if status == "all" or event.status == status
         ]
-        selected = list(reversed(filtered[-limit:]))
+        selected = filtered[:limit]
 
         def format_outbox_timestamp(value: datetime | None) -> str | None:
             if value is None:
