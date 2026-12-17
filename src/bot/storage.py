@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
+from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -139,6 +141,39 @@ def _utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
+
+
+def _hyperliquid_snapshot_json_value(value: Any) -> Any:
+    """Convert provider dataclasses to strict, loss-aware JSON primitives."""
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError("Hyperliquid source snapshot contains a non-finite float")
+        return value
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("Hyperliquid source snapshot contains a non-finite Decimal")
+        return str(value)
+    if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Hyperliquid source snapshot contains a naive datetime")
+        return value.astimezone(UTC).isoformat()
+    if is_dataclass(value) and not isinstance(value, type):
+        return {
+            item.name: _hyperliquid_snapshot_json_value(getattr(value, item.name))
+            for item in fields(value)
+        }
+    if isinstance(value, dict):
+        if any(not isinstance(key, str) for key in value):
+            raise ValueError("Hyperliquid source snapshot object keys must be strings")
+        return {
+            key: _hyperliquid_snapshot_json_value(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, (tuple, list)):
+        return [_hyperliquid_snapshot_json_value(item) for item in value]
+    raise ValueError(f"Unsupported value in Hyperliquid source snapshot: {type(value).__name__}")
 
 
 
@@ -388,6 +423,24 @@ class HyperliquidReconciliationRun(Base):
     report_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
     verified_return_available: Mapped[bool] = mapped_column(default=False)
     ranking_eligible: Mapped[bool] = mapped_column(default=False)
+
+
+class HyperliquidCollectionSourceSnapshot(Base):
+    __tablename__ = "hyperliquid_collection_source_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "venue", "account", "source_key", "payload_hash",
+            name="uq_hl_collection_source_snapshot_content",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venue: Mapped[str] = mapped_column(String(30), index=True)
+    account: Mapped[str] = mapped_column(String(42), index=True)
+    source_key: Mapped[str] = mapped_column(String(40), index=True)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    source_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
 class MarketStore:
@@ -1743,6 +1796,79 @@ class MarketStore:
             )
             return list(result.all())
 
+
+    async def save_hyperliquid_collection_source_snapshot(
+        self, account: str, source_key: str, source: Any
+    ) -> int:
+        """Persist a content-addressed immutable copy of one provider source result."""
+        account = str(account or "").strip().lower()
+        if len(account) != 42 or not account.startswith("0x") or any(
+            char not in "0123456789abcdef" for char in account[2:]
+        ):
+            raise ValueError("A normalized Hyperliquid account address is required")
+        allowed_sources = {
+            "account_family", "fills", "funding", "non_funding_ledger",
+            "portfolio", "vault_discovery",
+        }
+        if source_key not in allowed_sources:
+            raise ValueError("Unsupported Hyperliquid collection source key")
+        source_account = getattr(source, "account", None)
+        if source_key == "account_family":
+            source_account = getattr(source, "requested_account", None)
+        if str(source_account or "").strip().lower() != account:
+            raise ValueError("Hyperliquid source snapshot account mismatch")
+        payload = _hyperliquid_snapshot_json_value(source)
+        if not isinstance(payload, dict):
+            raise ValueError("Hyperliquid source snapshot must serialize to an object")
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        )
+        if len(canonical.encode("utf-8")) > 10_000_000:
+            raise ValueError("Hyperliquid source snapshot exceeds the 10 MB limit")
+        payload_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        async with self.sessions() as session:
+            async with session.begin():
+                existing = await session.scalar(
+                    select(HyperliquidCollectionSourceSnapshot).where(
+                        HyperliquidCollectionSourceSnapshot.venue == "hyperliquid",
+                        HyperliquidCollectionSourceSnapshot.account == account,
+                        HyperliquidCollectionSourceSnapshot.source_key == source_key,
+                        HyperliquidCollectionSourceSnapshot.payload_hash == payload_hash,
+                    )
+                )
+                if existing is not None:
+                    return int(existing.id)
+                row = HyperliquidCollectionSourceSnapshot(
+                    venue="hyperliquid", account=account, source_key=source_key,
+                    captured_at=datetime.now(UTC), payload_hash=payload_hash,
+                    source_payload=payload,
+                )
+                session.add(row)
+                await session.flush()
+                return int(row.id)
+
+    async def get_hyperliquid_collection_source_snapshots(
+        self, account: str, *, source_key: str | None = None, limit: int = 100
+    ) -> list[HyperliquidCollectionSourceSnapshot]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            statement = select(HyperliquidCollectionSourceSnapshot).where(
+                HyperliquidCollectionSourceSnapshot.venue == "hyperliquid",
+                HyperliquidCollectionSourceSnapshot.account == account,
+            )
+            if source_key is not None:
+                statement = statement.where(
+                    HyperliquidCollectionSourceSnapshot.source_key == source_key
+                )
+            result = await session.scalars(
+                statement.order_by(
+                    HyperliquidCollectionSourceSnapshot.captured_at.desc(),
+                    HyperliquidCollectionSourceSnapshot.id.desc(),
+                ).limit(limit)
+            )
+            return list(result.all())
 
     async def save_hyperliquid_reconciliation_run(self, payload: dict[str, Any]) -> int:
         """Persist a content-addressed, coverage-only reconciliation audit run."""
