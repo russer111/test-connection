@@ -1020,3 +1020,17 @@ Run 328 validates the incident-gate code but predates the new historical backfil
 - Run `50083602844` (run 354) reached 94 passed, 1 failed. The sole failure was a test expectation ordering issue after adding the portfolio watchdog state; portfolio parsing, NAV, API, collector and Compose code tests passed in that run.
 - Updated the expected issue ordering in commit `9b5dfa93e4d2993e7855db8edb0cadafa9df2494`.
 - A fresh full CI run is required before marking portfolio integration green.
+
+
+### Portfolio privacy hardening
+- Public endpoints initially risked returning configured quantities and total NAV. This was corrected before any production deployment.
+- `/v1/protection/portfolio`, `/v1/protection/inputs`, `/v1/protection/events` and `/v1/system/status` now redact position names, quantities and total NAV in public responses.
+- Full internal portfolio snapshots remain in the database audit record for risk evaluation; the audit events API redacts the payload before returning it.
+- Portal now shows only whether full portfolio coverage is available, not account values.
+- Added tests for redaction helpers and public API responses.
+- Security commits: `67942ca9758aecfb28c0e444fc0caf9addf18b2d` (API redaction), `f662fc07a48293c2f0d999449bcf660d748dbcda` (portal redaction), `3299232bce30cad4483fc79f3c9ff5b0264b4ff1` (redaction tests), `e166837766506f42e8debb9d8242f1a6f0aca8e0` (privacy documentation).
+- This is not a substitute for production authentication/authorization, TLS or database access controls.
+
+### Portfolio CI state
+- Run `50083602844` (run 354) had 94 passed and one failed only due to expected watchdog issue ordering. Corrected in `9b5dfa93e4d2993e7855db8edb0cadafa9df2494`.
+- Fresh full CI run `50084048005` (run 364) was queued at the time of this entry and includes the portfolio and privacy changes. Do not mark the portfolio slice green until it completes successfully.
