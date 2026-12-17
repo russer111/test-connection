@@ -82,6 +82,38 @@
         <div class="chart-legend"><span>Цена закрытия, USDT</span><span id="btc-period">Последние 90 дней</span></div>
       </section>
 
+      <section id="orderbook" class="panel">
+        <div class="panel-heading">
+          <div><div class="eyebrow">MARKET LIQUIDITY INTELLIGENCE</div><h2>Биржевой стакан и стоимость выхода</h2><p>Публичный снимок Binance Spot · отображаемая ликвидность не гарантирует исполнение</p></div>
+          <label class="research-period">Рынок
+            <select id="orderbook-symbol" aria-label="Рынок стакана">
+              <option value="BTCUSDT">BTC / USDT</option>
+              <option value="RUNEUSDT">RUNE / USDT</option>
+            </select>
+          </label>
+        </div>
+        <div class="panel-heading orderbook-summary">
+          <span id="orderbook-status" class="provider-pill pending">ЗАГРУЗКА СТАКАНА</span>
+          <span id="orderbook-spread" class="metric-foot">Спред: —</span>
+          <span id="orderbook-mid" class="metric-foot">Mid: —</span>
+        </div>
+        <div id="orderbook-error" class="error-box" hidden></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ДИАПАЗОН ОТ MID</th><th>BID DEPTH, USD</th><th>ASK DEPTH, USD</th><th>ДИСБАЛАНС</th></tr></thead>
+            <tbody id="orderbook-depth"><tr><td colspan="4" class="empty-state">Ожидание снимка стакана…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>РАЗМЕР СДЕЛКИ, USD</th><th>ПОКУПКА · SLIPPAGE</th><th>ПРОДАЖА · SLIPPAGE</th><th>ПОЛНОТА ИСПОЛНЕНИЯ</th></tr></thead>
+            <tbody id="orderbook-simulation"><tr><td colspan="4" class="empty-state">Ожидание расчёта…</td></tr></tbody>
+          </table>
+        </div>
+        <p id="orderbook-walls" class="table-note">Крупные видимые заявки: —</p>
+        <p id="orderbook-quality" class="table-note">Состояние и ограничения источника появятся после загрузки.</p>
+      </section>
+
       <section id="historical-research" class="panel">
         <div class="panel-heading">
           <div><div class="eyebrow">QUANTITATIVE RESEARCH</div><h2>Историческая проверка BTC</h2><p>Расчёты только по закрытым дневным свечам из локальной базы · без изменения защитных порогов</p></div>
