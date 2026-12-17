@@ -370,3 +370,15 @@ Migration 0010 adds two tables:
 The storage method is idempotent, validates account/venue, event IDs, timestamp bounds, finite Decimals, side/symbol and completeness metadata, and forces ranking_eligible=false. Partial histories (cursor stall, request-weight budget, page limit, HTTP error or API cap) remain explicitly incomplete. Both SQLite unit tests and PostgreSQL migration/integration tests cover the new persistence path.
 
 The provider's fills history is now persistable but is not yet wired to a continuously running collector or a user-facing API endpoint. No account is marked verified, and no trade execution or wallet signing is introduced.
+
+
+## Implementation progress — Hyperliquid account-value history
+
+The public portfolio endpoint returns separate day/week/month/allTime and perp-specific windows, each with accountValueHistory, pnlHistory and volume (vlm). The adapter now parses these points as exact finite Decimal values, validates timestamps and duplicate points, preserves the original window payloads, and keeps account-value and PnL series separate.
+
+Migration 0011 adds:
+
+- hyperliquid_portfolio_observations: normalized account_value and pnl points, keyed by venue/account/window/metric/timestamp. Values are stored as exact Decimal text; repeated fetches update the canonical point while retaining each raw response in ingestion history.
+- hyperliquid_portfolio_ingestions: append-only fetch observations with window payloads, point/window counts and the explicit partial-until-reconciled completeness status.
+
+SQLite and PostgreSQL tests cover parsing, exact-value persistence, duplicate refresh, negative-equity rejection and raw window retention. ranking_eligible remains false. These series are evidence about account value and PnL, not yet a verified return calculation: deposits, withdrawals, internal transfers, funding, fees and fills still need reconciliation. The day/week/month/allTime windows are retained separately and are never combined as if they were independent accounts.
