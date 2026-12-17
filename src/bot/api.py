@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import time
 from contextlib import asynccontextmanager
@@ -1109,7 +1110,8 @@ def create_app(
             or scheme.lower() != "bearer"
             or not supplied_token
             or not hmac.compare_digest(
-                supplied_token.encode("utf-8"), configured_token.encode("utf-8")
+                hashlib.sha256(supplied_token.encode("utf-8")).digest(),
+                hashlib.sha256(configured_token.encode("utf-8")).digest(),
             )
         ):
             raise HTTPException(
