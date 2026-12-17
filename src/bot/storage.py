@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import uuid
 from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -441,6 +442,18 @@ class HyperliquidCollectionSourceSnapshot(Base):
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     payload_hash: Mapped[str] = mapped_column(String(64))
     source_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class HyperliquidCollectionCycle(Base):
+    __tablename__ = "hyperliquid_collection_cycles"
+
+    cycle_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    venue: Mapped[str] = mapped_column(String(30), index=True)
+    root_account: Mapped[str] = mapped_column(String(42), index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    cycle_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class MarketStore:
