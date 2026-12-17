@@ -23,6 +23,7 @@ from bot.risk_snapshot import (
     calculate_protocol_incident_status,
 )
 from bot.providers.thorchain import ThorchainClient
+from bot.providers.okx_copytrading import OKXCopyTradingPublicClient
 from bot.portfolio import calculate_portfolio_nav, load_portfolio_positions
 from bot.historical_research import analyze_price_history, correlate_daily_returns
 from bot.market_liquidity import analyze_order_book, analyze_order_book_history
@@ -128,11 +129,13 @@ def create_app(
     thorchain_client: ThorchainClient | None = None,
     btc_client: BinanceMarketDataClient | None = None,
     store: MarketStore | None = None,
+    okx_client: OKXCopyTradingPublicClient | None = None,
 ) -> FastAPI:
     """Create the API; clients and storage can be injected for deterministic tests."""
     thorchain = thorchain_client or ThorchainClient()
     bitcoin = btc_client or BinanceMarketDataClient()
     market_store = store or MarketStore()
+    copy_trading_source = okx_client or OKXCopyTradingPublicClient()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -958,6 +961,67 @@ def create_app(
                 }
                 for item in snapshots
             ],
+        }
+
+
+    @app.get("/v1/copy-trading/leaderboard", tags=["copy-trading"])
+    async def copy_trading_leaderboard(
+        inst_type: str = Query(default="SWAP", pattern="^(SWAP|SPOT)$"),
+        sort_type: str = Query(
+            default="overview",
+            pattern="^(overview|pnl|aum|win_ratio|pnl_ratio|current_copy_trader_pnl)$",
+        ),
+        page: int = Query(default=1, ge=1, le=1000),
+        limit: int = Query(default=10, ge=1, le=20),
+        min_lead_days: str | None = Query(default=None, pattern="^[1-4]$"),
+    ) -> dict[str, Any]:
+        """Exchange-reported discovery feed; never represented as verified performance."""
+        try:
+            result = await copy_trading_source.get_leaderboard(
+                inst_type=inst_type,
+                sort_type=sort_type,
+                page=page,
+                limit=limit,
+                min_lead_days=min_lead_days,
+            )
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="OKX public trader discovery is unavailable or returned invalid data.",
+            ) from exc
+        return {
+            "source": result.source,
+            "trust_tier": "B",
+            "ranking_eligible": False,
+            "data_version": result.data_version,
+            "page": result.page,
+            "total_pages": result.total_pages,
+            "traders": [
+                {
+                    "venue": trader.venue,
+                    "unique_code": trader.unique_code,
+                    "nickname": trader.nickname,
+                    "aum": str(trader.aum) if trader.aum is not None else None,
+                    "pnl_90d": str(trader.pnl_90d) if trader.pnl_90d is not None else None,
+                    "pnl_ratio_90d": (
+                        str(trader.pnl_ratio_90d) if trader.pnl_ratio_90d is not None else None
+                    ),
+                    "win_ratio": str(trader.win_ratio) if trader.win_ratio is not None else None,
+                    "lead_days": trader.lead_days,
+                    "copy_trader_count": trader.copy_trader_count,
+                    "instruments": list(trader.instruments),
+                    "profile_image_url": trader.profile_image_url,
+                    "trust_tier": trader.trust_tier,
+                    "ranking_eligible": trader.ranking_eligible,
+                    "observed_at": trader.observed_at.isoformat(),
+                }
+                for trader in result.traders
+            ],
+            "notice": (
+                "Данные рейтинга публикует биржа OKX. Это источник обнаружения трейдеров, "
+                "а не независимая проверка доходности; рейтинг платформы не является "
+                "рекомендацией и не учитывает результат копирования конкретного пользователя."
+            ),
         }
 
     static_dir = Path(__file__).parent / "static"
