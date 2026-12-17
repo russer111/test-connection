@@ -2129,3 +2129,18 @@ Collector пока не включён в Railway и не получает ре�
 - Delivery is at-least-once, not exactly-once: a process crash after Telegram accepts a message but before DB acknowledgement can cause a duplicate.
 - Watchdog connects to shared Postgres in Compose but starts independently of API/database startup. If storage is unavailable it falls back to best-effort process-local delivery so infrastructure faults can still be alerted; that fallback may duplicate after DB recovery.
 - Outbox stores operational message text only; no Telegram token/chat ID. No Telegram credentials configured, no messages sent, no deployment.
+
+
+## 2026-12-18 — Продолжение разработки
+
+### Пользователь
+далее иди
+
+### Ассистент
+Продолжена разработка без запроса дополнительных действий от пользователя. После PR #16–#21 выполнены:
+- immutable Hyperliquid source snapshots и collection-cycle manifests;
+- защищённые административные API для просмотра циклов и reconciliation reports;
+- официальные Hyperliquid accounting semantics и запреты на двойной учёт;
+- исправление отложенной отправки Telegram-alerts при поздней настройке credentials;
+- durable PostgreSQL notification outbox с leases, retry backoff и FIFO delivery.
+Все перечисленные PR прошли полный CI на точных head SHA и были влиты в `foundation/modular-bot`. Текущие ограничения: Telegram credentials не настроены, Railway deployment не выполнялся, APK не собран, verified returns/ranking и live trading выключены.
