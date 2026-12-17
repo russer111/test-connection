@@ -92,7 +92,7 @@ async def collect_hyperliquid_once(
     max_vault_details: int = 20,
     now: datetime | None = None,
 ) -> dict[str, int]:
-    """Collect bounded public sources and persist audits against exact ingestion IDs."""
+    """Collect bounded public sources and audit exact immutable provider snapshots."""
     if not isinstance(accounts, tuple) or len(accounts) > 10:
         raise ValueError("accounts must be a tuple containing at most 10 explicit roots")
     normalized = tuple(HyperliquidPublicDataClient.validate_address(a) for a in accounts)
