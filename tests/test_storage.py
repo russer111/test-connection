@@ -169,3 +169,24 @@ async def test_latest_pool_snapshot_can_be_filtered_to_btc_pool():
     assert latest_btc is not None
     assert latest_btc.pool == "BTC.BTC"
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_stablecoin_price_observations_round_trip_latest_quote():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    observed = datetime.now(UTC)
+    await store.save_stablecoin_prices([
+        {
+            "symbol": "USDC",
+            "name": "USD Coin",
+            "price_usd": Decimal("0.9998"),
+            "observed_at": observed,
+            "source": "test",
+        }
+    ])
+    rows = await store.get_latest_stablecoin_prices(["USDC", "USDT"])
+    assert len(rows) == 1
+    assert rows[0].symbol == "USDC"
+    assert rows[0].price_usd == Decimal("0.999800000000")
+    await store.close()
