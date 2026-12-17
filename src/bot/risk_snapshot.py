@@ -2,7 +2,96 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from math import log, sqrt
 from typing import Any
+
+
+
+def calculate_btc_risk_metrics(
+    candles: list[Any],
+    *,
+    now: datetime | None = None,
+    expected_interval_seconds: int = 60,
+    max_age_seconds: int = 180,
+) -> dict[str, Any]:
+    """Calculate a five-minute move and realized volatility from six 1m closes."""
+    timestamp = now or datetime.now(UTC)
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=UTC)
+    if len(candles) < 6:
+        return {"status": "unknown", "reason": "need_six_one_minute_candles"}
+    window = candles[-6:]
+    opens = []
+    closes = []
+    for candle in window:
+        opened = candle.open_time
+        closed = candle.close_time
+        if opened.tzinfo is None:
+            opened = opened.replace(tzinfo=UTC)
+        if closed.tzinfo is None:
+            closed = closed.replace(tzinfo=UTC)
+        opens.append(opened)
+        closes.append(float(candle.close))
+    if any((opens[index] - opens[index - 1]).total_seconds() != expected_interval_seconds for index in range(1, 6)):
+        return {"status": "unknown", "reason": "one_minute_candle_gap"}
+    age = (timestamp - closes[-1]).total_seconds()
+    if age < -1 or age > max_age_seconds:
+        return {"status": "stale", "reason": "latest_candle_not_fresh", "age_seconds": max(0, int(age))}
+    if any(value <= 0 for value in closes):
+        return {"status": "invalid", "reason": "non_positive_close"}
+    returns = [log(closes[index] / closes[index - 1]) for index in range(1, 6)]
+    realized_volatility_pct = sqrt(sum(value * value for value in returns)) * 100
+    move_pct = (closes[-1] / closes[0] - 1) * 100
+    return {
+        "status": "healthy",
+        "window_candles": 6,
+        "window_seconds": expected_interval_seconds * 5,
+        "five_minute_move_pct": round(move_pct, 6),
+        "realized_volatility_5m_pct": round(realized_volatility_pct, 6),
+        "latest_close": closes[-1],
+        "latest_close_at": closes and window[-1].close_time.isoformat(),
+        "age_seconds": max(0, int(age)),
+        "method": "sqrt_sum_squared_log_returns",
+    }
+
+
+def calculate_pool_liquidity_change(
+    snapshots: list[Any],
+    *,
+    now: datetime | None = None,
+    max_age_seconds: int = 180,
+) -> dict[str, Any]:
+    """Compare the two latest valid pool liquidity observations."""
+    timestamp = now or datetime.now(UTC)
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=UTC)
+    if len(snapshots) < 2:
+        return {"status": "unknown", "reason": "need_two_pool_observations"}
+    previous, latest = snapshots[-2:]
+    observed = latest.observed_at
+    if observed.tzinfo is None:
+        observed = observed.replace(tzinfo=UTC)
+    age = (timestamp - observed).total_seconds()
+    if age < -1 or age > max_age_seconds:
+        return {"status": "stale", "reason": "latest_pool_observation_not_fresh", "age_seconds": max(0, int(age))}
+    if previous.liquidity_usd is None or latest.liquidity_usd is None:
+        return {"status": "unknown", "reason": "liquidity_value_missing"}
+    previous_value = float(previous.liquidity_usd)
+    latest_value = float(latest.liquidity_usd)
+    if previous_value <= 0 or latest_value < 0:
+        return {"status": "invalid", "reason": "invalid_liquidity_value"}
+    elapsed = (observed - previous.observed_at).total_seconds()
+    if elapsed <= 0:
+        return {"status": "unknown", "reason": "non_increasing_observation_time"}
+    return {
+        "status": "healthy",
+        "pool": latest.pool,
+        "previous_liquidity_usd": previous_value,
+        "latest_liquidity_usd": latest_value,
+        "change_pct": round((latest_value / previous_value - 1) * 100, 6),
+        "elapsed_seconds": int(elapsed),
+        "age_seconds": max(0, int(age)),
+    }
 
 
 def build_risk_snapshot(
