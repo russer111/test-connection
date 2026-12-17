@@ -87,3 +87,13 @@ Production PostgreSQL schema is now managed by Alembic. Docker Compose starts a 
 The API exposes /health for process liveness and /ready for database/schema readiness. The readiness check executes a database query and verifies the BTC candle and THORChain snapshot tables. System status reports storage ready or degraded based on that check.
 
 Local SQLite tests may still create schema directly. This convenience path is not the production migration strategy.
+
+## Historical backfill
+
+A one-shot module `python -m bot.backfill` fetches up to 365 daily BTCUSDT candles from Binance public market data and daily BTC.BTC pool depth/price buckets from Midgard, then persists them idempotently. In Docker Compose:
+
+```bash
+docker compose run --rm --entrypoint python collector -m bot.backfill
+```
+
+Set `HISTORY_BACKFILL_DAYS` to an integer from 1 to 365. The command uses the same database and migration-managed schema as the collector. It does not place trades or sign transactions. Backfill success depends on provider availability and returned history; verify the reported fetched/saved counts and data timestamps.
