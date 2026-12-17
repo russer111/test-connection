@@ -38,3 +38,10 @@ curl http://localhost:8000/v1/system/status
 This watchdog is a separate process/container, not an external monitoring provider. It can detect API failure while its own host and network remain operational, but it cannot report total host failure, power loss, loss of internet connectivity, or Telegram outage. A production deployment must add a second monitor from a different host/provider (for example an uptime probe with an independent notification channel), alert on watchdog silence, and test that failure path.
 
 The watchdog does not restart a hung collector or make capital-protection decisions. It reports operational faults only. A stale/degraded collector must be investigated; the user must not interpret a green API liveness check as proof that market data are safe for trading. Live execution remains disabled.
+
+
+## Telegram delivery retry behavior
+
+The shared Telegram notifier returns a boolean delivery result. The watchdog keeps a fault signature pending and retries it on the next polling cycle until Telegram confirms delivery; it only clears a recovered alert after the recovery message is confirmed. If Telegram credentials are absent, it records the current signature locally without repeated warning spam. The news collector similarly marks `alerted_at` only after a confirmed Telegram response.
+
+Verified with GitHub Actions run `50076636600`: 63 tests passed (1 warning), Ruff, Node syntax, encrypted backup/restore and full Compose smoke-test passed.
