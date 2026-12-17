@@ -58,4 +58,4 @@ Each result includes source id/name/type, trust tier, title, original URL, summa
 
 ## Verification
 
-The news parser tests cover RSS and Atom, URL normalization, duplicate headlines, timestamp parsing, security triage, oversized/DTD payload rejection, cross-domain redirect rejection and source failure isolation. Persistence/API/migration/Compose CI coverage is being added in this milestone.
+The news parser tests cover RSS and Atom, URL normalization, duplicate headlines, timestamp parsing, security triage, oversized/DTD payload rejection, cross-domain redirect rejection and source failure isolation. Storage upsert/filtering, API response, Alembic migration and Compose news-collector heartbeat are covered by GitHub Actions run `50075316770`: **53 passed, 1 warning**, Ruff passed, encrypted backup/restore passed, Compose config and full Compose startup smoke-test passed. A later token-boundary refinement also passed pytest, Ruff, shell checks, backup/restore and Compose config in run `50075359170`; its full Compose smoke-test was still in progress at the last check.
