@@ -248,3 +248,23 @@ def test_equivalent_instants_with_different_timezones_are_duplicate_observations
             transfers_reconciled=True,
             fees_and_funding_reconciled=True,
         )
+
+
+def test_constant_but_irregular_sampling_does_not_publish_annualized_metrics():
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    rows = [
+        EquityObservation(start, 100),
+        EquityObservation(start + timedelta(hours=12), 101),
+        EquityObservation(start + timedelta(hours=36), 102),
+        EquityObservation(start + timedelta(hours=48), 103),
+    ]
+    result = calculate_trader_metrics(
+        rows,
+        source_tier="B",
+        transfers_reconciled=True,
+        fees_and_funding_reconciled=True,
+        minimum_history_days=1,
+        minimum_returns=2,
+    )
+    assert result.annualized_volatility is None
+    assert result.sharpe_ratio is None
