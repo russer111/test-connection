@@ -366,3 +366,290 @@ async def test_hyperliquid_ledger_pagination_retries_same_timestamp_when_new_eve
     assert history.pages_fetched == 3
     assert history.complete is True
     assert len(history.events) == 1000
+
+def _fill_row(timestamp_ms: int, trade_id: int) -> dict:
+    return {
+        "coin": "BTC",
+        "side": "B" if trade_id % 2 == 0 else "A",
+        "dir": "Open Long" if trade_id % 2 == 0 else "Close Long",
+        "sz": "0.01",
+        "px": "60000",
+        "time": timestamp_ms,
+        "closedPnl": "0.5",
+        "fee": "0.01",
+        "feeToken": "USDC",
+        "hash": f"0x{trade_id:064x}",
+        "oid": trade_id + 1,
+        "tid": trade_id + 1,
+    }
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_by_time_uses_inclusive_time_range_and_preserves_payload():
+    row = _fill_row(2000, 7)
+
+    async def handler(request):
+        payload = json.loads(request.content)
+        assert payload == {
+            "type": "userFillsByTime",
+            "user": ADDRESS.lower(),
+            "startTime": 1000,
+            "endTime": 3000,
+            "aggregateByTime": False,
+        }
+        return httpx.Response(200, json=[row])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await HyperliquidPublicDataClient(client=client).get_user_fills_by_time(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert len(page.fills) == 1
+    assert page.fills[0].event_id == "8"
+    assert page.fills[0].raw_payload == row
+    assert page.fills[0].fee == Decimal("0.01")
+    assert page.possible_truncation is False
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_pagination_reuses_inclusive_cursor_and_deduplicates():
+    first = [_fill_row(1000 + index, index) for index in range(2000)]
+    second = [first[-1], _fill_row(3000, 2000)]
+    starts = []
+
+    async def handler(request):
+        payload = json.loads(request.content)
+        starts.append(payload["startTime"])
+        if len(starts) == 1:
+            return httpx.Response(200, json=first)
+        return httpx.Response(200, json=second)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        history = await HyperliquidPublicDataClient(client=client).get_user_fills_by_time_paginated(
+            ADDRESS, start_time_ms=1000, end_time_ms=4000
+        )
+    assert starts == [1000, 2999]
+    assert history.pages_fetched == 2
+    assert history.pagination_complete is True
+    assert history.possible_truncation is False
+    assert history.history_cap_may_apply is True
+    assert len(history.fills) == 2001
+    assert len({fill.event_id for fill in history.fills}) == 2001
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_pagination_stops_on_repeated_full_page():
+    same_page = [_fill_row(1000, index) for index in range(2000)]
+    requests = 0
+
+    async def handler(request):
+        nonlocal requests
+        requests += 1
+        return httpx.Response(200, json=same_page)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        history = await HyperliquidPublicDataClient(client=client).get_user_fills_by_time_paginated(
+            ADDRESS, start_time_ms=1000, end_time_ms=5000
+        )
+    assert requests == 2
+    assert history.pages_fetched == 2
+    assert len(history.fills) == 2000
+    assert history.pagination_complete is False
+    assert history.stop_reason == "cursor_no_progress"
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_pagination_marks_api_history_cap(monkeypatch):
+    from bot.providers.hyperliquid import HyperliquidFill, HyperliquidFillPage
+
+    provider = HyperliquidPublicDataClient()
+    page_number = 0
+
+    async def fake_page(address, *, start_time_ms, end_time_ms=None):
+        nonlocal page_number
+        base_id = page_number * 500
+        page_number += 1
+        fills = tuple(
+            HyperliquidFill(
+                venue="hyperliquid", account=ADDRESS.lower(), event_id=str(base_id + index),
+                timestamp=datetime.fromtimestamp((1000 + base_id + index) / 1000, tz=UTC),
+                symbol="BTC", side="buy", direction="Open Long",
+                quantity=Decimal("1"), price=Decimal("10"), closed_pnl=Decimal("0"),
+                fee=None, fee_token=None, transaction_hash=None,
+                raw_payload={"tid": base_id + index},
+            )
+            for index in range(500)
+        )
+        return HyperliquidFillPage(
+            fills=fills, start_time_ms=start_time_ms, end_time_ms=end_time_ms,
+            possible_truncation=True, source="userFillsByTime",
+        )
+
+    monkeypatch.setattr(provider, "_get_user_fills_by_time", fake_page)
+    history = await provider.get_user_fills_by_time_paginated(
+        ADDRESS, start_time_ms=1000, end_time_ms=20000
+    )
+    assert page_number == 20
+    assert history.pages_fetched == 20
+    assert len(history.fills) == 10000
+    assert history.pagination_complete is False
+    assert history.history_cap_reached is True
+    assert history.stop_reason == "api_history_cap"
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_by_time_rejects_non_finite_values_and_boolean_timestamp():
+    async def bad_numeric(request):
+        row = _fill_row(2000, 1)
+        row["closedPnl"] = "NaN"
+        return httpx.Response(200, json=[row])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(bad_numeric)) as client:
+        with pytest.raises(ValueError, match="non-finite"):
+            await HyperliquidPublicDataClient(client=client).get_user_fills_by_time(
+                ADDRESS, start_time_ms=1000, end_time_ms=3000
+            )
+
+    async def bad_timestamp(request):
+        row = _fill_row(2000, 1)
+        row["time"] = True
+        return httpx.Response(200, json=[row])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(bad_timestamp)) as client:
+        with pytest.raises(ValueError, match="Malformed numeric"):
+            await HyperliquidPublicDataClient(client=client).get_user_fills_by_time(
+                ADDRESS, start_time_ms=1000, end_time_ms=3000
+            )
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_pagination_preserves_partial_data_on_http_error():
+    rows = [_fill_row(1000 + index, index) for index in range(2000)]
+    requests = 0
+
+    async def handler(request):
+        nonlocal requests
+        requests += 1
+        if requests == 1:
+            return httpx.Response(200, json=rows)
+        return httpx.Response(503, json={"error": "temporarily unavailable"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        history = await HyperliquidPublicDataClient(client=client).get_user_fills_by_time_paginated(
+            ADDRESS, start_time_ms=1000, end_time_ms=5000
+        )
+    assert history.pages_fetched == 1
+    assert len(history.fills) == 2000
+    assert history.pagination_complete is False
+    assert history.stop_reason == "upstream_error"
+    assert history.estimated_request_weight == 140
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_pagination_rejects_page_limits():
+    async def handler(request):
+        return httpx.Response(200, json=[])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = HyperliquidPublicDataClient(client=client)
+        for limit in (True, 0, 21):
+            with pytest.raises(ValueError, match="max_pages"):
+                await provider.get_user_fills_by_time_paginated(
+                    ADDRESS, start_time_ms=1000, end_time_ms=2000, max_pages=limit
+                )
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_by_time_rejects_unrepresentable_timestamp():
+    async def handler(request):
+        return httpx.Response(200, json=[_fill_row(10**30, 1)])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValueError, match="timestamp is out of range"):
+            await HyperliquidPublicDataClient(client=client).get_user_fills_by_time(
+                ADDRESS, start_time_ms=1, end_time_ms=10**30
+            )
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fill_without_trade_id_uses_canonical_payload_hash():
+    row = _fill_row(2000, 3)
+    row.pop("tid")
+
+    async def handler(request):
+        return httpx.Response(200, json=[row])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await HyperliquidPublicDataClient(client=client).get_user_fills_by_time(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert len(page.fills[0].event_id) == 64
+    assert page.fills[0].event_id != ""
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_by_time_marks_500_distinct_blocks_as_truncated():
+    rows = [_fill_row(1000 + index, index) for index in range(500)]
+
+    async def handler(request):
+        return httpx.Response(200, json=rows)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await HyperliquidPublicDataClient(client=client).get_user_fills_by_time(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert len(page.fills) == 500
+    assert page.possible_truncation is True
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_by_time_marks_500_row_boundary_as_truncated():
+    rows = [_fill_row(1000, index) for index in range(500)]
+
+    async def handler(request):
+        return httpx.Response(200, json=rows)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await HyperliquidPublicDataClient(client=client).get_user_fills_by_time(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert len(page.fills) == 500
+    assert page.possible_truncation is True
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_pagination_obeys_request_weight_budget(monkeypatch):
+    from bot.providers.hyperliquid import HyperliquidFill, HyperliquidFillPage
+
+    provider = HyperliquidPublicDataClient()
+    base_fills = tuple(
+        HyperliquidFill(
+            venue="hyperliquid", account=ADDRESS.lower(), event_id=str(index),
+            timestamp=datetime.fromtimestamp(1, tz=UTC), symbol="BTC", side="buy",
+            direction="Open Long", quantity=Decimal("1"), price=Decimal("10"),
+            closed_pnl=Decimal("0"), fee=None, fee_token=None,
+            transaction_hash=None, raw_payload={"tid": index},
+        )
+        for index in range(2000)
+    )
+    calls = 0
+
+    async def fake_page(address, *, start_time_ms, end_time_ms=None):
+        nonlocal calls
+        calls += 1
+        new_fill = HyperliquidFill(
+            venue="hyperliquid", account=ADDRESS.lower(), event_id=f"new-{calls}",
+            timestamp=datetime.fromtimestamp(1, tz=UTC), symbol="BTC", side="buy",
+            direction="Open Long", quantity=Decimal("1"), price=Decimal("10"),
+            closed_pnl=Decimal("0"), fee=None, fee_token=None,
+            transaction_hash=None, raw_payload={"tid": f"new-{calls}"},
+        )
+        fills = base_fills if calls == 1 else base_fills[:-1] + (new_fill,)
+        return HyperliquidFillPage(
+            fills=fills, start_time_ms=start_time_ms, end_time_ms=end_time_ms,
+            possible_truncation=True, source="userFillsByTime",
+        )
+
+    monkeypatch.setattr(provider, "_get_user_fills_by_time", fake_page)
+    history = await provider.get_user_fills_by_time_paginated(
+        ADDRESS, start_time_ms=1000, end_time_ms=5000
+    )
+    assert calls == 8
+    assert history.pages_fetched == 8
+    assert history.pagination_complete is False
+    assert history.stop_reason == "request_weight_budget"
+    assert history.estimated_request_weight == 960
+    assert history.request_weight_budget == 1000

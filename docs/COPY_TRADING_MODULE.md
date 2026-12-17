@@ -339,4 +339,22 @@ The read-only ledger adapter now has paginated history methods for funding and n
 - A temporary HTTP error returns the successfully collected partial events with complete=false and stop_reason=upstream_error. Malformed payloads and invalid event timestamps still raise rather than being silently accepted.
 - The aggregate history object matches the storage page contract and can be persisted through save_hyperliquid_ledger_page; complete can be true only when the paginated request actually exhausted the range.
 
-The 20-page hard cap is a per-invocation budget, not a distributed IP limiter. Hyperliquid documents a 1,200-weight-per-minute REST budget per IP and additional weight for several history endpoints; a future shared collector must serialize/budget requests across workers and users before parallel production ingestion.\n\nThis does not remove Hyperliquid's lifetime history limits. User fills by time remain capped at 2,000 records per response and the 10,000 most recent fills; a separate bounded fills-history adapter and reconciliation are still required. No leaderboard ranking is enabled by this work.
+The 20-page hard cap is a per-invocation budget, not a distributed IP limiter. Hyperliquid documents a 1,200-weight-per-minute REST budget per IP and additional weight for several history endpoints; a future shared collector must serialize/budget requests across workers and users before parallel production ingestion.
+
+This does not remove Hyperliquid's lifetime history limits. User fills by time remain capped at 2,000 records per response and the 10,000 most recent fills; a separate bounded fills-history adapter and reconciliation are still required. No leaderboard ranking is enabled by this work.
+
+
+## Implementation progress — Hyperliquid fills-by-time history
+
+A bounded read-only adapter for the documented userFillsByTime endpoint has been added:
+
+- Requests preserve individual fills (aggregateByTime=false), use inclusive startTime/endTime, retain the raw fill payload and normalize side, direction, size, price, closed PnL, fee, fee token and transaction hash.
+- Stable trade IDs (tid) are used where supplied; if absent, the complete canonical payload is SHA-256 hashed. Overlapping pages are deduplicated by this event ID.
+- Numeric values must be finite; quantity and price must be positive; boolean/non-integer timestamps, unknown sides, missing symbols and malformed identifiers are rejected.
+- Pagination reuses the last fill timestamp as the next inclusive cursor, retries same-timestamp blocks within a hard limit of twenty pages and stops on a repeated page with no new IDs.
+- The API exposes at most 2,000 fills per response and only the 10,000 most recent fills. The history is capped at 10,000 unique fills; because the general time-range API can also paginate at 500 distinct blocks, one run is bounded to 20 pages. Reaching 10,000 unique fills produces an explicitly incomplete history with history_cap_reached=true; no lifetime completeness is claimed. A short page means the requested range was exhausted within the available API window, not that lifetime history exists.
+- Transient HTTP failures return previously collected fills as partial history. Malformed source payloads still fail closed.
+
+The twenty-page cap is also a conservative per-invocation request budget: the documented per-IP limit is 1,200 REST weight per minute, and userFillsByTime adds weight per 20 returned fills. Twenty pages of 500 fills consume about 900 weight; if pages return 2,000 fills, the 10,000-fill cap is reached after five pages (about 600 weight). The client also enforces a 1,000-weight estimated budget per invocation and reserves the worst-case 120 weight before each page request; if heavy boundary overlap would exceed that budget, it returns partial history with request_weight_budget rather than continuing. This does not replace a shared limiter across all services and users.
+
+The fills adapter is not yet wired to a persistent fills table or the collector, and it does not by itself reconcile open positions, funding, external transfers or equity. Ranking eligibility remains disabled.
