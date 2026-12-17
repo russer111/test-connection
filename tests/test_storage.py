@@ -353,3 +353,70 @@ async def test_copy_trader_snapshot_rejects_blank_normalized_instrument_type():
             "observed_at": datetime(2026, 12, 17, tzinfo=UTC).isoformat(),
         })
     await store.close()
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_storage_is_idempotent_and_preserves_payload():
+    from bot.providers.hyperliquid import HyperliquidLedgerPage, HyperliquidLedgerUpdate
+
+    account = "0x" + "1" * 40
+    raw = {"time": 2000, "hash": "0xabc", "delta": {"type": "deposit", "usdc": "100"}}
+    event = HyperliquidLedgerUpdate(
+        venue="hyperliquid", account=account, event_id="a" * 64,
+        timestamp=datetime.fromtimestamp(2, tz=UTC), event_type="deposit",
+        delta=raw["delta"], raw_payload=raw, transaction_hash="0xabc",
+        source="hyperliquid_info_user_non_funding_ledger_updates",
+    )
+    page = HyperliquidLedgerPage(
+        events=(event,), start_time_ms=1000, end_time_ms=3000,
+        possible_truncation=False, source="userNonFundingLedgerUpdates",
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    assert await store.save_hyperliquid_ledger_page(account, page) == 1
+    assert await store.save_hyperliquid_ledger_page(account, page) == 0
+    rows = await store.get_hyperliquid_ledger_events(account)
+    assert len(rows) == 1
+    assert rows[0].raw_payload == raw
+    assert rows[0].delta == raw["delta"]
+    assert rows[0].ranking_eligible is False
+    ingestions = await store.get_hyperliquid_ledger_ingestions(account)
+    assert len(ingestions) == 1
+    assert ingestions[0].events_count == 1
+    assert ingestions[0].complete is False
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_storage_rejects_mismatched_account_and_false_completeness():
+    from bot.providers.hyperliquid import HyperliquidLedgerPage, HyperliquidLedgerUpdate
+
+    account = "0x" + "1" * 40
+    event = HyperliquidLedgerUpdate(
+        venue="hyperliquid", account="0x" + "2" * 40, event_id="b" * 64,
+        timestamp=datetime.fromtimestamp(2, tz=UTC), event_type="withdraw",
+        delta={"type": "withdraw", "usdc": "1"},
+        raw_payload={"delta": {"type": "withdraw", "usdc": "1"}},
+        transaction_hash=None, source="hyperliquid_info_user_non_funding_ledger_updates",
+    )
+    page = HyperliquidLedgerPage(
+        events=(event,), start_time_ms=1000, end_time_ms=3000,
+        possible_truncation=True, source="userNonFundingLedgerUpdates",
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    with pytest.raises(ValueError, match="account or venue mismatch"):
+        await store.save_hyperliquid_ledger_page(account, page)
+    event = HyperliquidLedgerUpdate(
+        venue="hyperliquid", account=account, event_id="c" * 64,
+        timestamp=datetime.fromtimestamp(2, tz=UTC), event_type="withdraw",
+        delta={"type": "withdraw", "usdc": "1"},
+        raw_payload={"delta": {"type": "withdraw", "usdc": "1"}},
+        transaction_hash=None, source="hyperliquid_info_user_non_funding_ledger_updates",
+    )
+    truncated = HyperliquidLedgerPage(
+        events=(event,), start_time_ms=1000, end_time_ms=3000,
+        possible_truncation=True, source="userNonFundingLedgerUpdates",
+    )
+    with pytest.raises(ValueError, match="cannot be marked complete"):
+        await store.save_hyperliquid_ledger_page(account, truncated, complete=True)
+    await store.close()
