@@ -271,15 +271,19 @@ def create_app(
                 orderbook_time = orderbook_latest.observed_at
                 if orderbook_time.tzinfo is None:
                     orderbook_time = orderbook_time.replace(tzinfo=UTC)
-                orderbook_age = max(0, int((now - orderbook_time).total_seconds()))
+                orderbook_raw_age = int((now - orderbook_time).total_seconds())
+                orderbook_age = max(0, orderbook_raw_age)
+            else:
+                orderbook_raw_age = None
             market_data_status = {
                 "orderbook_btcusdt": {
                     "status": "unknown" if orderbook_latest is None else (
-                        "stale" if orderbook_age is None or orderbook_age > 30
+                        "stale" if orderbook_raw_age is None or orderbook_raw_age < -1 or orderbook_raw_age > 30
                         else "healthy" if orderbook_latest.data_status == "sequence_synchronised"
                         else "degraded"
                     ),
                     "age_seconds": orderbook_age,
+                    "future_dated": orderbook_raw_age is not None and orderbook_raw_age < -1,
                     "last_observed_at": orderbook_latest.observed_at.isoformat() if orderbook_latest else None,
                     "last_update_id": orderbook_latest.last_update_id if orderbook_latest else None,
                 },
@@ -353,11 +357,13 @@ def create_app(
             latest = await market_store.get_latest_order_book_sample(normalized)
             if latest is not None:
                 observed_at = latest.observed_at.replace(tzinfo=UTC) if latest.observed_at.tzinfo is None else latest.observed_at
-                age = max(0, int((datetime.now(UTC) - observed_at).total_seconds()))
+                raw_age = int((datetime.now(UTC) - observed_at).total_seconds())
+                age = max(0, raw_age)
                 payload = dict(latest.payload)
                 payload["age_seconds"] = age
+                payload["future_dated"] = raw_age < -1
                 payload["data_status"] = (
-                    "sequence_synchronised" if age <= 30 and latest.data_status == "sequence_synchronised"
+                    "sequence_synchronised" if -1 <= raw_age <= 30 and latest.data_status == "sequence_synchronised"
                     else "stale"
                 )
                 payload["stale"] = payload["data_status"] == "stale"
@@ -475,10 +481,11 @@ def create_app(
                 orderbook_metrics = {"status": "unknown", "reason": "no_sequence_synchronised_order_book_sample"}
             else:
                 book_time = orderbook_latest.observed_at.replace(tzinfo=UTC) if orderbook_latest.observed_at.tzinfo is None else orderbook_latest.observed_at
-                book_age = max(0, int((now - book_time).total_seconds()))
-                if book_age > 30 or orderbook_latest.data_status != "sequence_synchronised":
+                book_raw_age = int((now - book_time).total_seconds())
+                book_age = max(0, book_raw_age)
+                if book_raw_age < -1 or book_raw_age > 30 or orderbook_latest.data_status != "sequence_synchronised":
                     orderbook_metrics = {
-                        "status": "stale" if book_age > 30 else "degraded",
+                        "status": "stale" if book_raw_age < -1 or book_raw_age > 30 else "degraded",
                         "reason": "order_book_sample_stale_or_not_sequence_synchronised",
                         "age_seconds": book_age,
                     }
