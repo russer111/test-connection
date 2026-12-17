@@ -428,6 +428,65 @@ async function refreshThorchainResearch() {
   }
 }
 
+async function loadOrderBook() {
+  const symbol = byId("orderbook-symbol").value || "BTCUSDT";
+  const response = await fetch("/v1/market/orderbook/" + encodeURIComponent(symbol) + "?limit=1000", { cache: "no-store" });
+  if (!response.ok) throw new Error("Order-book endpoint returned HTTP " + response.status);
+  const book = await response.json();
+  byId("orderbook-status").className = "provider-pill pending";
+  byId("orderbook-status").textContent = "СНИМОК · НЕ LIVE BOOK";
+  byId("orderbook-spread").textContent = "Спред: " + book.spread_bps.toFixed(2) + " bps";
+  byId("orderbook-mid").textContent = "Mid: " + formatRaw(book.mid_price);
+  const depthHost = byId("orderbook-depth");
+  depthHost.replaceChildren();
+  for (const [band, item] of Object.entries(book.depth_usd || {})) {
+    const row = document.createElement("tr");
+    for (const value of [band + "%", formatRaw(item.bid_usd), formatRaw(item.ask_usd),
+      item.imbalance == null ? "—" : (item.imbalance * 100).toFixed(2) + "%"]) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    depthHost.append(row);
+  }
+  const simHost = byId("orderbook-simulation");
+  simHost.replaceChildren();
+  for (const [size, item] of Object.entries(book.simulated_execution || {})) {
+    const row = document.createElement("tr");
+    const buy = item.buy, sell = item.sell;
+    for (const value of [
+      "$" + formatRaw(size),
+      buy.estimated_slippage_pct == null ? "нет данных" : buy.estimated_slippage_pct.toFixed(3) + "%",
+      sell.estimated_slippage_pct == null ? "нет данных" : sell.estimated_slippage_pct.toFixed(3) + "%",
+      "buy " + buy.fill_ratio_pct.toFixed(1) + "% / sell " + sell.fill_ratio_pct.toFixed(1) + "%"
+    ]) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    simHost.append(row);
+  }
+  byId("orderbook-walls").textContent = "Крупные видимые заявки (эвристика): " +
+    String((book.visible_large_orders || []).length) + " · не считать гарантированной поддержкой/сопротивлением.";
+  byId("orderbook-quality").textContent = "Источник: " + book.source + " · уровни bid/ask: " +
+    book.book_levels.bids + "/" + book.book_levels.asks + " · " + book.data_status +
+    " · снимок " + new Date(book.observed_at).toLocaleTimeString() +
+    " · оценки не включают комиссии, задержку и рыночное воздействие.";
+  byId("orderbook-error").hidden = true;
+}
+
+async function refreshOrderBook() {
+  try {
+    await loadOrderBook();
+  } catch (problem) {
+    byId("orderbook-status").className = "provider-pill error";
+    byId("orderbook-status").textContent = "СТАКАН НЕДОСТУПЕН";
+    byId("orderbook-error").textContent = "Ликвидность неизвестна: " +
+      (problem instanceof Error ? problem.message : "неизвестная ошибка");
+    byId("orderbook-error").hidden = false;
+  }
+}
+
 async function refreshDashboard() {
   const button = byId("refresh-button");
   const error = byId("pool-error");
@@ -435,7 +494,7 @@ async function refreshDashboard() {
   error.hidden = true;
   try {
     await loadStatus();
-    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews(), loadProtection(), loadHistoricalResearch(), loadThorchainResearch()]);
+    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews(), loadProtection(), loadHistoricalResearch(), loadThorchainResearch(), loadOrderBook()]);
     const failures = [];
     if (results[0].status === "rejected") {
       byId("btc-source-status").className = "provider-pill error";
@@ -467,6 +526,13 @@ async function refreshDashboard() {
       byId("thorchain-research-error").hidden = false;
       failures.push("THORChain research: " + String(results[5].reason));
     }
+    if (results[6].status === "rejected") {
+      byId("orderbook-status").className = "provider-pill error";
+      byId("orderbook-status").textContent = "СТАКАН НЕДОСТУПЕН";
+      byId("orderbook-error").textContent = "Ликвидность неизвестна: " + String(results[6].reason);
+      byId("orderbook-error").hidden = false;
+      failures.push("Order book: " + String(results[6].reason));
+    }
     if (failures.length) {
       error.textContent = failures.join(" · ");
       error.hidden = false;
@@ -486,4 +552,5 @@ async function refreshDashboard() {
 
 byId("refresh-button").addEventListener("click", refreshDashboard);
 byId("research-days").addEventListener("change", () => { refreshHistoricalResearch(); refreshThorchainResearch(); });
+byId("orderbook-symbol").addEventListener("change", refreshOrderBook);
 refreshDashboard();
