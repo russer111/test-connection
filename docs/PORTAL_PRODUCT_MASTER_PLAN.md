@@ -1,0 +1,425 @@
+# Portal Product Master Plan
+## THORCHAIN BTC ACCUMULATOR → Crypto Intelligence & Capital Protection Platform
+
+**Document status:** Product and implementation blueprint  
+**Date:** 2026-12-17  
+**Repository:** `russer111/test-connection`  
+**Working branch:** `foundation/modular-bot`
+
+---
+
+## 1. Product vision
+
+Build a reliable, modular crypto-market intelligence portal with an Android-friendly interface, Telegram notifications, specialist analytical assistants, DEX/LP research, historical research and an independent capital-risk control layer.
+
+The initial product is centred on BTC accumulation and THORChain, but the architecture must support additional assets, protocols, chains, DEXs and research modules without rebuilding the platform.
+
+The product is not merely a trading bot and not a promise of profit. Its core value is to turn fragmented market, protocol, on-chain, historical and news information into traceable analysis, understandable scenarios, timely alerts and risk-aware decision support.
+
+**Working product positioning:** Crypto Intelligence & Capital Protection Platform.  
+**Working project name:** THORCHAIN BTC ACCUMULATOR (may later become the name of the first strategy/module rather than the whole portal).
+
+## 2. Product principles
+
+1. Reliability, evidence quality and user trust before growth or monetisation.
+2. Read-only data ingestion and paper/simulation mode first.
+3. AI explains and researches; deterministic policy code controls permissions and safety gates.
+4. Every important metric and alert has provenance, timestamp, freshness and confidence/missing-data indicators.
+5. Never market forecasts, APY or backtests as guaranteed results.
+6. No hidden paid influence over news ranking, risk scores, pool rankings or research conclusions.
+7. No secrets, seed phrases, raw private keys or withdrawal-enabled credentials in source control, logs, Telegram or ordinary databases.
+8. Build one shared platform with modular services, not disconnected mini-applications.
+9. Keep the system portable and recoverable: versioned code, migrations, backups, audit logs, documented restore procedures.
+10. No live trading, autonomous LP actions, custody or discretionary management in the initial releases.
+
+## 3. Target users and jobs to be done
+
+### Initial internal operator
+Needs a single reliable view of BTC/THORChain/DEX conditions, research history, opportunities, risk state and actionable alerts.
+
+### Advanced retail user
+Wants understandable market context, charts, historical comparisons, protocol/LP research, configurable alerts and specialist assistants.
+
+### Professional / team user (later)
+Needs broader coverage, API access, shared dashboards, longer history, exports, auditability and operational reliability.
+
+The first release should serve the internal operator exceptionally well. External user features and billing must not distract from validating the underlying data and risk systems.
+
+## 4. Portal information architecture
+
+### 4.1 Market Overview
+- BTC and tracked-asset prices, market breadth and volatility.
+- THORChain network/pool summary.
+- Selected market structure and liquidity indicators.
+- Major news/events and upcoming known protocol events.
+- Data freshness, provider health and global risk state.
+- Short daily/weekly research summaries.
+
+### 4.2 BTC Accumulator
+- Configurable accumulation rules, cadence, thresholds and target allocation.
+- Read-only quotes and estimated execution costs.
+- Historical replay, paper ledger, simulated fills and benchmark comparison.
+- Signal explanation, invalidation conditions and risk-gate result.
+- No live order execution in initial release.
+
+### 4.3 THORChain Intelligence
+- Network state, pools, depth, volume, fees, swaps and liquidity changes.
+- Protocol mechanics, tokenomics, releases, governance and incident history.
+- Pool-level and network-level charts.
+- Data quality and source attribution.
+
+### 4.4 DEX Liquidity / LP
+- Multi-chain pool discovery and filtering.
+- Organic fees separated from token incentives.
+- Net-yield scenarios after divergence loss, gas, rebalancing and exit costs.
+- Comparison against HODL benchmark.
+- Read-only wallet/position tracking in a later phase.
+- Transaction plans and user wallet signing only after separate review; bounded automation much later.
+
+### 4.5 Crypto News Intelligence
+- Unified feed from official protocol/exchange sources, primary announcements, security feeds, reputable publishers and licensed APIs/RSS.
+- Canonical URL, publisher, publication and ingestion timestamps.
+- Deduplication and event clustering without losing original source links.
+- Event categories: protocol/security, regulation, macro, exchange, token/market, chain outage, governance, funding/institutional, product/release.
+- Separate fact, source claim, AI interpretation and speculation.
+- Confidence, severity, likely affected entities and possible impact pathways.
+- Correction/update tracking and source-health indicators.
+- Telegram alerts for high-severity events.
+
+Coverage cannot honestly be described as literally "all sources". Source availability, licensing, latency, language, API limits and reliability differ. Maintain a source registry and explicitly show coverage gaps.
+
+### 4.6 Historical Research & Patterns
+- OHLCV and selected on-chain/protocol time series.
+- Multi-timeframe charts, indicators, regimes, correlations and drawdowns.
+- Event studies and historical analogues with sample counts.
+- Backtests with fees, slippage, funding/gas where relevant.
+- Walk-forward and out-of-sample validation; avoid look-ahead and survivorship bias.
+- Store forecasts/signals with the evidence available at the time and measure subsequent outcomes.
+- Label historical analogues as context, not predictions.
+
+### 4.7 Capital Protection Center
+- Portfolio and strategy exposure by asset, chain, protocol and correlated group.
+- Volatility, spread, depth, price impact, slippage, depeg and liquidity-outflow monitoring.
+- Protocol exploit, chain halt, oracle failure, governance/admin change and data-provider outage alerts.
+- Stale/conflicting critical data fails closed: do not create a false green/normal state.
+- Per-module pause, global pause and kill switch.
+- Explain every risk-state transition and preserve an audit trail.
+- Initially issue alerts and simulated protective proposals only. Any live action requires separate explicit opt-in, exact permissions, strict limits, independent security review and legal review where relevant.
+
+### 4.8 AI Specialist Advisors
+Initial specialist roles:
+- BTC / accumulation research assistant.
+- THORChain protocol analyst.
+- DEX / LP pool analyst.
+- News and event analyst.
+- Historical patterns / quantitative research assistant.
+- Portfolio risk explainer.
+- General market briefing assistant.
+
+Each assistant should use shared, permission-aware retrieval over the same versioned knowledge base and approved data services. Answers should cite underlying source records, distinguish facts from interpretation, disclose uncertainty and avoid unsupported personalised transaction recommendations. AI cannot bypass the central risk engine.
+
+### 4.9 Alerts, Telegram and user settings
+- Telegram bot for opt-in notifications, critical alerts and daily summaries.
+- Web portal notification centre with read/unread and event history.
+- User-configurable watchlists, thresholds, quiet hours and severity.
+- Notification delivery is decoupled from ingestion: Telegram outage must not stop market monitoring.
+- Protect bot tokens and user identifiers; provide unsubscribe and notification controls.
+
+## 5. Shared platform architecture
+
+Prefer a **modular monolith for the first working release**, with clear internal boundaries. Split into separately deployed services only when measured scale or reliability needs justify it.
+
+### Logical flow
+
+Providers / APIs / WebSockets  
+→ ingestion adapters  
+→ normalized events and observations  
+→ validation, deduplication and provenance  
+→ historical store + operational database + cache  
+→ analytics / research / news intelligence  
+→ strategy proposals and risk evaluation  
+→ API  
+→ responsive web portal / PWA + Telegram
+
+### Proposed components
+
+- **Frontend:** responsive web application, mobile-first layouts, installable PWA where practical. Native Android application can follow using the same backend; avoid building two separate product stacks initially.
+- **Backend API:** typed Python API (FastAPI is a reasonable candidate) with versioned endpoints and authentication.
+- **Workers:** scheduled and streaming ingestion, news processing, historical backfills, analytics and notification jobs.
+- **Core domain:** normalized asset, chain, pool, source, article, event, observation, signal, risk state, user and audit contracts.
+- **Database:** PostgreSQL for durable multi-user data. Start with SQLite only for local prototype if appropriate. Consider TimescaleDB or partitioned PostgreSQL for time-series scale after measuring volume.
+- **Cache / queue:** Redis or a managed equivalent only when needed for caching, jobs and distributed locks; avoid making it a single point of failure.
+- **Object storage:** raw licensed/public datasets, reports and encrypted backups with retention controls.
+- **Observability:** structured logs, metrics, traces, health checks, uptime monitoring and alerting.
+- **Deployment:** Docker-based, environment-configured, reproducible deployments. Keep provider-specific assumptions out of domain logic.
+
+### Data source policy
+Start with a small number of reliable sources and expand deliberately. Evaluate official APIs, rate limits, terms, attribution, commercial redistribution rights, latency and historical coverage before integrating. Use aggregators for discovery, but verify important on-chain balances, quotes and protocol states against authoritative chain/protocol data when feasible.
+
+## 6. Security, privacy and operational reliability
+
+- Secrets only in a proper secret manager or protected environment variables; never commit `.env`.
+- Separate read-only data credentials from any future transaction signer.
+- No seed phrase collection or custodial wallet model.
+- Least privilege, 2FA for administrators, secure session handling and tenant isolation.
+- Rate limits, input validation, dependency scanning, audit logs and incident response process.
+- GDPR/privacy-by-design: data minimisation, purpose limitation, retention schedule, export/delete workflows and appropriate consent.
+- Backups: encrypted database backups, code mirror, independent archive storage, retention generations and scheduled restore tests.
+- Provider failures: bounded retries, backoff, circuit breakers, stale-data handling and degraded-mode indicators.
+- Recovery objective (RPO/RTO) should be set and tested before public launch; do not promise uptime until measured.
+- Risk engine must remain operationally independent from the AI/news summarisation path.
+
+## 7. Capital-protection model
+
+Use a layered model:
+
+1. **Market controls:** volatility jumps, gaps, spread widening, depth deterioration, slippage and abnormal volume.
+2. **Asset controls:** depeg, abnormal correlation, token transfer restrictions and concentration.
+3. **Protocol controls:** exploit/security reports, chain halt, RPC disagreement, contract/admin/hook changes, abnormal TVL outflows.
+4. **Data controls:** stale feeds, missing candles, sequence gaps, source disagreement and provider outages.
+5. **Portfolio controls:** exposure, drawdown, correlated exposure and position/strategy limits.
+6. **Action controls:** block new proposals, pause a module, pause all automation, or request human review.
+
+Risk states should be explicit, e.g. NORMAL → ELEVATED → HIGH → CRITICAL / PAUSED, with documented transition rules, hysteresis/cooldowns and audit records. A pause can stop new system actions but cannot guarantee an exit from illiquid or halted markets.
+
+Initial behaviour is alert + simulation + pause of internal paper strategies. No autonomous real-money defensive trade in the MVP.
+
+## 8. Research quality and model governance
+
+- Every metric has a definition, formula, unit, source and update cadence.
+- Store point-in-time data so historical studies do not use information unavailable at the time.
+- Use train/validation/test separation and walk-forward tests.
+- Include realistic fees, spreads, slippage, gas, funding, latency and partial-fill assumptions where applicable.
+- Report sample size, uncertainty, drawdown, exposure and failure cases, not only win rate or headline return.
+- Compare with simple baselines (buy-and-hold, DCA, cash/stable benchmark as appropriate).
+- Version strategies, parameters, models and risk policies.
+- Track signal outcomes and false positives; allow rollback of model/data pipeline versions.
+- AI summaries must link to source evidence and cannot create facts unsupported by retrieved data.
+
+## 9. Monetisation and product tiers
+
+Adopt **freemium + subscription** as the primary future business hypothesis. Introduce it only after internal reliability and a closed beta.
+
+### Free
+- Public/basic market dashboard and selected delayed/basic metrics.
+- Public news feed and educational explainers.
+- Limited history, watchlists and basic alerts.
+- Clearly labelled advertising only when traffic and user experience justify it.
+
+### Pro
+- Expanded dashboards and historical depth.
+- Custom watchlists and alerts.
+- Selected specialist advisors and higher usage quotas.
+- More charts, event context and exports.
+
+### Premium
+- Full research modules, DEX/LP economics and portfolio analytics.
+- Advanced historical studies and scenario tools.
+- Higher AI, alert and export limits.
+- Custom dashboards and reports.
+
+### VIP / Professional
+- Highest usage limits, advanced reports, team features, priority support and optional API access.
+- Avoid selling personalised regulated crypto advice or discretionary management unless the legal model and any required authorisation/partner structure are in place.
+
+### Additional channels, later
+- Clearly disclosed sponsorships and advertising.
+- Disclosed affiliate referrals after conflicts and compliance review.
+- B2B/API licensing, white-label dashboards and research reports after data rights and service levels are established.
+
+Previously discussed price ranges (€9–19 Pro, €29–59 Premium, €79–149 VIP per month) are hypotheses only. Validate willingness to pay, retention, support burden and unit economics before publishing prices.
+
+### Monetisation safeguards
+- Server-side plan entitlements; hiding a button in the frontend is not access control.
+- Meter AI calls, alerts, API requests, history depth and exports.
+- Billing provider abstraction, transparent renewal/cancellation and graceful downgrade.
+- Advertising and sponsorship systems isolated from rankings, risk scores and editorial decisions.
+- No paid favourable pool rating, token promotion disguised as research, or undisclosed affiliate conflict.
+
+## 10. Promotion and audience development
+
+Do not buy significant traffic before product retention and reliability are proven.
+
+### Pre-launch
+- Publish a clear product website and transparent methodology pages.
+- Create useful educational material: THORChain explainers, BTC accumulation research, LP risk guides, event-analysis examples and incident post-mortems.
+- Build an opt-in email/Telegram waitlist; do not spam.
+- Invite a small group of technically capable beta users and collect structured feedback.
+
+### Closed beta
+- Recruit relevant users from crypto research, THORChain/DeFi communities and professional networks, respecting community rules.
+- Publish changelogs, known limitations and incident reports.
+- Measure activation, returning users, alert usefulness, false positives and support effort.
+- Ask beta users which workflows save time or improve situational awareness.
+
+### Public launch
+- Launch a genuinely useful free tier.
+- Search-friendly evergreen research pages and public methodology.
+- Regular market briefings and protocol research with source citations.
+- Demonstrations and product walkthroughs; transparent performance and limitations.
+- Community participation in relevant Telegram, Discord, X and other channels without spam or misleading claims.
+- Referral programme only after abuse controls and economics are understood.
+
+### Growth optimisation
+- Measure acquisition source, activation, retention cohorts, free-to-paid conversion, churn, support cost and infrastructure/data cost per active user.
+- Improve onboarding and first-session value before scaling paid ads.
+- Partnerships only where commercial relationships and data provenance are disclosed.
+- Never promote guaranteed returns or imply that an alert prevents losses.
+
+## 11. Legal and compliance workstream
+
+Before serving external users, obtain qualified legal advice for intended jurisdictions, initially assessing the EU/Netherlands.
+
+Review at minimum:
+- Whether any advisor output or workflow becomes personalised crypto-asset advice or another regulated crypto-asset service under MiCA.
+- Authorisation/partner requirements, suitability and conduct obligations where applicable.
+- Marketing communications, performance claims and financial promotions.
+- GDPR, cookies/consent, retention, security and data subject rights.
+- Consumer subscription disclosures, cancellation, refunds and VAT.
+- Advertising, sponsorship and affiliate disclosure.
+- Data-provider licences and redistribution rights.
+- Terms, privacy policy, risk disclosures and incident communications.
+
+Disclaimers do not change the substance of a regulated service. Keep the initial public product informational, non-custodial and non-executing until the legal position is reviewed.
+
+## 12. Phased implementation plan and release gates
+
+### Phase 0 — Product foundation and reproducible development
+Deliver:
+- Confirm product requirements, data contracts and module boundaries.
+- Repository cleanup, configuration, local developer setup and automated test workflow.
+- Docker development environment and initial database migrations.
+- Master product plan, architecture, backup and recovery documentation.
+- Minimal responsive portal shell and health/status endpoint.
+
+Exit gate: reproducible local start, CI tests passing, configuration documented, backup/restore procedure demonstrated.
+
+### Phase 1 — THORChain/BTC data MVP
+Deliver:
+- Reliable read-only Midgard/THORNode adapters and provider health.
+- BTC/THORChain snapshots, pool metrics and basic historical ingestion.
+- Normalized schemas, timestamps, source provenance and data freshness.
+- First responsive Market Overview and THORChain pages.
+- Telegram test alerts and a simple status dashboard.
+
+Exit gate: monitored data pipeline, gap/staleness tests, visible provider status and no live execution.
+
+### Phase 2 — History and BTC paper strategy
+Deliver:
+- OHLCV/history store and chart API.
+- BTC accumulation rules, cost-aware quote estimates and paper ledger.
+- Replay engine and benchmark comparisons.
+- Paper forward test lasting at least 2–4 weeks, with documented results and limitations.
+
+Exit gate: reproducible replay, realistic simulated costs, tests and a clear audit trail.
+
+### Phase 3 — News intelligence MVP
+Deliver:
+- Source registry and initial official/primary sources plus selected reputable feeds.
+- RSS/Atom/API ingestion, canonicalisation, deduplication and event clustering.
+- Source timestamps, confidence/severity labels and corrections.
+- Portal news feed and Telegram high-severity notifications.
+
+Exit gate: source traceability, measured alert latency, duplicate handling, failure tests and no fabricated event summaries.
+
+### Phase 4 — Research and specialist analytics
+Deliver:
+- Versioned fundamental knowledge base for BTC, THORChain and relevant DeFi/DEX.
+- Historical patterns, event studies, multi-timeframe indicators and scenario research.
+- Walk-forward evaluation and model/strategy versioning.
+- First specialist advisors grounded in approved data and source references.
+
+Exit gate: reproducible studies, leakage checks, uncertainty and evidence shown to users.
+
+### Phase 5 — Capital Protection Center
+Deliver:
+- Independent deterministic risk engine and central policy gate.
+- Exposure/liquidity/volatility/depeg/data-health breakers.
+- Per-module/global pause and kill switch.
+- Risk dashboard, alert history and simulated protective proposals.
+- Fault-injection tests for outages, price gaps, depegs, exploits, chain halts and conflicting data.
+
+Exit gate: critical stale data fails closed; kill switch works without AI/news/Telegram; all risk transitions are auditable.
+
+### Phase 6 — DEX/LP discovery and simulator
+Deliver:
+- Pool discovery, token/protocol risk metadata and liquidity depth.
+- Net-yield estimates, HODL comparison and conservative/base/stress scenarios.
+- Concentrated liquidity range and exit-cost simulation.
+- Explainable pool ranking and data confidence.
+
+Exit gate: rankings reproducible, incentives separated from organic fees, no transactions submitted.
+
+### Phase 7 — Accounts, user preferences and closed beta
+Deliver:
+- Secure accounts, tenant isolation, watchlists, preferences and notification settings.
+- Basic admin/support console, privacy workflows and audit logs.
+- Beta onboarding, feedback collection and usage/quality metrics.
+- Mobile-first PWA usability review.
+
+Exit gate: security/privacy review, operational support, backup restoration and beta reliability targets met.
+
+### Phase 8 — Commercial launch
+Deliver:
+- Free plan and server-side entitlements.
+- Billing abstraction, subscription lifecycle and cancellation.
+- Pro/Premium/VIP packaging only after willingness-to-pay validation.
+- Terms/privacy/cookie/consumer/tax/legal work completed for launch jurisdictions.
+- Clearly labelled ads/sponsorship only when audience and retention justify them.
+
+Exit gate: support readiness, transparent methodology, cost-aware unit economics and legal approval.
+
+### Phase 9 — Scale and advanced integrations
+Possible later work:
+- Read-only wallet and LP position tracking.
+- API/B2B products, team accounts and white-label dashboards.
+- Additional chains, protocols, data providers and languages.
+- User-approved transaction plans and wallet-signed actions after security review.
+- Any bounded automation only after separate legal, operational and independent security approval.
+
+## 13. First implementation sprint — what to do now
+
+Do not attempt to build every module simultaneously. Start with a thin, end-to-end vertical slice that proves the architecture:
+
+1. Verify the current repository and existing scaffold; establish the actual test baseline.
+2. Add a minimal backend API with health, provider status and read-only market snapshot endpoints.
+3. Add database schema/migrations for assets, sources, observations and ingestion status.
+4. Implement one reliable THORChain data ingestion path and one BTC price/history source, with provenance and stale-data handling.
+5. Build the first mobile-responsive portal shell: Market Overview, THORChain and system health.
+6. Add a Telegram notification test path.
+7. Add automated tests and CI; run them and record exact results.
+8. Package the prototype with Docker and a documented local deployment.
+9. Demonstrate a restore from backup before adding more complexity.
+
+**Definition of done for the first slice:** the user can open the portal on an Android phone, see timestamped BTC/THORChain data, understand whether sources are healthy or stale, view a basic chart/status, and receive a test Telegram alert. No trading execution is required.
+
+## 14. Current verified baseline and limitations
+
+As of this document date, repository documentation describes a Python 3.11+ scaffold with read-only THORChain provider, paper-mode defaults, central risk abstractions and a planned module layout.
+
+The repository README explicitly describes the portal, intelligence/news pipeline, LP manager and production risk controls as not yet implemented. There is no verified full pytest run, Android APK, production deployment, complete news pipeline, or live execution system. These are future implementation tasks, not completed features.
+
+Existing documents to maintain alongside this plan:
+- `docs/ARCHITECTURE.md`
+- `docs/ROADMAP.md`
+- `docs/ANALYTICS_INTELLIGENCE_AND_CAPITAL_PROTECTION.md`
+- `docs/LP_RESEARCH_AND_MANAGEMENT.md`
+- `docs/COMMERCIALISATION_STRATEGY.md`
+- `docs/BACKUP_AND_CHANGE_POLICY.md`
+- `docs/CHAT_ARCHIVE_AND_RECOVERY.md`
+- `docs/CHAT_TRANSCRIPT.md`
+
+## 15. Immediate decisions
+
+Recommended defaults:
+- Product: modular crypto intelligence portal, with THORChain/BTC as first focus.
+- Interface: responsive web/PWA first; native Android app later on the same backend.
+- Backend: Python modular monolith and versioned API.
+- Durable database: PostgreSQL; local SQLite only for a small prototype if useful.
+- Notifications: Telegram plus portal notification centre.
+- Initial operational mode: read-only + paper/simulation.
+- Commercial model: free entry tier plus future subscriptions; ads only after meaningful retained traffic.
+- Deployment: Docker-portable; select actual host after a current cost/reliability comparison and restore test.
+- Backups: GitHub plus independent private mirror/archive; GitLab remains pending user setup.
+
+**North-star outcome:** a trustworthy portal that helps users understand the crypto market and manage information and operational risk—not a black-box bot promising profits.
