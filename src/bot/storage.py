@@ -383,7 +383,7 @@ class HyperliquidReconciliationRun(Base):
     venue: Mapped[str] = mapped_column(String(30), index=True)
     account: Mapped[str] = mapped_column(String(42), index=True)
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    report_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    report_hash: Mapped[str] = mapped_column(String(64))
     source_snapshot_refs: Mapped[dict[str, Any]] = mapped_column(JSON)
     report_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
     verified_return_available: Mapped[bool] = mapped_column(default=False)
@@ -1757,7 +1757,8 @@ class MarketStore:
             raise ValueError("Hyperliquid reconciliation runs cannot enable verified returns or ranking")
         report = payload.get("report")
         refs = payload.get("source_snapshot_refs")
-        if not isinstance(report, dict) or report.get("account", "").lower() != account:
+        report_account = report.get("account") if isinstance(report, dict) else None
+        if not isinstance(report_account, str) or report_account.lower() != account:
             raise ValueError("reconciliation report account mismatch")
         if report.get("verified_return_available") is not False or report.get("ranking_eligible") is not False:
             raise ValueError("reconciliation report cannot enable verified returns or ranking")
