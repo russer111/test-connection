@@ -747,3 +747,15 @@ def test_hyperliquid_collection_cycle_admin_endpoint_is_disabled_without_token(m
             headers={"Authorization": "Bearer too-short"},
         )
         assert weak_secret.status_code == 503
+
+
+def test_admin_token_is_optional_and_injected_only_into_api_container():
+    from pathlib import Path
+    import yaml
+
+    compose = yaml.safe_load(Path("docker-compose.yml").read_text())
+    api_environment = compose["services"]["api"]["environment"]
+    assert api_environment["ADMIN_API_TOKEN"] == "${ADMIN_API_TOKEN:-}"
+    for service_name, service in compose["services"].items():
+        if service_name != "api":
+            assert "ADMIN_API_TOKEN" not in service.get("environment", {})
