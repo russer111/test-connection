@@ -326,3 +326,17 @@ The Hyperliquid public ledger adapter now retains the complete source event payl
 - A page is stored as incomplete by default. A caller may mark a window complete only after pagination has independently established exhaustion; a 500-row possibly truncated page cannot be marked complete.
 
 This stage persists pages but does not yet implement automatic pagination, collector scheduling, cursor-progress guarantees or reconciliation with fills/account-value history. No account is promoted to the verified ranking, and no signing or trading endpoint exists. CI and migration validation must pass before this change is merged.
+
+
+## Implementation progress — bounded Hyperliquid ledger pagination
+
+The read-only ledger adapter now has paginated history methods for funding and non-funding ledger updates:
+
+- The initial request starts at the caller's requested timestamp. When a response reaches the 500-item boundary, the next request reuses the last returned event timestamp as the next inclusive startTime, as specified by Hyperliquid.
+- Overlapping boundary events are deduplicated by the canonical SHA-256 event ID. The original requested time window is retained in the aggregate history object so the complete range can be stored as one ingestion record.
+- Pagination has a configurable hard page limit (default and maximum 20). A short page marks the requested range complete; a full page at the limit remains incomplete.
+- Repeated full pages with no new event IDs stop with cursor_no_progress. If multiple new events share the same timestamp, the same inclusive cursor can be retried, but only within the page limit.
+- A temporary HTTP error returns the successfully collected partial events with complete=false and stop_reason=upstream_error. Malformed payloads and invalid event timestamps still raise rather than being silently accepted.
+- The aggregate history object matches the storage page contract and can be persisted through save_hyperliquid_ledger_page; complete can be true only when the paginated request actually exhausted the range.
+
+The 20-page hard cap is a per-invocation budget, not a distributed IP limiter. Hyperliquid documents a 1,200-weight-per-minute REST budget per IP and additional weight for several history endpoints; a future shared collector must serialize/budget requests across workers and users before parallel production ingestion.\n\nThis does not remove Hyperliquid's lifetime history limits. User fills by time remain capped at 2,000 records per response and the 10,000 most recent fills; a separate bounded fills-history adapter and reconciliation are still required. No leaderboard ranking is enabled by this work.
