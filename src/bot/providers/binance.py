@@ -84,3 +84,46 @@ class BinanceMarketDataClient:
                 "source": "binance_spot_public",
             })
         return candles
+
+    async def get_order_book(self, symbol: str = "BTCUSDT", limit: int = 1000) -> dict[str, Any]:
+        """Fetch a public Spot order-book snapshot; this is not a synchronised live book."""
+        if not symbol or len(symbol) > 20 or not symbol.isalnum():
+            raise ValueError("Invalid market symbol")
+        if limit not in {5, 10, 20, 50, 100, 500, 1000, 5000}:
+            raise ValueError("Unsupported order-book depth limit")
+        params = {"symbol": symbol.upper(), "limit": limit}
+
+        async def fetch(client: httpx.AsyncClient) -> Any:
+            for attempt in range(3):
+                try:
+                    response = await client.get(f"{self.base_url}/depth", params=params)
+                    if response.status_code == 429 or response.status_code >= 500:
+                        if attempt == 2:
+                            response.raise_for_status()
+                        retry_after = response.headers.get("Retry-After")
+                        try:
+                            delay = min(5.0, float(retry_after)) if retry_after else 0.25 * (2 ** attempt)
+                        except ValueError:
+                            delay = 0.25 * (2 ** attempt)
+                        await asyncio.sleep(delay + random.uniform(0, 0.1))
+                        continue
+                    response.raise_for_status()
+                    return response.json()
+                except httpx.TransportError:
+                    if attempt == 2:
+                        raise
+                    await asyncio.sleep(0.25 * (2 ** attempt) + random.uniform(0, 0.1))
+            raise RuntimeError("Binance order-book retry loop exhausted")
+
+        if self._client is not None:
+            raw = await fetch(self._client)
+        else:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                raw = await fetch(client)
+        if not isinstance(raw, dict) or not isinstance(raw.get("bids"), list) or not isinstance(raw.get("asks"), list):
+            raise ValueError("Unexpected Binance order-book response")
+        return {
+            "lastUpdateId": int(raw.get("lastUpdateId", 0)),
+            "bids": raw["bids"],
+            "asks": raw["asks"],
+        }
