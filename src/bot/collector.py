@@ -4,7 +4,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 
+from bot.news import NewsAggregator, load_news_sources
 from bot.providers.binance import BinanceMarketDataClient
 from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
@@ -55,7 +57,16 @@ async def run_collector() -> None:
     else:
         await store.check_ready()
     await store.update_service_heartbeat("market_collector", "starting", started=True)
-    logger.info("Market collector started; interval=%s seconds", interval_seconds)
+    news_interval = max(60, int(os.getenv("NEWS_COLLECTION_INTERVAL_SECONDS", "300")))
+    news_sources_path = os.getenv("NEWS_SOURCES_PATH", "config/news_sources.yaml")
+    news = NewsAggregator(load_news_sources(news_sources_path))
+    await store.update_service_heartbeat("news_collector", "starting", started=True)
+    last_news_poll = 0.0
+    logger.info(
+        "Market collector started; interval=%s seconds; news_interval=%s seconds",
+        interval_seconds,
+        news_interval,
+    )
     try:
         while True:
             try:
@@ -69,6 +80,31 @@ async def run_collector() -> None:
                     mark_success=not errors,
                 )
                 logger.info("Market collection completed: %s", result)
+                if time.monotonic() - last_news_poll >= news_interval:
+                    try:
+                        news_result = await news.fetch_all()
+                        await store.save_news_items(list(news_result.items))
+                        news_status = "healthy" if not news_result.errors else "degraded"
+                        await store.update_service_heartbeat(
+                            "news_collector",
+                            news_status,
+                            last_error="; ".join(news_result.errors) if news_result.errors else None,
+                            mark_success=not news_result.errors,
+                        )
+                        logger.info(
+                            "News ingestion completed: items=%d errors=%d",
+                            len(news_result.items),
+                            len(news_result.errors),
+                        )
+                    except Exception as exc:
+                        await store.update_service_heartbeat(
+                            "news_collector",
+                            "degraded",
+                            last_error=f"{type(exc).__name__}: {exc}",
+                        )
+                        logger.exception("News ingestion cycle failed")
+                    finally:
+                        last_news_poll = time.monotonic()
             except Exception:
                 logger.exception("Collector cycle or heartbeat update failed; retrying next cycle")
             await asyncio.sleep(interval_seconds)
