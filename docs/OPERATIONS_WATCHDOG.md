@@ -47,3 +47,8 @@ The shared Telegram notifier returns a boolean delivery result. In Docker Compos
 The watchdog starts independently of the API and database so it can still detect startup failures. If PostgreSQL is unavailable, durable state cannot be written; the watchdog falls back to process-local delivery and logs the storage failure. That fallback is best-effort and may duplicate an alert after database recovery. The news collector similarly marks `alerted_at` only after a confirmed Telegram response.
 
 Verified with GitHub Actions run `50076636600`: 63 tests passed (1 warning), Ruff, Node syntax, encrypted backup/restore and full Compose smoke-test passed.
+
+
+### Administrative outbox inspection
+
+When a strong `ADMIN_API_TOKEN` is provisioned, operators can inspect `GET /v1/admin/notifications/outbox` with an optional `status=all|pending|sending|sent` filter and `limit=1..100`. The endpoint returns queue counts, oldest pending/sending timestamps, attempts, leases, retry times and generic error codes. It deliberately omits message bodies, fault signatures, bot tokens and chat IDs, and marks responses private/no-store. It remains disabled with the other admin endpoints until a secret of at least 32 characters is configured.
