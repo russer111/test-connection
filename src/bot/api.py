@@ -226,8 +226,8 @@ def create_app(
                 ) <= now + timedelta(seconds=1)
             ]
             btc = btc_closed[-1] if btc_closed else None
-            pool = await market_store.get_latest_pool_snapshot()
-            pool_history = await market_store.get_pool_snapshots(pool.pool, limit=2) if pool else []
+            pool = await market_store.get_latest_pool_snapshot(pool="BTC.BTC")
+            pool_history = await market_store.get_pool_snapshots("BTC.BTC", limit=2) if pool else []
             collector = await market_store.get_service_heartbeat("market_collector")
 
             btc_state = _protection_source_state(btc.close_time if btc else None, now, 180)
