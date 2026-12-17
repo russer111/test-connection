@@ -2167,3 +2167,13 @@ Collector пока не включён в Railway и не получает ре�
 - Returns aggregate pending/sending/sent counts, oldest queue timestamps, event type, attempts, leases, retry timestamps and generic error codes.
 - Does not expose message text, fault signatures, Telegram token or chat ID; response is private/no-store.
 - Supports bounded status filtering and is disabled until a strong admin secret is provisioned. No token provisioned and no deployment.
+
+
+## 2026-12-18 — Notification outbox retention and recent-event monitoring (PR #24 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/24
+- CI run `50186982837` passed on exact head `59ec0e8fbc3476aa49c9635fde33bde6bb3e9b39`: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation, Docker build and smoke test.
+- Squash merge commit: `1f7bb8c3e80e0c5f5958c0978a863bbcff20cce1`.
+- Admin outbox API now returns newest matching events first.
+- Watchdog prunes only sent notification events older than 90 days once daily. Pending and sending events are never removed by retention.
+- Added tests for retention boundaries, preservation of pending events and newest-first retrieval.
