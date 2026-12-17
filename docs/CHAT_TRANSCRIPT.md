@@ -1234,3 +1234,46 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 - Run 406, ID `50094171666`, завершился `completed / success` для кода корреляции и тестового исправления.
 - Подтверждено: `109 passed, 1 warning`; Ruff, shell syntax, JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose config и полный Docker Compose build/smoke test — успешно.
 - Предыдущая запись о незавершённом smoke test относится к моменту архивации; теперь все шаги run 406 завершены успешно.
+
+
+## 2026-12-17 — Обязательная аналитика биржевого стакана
+
+### Пользователь
+Учитывается ли в твоей аналитике наполненность стакана торгового?
+
+### Пользователь
+Добавь сейчас обязательно. Такие важные вещи надо учитывать. Что же ты так? Надо самому задумываться.
+
+### Решение и реализованный первый слой
+- Признано, что CEX order book depth — обязательная часть оценки рыночной ликвидности и риска выхода, а не опциональная функция.
+- Добавлен `src/bot/providers/binance.py::get_order_book`: публичный Binance Spot REST depth snapshot, без API key и без торговых прав; ограниченный список depth limits и повторные попытки на временные ошибки.
+- Добавлен `src/bot/market_liquidity.py`: расчёт best bid/ask, mid-price, spread bps, cumulative bid/ask notional depth в пределах 0.1%, 0.5%, 1%, imbalance, эвристическое выделение крупных видимых заявок и модельные buy/sell VWAP, fill ratio и slippage для $10k/$50k/$100k.
+- Добавлен read-only API `GET /v1/market/orderbook/{symbol}?limit=1000`.
+- В веб-портале создан раздел «Биржевой стакан и стоимость выхода» с переключением BTCUSDT/RUNEUSDT, таблицами глубины и оценкой моделируемого проскальзывания; добавлена навигационная ссылка.
+- При недоступности или некорректности snapshot API возвращает unavailable, а интерфейс отображает ликвидность как неизвестную, не подставляя нулевой риск.
+- В `protection_inputs` добавлен обязательный отсутствующий input `sequence_synchronised_centralized_order_book_depth_and_exit_cost`. Пока надёжный поток не реализован, система не объявляет этот аспект проверенным.
+- THORChain CLP остаётся отдельной моделью непрерывной ликвидности и swap quote/slippage; он не подменяется CEX order book.
+- Добавлен документ `docs/MARKET_LIQUIDITY_AND_ORDER_BOOK.md` с методикой, ограничениями и следующими инженерными воротами.
+
+### Ограничения, которые нельзя скрывать
+- Текущая реализация — point-in-time REST snapshot (`snapshot_only`), а не непрерывно синхронизированная книга. Она не видит надёжно время жизни заявок, скорость снятия/восстановления стенок и последовательность изменений.
+- Крупные видимые заявки могут быть сняты или оказаться spoofing; видимая глубина не гарантирует исполнимую ликвидность.
+- Расчёт проскальзывания — модель по публичным уровням, без комиссий, задержек, скрытой ликвидности и рыночного воздействия.
+- Следующий обязательный этап: Binance diff-depth WebSocket, REST snapshot bridging, проверка update-ID continuity и автоматическая resync при любом sequence gap; затем сохранение исторических liquidity summaries для оценки устойчивости стенок, replenishment и depth collapse. Лишь после тестирования feed-health можно включать эти метрики в risk engine.
+- Реальные сделки и подписание транзакций не добавлялись.
+
+### Изменённые файлы и коммиты
+- `src/bot/market_liquidity.py` — `74825f1d676d15f1ad1448358de5f337dfc9cc34`, исправление подписей диапазонов `e5d68e62de5a38b6b905bac190d832ee29d988c4`.
+- `tests/test_market_liquidity.py` — `b7837322679170cd48b505c5f42073ecbb883967`, исправление тестовой границы диапазона `4a645fd077fab1b76f7d15801fc2a54d9a24e4ac`.
+- `docs/MARKET_LIQUIDITY_AND_ORDER_BOOK.md` — `f3d9cdc08d47da2f645d5e93890881fd6748f2b6`.
+- `src/bot/providers/binance.py` — `1a0cb9a036546146d098093b58ab1d03265f1130`.
+- `src/bot/api.py` — `39e8c17a3ec0c29971521a67f65f4ae18fde359b`, fail-closed missing input and depth validation `550b3dd6e2ed06f7febe445072b2b9e2eb013812`.
+- `src/bot/static/index.html` — `ba3b70ef454160e7b97974f786c75970e0e2f404`, nav `18a2c0ee502c9ff54af85757abf53847b548edb1`.
+- `src/bot/static/app.js` — `cc9868868542674b6c0ffb43e7e7f179dc0c5ced`.
+- `src/bot/static/styles.css` — `aa8bd15f47279af12db21406cb526049b68b33b9`.
+- `tests/test_binance.py` — `944679d79f4dd9d1afe3c748d6fab0f556f3bc22`.
+- `tests/test_api.py` — `a4bc651e24fc81a0cec28397509d8e9bc3e9bb71`, additional dashboard/limit checks `6294896ba6dcdb80281c76fac5e36c086b30c7a2`.
+
+### CI и верификация
+- Первые CI запуски нового этапа выявили неверное ожидание в тесте: тест ошибочно ожидал bid liquidity внутри диапазона 0.1%, хотя тестовая лучшая цена bid была на 1% ниже mid. Исправлено: диапазон 0.1% корректно ожидает нулевую глубину, а 1% — $9,900. Это ошибка тестового ожидания, не основание объявлять реализацию проверенной.
+- На момент этой записи GitHub Actions run 424, ID `50097208855`, для исправленного commit `4a645fd077fab1b76f7d15801fc2a54d9a24e4ac` ещё выполняется. Полный CI результат не заявляется до завершения.
