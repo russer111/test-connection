@@ -18,18 +18,31 @@ async def collect_once(
     bitcoin: BinanceMarketDataClient,
     thorchain: ThorchainClient,
     store: MarketStore,
-) -> dict[str, int]:
+) -> dict[str, object]:
     """Fetch one recent BTC candle window and current THORChain pool state."""
-    results = {"btc_candles": 0, "thorchain_pools": 0}
+    results: dict[str, object] = {
+        "btc_candles": 0,
+        "thorchain_pools": 0,
+        "source_status": {"bitcoin": "pending", "thorchain": "pending"},
+        "errors": [],
+    }
+    source_status = results["source_status"]
+    errors = results["errors"]
     try:
         candles = await bitcoin.get_klines(interval="1m", limit=3)
         results["btc_candles"] = await store.save_btc_candles(candles)
-    except (httpx.HTTPError, ValueError):
+        source_status["bitcoin"] = "ok"
+    except Exception as exc:
+        source_status["bitcoin"] = "error"
+        errors.append(f"bitcoin: {type(exc).__name__}: {exc}")
         logger.exception("BTC market-data collection failed")
     try:
         pools = await thorchain.get_pools(status="available")
         results["thorchain_pools"] = await store.save_pool_snapshots(pools)
-    except (httpx.HTTPError, ValueError):
+        source_status["thorchain"] = "ok"
+    except Exception as exc:
+        source_status["thorchain"] = "error"
+        errors.append(f"thorchain: {type(exc).__name__}: {exc}")
         logger.exception("THORChain pool collection failed")
     return results
 
@@ -40,7 +53,7 @@ async def run_collector() -> None:
     bitcoin = BinanceMarketDataClient()
     thorchain = ThorchainClient()
     await store.initialize()
-    logger.info("Market collector started; interval=%s seconds", interval_seconds)
+    await store.update_service_heartbeat("market_collector", "starting", started=True)\n    logger.info("Market collector started; interval=%s seconds", interval_seconds)
     try:
         while True:
             result = await collect_once(bitcoin, thorchain, store)
