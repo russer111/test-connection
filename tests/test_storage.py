@@ -191,3 +191,31 @@ async def test_stablecoin_price_observations_round_trip_latest_quote():
     assert rows[0].symbol == "USDC"
     assert rows[0].price_usd == Decimal("0.999800000000")
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_pool_snapshot_query_can_separate_historical_buckets_from_live_snapshots():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.save_pool_snapshots([{
+        "asset": "BTC.BTC",
+        "status": "Available",
+        "assetDepth": "1",
+        "runeDepth": "2",
+        "assetPriceUSD": "65000",
+        "liquidityInUSD": "100000",
+    }])
+    await store.save_pool_history("BTC.BTC", [{
+        "endTime": "1797465600000",
+        "assetDepth": "3",
+        "runeDepth": "4",
+        "assetPriceUSD": "66000",
+    }])
+    all_rows = await store.get_pool_snapshots("BTC.BTC")
+    history = await store.get_pool_snapshots("BTC.BTC", source="thorchain_midgard_history")
+    live = await store.get_pool_snapshots("BTC.BTC", source="thorchain_midgard")
+    assert len(all_rows) == 2
+    assert len(history) == 1
+    assert history[0].asset_depth == Decimal("3.0000000000")
+    assert len(live) == 1
+    await store.close()
