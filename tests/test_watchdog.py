@@ -24,6 +24,7 @@ def test_assess_health_detects_api_database_and_collector_faults():
         "storage": "degraded",
         "collector": {"status": "stale", "age_seconds": 240},
         "news_collector": {"status": "degraded", "age_seconds": 40},
+        "stablecoins": {"status": "review_required"},
         "market_data": {
             "bitcoin_1m": {"status": "stale"},
             "thorchain_pools": {"status": "unknown"},
@@ -33,6 +34,7 @@ def test_assess_health_detects_api_database_and_collector_faults():
     assert "Database storage state: degraded" in issues
     assert "Market collector state: stale" in issues
     assert "News collector state: degraded" in issues
+    assert "Stablecoin monitor state: review_required" in issues
     assert "Market data bitcoin_1m state: stale" in issues
     assert "Market data thorchain_pools state: unknown" in issues
 
