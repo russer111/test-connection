@@ -1928,3 +1928,29 @@ Family scope отражает список, возвращённый Hyperliquid
 
 ### Следующий этап
 Сохранить и использовать account-family snapshots при reconciliation runs; построить auditable report с source windows, account scope, event classifications, pagination/cap completeness and explicit unresolved items. Затем исследовать vault ownership and vault equity/history endpoints before attempting any vault reconciliation.
+
+
+## 17 декабря 2026 — Hyperliquid vault exposure snapshots
+
+### Реализация
+- Добавлены публичные Info API методы userVaultEquities и vaultDetails.
+- userVaultEquities парсится как point-in-time holdings конкретного пользователя по каждому vault; equity — finite non-negative Decimal, duplicate vault addresses rejected.
+- vaultDetails сохраняет leader, metadata, APR/commission limits, followerState, follower rows, lockup timestamps и raw vault portfolio windows.
+- follower equity/PnL parsed separately; non-finite or malformed data rejected.
+- Discovery bounded: default 20 vault detail requests, hard maximum 50; если user has more vault positions, details_complete=false and stop_reason=max_vault_details.
+- Migration file 0013_hyperliquid_vault_snapshots.py, Alembic revision 0013_hl_vault_snapshots.
+- Added append-only tables: hyperliquid_user_vault_equity_snapshots, hyperliquid_vault_details_snapshots, hyperliquid_vault_discovery_ingestions.
+- Storage validates account/vault linkage, raw vault identity, finite Decimal values, duplicate positions/details and completeness coverage; ingestion snapshot persists even when no vault positions exist.
+- No vault trade/deposit/withdraw execution and no return/ranking activation.
+
+### Проверка
+- PR #10 успешно объединён squash в foundation/modular-bot.
+- Последний CI run для точного head commit PR: 50155721732, conclusion success. SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation and Docker build/smoke test all passed.
+- Merge commit: 5d61e89c0f93c493583de237a758e93a67a2efc6.
+- PR: https://github.com/russer111/test-connection/pull/10
+
+### Ограничения
+userVaultEquities is a point-in-time user holding snapshot, not a historical user-return curve. vaultDetails.portfolio is aggregate vault performance, not the follower's equity curve. These sources remain separate. Vault deposits/withdrawals/distributions are not yet reconciled to changes in the user's vault equity; no vault flows are treated as verified external cashflows or profit.
+
+### Следующий этап
+Сделать vault-aware reconciliation: сопоставить vaultDeposit/vaultWithdraw/vaultDistribution/vaultLeaderCommission с userVaultEquities snapshots and vaultDetails followerState; отдельно учитывать vault-level portfolio vs user-level equity, lockup and commissions. Keep any unmatched movement unresolved and ranking disabled.
