@@ -45,6 +45,7 @@ async function loadProtection() {
   metrics.replaceChildren();
   const btc = data.inputs?.btc_realized_volatility_and_5m_move;
   const pool = data.inputs?.pool_liquidity_change;
+  const oracle = data.inputs?.btc_pool_price_divergence;
   const metricLines = [];
   if (btc?.status === "healthy") {
     metricLines.push(
@@ -62,6 +63,15 @@ async function loadProtection() {
     );
   } else {
     metricLines.push("THORChain · изменение ликвидности: пока нет двух свежих наблюдений");
+  }
+  if (oracle?.status === "healthy" || oracle?.status === "review_required") {
+    metricLines.push(
+      "BTC · расхождение цены пула с Binance: "
+      + (oracle.divergence_pct >= 0 ? "+" : "") + oracle.divergence_pct.toFixed(3) + "%"
+      + (oracle.status === "review_required" ? " · ПРОВЕРИТЬ" : "")
+    );
+  } else {
+    metricLines.push("BTC · расхождение цены пула: нет свежей пары источников");
   }
   for (const line of metricLines) {
     const row = document.createElement("p");
