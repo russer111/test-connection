@@ -2,7 +2,7 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0011_hyperliquid_portfolio_history"
+revision = "0011_hl_portfolio"
 down_revision = "0010_hyperliquid_fill_storage"
 branch_labels = None
 depends_on = None
