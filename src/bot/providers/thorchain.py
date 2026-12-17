@@ -53,6 +53,24 @@ class ThorchainClient:
             raise ValueError("Unexpected Midgard pools response")
         return data
 
+    async def get_pool_depth_history(
+        self, pool: str, interval: str = "day", count: int = 90
+    ) -> dict[str, Any]:
+        """Return historical pool depth/price buckets from Midgard."""
+        if not pool or len(pool) > 100:
+            raise ValueError("Invalid THORChain pool identifier")
+        if interval not in {"5min", "hour", "day", "week", "month", "quarter", "year"}:
+            raise ValueError("Unsupported Midgard history interval")
+        if not 1 <= count <= 400:
+            raise ValueError("count must be between 1 and 400")
+        data = await self._get_json(
+            f"{self.midgard_base_url}/history/depths/{pool}",
+            {"interval": interval, "count": count},
+        )
+        if not isinstance(data, dict) or not isinstance(data.get("intervals", []), list):
+            raise ValueError("Unexpected Midgard pool history response")
+        return data
+
     async def quote_swap(
         self,
         from_asset: str,
