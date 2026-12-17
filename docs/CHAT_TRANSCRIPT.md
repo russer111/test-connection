@@ -786,3 +786,11 @@ GitHub Actions run `50079177222` (run 238), triggered by API audit test commit `
 
 ### Security and product boundary
 This is an application-level append-only history, not a tamper-proof ledger: database administrators can still alter rows. Production hardening still needs restricted DB roles, external immutable/WORM retention, access logging and verified independent backups. This audit trail records input snapshots, not portfolio actions or executed transactions. Trading and wallet signing remain disabled.
+
+
+### CI failure analysis and migration-chain correction
+- Run `50079177222` (run 238) failed at PostgreSQL integration: Alembic reported multiple heads. Result: 69 passed, 1 failed, 1 warning; remaining workflow stages were skipped.
+- Root cause: an existing migration `0004_news_alert_delivery` had been overlooked. The new protection migration was initially declared as another child of `0003_news_articles`, creating two Alembic heads.
+- Corrected the protection migration revision identifier to `0005_protection_audit_events` and its `down_revision` to `0004_news_alert_delivery`. The migration file remains `0004_protection_audit_events.py`; Alembic revision IDs and file names are independent.
+- Fix commit: `9bf23c12a3a2a470c1d72868f4119da4c0bfb7b5`.
+- The corrected chain still requires a fresh PostgreSQL CI success before the audit milestone can be marked green.
