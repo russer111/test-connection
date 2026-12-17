@@ -51,6 +51,13 @@ class FakeStore:
         self.calls.append(("family", family))
         return 1
 
+    async def save_hyperliquid_collection_source_snapshot(self, account, source_key, source):
+        self.calls.append(("source_snapshot", account, source_key, source))
+        return {
+            "account_family": 1, "fills": 2, "funding": 3,
+            "non_funding_ledger": 4, "portfolio": 5, "vault_discovery": 6,
+        }[source_key]
+
     async def save_hyperliquid_fill_history(self, account, history, *, return_ingestion_id=False):
         self.calls.append(("fills", account, history, return_ingestion_id))
         return 101 if return_ingestion_id else 1
@@ -99,6 +106,12 @@ async def test_collector_fetches_and_persists_each_source_for_explicit_family():
     # collector must surface the audit failure rather than fabricate an audit.
     assert result["audit_failures"] == 2
     assert result["audit_runs_saved"] == 0
+    source_snapshots = [call for call in store.calls if call[0] == "source_snapshot"]
+    assert len(source_snapshots) == 11
+    assert {call[2] for call in source_snapshots} == {
+        "account_family", "fills", "funding", "non_funding_ledger",
+        "portfolio", "vault_discovery",
+    }
     assert ("fills", ROOT) in client.calls and ("fills", SUB) in client.calls
     assert any(c[0] == "fills" and c[1] == ROOT and c[3] is True for c in store.calls)
     assert any(c[0] == "ledger" and c[1] == ROOT and c[4] is True for c in store.calls)
