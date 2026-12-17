@@ -445,8 +445,10 @@ async function loadOrderBook() {
   if (!response.ok) throw new Error("Order-book endpoint returned HTTP " + response.status);
   const book = await response.json();
   const synchronized = book.data_status === "sequence_synchronised" && !book.stale;
-  byId("orderbook-status").className = "provider-pill " + (synchronized ? "ok" : "pending");
-  byId("orderbook-status").textContent = synchronized ? "LIVE BOOK · СИНХРОНИЗИРОВАН" : "REST SNAPSHOT / НЕПРОВЕРЕННЫЙ ПОТОК";
+  const liquidityReview = book.liquidity_history_analysis?.status === "review_required";
+  byId("orderbook-status").className = "provider-pill " + (liquidityReview ? "error" : synchronized ? "ok" : "pending");
+  byId("orderbook-status").textContent = liquidityReview ? "РЕЗКОЕ СОКРАЩЕНИЕ ГЛУБИНЫ · ПРОВЕРИТЬ"
+    : synchronized ? "LIVE BOOK · СИНХРОНИЗИРОВАН" : "REST SNAPSHOT / НЕПРОВЕРЕННЫЙ ПОТОК";
   byId("orderbook-spread").textContent = "Спред: " + book.spread_bps.toFixed(2) + " bps";
   byId("orderbook-mid").textContent = "Mid: " + formatRaw(book.mid_price);
   const depthHost = byId("orderbook-depth");
@@ -484,9 +486,24 @@ async function loadOrderBook() {
     book.book_levels.bids + "/" + book.book_levels.asks + " · " + book.data_status +
     " · возраст " + String(book.age_seconds ?? "—") + " сек. · update ID " + String(book.last_update_id ?? "—") +
     " · оценки не включают комиссии, задержку, скрытую ликвидность и рыночное воздействие.";
+  const resilience = book.liquidity_history_analysis;
+  if (resilience?.status === "review_required") {
+    byId("orderbook-liquidity-alerts").textContent =
+      "ВНИМАНИЕ: глубина одной или обеих сторон упала более чем на 50% относительно медианы последнего часа. Исчезнувших видимых крупных заявок: "
+      + String((resilience.previous_sample_walls_disappeared || []).length)
+      + ". Порог предварительный, не откалиброван; требуется проверка.";
+  } else if (resilience?.status === "observed") {
+    byId("orderbook-liquidity-alerts").textContent =
+      "История: " + String(resilience.sample_count) + " выборок за окно; исчезнувших крупных заявок между последними снимками: "
+      + String((resilience.previous_sample_walls_disappeared || []).length)
+      + "; текущих отслеживаемых крупных заявок: " + String((resilience.current_wall_persistence || []).length)
+      + ". Это наблюдение, не доказательство spoofing.";
+  } else {
+    byId("orderbook-liquidity-alerts").textContent = "Анализ устойчивости глубины прогревается: нужно минимум 4 синхронизированные выборки.";
+  }
   byId("orderbook-error").hidden = true;
   try {
-    const historyResponse = await fetch("/v1/market/orderbook/" + encodeURIComponent(symbol) + "/history?hours=24&limit=2000", { cache: "no-store" });
+    const historyResponse = await fetch("/v1/market/orderbook/" + encodeURIComponent(symbol) + "/history?hours=24&limit=100", { cache: "no-store" });
     if (historyResponse.ok) {
       const history = await historyResponse.json();
       const host = byId("orderbook-history");
