@@ -485,3 +485,22 @@ Provision a strong random token only through the hosting provider's secret manag
 
 
 The same administrative bearer token also protects `GET /v1/admin/hyperliquid/accounts/{account}/reconciliation-runs`. It returns persisted coverage reports, their content hashes and exact six-source references for one validated account. Responses are private/no-store and expose report-level candidate flow and coverage evidence only; they do not expose raw provider payloads. The route hard-codes `verified_return_available=false` and `ranking_eligible=false`. This remains an operator diagnostics interface, not a public performance or trader-ranking feed.
+
+
+### Hyperliquid accounting semantics and double-counting controls
+
+The reconciliation audit now persists a structured `accounting_semantics` block based on the official documentation:
+
+- Hyperliquid describes portfolio PnL as account value plus deposits minus withdrawals. Account value includes unrealized PnL from cross/isolated positions and vault balances.
+- Portfolio graph observations are sampled on deposits/withdrawals and every 15 minutes. Hyperliquid explicitly says these graphs are not recommended for precise accounting because interpolation may not reflect unrealized-PnL changes between samples. Therefore this series is indicative evidence only, not a transaction-level verified-return ledger.
+- Funding payments are posted to the account balance. Do not add the funding history total a second time to an account-value-change calculation.
+- Hyperliquid's documented frontend `closedPnl` includes the fee for closing trades; for opening trades it is fee-only. Do not blindly add the separately reported fill fee total to `closedPnl` or to account-value PnL.
+- Vault balances are already represented in account value; vault deposit/withdrawal/distribution/commission events require ownership and timing reconciliation and must not be added again without a proven accounting treatment.
+
+The audit payload records these constraints and adds explicit flags for sampled portfolio precision, included unrealized PnL/vault balances, funding/fee balance effects and double-counting hazards. These constraints do not compute a return. `verified_return_available` and `ranking_eligible` remain false.
+
+Official references:
+- [Portfolio graphs](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/portfolio-graphs)
+- [Entry price and PnL](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/entry-price-and-pnl)
+- [Funding](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/funding)
+- [Info endpoint](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint)
