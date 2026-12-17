@@ -67,6 +67,8 @@ class FakeOKXCopyTradingClient:
         return {
             "venue": "okx",
             "unique_code": unique_code,
+            "inst_type": kwargs.get("inst_type", "SWAP"),
+            "observed_at": datetime(2026, 12, 17, tzinfo=UTC).isoformat(),
             "source": "okx_public_copytrading_profile",
             "trust_tier": "B",
             "ranking_eligible": False,
