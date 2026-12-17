@@ -878,7 +878,7 @@ This is an application-level append-only history, not a tamper-proof ledger: dat
 - Default watchlist is configurable through `MONITORED_USD_STABLECOINS`; default symbols: `USDT,USDC,DAI,USDS,USDE`.
 - Parser accepts only USD-pegged entries with numeric positive prices, omits null quotes, and fails closed on ambiguous duplicate symbols.
 - Collector now polls and persists stablecoin prices alongside BTC and THORChain data. A stablecoin provider failure degrades the market collector heartbeat, which blocks dependent risk snapshots.
-- Added SQLAlchemy `StablecoinPriceObservation`, storage methods and Alembic revision `0006_stablecoin_price_observations`.
+- Added SQLAlchemy `StablecoinPriceObservation`, storage methods and Alembic revision `0006_stablecoin_prices`.
 - Protection snapshot evaluates latest quotes for every configured symbol, enforces 180-second freshness and reports worst absolute depeg. Provisional 0.5% deviation triggers `review_required`; threshold is explicitly uncalibrated.
 - Missing price quotes and stale quotes block. Reserve sufficiency, issuer solvency and redemption liquidity are not inferred from price; `stablecoin_reserve_and_redemption_status` remains a separate missing input.
 - Portal now displays stablecoin depeg status.
@@ -902,3 +902,11 @@ This is an application-level append-only history, not a tamper-proof ledger: dat
 
 ### CI state for stablecoin work
 The stablecoin code, tests, migration and updated workflow have been committed. A fresh full CI result is still required; do not treat run 284 as covering the stablecoin changes because it predates them.
+
+
+### Stablecoin migration failure analysis and correction
+- Runs `50081667569`, `50081708172` and `50081740964` failed in PostgreSQL integration after the stablecoin migration was introduced. SQLite tests passed; the PostgreSQL error was `value too long for type character varying(32)` in Alembic's version table.
+- Root cause: revision ID `0006_stablecoin_price_observations` exceeded Alembic's default 32-character version column.
+- Corrected the revision ID to `0006_stablecoin_prices`; the migration filename remains descriptive. Updated the CI restore assertion and Capital Protection documentation.
+- Fix commits: `6e678df86317c6531483b6bddf1d858f4429dfe2`, `0235102e43144fd821ee1a04d2e6b40d840cb672`, `4cd2aa807e54c31fb5ea07bd736e634c2fc41ee9`.
+- Fresh full CI run `50082039512` (run 307) was in progress when this correction was archived. Stablecoin implementation is not marked fully green until that run succeeds.
