@@ -1,0 +1,67 @@
+from datetime import UTC, datetime
+
+import pytest
+
+from bot.copy_trading_collector import collect_copy_traders_once
+from bot.providers.okx_copytrading import OKXLeadTrader, OKXLeaderboardPage
+from bot.storage import MarketStore
+
+
+class FakeCopyTradingClient:
+    def __init__(self):
+        self.profile_calls = []
+
+    async def get_leaderboard(self, *, inst_type, **kwargs):
+        trader = OKXLeadTrader(
+            venue="okx",
+            unique_code="ABCDEF0123456789",
+            nickname="Test",
+            aum=None,
+            pnl_90d=None,
+            pnl_ratio_90d=None,
+            win_ratio=None,
+            lead_days=120,
+            copy_trader_count=1,
+            instruments=("BTC-USDT-SWAP",),
+            profile_image_url=None,
+            data_version="v1",
+            observed_at=datetime.now(UTC),
+        )
+        return OKXLeaderboardPage((trader,), 1, 1, "v1")
+
+    async def get_trader_profile(self, unique_code, *, inst_type, **kwargs):
+        self.profile_calls.append((unique_code, inst_type))
+        return {
+            "venue": "okx",
+            "unique_code": unique_code,
+            "inst_type": inst_type,
+            "source": "okx_public_copytrading_profile",
+            "observed_at": datetime(2026, 12, 17, tzinfo=UTC).isoformat(),
+            "trust_tier": "B",
+            "ranking_eligible": False,
+        }
+
+
+@pytest.mark.asyncio
+async def test_copy_trading_discovery_persists_bounded_profiles():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    client = FakeCopyTradingClient()
+    result = await collect_copy_traders_once(
+        store, client, markets=("SWAP",), per_market=5
+    )
+    assert result == {"discovered": 1, "snapshots_saved": 1, "failed": 0}
+    assert client.profile_calls == [("ABCDEF0123456789", "SWAP")]
+    rows = await store.get_copy_trader_snapshots("okx", "ABCDEF0123456789")
+    assert len(rows) == 1
+    assert rows[0].ranking_eligible is False
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_copy_trading_discovery_validates_bounds():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    with pytest.raises(ValueError):
+        await collect_copy_traders_once(store, FakeCopyTradingClient(), per_market=21)
+    await store.close()
