@@ -694,7 +694,7 @@ def test_hyperliquid_collection_cycle_admin_endpoint_requires_bearer_token(monke
                 return []
             return [cycle][:limit]
 
-    monkeypatch.setenv("ADMIN_API_TOKEN", "test-admin-token")
+    monkeypatch.setenv("ADMIN_API_TOKEN", "test-admin-token-0123456789-abcdef012345")
     with make_client(store=CycleStore()) as client:
         assert client.get("/v1/admin/hyperliquid/collection-cycles").status_code == 401
         assert client.get(
@@ -703,7 +703,7 @@ def test_hyperliquid_collection_cycle_admin_endpoint_requires_bearer_token(monke
         ).status_code == 401
         response = client.get(
             "/v1/admin/hyperliquid/collection-cycles?limit=10",
-            headers={"Authorization": "Bearer test-admin-token"},
+            headers={"Authorization": "Bearer test-admin-token-0123456789-abcdef012345"},
         )
         assert response.status_code == 200
         body = response.json()
