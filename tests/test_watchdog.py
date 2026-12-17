@@ -11,6 +11,7 @@ def healthy_status():
         "storage": "ready",
         "collector": {"status": "healthy", "age_seconds": 12},
         "news_collector": {"status": "healthy", "age_seconds": 30},
+        "stablecoins": {"status": "healthy"},
         "market_data": {
             "bitcoin_1m": {"status": "healthy", "age_seconds": 10},
             "thorchain_pools": {"status": "healthy", "age_seconds": 20},
@@ -41,6 +42,7 @@ def test_assess_health_requires_a_real_collector_heartbeat():
         "storage": "ready",
         "collector": {"status": "unknown", "age_seconds": None},
         "news_collector": {"status": "unknown", "age_seconds": None},
+        "stablecoins": {"status": "unknown"},
         "market_data": {
             "bitcoin_1m": {"status": "unknown"},
             "thorchain_pools": {"status": "unknown"},
@@ -49,6 +51,7 @@ def test_assess_health_requires_a_real_collector_heartbeat():
     assert issues == [
         "Market collector state: unknown",
         "News collector state: unknown",
+        "Stablecoin monitor state: unknown",
         "Market data bitcoin_1m state: unknown",
         "Market data thorchain_pools state: unknown",
     ]
