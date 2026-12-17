@@ -2020,7 +2020,7 @@ Collector пока не включён в Railway и не получает ре�
 Сохранять immutable reconciliation coverage runs с exact source ingestion IDs, report hash and unresolved flags; no verified return/ranking activation.
 
 
-## 2026-12-18 — Hyperliquid immutable source snapshot linkage (PR #15, pending)
+## 2026-12-18 — Hyperliquid immutable source snapshot linkage (initial pending note; superseded by merged PR #15 below)
 
 - PR: https://github.com/russer111/test-connection/pull/15
 - Branch: `feature/hyperliquid-collection-audit-linkage`.
@@ -2031,7 +2031,7 @@ Collector пока не включён в Railway и не получает ре�
 - Audit persistence validates that every non-null source ref resolves to the same venue, account and source key. Failed/missing sources remain null.
 - Collector creates a coverage audit for each account with at least one report input. If all portfolio/fill/funding/non-funding report inputs fail, it records an audit failure instead of manufacturing an empty report.
 - Tests added for immutable content-addressed snapshots, account/source binding, collector source capture and exact per-account audit refs.
-- CI status at transcript update: PR #15 is open; CI for the latest branch head is pending/in progress. Do not merge until the complete CI suite passes on the exact latest head.
+- This was the initial progress note before the final CI run. PR #15 was subsequently merged after the complete CI suite passed on its exact final head; see the verified merge record below.
 - Safety remains unchanged: coverage-only; verified returns, ranking, trade execution and capital movement remain disabled. No Railway deployment or paid services used.
 
 
