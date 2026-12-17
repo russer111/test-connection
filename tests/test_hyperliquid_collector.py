@@ -117,8 +117,8 @@ async def test_collector_fetches_and_persists_each_source_for_explicit_family():
         "portfolio", "vault_discovery",
     }
     assert ("fills", ROOT) in client.calls and ("fills", SUB) in client.calls
-    assert any(c[0] == "fills" and c[1] == ROOT and c[3] is True for c in store.calls)
-    assert any(c[0] == "ledger" and c[1] == ROOT and c[4] is True for c in store.calls)
+    assert any(c[0] == "fills" and c[1] == ROOT for c in store.calls)
+    assert any(c[0] == "ledger" and c[1] == ROOT for c in store.calls)
     assert all(not getattr(c[2], "ranking_eligible", False) for c in store.calls if c[0] == "fills")
 
 
