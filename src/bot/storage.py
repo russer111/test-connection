@@ -101,6 +101,19 @@ class ProtectionAuditEvent(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
+
+class StablecoinPriceObservation(Base):
+    __tablename__ = "stablecoin_price_observations"
+    __table_args__ = (UniqueConstraint("symbol", "observed_at", name="uq_stablecoin_price_symbol_observed_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    price_usd: Mapped[Decimal] = mapped_column(Numeric(24, 12))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    source: Mapped[str] = mapped_column(String(40), default="defillama_stablecoins")
+
+
 def _decimal(value: Any) -> Decimal | None:
     if value in (None, ""):
         return None
@@ -148,7 +161,7 @@ class MarketStore:
             tables = await connection.run_sync(
                 lambda sync_connection: set(inspect(sync_connection).get_table_names())
             )
-        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events"}
+        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations"}
         missing = required - tables
         if missing:
             raise RuntimeError(f"Database schema is incomplete; missing tables: {sorted(missing)}")
@@ -185,6 +198,54 @@ class MarketStore:
                     if mark_success:
                         record.last_success_at = now
 
+
+
+    async def save_stablecoin_prices(self, observations: list[dict[str, Any]]) -> int:
+        """Persist current USD stablecoin price observations idempotently."""
+        saved = 0
+        async with self.sessions() as session:
+            async with session.begin():
+                for item in observations:
+                    symbol = str(item["symbol"]).upper()
+                    observed_at = _utc(item["observed_at"])
+                    existing = await session.scalar(
+                        select(StablecoinPriceObservation).where(
+                            StablecoinPriceObservation.symbol == symbol,
+                            StablecoinPriceObservation.observed_at == observed_at,
+                        )
+                    )
+                    values = {
+                        "name": str(item.get("name") or symbol)[:120],
+                        "price_usd": Decimal(str(item["price_usd"])),
+                        "source": str(item.get("source") or "defillama_stablecoins")[:40],
+                    }
+                    if existing is None:
+                        session.add(StablecoinPriceObservation(
+                            symbol=symbol,
+                            observed_at=observed_at,
+                            **values,
+                        ))
+                    else:
+                        for name, value in values.items():
+                            setattr(existing, name, value)
+                    saved += 1
+        return saved
+
+    async def get_latest_stablecoin_prices(
+        self, symbols: list[str]
+    ) -> list[StablecoinPriceObservation]:
+        rows: list[StablecoinPriceObservation] = []
+        async with self.sessions() as session:
+            for symbol in sorted({value.upper() for value in symbols}):
+                item = await session.scalar(
+                    select(StablecoinPriceObservation)
+                    .where(StablecoinPriceObservation.symbol == symbol)
+                    .order_by(StablecoinPriceObservation.observed_at.desc())
+                    .limit(1)
+                )
+                if item is not None:
+                    rows.append(item)
+        return rows
 
     async def record_protection_snapshot(self, snapshot: dict[str, Any]) -> int:
         """Persist a deduplicated, immutable audit record for a protection snapshot."""
