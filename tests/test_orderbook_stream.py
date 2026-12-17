@@ -1,3 +1,5 @@
+import asyncio
+import json
 from decimal import Decimal
 
 import pytest
@@ -50,3 +52,59 @@ def test_local_book_removes_zero_levels_and_exports_sorted_payload():
     assert payload["bids"][0][0] == "99"
     assert all(Decimal(payload["bids"][i][0]) >= Decimal(payload["bids"][i + 1][0]) for i in range(len(payload["bids"]) - 1))
 
+
+
+class FakeSnapshotClient:
+    async def get_order_book(self, symbol="BTCUSDT", limit=5000):
+        return make_snapshot()
+
+
+class FakeWebSocket:
+    def __init__(self, events):
+        self.events = events
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return None
+
+    def __aiter__(self):
+        async def generate():
+            for event in self.events:
+                await asyncio.sleep(0.002)
+                yield json.dumps(event)
+            while True:
+                await asyncio.sleep(0.002)
+                yield json.dumps({"e": "depthUpdate", "U": 102, "u": 102, "b": [], "a": []})
+        return generate()
+
+
+class StopAfterSample(Exception):
+    pass
+
+
+@pytest.mark.asyncio
+async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(monkeypatch):
+    from bot import orderbook_stream
+
+    events = [
+        {"e": "depthUpdate", "U": 99, "u": 100, "b": [], "a": []},
+        {"e": "depthUpdate", "U": 101, "u": 101, "E": 123, "b": [["100", "1.5"]], "a": []},
+        {"e": "depthUpdate", "U": 102, "u": 102, "E": 124, "b": [], "a": [["101", "4"]]},
+    ]
+    monkeypatch.setattr(orderbook_stream.websockets, "connect", lambda *args, **kwargs: FakeWebSocket(events))
+    received = []
+
+    async def on_sample(payload):
+        received.append(payload)
+        raise StopAfterSample
+
+    stream = orderbook_stream.BinanceOrderBookStream(FakeSnapshotClient())
+    with pytest.raises(StopAfterSample):
+        await stream.run_once("BTCUSDT", on_sample, sample_interval_seconds=0.01)
+    assert received
+    assert received[0]["sequence_status"] == "synchronised"
+    assert received[0]["lastUpdateId"] >= 102
+    assert ["100", "1.5"] in received[0]["bids"]
+    assert ["101", "4"] in received[0]["asks"]
