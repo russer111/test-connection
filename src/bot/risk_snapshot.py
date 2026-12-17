@@ -122,6 +122,32 @@ def calculate_pool_liquidity_change(
     }
 
 
+
+def calculate_oracle_divergence(
+    reference_price: Any,
+    pool_price: Any,
+    *,
+    max_divergence_pct: float = 1.0,
+) -> dict[str, Any]:
+    """Compare Midgard BTC pool USD price with independent Binance BTC reference."""
+    if reference_price is None or pool_price is None:
+        return {"status": "unknown", "reason": "price_reference_missing"}
+    reference = float(reference_price)
+    observed = float(pool_price)
+    if reference <= 0 or observed <= 0:
+        return {"status": "invalid", "reason": "non_positive_price"}
+    divergence = (observed / reference - 1) * 100
+    return {
+        "status": "healthy" if abs(divergence) <= max_divergence_pct else "review_required",
+        "reference_price_usd": reference,
+        "pool_price_usd": observed,
+        "divergence_pct": round(divergence, 6),
+        "review_threshold_pct": max_divergence_pct,
+        "threshold_calibrated": False,
+        "method": "midgard_btc_pool_vs_binance_btcusdt",
+    }
+
+
 def build_risk_snapshot(
     *,
     inputs: dict[str, dict[str, Any]],
