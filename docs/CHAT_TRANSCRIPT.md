@@ -1772,3 +1772,26 @@ Production deployment не выполнялся. Railway остаётся неп
 
 ### Следующий этап
 Реализовать пагинацию ledger endpoints с повторным использованием последнего timestamp как следующего startTime, overlap deduplication, строгой проверкой прогресса курсора и жёстким лимитом страниц. При отсутствии прогресса или достижении лимита помечать историю incomplete, не пропуская события и не заявляя полноту.
+
+
+## 17 декабря 2026 — Hyperliquid ledger pagination с контролем полноты
+
+### Реализация
+- Добавлен HyperliquidLedgerHistory и paginated методы для userFunding и userNonFundingLedgerUpdates.
+- Соблюдается документированная семантика Hyperliquid: следующая страница запрашивается с timestamp последней записи, startTime включительный.
+- Пересекающиеся страницы дедуплицируются по SHA-256 event ID, вычисленному из полного canonical payload.
+- Если в полном блоке есть несколько новых событий с одинаковым timestamp, тот же cursor может быть повторно запрошен в пределах жёсткого лимита.
+- Повторная полная страница без новых event IDs завершает пагинацию с cursor_no_progress и complete=false.
+- При временной HTTP-ошибке возвращаются уже собранные события с complete=false и stop_reason=upstream_error; некорректные данные по-прежнему вызывают ошибку.
+- Один вызов ограничен максимум 20 страницами (до 10 000 ledger rows при 500 на страницу). Ограничение выбрано консервативно с учётом официального per-IP REST weight budget; оно не заменяет будущий общий распределённый limiter.
+- Aggregate history совместим с save_hyperliquid_ledger_page: можно сохранять единое исходное окно и его итоговый complete/possible_truncation status.
+
+### Тестирование
+- Тесты покрывают inclusive cursor, overlap deduplication, повторные события с одинаковой временной отметкой, отсутствие прогресса, ограничение страниц, временный upstream error и сохранение полной истории в БД.
+- PR #4 успешно объединён squash в рабочую ветку.
+- Последний CI run для точного head commit PR: 50146735165, conclusion success. Полностью прошли SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation и Docker build/smoke test.
+- Merge commit: 90baf622cc990263be33e1b047307f849f79ac95.
+- PR: https://github.com/russer111/test-connection/pull/4
+
+### Ограничения
+Пагинация пока реализована на уровне provider methods и не подключена к постоянно работающему collector. User fills by time ещё требуют отдельной bounded pagination (API limit 2,000 per response and 10,000 most recent fills). Полная реконструкция equity и reconciliation с fills, funding, transfers и accountValue history ещё не выполнены. Verified ranking остаётся закрытым; live execution не включался.
