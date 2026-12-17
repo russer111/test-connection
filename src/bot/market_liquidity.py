@@ -28,33 +28,51 @@ def _depth_usd(levels: list[tuple[Decimal, Decimal]], mid: Decimal, band: Decima
 
 
 def _simulate(levels: list[tuple[Decimal, Decimal]], mid: Decimal, notional: Decimal, side: str) -> dict[str, Any]:
-    remaining = notional
     base_filled = Decimal(0)
     quote_used = Decimal(0)
-    for price, quantity in levels:
-        available_quote = price * quantity
-        take_quote = min(remaining, available_quote)
-        if take_quote <= 0:
-            break
-        base_filled += take_quote / price
-        quote_used += take_quote
-        remaining -= take_quote
-        if remaining <= Decimal("0.00000001"):
-            break
-    filled = notional - remaining
-    vwap = quote_used / base_filled if base_filled else None
-    impact = ((vwap / mid) - 1) * 100 if vwap is not None else None
-    if side == "sell" and impact is not None:
-        impact = -impact
+    if side == "sell":
+        remaining_base = notional / mid
+        requested_base = remaining_base
+        for price, quantity in levels:
+            take_base = min(remaining_base, quantity)
+            if take_base <= 0:
+                break
+            base_filled += take_base
+            quote_used += take_base * price
+            remaining_base -= take_base
+            if remaining_base <= Decimal("0.00000001"):
+                break
+        fill_ratio = (base_filled / requested_base * 100) if requested_base else Decimal(0)
+        filled_notional = base_filled * mid
+        vwap = quote_used / base_filled if base_filled else None
+        impact = (1 - vwap / mid) * 100 if vwap is not None else None
+        fully_filled = remaining_base <= Decimal("0.00000001")
+    else:
+        remaining_quote = notional
+        for price, quantity in levels:
+            take_quote = min(remaining_quote, price * quantity)
+            if take_quote <= 0:
+                break
+            base_filled += take_quote / price
+            quote_used += take_quote
+            remaining_quote -= take_quote
+            if remaining_quote <= Decimal("0.00000001"):
+                break
+        filled_notional = notional - remaining_quote
+        fill_ratio = (filled_notional / notional * 100) if notional else Decimal(0)
+        vwap = quote_used / base_filled if base_filled else None
+        impact = (vwap / mid - 1) * 100 if vwap is not None else None
+        fully_filled = remaining_quote <= Decimal("0.00000001")
     return {
         "requested_notional_usd": float(notional),
-        "filled_notional_usd": float(filled),
-        "fill_ratio_pct": float(filled / notional * 100) if notional else 0.0,
+        "filled_notional_usd": float(filled_notional),
+        "quote_amount_usd": float(quote_used),
+        "base_quantity": float(base_filled),
+        "fill_ratio_pct": float(fill_ratio),
         "vwap": float(vwap) if vwap is not None else None,
         "estimated_slippage_pct": float(impact) if impact is not None else None,
-        "fully_filled": remaining <= Decimal("0.00000001"),
+        "fully_filled": fully_filled,
     }
-
 
 def analyze_order_book(payload: dict[str, Any], *, symbol: str, observed_at: str,
                        max_age_seconds: int = 10) -> dict[str, Any]:
