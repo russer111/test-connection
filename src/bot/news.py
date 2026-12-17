@@ -278,7 +278,7 @@ class NewsAggregator:
                     )
                     response.raise_for_status()
                     expected_host = urlsplit(source.feed_url).hostname
-                    if response.url.hostname != expected_host:
+                    if response.url.host != expected_host:
                         raise ValueError("Cross-domain feed redirects are not allowed.")
                     return parse_feed(response.content, source), None
                 except (httpx.HTTPError, ValueError) as exc:
