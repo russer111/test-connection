@@ -98,6 +98,30 @@ def _protection_source_state(
     }
 
 
+def _public_portfolio_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Redact private quantities, position names and NAV until authenticated access exists."""
+    result = {
+        "status": snapshot.get("status", "unknown"),
+        "coverage_complete": bool(snapshot.get("coverage_complete", False)),
+        "new_risk_allowed": False,
+        "details_redacted": True,
+    }
+    if snapshot.get("reason"):
+        result["reason"] = snapshot["reason"]
+    return result
+
+
+def _redact_protection_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Return a public-safe copy while keeping the complete snapshot in private storage."""
+    public = dict(snapshot)
+    inputs = dict(public.get("inputs") or {})
+    portfolio = inputs.get("portfolio_exposure_and_nav")
+    if isinstance(portfolio, dict):
+        inputs["portfolio_exposure_and_nav"] = _public_portfolio_summary(portfolio)
+    public["inputs"] = inputs
+    return public
+
+
 def create_app(
     thorchain_client: ThorchainClient | None = None,
     btc_client: BinanceMarketDataClient | None = None,
@@ -287,7 +311,7 @@ def create_app(
             "news_collector": news_status if storage_status == "ready" else {"status": "unavailable", "age_seconds": None},
             "stablecoins": stablecoin_status if storage_status == "ready" else {"status": "unavailable", "age_seconds": None},
             "protocol_incidents": protocol_incident_status if storage_status == "ready" else {"status": "unavailable"},
-            "portfolio": portfolio_status if storage_status == "ready" else {"status": "unavailable"},
+            "portfolio": _public_portfolio_summary(portfolio_status) if storage_status == "ready" else {"status": "unavailable", "details_redacted": True},
             "market_data": market_data_status if storage_status == "ready" else {
                 "bitcoin_1m": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
                 "thorchain_pools": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
@@ -303,7 +327,7 @@ def create_app(
         """Return a read-only portfolio NAV only when all configured quotes are fresh."""
         try:
             await market_store.check_ready()
-            return await build_portfolio_snapshot()
+            return _public_portfolio_summary(await build_portfolio_snapshot())
         except (SQLAlchemyError, RuntimeError, OSError) as exc:
             raise HTTPException(
                 status_code=503, detail="Portfolio valuation storage is unavailable."
@@ -413,7 +437,10 @@ def create_app(
             event_id = await market_store.record_protection_snapshot(snapshot)
         except (SQLAlchemyError, RuntimeError, OSError, ValueError) as exc:
             raise HTTPException(status_code=503, detail="Protection audit storage is unavailable.") from exc
-        return {**snapshot, "audit_event_id": event_id}
+        return {
+            **_redact_protection_payload(snapshot),
+            "audit_event_id": event_id,
+        }
 
     @app.get("/v1/protection/events", tags=["capital-protection"])
     async def protection_events(
@@ -424,21 +451,19 @@ def create_app(
             events = await market_store.get_protection_events(limit=limit)
         except (SQLAlchemyError, RuntimeError, OSError) as exc:
             raise HTTPException(status_code=503, detail="Protection audit storage is unavailable.") from exc
-        return {
-            "count": len(events),
-            "data": [
-                {
-                    "id": event.id,
-                    "event_type": event.event_type,
-                    "schema_version": event.schema_version,
-                    "state": event.state,
-                    "generated_at": event.generated_at.isoformat(),
-                    "snapshot_hash": event.snapshot_hash,
-                    "payload": event.payload,
-                }
-                for event in events
-            ],
-        }
+        public_events = []
+        for event in events:
+            payload = _redact_protection_payload(event.payload)
+            public_events.append({
+                "id": event.id,
+                "event_type": event.event_type,
+                "schema_version": event.schema_version,
+                "state": event.state,
+                "generated_at": event.generated_at.isoformat(),
+                "snapshot_hash": event.snapshot_hash,
+                "payload": payload,
+            })
+        return {"count": len(public_events), "data": public_events}
 
     @app.get("/v1/news/latest", tags=["news"])
     async def latest_news(
