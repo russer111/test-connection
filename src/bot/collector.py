@@ -55,25 +55,37 @@ async def collect_once(
     store: MarketStore,
     stablecoins: DefiLlamaStablecoinClient | None = None,
     stablecoin_symbols: list[str] | None = None,
+    binance_symbols: list[str] | None = None,
 ) -> dict[str, object]:
     """Fetch one recent BTC candle window and current THORChain pool state."""
     results: dict[str, object] = {
         "btc_candles": 0,
         "thorchain_pools": 0,
         "stablecoin_prices": 0,
+        "portfolio_candles": {},
         "source_status": {"bitcoin": "pending", "thorchain": "pending"},
         "errors": [],
     }
     source_status = results["source_status"]
     errors = results["errors"]
-    try:
-        candles = await bitcoin.get_klines(interval="1m", limit=3)
-        results["btc_candles"] = await store.save_btc_candles(candles)
-        source_status["bitcoin"] = "ok"
-    except Exception as exc:
-        source_status["bitcoin"] = "error"
-        errors.append(f"bitcoin: {type(exc).__name__}: {exc}")
-        logger.exception("BTC market-data collection failed")
+    symbols = sorted({symbol.strip().upper() for symbol in (binance_symbols or ["BTCUSDT"]) if symbol.strip()})
+    for symbol in symbols:
+        try:
+            candles = await bitcoin.get_klines(
+                symbol=symbol, interval="1m", limit=3
+            )
+            saved = await store.save_btc_candles(candles)
+            if symbol == "BTCUSDT":
+                results["btc_candles"] = saved
+                source_status["bitcoin"] = "ok"
+            else:
+                results["portfolio_candles"][symbol] = saved
+                source_status[f"binance_{symbol.lower()}"] = "ok"
+        except Exception as exc:
+            status_key = "bitcoin" if symbol == "BTCUSDT" else f"binance_{symbol.lower()}"
+            source_status[status_key] = "error"
+            errors.append(f"{symbol.lower()}: {type(exc).__name__}: {exc}")
+            logger.exception("Binance market-data collection failed for %s", symbol)
     try:
         pools = await thorchain.get_pools(status="available")
         results["thorchain_pools"] = await store.save_pool_snapshots(pools)
@@ -107,6 +119,11 @@ async def run_collector() -> None:
         for symbol in os.getenv("MONITORED_USD_STABLECOINS", "USDT,USDC,DAI,USDS,USDE").split(",")
         if symbol.strip()
     ]
+    binance_symbols = [
+        symbol.strip().upper()
+        for symbol in os.getenv("PORTFOLIO_BINANCE_SYMBOLS", "BTCUSDT").split(",")
+        if symbol.strip()
+    ]
     if store.is_sqlite:
         await store.initialize()
     else:
@@ -127,7 +144,7 @@ async def run_collector() -> None:
         while True:
             try:
                 result = await collect_once(
-                    bitcoin, thorchain, store, stablecoins, stablecoin_symbols
+                    bitcoin, thorchain, store, stablecoins, stablecoin_symbols, binance_symbols
                 )
                 errors = result["errors"]
                 status = "healthy" if not errors else "degraded"
