@@ -152,6 +152,22 @@ def test_system_status_exposes_market_data_freshness():
 
 
 
+
+def test_protection_inputs_endpoint_fails_closed_when_required_metrics_are_missing():
+    with make_client() as client:
+        response = client.get("/v1/protection/inputs")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["schema_version"] == "1.0"
+        assert body["state"] == "blocked_unhealthy_inputs"
+        assert body["coverage_complete"] is False
+        assert body["new_risk_allowed"] is False
+        assert body["execution_authorized"] is False
+        assert "portfolio_exposure_and_nav" in body["missing_inputs"]
+        assert body["inputs"]["bitcoin_1m"]["status"] == "unknown"
+        assert body["inputs"]["thorchain_pool"]["status"] == "unknown"
+
+
 def test_news_latest_endpoint_returns_persisted_feed_contract():
     with make_client() as client:
         response = client.get("/v1/news/latest?limit=10")
