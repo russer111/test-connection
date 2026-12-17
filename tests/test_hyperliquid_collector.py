@@ -1,0 +1,134 @@
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+import pytest
+
+from bot.hyperliquid_collector import (
+    collect_hyperliquid_once,
+    parse_configured_accounts,
+)
+
+ROOT = "0x" + "1" * 40
+SUB = "0x" + "2" * 40
+VAULT = "0x" + "3" * 40
+
+
+class FakeClient:
+    def __init__(self):
+        self.calls = []
+        self.family = SimpleNamespace(members=(ROOT, SUB))
+
+    async def get_user_account_family(self, address):
+        self.calls.append(("family", address))
+        return self.family
+
+    async def get_user_fills_by_time_paginated(self, address, **kwargs):
+        self.calls.append(("fills", address))
+        return SimpleNamespace(account=address, pagination_complete=False)
+
+    async def get_user_funding_history_paginated(self, address, **kwargs):
+        self.calls.append(("funding", address))
+        return SimpleNamespace(account=address, complete=False)
+
+    async def get_user_non_funding_ledger_updates_paginated(self, address, **kwargs):
+        self.calls.append(("ledger", address))
+        return SimpleNamespace(account=address, complete=True)
+
+    async def get_user_portfolio_history(self, address):
+        self.calls.append(("portfolio", address))
+        return SimpleNamespace(account=address)
+
+    async def get_user_vault_discovery(self, address, **kwargs):
+        self.calls.append(("vaults", address))
+        return SimpleNamespace(account=address)
+
+
+class FakeStore:
+    def __init__(self):
+        self.calls = []
+
+    async def save_hyperliquid_account_family(self, family):
+        self.calls.append(("family", family))
+        return 1
+
+    async def save_hyperliquid_fill_history(self, account, history):
+        self.calls.append(("fills", account, history))
+        return 1
+
+    async def save_hyperliquid_ledger_page(self, account, history, *, complete):
+        self.calls.append(("ledger", account, complete, history))
+        return 1
+
+    async def save_hyperliquid_portfolio_history(self, history):
+        self.calls.append(("portfolio", history))
+        return 1
+
+    async def save_hyperliquid_vault_discovery(self, discovery):
+        self.calls.append(("vaults", discovery))
+        return {"equities": 0, "details": 0}
+
+
+def test_parse_configured_accounts_normalizes_and_rejects_duplicates():
+    assert parse_configured_accounts(f" {ROOT.upper()}, {SUB} ") == (ROOT, SUB)
+    with pytest.raises(ValueError, match="duplicate"):
+        parse_configured_accounts(f"{ROOT},{ROOT.upper()}")
+    with pytest.raises(ValueError):
+        parse_configured_accounts("0x1234")
+
+
+@pytest.mark.asyncio
+async def test_collector_fetches_and_persists_each_source_for_explicit_family():
+    client, store = FakeClient(), FakeStore()
+    result = await collect_hyperliquid_once(
+        store, client, accounts=(ROOT,), lookback_days=30, max_pages=2,
+        now=datetime(2026, 12, 18, tzinfo=UTC),
+    )
+    assert result["roots"] == 1
+    assert result["accounts_discovered"] == 2
+    assert result["accounts_collected"] == 2
+    assert result["family_snapshots_saved"] == 1
+    assert result["fill_ingestions_saved"] == 2
+    assert result["ledger_ingestions_saved"] == 4
+    assert result["portfolio_ingestions_saved"] == 2
+    assert result["vault_ingestions_saved"] == 2
+    assert result["source_failures"] == 0
+    assert ("fills", ROOT) in client.calls and ("fills", SUB) in client.calls
+    assert ("ledger", ROOT, False, next(c[3] for c in store.calls if c[0] == "ledger" and c[1] == ROOT)) in store.calls
+    assert all(not getattr(c[-1], "ranking_eligible", False) for c in store.calls if c[0] == "fills")
+
+
+@pytest.mark.asyncio
+async def test_collector_never_expands_scope_when_family_discovery_fails():
+    class BrokenFamily(FakeClient):
+        async def get_user_account_family(self, address):
+            raise RuntimeError("scope unavailable")
+
+    client, store = BrokenFamily(), FakeStore()
+    result = await collect_hyperliquid_once(store, client, accounts=(ROOT,))
+    assert result["source_failures"] == 1
+    assert result["accounts_collected"] == 0
+    assert len(client.calls) == 0
+    assert store.calls == []
+
+
+@pytest.mark.asyncio
+async def test_collector_family_cap_is_explicitly_reported():
+    client, store = FakeClient(), FakeStore()
+    client.family = SimpleNamespace(members=(ROOT, SUB, VAULT))
+    result = await collect_hyperliquid_once(
+        store, client, accounts=(ROOT,), max_family_accounts=2
+    )
+    assert result["accounts_discovered"] == 3
+    assert result["accounts_collected"] == 2
+    assert result["accounts_skipped_by_family_cap"] == 1
+
+
+@pytest.mark.asyncio
+async def test_collector_rejects_naive_clock_and_bool_limits():
+    client, store = FakeClient(), FakeStore()
+    with pytest.raises(ValueError, match="timezone-aware"):
+        await collect_hyperliquid_once(
+            store, client, accounts=(ROOT,), now=datetime(2026, 12, 18)
+        )
+    with pytest.raises(ValueError):
+        await collect_hyperliquid_once(store, client, accounts=(ROOT,), max_pages=True)
