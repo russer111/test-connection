@@ -17,6 +17,8 @@ def healthy_status():
         "market_data": {
             "bitcoin_1m": {"status": "healthy", "age_seconds": 10},
             "thorchain_pools": {"status": "healthy", "age_seconds": 20},
+            "orderbook_btcusdt": {"status": "healthy", "age_seconds": 5},
+            "orderbook_runeusdt": {"status": "healthy", "age_seconds": 5},
         },
     }
 
@@ -32,6 +34,8 @@ def test_assess_health_detects_api_database_and_collector_faults():
         "market_data": {
             "bitcoin_1m": {"status": "stale"},
             "thorchain_pools": {"status": "unknown"},
+            "orderbook_btcusdt": {"status": "review_required"},
+            "orderbook_runeusdt": {"status": "stale"},
         },
     })
     assert "API/database readiness check failed" in issues
@@ -43,6 +47,8 @@ def test_assess_health_detects_api_database_and_collector_faults():
     assert "Portfolio valuation state: stale" in issues
     assert "Market data bitcoin_1m state: stale" in issues
     assert "Market data thorchain_pools state: unknown" in issues
+    assert "Market data orderbook_btcusdt state: review_required" in issues
+    assert "Market data orderbook_runeusdt state: stale" in issues
 
 
 def test_assess_health_requires_a_real_collector_heartbeat():
@@ -56,6 +62,8 @@ def test_assess_health_requires_a_real_collector_heartbeat():
         "market_data": {
             "bitcoin_1m": {"status": "unknown"},
             "thorchain_pools": {"status": "unknown"},
+            "orderbook_btcusdt": {"status": "unknown"},
+            "orderbook_runeusdt": {"status": "unknown"},
         },
     })
     assert issues == [
@@ -66,6 +74,8 @@ def test_assess_health_requires_a_real_collector_heartbeat():
         "Protocol incident monitor state: unknown",
         "Market data bitcoin_1m state: unknown",
         "Market data thorchain_pools state: unknown",
+        "Market data orderbook_btcusdt state: unknown",
+        "Market data orderbook_runeusdt state: unknown",
     ]
 
 
