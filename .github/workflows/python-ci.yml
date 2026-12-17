@@ -72,4 +72,6 @@ jobs:
             sleep 2
           done
           test "$heartbeat_count" = "1"
-          docker compose ps --status running collector
+          running_services="$(docker compose ps --status running --services)"
+          printf '%s\n' "$running_services"
+          grep -qx "collector" <<< "$running_services"
