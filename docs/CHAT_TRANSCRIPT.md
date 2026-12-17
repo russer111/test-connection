@@ -1954,3 +1954,25 @@ userVaultEquities is a point-in-time user holding snapshot, not a historical use
 
 ### Следующий этап
 Сделать vault-aware reconciliation: сопоставить vaultDeposit/vaultWithdraw/vaultDistribution/vaultLeaderCommission с userVaultEquities snapshots and vaultDetails followerState; отдельно учитывать vault-level portfolio vs user-level equity, lockup and commissions. Keep any unmatched movement unresolved and ranking disabled.
+
+
+## 17 декабря 2026 — Hyperliquid vault reconciliation coverage
+
+### Реализация
+- Добавлен build_hyperliquid_vault_reconciliation_coverage в src/bot/copy_trader_reconciliation.py.
+- Отчёт показывает current user vault equity total/count, observed_at, число vaultDetails records с follower-state evidence, полноту ledger history и vault event counts по типам.
+- События vaultCreate/vaultDeposit/vaultDistribution/vaultWithdraw/vaultLeaderCommission сопоставляются по vault address с текущим userVaultEquities snapshot только для coverage: match не доказывает владение на момент исторического события.
+- Amounts не netted against current equity; vault events remain unreconciled. Vault aggregate portfolio windows не смешиваются с user/follower equity.
+- vault_events_reconciled=false, verified_return_available=false, ranking_eligible=false всегда. Missing/incomplete sources surfaced as flags.
+
+### Проверка
+- PR #11 успешно объединён squash в foundation/modular-bot.
+- Последний CI run для точного head commit PR: 50156577741, conclusion success. SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation and Docker build/smoke test all passed.
+- Merge commit: 96266df1ddf24d94a4e01a5fe58bcf7c4713b2f8.
+- PR: https://github.com/russer111/test-connection/pull/11
+
+### Ограничения
+Coverage report is not a full accounting reconciliation. Current vault position is only point-in-time; a historical ledger event matching the current vault address is not proof of ownership at event time. No vault deposit/withdraw/distribution amounts are netted, no vault return is calculated and no trader ranking is enabled.
+
+### Следующий этап
+Перейти от разрозненных collectors к orchestration: регулярно обновлять master/subaccount family, userVaultEquities and vaultDetails snapshots, store per-source completeness/last-success, and persist auditable reconciliation runs that reference the exact source snapshots used. Keep all execution disabled.
