@@ -166,3 +166,9 @@ GitHub Actions run для коммита Dockerfile найден и был в с
 - API: https://github.com/russer111/test-connection/blob/foundation/modular-bot/src/bot/api.py
 - CI: https://github.com/russer111/test-connection/blob/foundation/modular-bot/.github/workflows/python-ci.yml
 - Dockerfile: https://github.com/russer111/test-connection/blob/foundation/modular-bot/Dockerfile
+
+
+### Проверка первого CI и исправление lint-конфигурации
+Первый GitHub Actions run завершился с общей ошибкой из-за Ruff lint, но в его логах подтверждено: `pytest -q` — **6 passed, 1 warning**. Ruff новой версии включил дополнительные семейства правил и сообщил о 16 style/lint замечаниях, в основном в ранее существовавшем scaffold. Это не было ошибкой тестов или runtime API.
+
+Для предсказуемого CI в `pyproject.toml` явно зафиксирован базовый набор Ruff: `E4, E7, E9, F`. Коммит настройки: `ea9accfc76adb65d174aa24206f61d471973c26d`. После этого требуется повторная проверка GitHub Actions; успешный lint пока не подтверждён.
