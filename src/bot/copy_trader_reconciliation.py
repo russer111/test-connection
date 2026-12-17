@@ -162,9 +162,16 @@ def classify_hyperliquid_ledger_update(
     )
     if event_type in {"internalTransfer", "subAccountTransfer", "spotTransfer"}:
         family_members = set(account_family.members) if account_family is not None else set()
-        family_matches_event = (
+        family_structure_verified = (
             account_family is not None
             and account_family.scope_verified
+            and account_family.role == "user"
+            and account_family.master_account == account_family.requested_account
+            and account_family.requested_account in family_members
+            and len(family_members) == len(account_family.members)
+        )
+        family_matches_event = (
+            family_structure_verified
             and str(update.account).lower() in family_members
         )
         transfer_addresses = tuple(
@@ -254,6 +261,13 @@ def build_hyperliquid_reconciliation_report(
         raise ValueError("At least one Hyperliquid history source is required")
     if account_family is not None and account not in {str(member).lower() for member in account_family.members}:
         raise ValueError("Hyperliquid account family does not include the reconciliation account")
+    if account_family is not None and account_family.scope_verified and (
+        account_family.role != "user"
+        or account_family.master_account != account_family.requested_account
+        or account_family.requested_account not in account_family.members
+        or len(set(account_family.members)) != len(account_family.members)
+    ):
+        raise ValueError("Hyperliquid account-family verification metadata is inconsistent")
     account_family_scope_verified = bool(
         account_family is not None and account_family.scope_verified
     )
