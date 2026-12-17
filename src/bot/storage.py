@@ -1,0 +1,151 @@
+"""Async SQLAlchemy storage for BTC candles and THORChain pool snapshots."""
+from __future__ import annotations
+
+import os
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import DateTime, Integer, Numeric, String, UniqueConstraint, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class BTCCandle(Base):
+    __tablename__ = "btc_candles"
+    __table_args__ = (UniqueConstraint("symbol", "interval", "open_time"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)
+    interval: Mapped[str] = mapped_column(String(8), index=True)
+    open_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    close_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    open: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    high: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    low: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    close: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    volume: Mapped[Decimal] = mapped_column(Numeric(32, 10))
+    quote_volume: Mapped[Decimal | None] = mapped_column(Numeric(32, 10), nullable=True)
+    trades: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source: Mapped[str] = mapped_column(String(40), default="binance_spot_public")
+
+
+class ThorchainPoolSnapshot(Base):
+    __tablename__ = "thorchain_pool_snapshots"
+    __table_args__ = (UniqueConstraint("pool", "observed_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pool: Mapped[str] = mapped_column(String(100), index=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    status: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    asset_depth: Mapped[Decimal | None] = mapped_column(Numeric(38, 10), nullable=True)
+    rune_depth: Mapped[Decimal | None] = mapped_column(Numeric(38, 10), nullable=True)
+    asset_price_usd: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
+    liquidity_usd: Mapped[Decimal | None] = mapped_column(Numeric(32, 10), nullable=True)
+    volume_24h: Mapped[Decimal | None] = mapped_column(Numeric(38, 10), nullable=True)
+    source: Mapped[str] = mapped_column(String(40), default="thorchain_midgard")
+
+
+def _decimal(value: Any) -> Decimal | None:
+    if value in (None, ""):
+        return None
+    try:
+        return Decimal(str(value))
+    except Exception:
+        return None
+
+
+def _utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+class MarketStore:
+    """Small async repository. Defaults to local SQLite; accepts PostgreSQL URLs."""
+
+    def __init__(self, database_url: str | None = None) -> None:
+        url = database_url or os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./portal.db")
+        if url.startswith("postgresql://"):
+            url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+        self.engine = create_async_engine(url, pool_pre_ping=True)
+        self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+
+    async def initialize(self) -> None:
+        async with self.engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+
+    async def close(self) -> None:
+        await self.engine.dispose()
+
+    async def save_btc_candles(self, candles: list[dict[str, Any]]) -> int:
+        if not candles:
+            return 0
+        async with self.sessions() as session:
+            async with session.begin():
+                for candle in candles:
+                    key = (candle["symbol"], candle["interval"], _utc(candle["open_time"]))
+                    existing = await session.scalar(
+                        select(BTCCandle).where(
+                            BTCCandle.symbol == key[0],
+                            BTCCandle.interval == key[1],
+                            BTCCandle.open_time == key[2],
+                        )
+                    )
+                    values = {k: v for k, v in candle.items() if k != "open_time"}
+                    values["open_time"] = key[2]
+                    if existing is None:
+                        session.add(BTCCandle(**values))
+                    else:
+                        for name, value in values.items():
+                            setattr(existing, name, value)
+            return len(candles)
+
+    async def get_btc_candles(
+        self, symbol: str = "BTCUSDT", interval: str = "1d", limit: int = 365
+    ) -> list[BTCCandle]:
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(BTCCandle)
+                .where(BTCCandle.symbol == symbol, BTCCandle.interval == interval)
+                .order_by(BTCCandle.open_time.desc())
+                .limit(limit)
+            )
+            return list(reversed(result.all()))
+
+    async def save_pool_snapshots(self, pools: list[dict[str, Any]]) -> int:
+        if not pools:
+            return 0
+        observed_at = datetime.now(UTC)
+        async with self.sessions() as session:
+            async with session.begin():
+                for pool in pools:
+                    name = str(pool.get("asset", ""))
+                    if not name:
+                        continue
+                    snapshot = ThorchainPoolSnapshot(
+                        pool=name,
+                        observed_at=observed_at,
+                        status=pool.get("status"),
+                        asset_depth=_decimal(pool.get("assetDepth")),
+                        rune_depth=_decimal(pool.get("runeDepth")),
+                        asset_price_usd=_decimal(pool.get("assetPriceUSD")),
+                        liquidity_usd=_decimal(pool.get("liquidityUSD") or pool.get("liquidityInUSD")),
+                        volume_24h=_decimal(pool.get("volume24h")),
+                    )
+                    session.add(snapshot)
+            return len(pools)
+
+    async def get_pool_snapshots(self, pool: str, limit: int = 365) -> list[ThorchainPoolSnapshot]:
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(ThorchainPoolSnapshot)
+                .where(ThorchainPoolSnapshot.pool == pool)
+                .order_by(ThorchainPoolSnapshot.observed_at.desc())
+                .limit(limit)
+            )
+            return list(reversed(result.all()))
