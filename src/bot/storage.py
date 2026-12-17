@@ -50,6 +50,18 @@ class ThorchainPoolSnapshot(Base):
     source: Mapped[str] = mapped_column(String(40), default="thorchain_midgard")
 
 
+
+class ServiceHeartbeat(Base):
+    __tablename__ = "service_heartbeats"
+
+    service_name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(20))
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
 def _decimal(value: Any) -> Decimal | None:
     if value in (None, ""):
         return None
@@ -101,6 +113,42 @@ class MarketStore:
         missing = required - tables
         if missing:
             raise RuntimeError(f"Database schema is incomplete; missing tables: {sorted(missing)}")
+
+    async def update_service_heartbeat(
+        self,
+        service_name: str,
+        status: str,
+        last_error: str | None = None,
+        mark_success: bool = False,
+        started: bool = False,
+    ) -> None:
+        """Persist collector liveness and last successful collection time."""
+        now = datetime.now(UTC)
+        async with self.sessions() as session:
+            async with session.begin():
+                record = await session.get(ServiceHeartbeat, service_name)
+                if record is None:
+                    record = ServiceHeartbeat(
+                        service_name=service_name,
+                        started_at=now,
+                        last_heartbeat_at=now,
+                        status=status,
+                        last_error=last_error[:500] if last_error else None,
+                        last_success_at=now if mark_success else None,
+                    )
+                    session.add(record)
+                else:
+                    if started:
+                        record.started_at = now
+                    record.last_heartbeat_at = now
+                    record.status = status
+                    record.last_error = last_error[:500] if last_error else None
+                    if mark_success:
+                        record.last_success_at = now
+
+    async def get_service_heartbeat(self, service_name: str) -> ServiceHeartbeat | None:
+        async with self.sessions() as session:
+            return await session.get(ServiceHeartbeat, service_name)
 
     async def close(self) -> None:
         await self.engine.dispose()
