@@ -110,3 +110,4 @@ jobs:
           running_services="$(docker compose ps --status running --services)"
           printf '%s\n' "$running_services"
           grep -qx "collector" <<< "$running_services"
+          grep -qx "watchdog" <<< "$running_services"
