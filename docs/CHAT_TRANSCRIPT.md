@@ -1487,3 +1487,25 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 - OKX региональные API domains: https://www.okx.com/docs-v5/en/
 
 На момент этой записи CI runs `50106718018`, `50106930342`, `50106944601` и другие проверки ещё выполнялись. Run `50106691901` (старый тестовый commit до исправления assertion) завершился fail: 132 passed, 1 failed из-за оставшегося `request.json()` в MockTransport test handler. Исправление внесено в `9bc36b7b4effe7833f0d88eea613a7a3ad340186`; окончательный статус последующих runs пока не подтверждён. Не скрывать этот отказ и не объявлять suite зелёным до полного успешного CI.
+
+
+
+### Первый рабочий API/UI срез копи-трейдинга
+- Добавлен `GET /v1/copy-trading/leaderboard`: read-only endpoint с allow-list фильтрами, нормализованными полями OKX, trust tier B и обязательным `ranking_eligible=false`.
+- Добавлена отдельная навигация «Копи-трейдинг» и панель портала: Spot/Swap, сортировки биржи, PnL и PnL ratio за 90 дней, win ratio, AUM, стаж и количество копирующих. В UI явно написано, что это exchange-reported discovery, не независимая верификация и не гарантия результата копирования.
+- Ошибки источника показываются пользователю. Ответы вставляются в DOM через textContent, а не HTML.
+- Live-copy кнопок, API keys, торговых операций и исполнения пока нет. Все результаты остаются исследовательскими и не допускаются в verified ranking.
+
+Коммиты API/UI:
+- `c5bb5119b9bd8495aa133b812dd0bc8bc86b34f6` — API endpoint.
+- `a3ded08752076a9b4fd8dc3c5cb43227ececbda8` — API tests.
+- `ed82c83cbfac1150a12ebfdc9d01d90fd94b5dd3` — HTML navigation and panel.
+- `fcef2246cf1d19f216cd4c636fd87e75c23d8cf4` — frontend API integration.
+- `b01330d9275c3a7ef87863ca74b756a04b40888c` — responsive styling.
+- `0ae6c8d1c1d1d8e3da9e845104cf5df2250f5502` — copy-trading specification update.
+
+### CI correction log
+- Run `50106930342` (commit `7b2b040`) прошёл тесты (**136 passed, 1 warning**), но упал на Ruff из-за одного неиспользуемого `json` import в новом OKX test.
+- Import удалён в commit `35c2f554d0ac11c7dfee9adc97aff5802bcf3e74`.
+- Run `50106944601` на исправленном commit завершился полностью успешно: **136 passed, 1 warning**; Ruff, shell/JS syntax, encrypted PostgreSQL backup + isolated restore, Compose validation и full Docker Compose smoke — success.
+- API/UI commits `c5bb511`, `a3ded08`, `ed82c83`, `fcef224`, `b01330d` и текущие docs commits были в очереди/выполнении CI на момент записи. Их полный CI ещё не подтверждён.
