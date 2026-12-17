@@ -60,6 +60,21 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  hyperliquid-collector:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "bot.hyperliquid_collector"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://portal:${POSTGRES_PASSWORD}@db:5432/portal
+      HYPERLIQUID_ACCOUNTS: ${HYPERLIQUID_ACCOUNTS:-}
+      HYPERLIQUID_LOOKBACK_DAYS: ${HYPERLIQUID_LOOKBACK_DAYS:-365}
+      HYPERLIQUID_MAX_PAGES: ${HYPERLIQUID_MAX_PAGES:-8}
+      HYPERLIQUID_REFRESH_INTERVAL_SECONDS: ${HYPERLIQUID_REFRESH_INTERVAL_SECONDS:-21600}
+      LOG_LEVEL: INFO
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   watchdog:
     build: .
     restart: unless-stopped
