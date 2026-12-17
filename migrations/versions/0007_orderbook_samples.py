@@ -17,6 +17,11 @@ def upgrade() -> None:
         sa.Column("last_update_id", sa.BigInteger(), nullable=False),
         sa.Column("data_status", sa.String(length=40), nullable=False),
         sa.Column("payload", sa.JSON(), nullable=False),
+        sa.UniqueConstraint(
+            "symbol",
+            "observed_at",
+            name="uq_order_book_samples_symbol_observed_at",
+        ),
     )
     op.create_index("ix_order_book_samples_symbol", "order_book_samples", ["symbol"])
     op.create_index("ix_order_book_samples_observed_at", "order_book_samples", ["observed_at"])
