@@ -2033,3 +2033,24 @@ Collector пока не включён в Railway и не получает ре�
 - Tests added for immutable content-addressed snapshots, account/source binding, collector source capture and exact per-account audit refs.
 - CI status at transcript update: PR #15 is open; CI for the latest branch head is pending/in progress. Do not merge until the complete CI suite passes on the exact latest head.
 - Safety remains unchanged: coverage-only; verified returns, ranking, trade execution and capital movement remain disabled. No Railway deployment or paid services used.
+
+
+## 2026-12-18 — Hyperliquid reconciliation audit persistence (PR #14 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/14
+- Merge commit: `ddf1fdbc3727ad567a4466bb5ccd2af6545f1dd4`.
+- Adds immutable reconciliation audit envelopes with exact six-source reference map, schema validation, canonical SHA-256 report hash and idempotent persistence.
+- Keeps audit classification `coverage_only_unverified`; verified return and ranking flags remain false.
+- Migration `0014_hl_recon_audit`.
+
+## 2026-12-18 — Hyperliquid immutable source snapshot linkage (PR #15 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/15
+- CI run `50179027792` passed on exact head `a616755df0a5ddca99b3a11b0d57de28b9c8bd73`: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation, Docker build and smoke test.
+- Squash merge commit: `d4e5abefa2b0e4f027545a3c936ca02f919212eb`.
+- Migration `0015_hl_collection_sources` creates append-only, content-addressed `hyperliquid_collection_source_snapshots`.
+- Collector freezes the exact provider payload for account family, fills, funding, non-funding ledger, portfolio and vault discovery after operational persistence. Audit refs use immutable snapshot IDs, never mutable operational ingestion IDs.
+- Every non-null audit ref is checked against venue, account and source key. Account-family evidence is scoped to each included account. Missing/failed sources remain null; no latest-row substitution.
+- Payload serialization preserves decimal precision as strings, timezone-aware timestamps, rejects non-finite numbers and enforces a 10 MB limit. Concurrent duplicate insertions re-read the winning content-addressed row.
+- Collector creates coverage audits when usable report inputs exist; no fabricated empty report when all portfolio/fill/funding/non-funding inputs fail.
+- Safety remains unchanged: coverage-only, verified returns/ranking disabled; no signing, trade execution, capital movement, Railway deployment or paid services.
