@@ -30,16 +30,26 @@ class ThorchainClient:
     async def _get_json(self, url: str, params: dict[str, Any] | None = None) -> Any:
         async def request(client: httpx.AsyncClient) -> Any:
             for attempt in range(3):
-                response = await client.get(url, params=params)
-                if response.status_code not in (429, 503):
-                    response.raise_for_status()
-                    return response.json()
-                if attempt == 2:
-                    response.raise_for_status()
-                retry_after = response.headers.get("Retry-After")
-                delay = float(retry_after) if retry_after and retry_after.isdigit() else 0.25 * (2 ** attempt)
-                await asyncio.sleep(delay + random.random() * 0.1)
-            raise RuntimeError("unreachable retry state")
+                try:
+                    response = await client.get(url, params=params)
+                except httpx.TransportError:
+                    if attempt == 2:
+                        raise
+                    await asyncio.sleep(0.25 * (2 ** attempt) + random.uniform(0, 0.1))
+                    continue
+                if response.status_code == 429 or response.status_code >= 500:
+                    if attempt == 2:
+                        response.raise_for_status()
+                    retry_after = response.headers.get("Retry-After")
+                    try:
+                        delay = min(5.0, float(retry_after)) if retry_after else 0.25 * (2 ** attempt)
+                    except ValueError:
+                        delay = 0.25 * (2 ** attempt)
+                    await asyncio.sleep(delay + random.uniform(0, 0.1))
+                    continue
+                response.raise_for_status()
+                return response.json()
+            raise RuntimeError("THORChain retry loop exhausted")
 
         if self._client is not None:
             return await request(self._client)
