@@ -16,6 +16,7 @@ from bot.providers.hyperliquid import (
     HyperliquidLedgerHistory,
     HyperliquidLedgerUpdate,
     HyperliquidPortfolioHistory,
+    HyperliquidVaultDiscovery,
 )
 
 
@@ -66,6 +67,28 @@ class HyperliquidReconciliationReport:
     fills_pagination_complete: bool
     fills_history_cap_may_apply: bool
     fills_history_cap_reached: bool
+    verified_return_available: bool
+    ranking_eligible: bool
+    flags: tuple[str, ...]
+
+
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidVaultReconciliationCoverage:
+    account: str
+    current_vault_equity_observed_at: datetime | None
+    current_vault_position_count: int
+    current_vault_equity_total: Decimal | None
+    vault_details_count: int
+    vault_details_user_match_count: int
+    vault_details_complete: bool
+    non_funding_history_complete: bool
+    vault_event_count: int
+    vault_events_with_current_position: int
+    vault_events_without_current_position: int
+    vault_event_type_counts: dict[str, int]
+    vault_events_reconciled: bool
     verified_return_available: bool
     ranking_eligible: bool
     flags: tuple[str, ...]
@@ -444,6 +467,139 @@ def build_hyperliquid_reconciliation_report(
         fills_pagination_complete=fills_complete,
         fills_history_cap_may_apply=fills_cap_may_apply,
         fills_history_cap_reached=fills_cap_reached,
+        verified_return_available=False,
+        ranking_eligible=False,
+        flags=tuple(dict.fromkeys(flags)),
+    )
+
+
+def build_hyperliquid_vault_reconciliation_coverage(
+    *,
+    non_funding_history: HyperliquidLedgerHistory | None,
+    vault_discovery: HyperliquidVaultDiscovery | None,
+    account: str | None = None,
+) -> HyperliquidVaultReconciliationCoverage:
+    """Report current vault exposure and ledger-event coverage without claiming reconciliation."""
+    inferred_accounts: set[str] = set()
+    if account:
+        inferred_accounts.add(str(account).lower())
+    if non_funding_history is not None:
+        history_account = getattr(non_funding_history, "account", None)
+        if history_account:
+            inferred_accounts.add(str(history_account).lower())
+        elif non_funding_history.events:
+            inferred_accounts.add(str(non_funding_history.events[0].account).lower())
+    if vault_discovery is not None:
+        inferred_accounts.add(str(vault_discovery.account).lower())
+        if str(vault_discovery.equities.account).lower() != str(vault_discovery.account).lower():
+            raise ValueError("Hyperliquid vault discovery account mismatch")
+    if len(inferred_accounts) != 1:
+        raise ValueError("Vault coverage inputs must identify exactly one Hyperliquid account")
+    resolved_account = next(iter(inferred_accounts))
+
+    flags = [
+        "vault_equity_is_current_holding_not_return",
+        "vault_details_portfolio_is_vault_level_not_user_return",
+        "vault_events_not_reconciled_to_equity_movements",
+        "verified_return_and_ranking_disabled",
+    ]
+    position_addresses: set[str] = set()
+    position_count = 0
+    equity_total: Decimal | None = None
+    equity_observed_at: datetime | None = None
+    details_count = 0
+    details_user_match_count = 0
+    details_complete = False
+
+    if vault_discovery is None:
+        flags.append("missing_user_vault_equity_snapshot")
+    else:
+        equities = vault_discovery.equities
+        equity_observed_at = equities.observed_at
+        positions = tuple(equities.positions)
+        position_count = len(positions)
+        equity_total = Decimal("0")
+        for position in positions:
+            if str(position.account).lower() != resolved_account:
+                raise ValueError("Hyperliquid vault position belongs to a different account")
+            if (
+                not isinstance(position.equity, Decimal)
+                or not position.equity.is_finite()
+                or position.equity < 0
+            ):
+                raise ValueError("Hyperliquid vault position equity is invalid")
+            vault_address = str(position.vault_address).lower()
+            if vault_address in position_addresses:
+                raise ValueError("Duplicate vault position in Hyperliquid discovery")
+            position_addresses.add(vault_address)
+            equity_total += position.equity
+        details = tuple(vault_discovery.details)
+        details_count = len(details)
+        details_complete = bool(vault_discovery.details_complete)
+        detail_addresses: set[str] = set()
+        for detail in details:
+            vault_address = str(detail.vault_address).lower()
+            if vault_address not in position_addresses or vault_address in detail_addresses:
+                raise ValueError("Hyperliquid vault details do not match unique current positions")
+            if detail.user is not None and str(detail.user).lower() != resolved_account:
+                raise ValueError("Hyperliquid vault detail belongs to a different user")
+            detail_addresses.add(vault_address)
+            if detail.follower_state is not None or any(
+                str(follower.user).lower() == resolved_account for follower in detail.followers
+            ):
+                details_user_match_count += 1
+        if details_complete and detail_addresses != position_addresses:
+            raise ValueError("Complete Hyperliquid vault details do not cover every current position")
+        if not details_complete:
+            if not vault_discovery.stop_reason or len(details) >= len(positions):
+                raise ValueError("Incomplete Hyperliquid vault details lack a valid stop reason")
+            flags.append("vault_details_incomplete")
+
+    ledger_complete = False
+    vault_events = []
+    if non_funding_history is None:
+        flags.append("missing_non_funding_ledger_history")
+    else:
+        ledger_complete = bool(non_funding_history.complete)
+        if not ledger_complete:
+            flags.append("non_funding_ledger_history_incomplete")
+        for event in non_funding_history.events:
+            delta = event.delta if isinstance(event.delta, dict) else {}
+            event_type = str(delta.get("type") or event.event_type or "unknown")
+            if event_type in {
+                "vaultCreate", "vaultDeposit", "vaultDistribution",
+                "vaultWithdraw", "vaultLeaderCommission",
+            }:
+                vault_events.append((event_type, str(delta.get("vault", "")).lower()))
+
+    type_counts: dict[str, int] = {}
+    matched = 0
+    for event_type, vault_address in vault_events:
+        type_counts[event_type] = type_counts.get(event_type, 0) + 1
+        if vault_address and vault_address in position_addresses:
+            matched += 1
+    unmatched = len(vault_events) - matched
+    if vault_events:
+        flags.append("vault_event_amounts_not_reconciled_to_equity_movements")
+    if matched:
+        flags.append("current_position_match_is_not_historical_proof")
+    if unmatched:
+        flags.append("vault_event_vault_not_in_current_equity_snapshot")
+
+    return HyperliquidVaultReconciliationCoverage(
+        account=resolved_account,
+        current_vault_equity_observed_at=equity_observed_at,
+        current_vault_position_count=position_count,
+        current_vault_equity_total=equity_total,
+        vault_details_count=details_count,
+        vault_details_user_match_count=details_user_match_count,
+        vault_details_complete=details_complete,
+        non_funding_history_complete=ledger_complete,
+        vault_event_count=len(vault_events),
+        vault_events_with_current_position=matched,
+        vault_events_without_current_position=unmatched,
+        vault_event_type_counts=type_counts,
+        vault_events_reconciled=False,
         verified_return_available=False,
         ranking_eligible=False,
         flags=tuple(dict.fromkeys(flags)),
