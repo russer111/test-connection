@@ -7,3 +7,5 @@
 .risk-missing{margin:8px 0 0;padding-left:17px;color:#c5d1df;font-size:10px;line-height:1.7;columns:2;column-gap:18px}.risk-footnote{font-size:9px!important;color:var(--muted)!important;margin-top:12px!important}.provider-pill.error{background:#482a32;color:#ffb4bc}
 
 .risk-metrics{display:grid;gap:5px;margin:10px 0;color:#d4dfeb;font-size:10px;line-height:1.55}.risk-metrics p{margin:0}.risk-missing{margin-top:7px}
+
+.research-period{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px}.research-period select{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}.research-summary{color:var(--text);font-size:11px;line-height:1.6;margin:10px 0}.research-quality{font-size:10px}
