@@ -225,6 +225,10 @@ async def collect_hyperliquid_once(
                     result["family_snapshots_saved"] += 1
                 except Exception as exc:
                     result["source_failures"] += 1
+                    cycle_errors.append({
+                        "scope": f"account_family:{account}",
+                        "code": type(exc).__name__,
+                    })
                     logger.warning(
                         "Hyperliquid account-family snapshot failed for %s: %s",
                         account, exc,
