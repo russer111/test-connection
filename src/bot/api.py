@@ -1040,13 +1040,13 @@ def create_app(
                 last_days=last_days,
                 position_limit=position_limit,
             )
-            await market_store.save_copy_trader_snapshot(profile)
-            return profile
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(
                 status_code=503,
                 detail="OKX public trader profile is unavailable or returned invalid data.",
             ) from exc
+        await market_store.save_copy_trader_snapshot(profile)
+        return profile
 
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir():
