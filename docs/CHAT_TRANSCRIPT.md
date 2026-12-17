@@ -2144,3 +2144,15 @@ Collector пока не включён в Railway и не получает ре�
 - исправление отложенной отправки Telegram-alerts при поздней настройке credentials;
 - durable PostgreSQL notification outbox с leases, retry backoff и FIFO delivery.
 Все перечисленные PR прошли полный CI на точных head SHA и были влиты в `foundation/modular-bot`. Текущие ограничения: Telegram credentials не настроены, Railway deployment не выполнялся, APK не собран, verified returns/ranking и live trading выключены.
+
+
+## 2026-12-18 — Copy-trading source matrix (PR #22 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/22
+- CI run `50185667894` passed on exact head `906723f87ab073ec443e15749b5a260749a42342`: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation, Docker build and smoke test.
+- Squash merge commit: `6566455a77d4ed6e6c21bde71973e12db50bcab1`.
+- Added `docs/COPY_TRADING_DATA_SOURCES.md` and updated the product master plan with a venue/source matrix.
+- OKX remains the integrated exchange-reported public discovery feed (trust tier B, EEA API host). Hyperliquid remains address-scoped public data and coverage-only.
+- Binance Futures Smart Money and Copy Trading Leaderboard are documented as official UI products, but not integrated because no supported public API contract was identified in reviewed developer documentation. No scraping or private endpoint reverse-engineering.
+- Bybit's reviewed copy-trading API is an authenticated order workflow, not public leaderboard discovery; no trading keys are requested.
+- Exchange discovery ranks remain separate from independently verified ranking. Verified ranking and live copy execution remain disabled.
