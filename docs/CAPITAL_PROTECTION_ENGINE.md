@@ -45,3 +45,8 @@ These values are initial conservative software defaults, not statistically calib
 This module is currently a tested library component, not yet connected to live BTC/THORChain metrics, portfolio balances, protocol incident feeds, the portal risk cockpit or Telegram. The watchdog separately monitors service and market-data freshness. Next work is to build audited adapters and a versioned risk snapshot, persist every decision with its input provenance, display the result in the portal, and run historical replay/fault-injection tests.
 
 Live execution remains disabled. A kill switch inside an application cannot guarantee capital preservation or stop external wallet activity.
+
+
+## CI verification
+
+GitHub Actions run `50073773610` (run 143) completed successfully with **44 passed, 1 warning**. Ruff, shell syntax, encrypted PostgreSQL backup/isolated restore, Compose configuration and full Compose build/start smoke-test all passed. This validates the module and current Compose stack in CI; it does not validate real-market calibration or integration with live portfolio data.
