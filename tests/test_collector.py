@@ -17,6 +17,7 @@ class FakeStore:
     def __init__(self):
         self.candles = []
         self.pools = []
+        self.stablecoins = []
 
     async def save_btc_candles(self, rows):
         self.candles.extend(rows)
@@ -24,6 +25,10 @@ class FakeStore:
 
     async def save_pool_snapshots(self, rows):
         self.pools.extend(rows)
+        return len(rows)
+
+    async def save_stablecoin_prices(self, rows):
+        self.stablecoins.extend(rows)
         return len(rows)
 
 
@@ -37,3 +42,31 @@ async def test_collect_once_persists_both_market_sources():
     assert result["errors"] == []
     assert store.candles[0]["symbol"] == "BTCUSDT"
     assert store.pools[0]["asset"] == "BTC.BTC"
+
+
+class FakeStablecoins:
+    async def get_prices(self, symbols):
+        return [
+            {
+                "symbol": "USDC",
+                "name": "USD Coin",
+                "price_usd": "1.0001",
+                "observed_at": __import__("datetime").datetime.now(__import__("datetime").UTC),
+                "source": "test",
+            }
+        ]
+
+
+@pytest.mark.asyncio
+async def test_collect_once_persists_stablecoin_quotes_when_provider_is_enabled():
+    store = FakeStore()
+    result = await collect_once(
+        FakeBitcoin(),
+        FakeThorchain(),
+        store,
+        FakeStablecoins(),
+        ["USDC"],
+    )
+    assert result["stablecoin_prices"] == 1
+    assert result["source_status"]["stablecoins"] == "ok"
+    assert store.stablecoins[0]["symbol"] == "USDC"
