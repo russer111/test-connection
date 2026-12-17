@@ -31,3 +31,22 @@ async def test_binance_rejects_unsupported_interval():
     client = BinanceMarketDataClient()
     with pytest.raises(ValueError):
         await client.get_klines(interval="2d")
+
+
+@pytest.mark.asyncio
+async def test_binance_retries_transient_server_error():
+    attempts = 0
+    payload = [[1797379200000, "64000", "66000", "63500", "65000", "123", 1797465599999]]
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(503, headers={"Retry-After": "0"})
+        return httpx.Response(200, json=payload)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        client = BinanceMarketDataClient(client=http)
+        candles = await client.get_klines(interval="1d", limit=1)
+    assert attempts == 2
+    assert len(candles) == 1
