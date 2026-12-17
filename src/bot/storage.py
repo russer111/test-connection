@@ -1050,6 +1050,11 @@ class MarketStore:
                 raise ValueError("Hyperliquid fill contains invalid or non-finite Decimal values")
             if quantity <= 0 or price <= 0:
                 raise ValueError("Hyperliquid fill quantity and price must be positive")
+            decimal_texts = [str(quantity), str(price), str(closed_pnl)] + (
+                [str(fee)] if fee is not None else []
+            )
+            if any(len(value) > 80 for value in decimal_texts):
+                raise ValueError("Hyperliquid fill Decimal value exceeds storage limit")
             fee_token = getattr(fill, "fee_token", None)
             tx_hash = getattr(fill, "transaction_hash", None)
             if fee_token is not None and len(str(fee_token)) > 20:
