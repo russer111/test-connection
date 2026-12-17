@@ -540,6 +540,7 @@ async def test_hyperliquid_fills_pagination_preserves_partial_data_on_http_error
     assert len(history.fills) == 2000
     assert history.pagination_complete is False
     assert history.stop_reason == "upstream_error"
+    assert history.estimated_request_weight == 140
 
 
 @pytest.mark.asyncio
