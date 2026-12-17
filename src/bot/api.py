@@ -265,7 +265,24 @@ def create_app(
             if pool_time is not None and pool_time.tzinfo is None:
                 pool_time = pool_time.replace(tzinfo=UTC)
             pool_age = max(0, int((now - pool_time).total_seconds())) if pool_time else None
+            orderbook_latest = await market_store.get_latest_order_book_sample("BTCUSDT")
+            orderbook_age = None
+            if orderbook_latest is not None:
+                orderbook_time = orderbook_latest.observed_at
+                if orderbook_time.tzinfo is None:
+                    orderbook_time = orderbook_time.replace(tzinfo=UTC)
+                orderbook_age = max(0, int((now - orderbook_time).total_seconds()))
             market_data_status = {
+                "orderbook_btcusdt": {
+                    "status": "unknown" if orderbook_latest is None else (
+                        "stale" if orderbook_age is None or orderbook_age > 30
+                        else "healthy" if orderbook_latest.data_status == "sequence_synchronised"
+                        else "degraded"
+                    ),
+                    "age_seconds": orderbook_age,
+                    "last_observed_at": orderbook_latest.observed_at.isoformat() if orderbook_latest else None,
+                    "last_update_id": orderbook_latest.last_update_id if orderbook_latest else None,
+                },
                 "bitcoin_1m": {
                     "status": "unknown" if btc_age is None else ("stale" if btc_age > 180 else "healthy"),
                     "age_seconds": btc_age,
@@ -333,17 +350,67 @@ def create_app(
         if limit not in {5, 10, 20, 50, 100, 500, 1000, 5000}:
             raise HTTPException(status_code=400, detail="Unsupported order-book depth limit.")
         try:
+            latest = await market_store.get_latest_order_book_sample(normalized)
+            if latest is not None:
+                observed_at = latest.observed_at.replace(tzinfo=UTC) if latest.observed_at.tzinfo is None else latest.observed_at
+                age = max(0, int((datetime.now(UTC) - observed_at).total_seconds()))
+                payload = dict(latest.payload)
+                payload["age_seconds"] = age
+                payload["data_status"] = (
+                    "sequence_synchronised" if age <= 30 and latest.data_status == "sequence_synchronised"
+                    else "stale"
+                )
+                payload["stale"] = payload["data_status"] == "stale"
+                payload["max_age_seconds"] = 30
+                return payload
             snapshot = await bitcoin.get_order_book(normalized, limit=limit)
-            return analyze_order_book(
+            result = analyze_order_book(
                 snapshot,
                 symbol=normalized,
                 observed_at=datetime.now(UTC).isoformat(),
             )
+            result["age_seconds"] = 0
+            result["stale"] = False
+            result["live_stream_status"] = "not_yet_synchronised"
+            return result
         except (httpx.HTTPError, OSError, ValueError) as exc:
             raise HTTPException(
                 status_code=503,
                 detail="Order-book snapshot is unavailable or invalid; liquidity status is unknown.",
             ) from exc
+
+    @app.get("/v1/market/orderbook/{symbol}/history", tags=["market-liquidity"])
+    async def market_orderbook_history(
+        symbol: str,
+        hours: int = Query(default=24, ge=1, le=720),
+        limit: int = Query(default=2000, ge=1, le=20000),
+    ) -> dict[str, Any]:
+        """Return persisted 15-second sequence-synchronised liquidity samples."""
+        normalized = symbol.upper()
+        if not normalized.isalnum() or len(normalized) > 20:
+            raise HTTPException(status_code=400, detail="Invalid market symbol.")
+        try:
+            rows = await market_store.get_order_book_samples(normalized, hours=hours, limit=limit)
+        except SQLAlchemyError as exc:
+            raise HTTPException(status_code=503, detail="Order-book history storage is unavailable.") from exc
+        return {
+            "symbol": normalized,
+            "count": len(rows),
+            "hours": hours,
+            "source": "Binance Spot diff-depth WebSocket + REST snapshot bridge",
+            "data": [
+                {
+                    "observed_at": row.observed_at.isoformat(),
+                    "last_update_id": row.last_update_id,
+                    "data_status": row.data_status,
+                    "spread_bps": row.payload.get("spread_bps"),
+                    "depth_usd": row.payload.get("depth_usd"),
+                    "visible_large_orders": row.payload.get("visible_large_orders", []),
+                }
+                for row in rows
+            ],
+            "retention_days": 30,
+        }
 
     @app.get("/v1/protection/portfolio", tags=["capital-protection"])
     async def protection_portfolio() -> dict[str, Any]:
@@ -375,6 +442,7 @@ def create_app(
             btc = btc_closed[-1] if btc_closed else None
             pool = await market_store.get_latest_pool_snapshot(pool="BTC.BTC")
             pool_history = await market_store.get_pool_snapshots("BTC.BTC", limit=2) if pool else []
+            orderbook_latest = await market_store.get_latest_order_book_sample("BTCUSDT")
             collector = await market_store.get_service_heartbeat("market_collector")
             news_heartbeat = await market_store.get_service_heartbeat("news_collector")
             recent_incidents = await market_store.get_recent_high_priority_news(hours=24, limit=30)
@@ -403,6 +471,35 @@ def create_app(
                 expected_stablecoins,
                 now=now,
             )
+            if orderbook_latest is None:
+                orderbook_metrics = {"status": "unknown", "reason": "no_sequence_synchronised_order_book_sample"}
+            else:
+                book_time = orderbook_latest.observed_at.replace(tzinfo=UTC) if orderbook_latest.observed_at.tzinfo is None else orderbook_latest.observed_at
+                book_age = max(0, int((now - book_time).total_seconds()))
+                if book_age > 30 or orderbook_latest.data_status != "sequence_synchronised":
+                    orderbook_metrics = {
+                        "status": "stale" if book_age > 30 else "degraded",
+                        "reason": "order_book_sample_stale_or_not_sequence_synchronised",
+                        "age_seconds": book_age,
+                    }
+                else:
+                    book_payload = orderbook_latest.payload
+                    depth_half = book_payload.get("depth_usd", {}).get("0.5", {})
+                    sell_10k = book_payload.get("simulated_execution", {}).get("10000", {}).get("sell", {})
+                    orderbook_metrics = {
+                        "status": "healthy",
+                        "symbol": "BTCUSDT",
+                        "age_seconds": book_age,
+                        "spread_bps": book_payload.get("spread_bps"),
+                        "bid_depth_0_5pct_usd": depth_half.get("bid_usd"),
+                        "ask_depth_0_5pct_usd": depth_half.get("ask_usd"),
+                        "depth_imbalance_0_5pct": depth_half.get("imbalance"),
+                        "simulated_10k_sell_slippage_pct": sell_10k.get("estimated_slippage_pct"),
+                        "simulated_10k_sell_fill_ratio_pct": sell_10k.get("fill_ratio_pct"),
+                        "last_update_id": orderbook_latest.last_update_id,
+                        "sequence_status": "synchronised",
+                        "thresholds_calibrated": False,
+                    }
             portfolio_metrics = await build_portfolio_snapshot(now=now)
             if btc_state["status"] != "healthy" or pool_state["status"] != "healthy":
                 source_statuses = {btc_state["status"], pool_state["status"]}
@@ -434,6 +531,7 @@ def create_app(
                     "source": "Midgard BTC.BTC pool vs Binance BTCUSDT",
                 },
                 "stablecoin_depeg": stablecoin_metrics,
+                "centralized_order_book_liquidity": orderbook_metrics,
                 "protocol_incidents": incident_metrics,
                 "portfolio_exposure_and_nav": portfolio_metrics,
             }
@@ -442,8 +540,9 @@ def create_app(
 
         missing = [
             "stablecoin_reserve_and_redemption_status",
-            "sequence_synchronised_centralized_order_book_depth_and_exit_cost",
         ]
+        if inputs["centralized_order_book_liquidity"]["status"] != "healthy":
+            missing.append("sequence_synchronised_centralized_order_book_depth_and_exit_cost")
         if inputs["btc_realized_volatility_and_5m_move"]["status"] != "healthy":
             missing.append("realized_volatility_and_5m_btc_move")
         if inputs["pool_liquidity_change"]["status"] != "healthy":
