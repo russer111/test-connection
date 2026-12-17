@@ -1905,6 +1905,21 @@ class MarketStore:
         report_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
         async with self.sessions() as session:
             async with session.begin():
+                for source_key, snapshot_id in refs.items():
+                    if snapshot_id is None:
+                        continue
+                    snapshot = await session.get(
+                        HyperliquidCollectionSourceSnapshot, snapshot_id
+                    )
+                    if (
+                        snapshot is None
+                        or snapshot.venue != "hyperliquid"
+                        or snapshot.account != account
+                        or snapshot.source_key != source_key
+                    ):
+                        raise ValueError(
+                            f"reconciliation reference does not identify this account's {source_key} snapshot"
+                        )
                 existing = await session.scalar(
                     select(HyperliquidReconciliationRun).where(
                         HyperliquidReconciliationRun.venue == "hyperliquid",
