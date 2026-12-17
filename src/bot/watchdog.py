@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 
 from bot.notifications import TelegramNotifier
+from bot.storage import MarketStore
 
 logger = logging.getLogger("bot.watchdog")
 
@@ -63,19 +64,17 @@ def assess_health(ready_status: int | None, system_status: Mapping[str, Any] | N
 
 
 class AlertManager:
-    """Send one alert per fault signature and one recovery notice after resolution."""
+    """Persist alert transitions and deliver them through a retryable outbox."""
 
-    def __init__(self, notifier: TelegramNotifier) -> None:
+    def __init__(
+        self, notifier: TelegramNotifier, store: MarketStore | None = None
+    ) -> None:
         self.notifier = notifier
+        self.store = store
         self.active_signature: tuple[str, ...] = ()
 
-    async def update(self, problems: list[str]) -> None:
-        signature = tuple(sorted(set(problems)))
-        if signature == self.active_signature:
-            return
-        if not getattr(self.notifier, "enabled", True):
-            # Do not mark an alert as active before it has actually been delivered.
-            # If credentials are configured later, the current fault must still notify.
+    async def _update_local(self, signature: tuple[str, ...]) -> None:
+        if signature == self.active_signature or not getattr(self.notifier, "enabled", True):
             return
         if signature:
             delivered = await self.notifier.send(
@@ -91,6 +90,55 @@ class AlertManager:
             )
             if delivered:
                 self.active_signature = ()
+
+    async def update(self, problems: list[str]) -> None:
+        signature = tuple(sorted(set(problems)))
+        if self.store is None:
+            await self._update_local(signature)
+            return
+
+        fault_message = (
+            "🚨 THORCHAIN BTC ACCUMULATOR — SYSTEM ALERT\n"
+            + "\n".join(f"• {problem}" for problem in signature)
+        )
+        recovery_message = (
+            "✅ THORCHAIN BTC ACCUMULATOR — система восстановлена. "
+            "Проверьте портал перед принятием решений."
+        )
+        try:
+            await self.store.record_watchdog_alert_transition(
+                signature,
+                fault_message=fault_message,
+                recovery_message=recovery_message,
+            )
+        except Exception as exc:
+            logger.error(
+                "Durable watchdog outbox unavailable (%s); using process-local delivery",
+                type(exc).__name__,
+            )
+            await self._update_local(signature)
+            return
+
+        # A missing Telegram configuration leaves events pending in the database.
+        if not getattr(self.notifier, "enabled", True):
+            return
+        try:
+            for _ in range(10):
+                event = await self.store.claim_notification_outbox_event()
+                if event is None:
+                    break
+                delivered = await self.notifier.send(event["message"])
+                await self.store.complete_notification_outbox_event(
+                    event["id"], delivered=delivered
+                )
+                if not delivered:
+                    break
+            self.active_signature = signature
+        except Exception as exc:
+            # The claimed event's lease expires and makes it eligible for retry.
+            logger.error(
+                "Telegram outbox delivery deferred (%s)", type(exc).__name__
+            )
 
 async def check_once(client: httpx.AsyncClient, alerts: AlertManager) -> list[str]:
     """Poll readiness and detailed status; network failures become explicit alerts."""
@@ -117,19 +165,23 @@ async def check_once(client: httpx.AsyncClient, alerts: AlertManager) -> list[st
 async def run_watchdog() -> None:
     interval = max(10, int(os.getenv("WATCHDOG_INTERVAL_SECONDS", "30")))
     base_url = os.getenv("WATCHDOG_API_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
-    alerts = AlertManager(TelegramNotifier())
+    store = MarketStore()
+    alerts = AlertManager(TelegramNotifier(), store=store)
     logger.info("System watchdog started; target=%s interval=%ss", base_url, interval)
-    async with httpx.AsyncClient(base_url=base_url, timeout=8) as client:
-        while True:
-            try:
-                problems = await check_once(client, alerts)
-                if problems:
-                    logger.warning("System watchdog detected %d issue(s)", len(problems))
-                else:
-                    logger.info("System watchdog: all monitored checks are healthy")
-            except Exception:
-                logger.exception("Unexpected watchdog cycle failure")
-            await asyncio.sleep(interval)
+    try:
+        async with httpx.AsyncClient(base_url=base_url, timeout=8) as client:
+            while True:
+                try:
+                    problems = await check_once(client, alerts)
+                    if problems:
+                        logger.warning("System watchdog detected %d issue(s)", len(problems))
+                    else:
+                        logger.info("System watchdog: all monitored checks are healthy")
+                except Exception:
+                    logger.exception("Unexpected watchdog cycle failure")
+                await asyncio.sleep(interval)
+    finally:
+        await store.close()
 
 
 def main() -> None:
