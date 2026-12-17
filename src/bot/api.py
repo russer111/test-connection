@@ -111,6 +111,7 @@ def create_app(
             await market_store.check_ready()
             storage_status = "ready"
             heartbeat = await market_store.get_service_heartbeat("market_collector")
+            news_heartbeat = await market_store.get_service_heartbeat("news_collector")
             now = datetime.now(UTC)
             btc_latest = await market_store.get_latest_btc_candle(interval="1m")
             pool_latest = await market_store.get_latest_pool_snapshot()
@@ -134,6 +135,19 @@ def create_app(
                     "last_observed_at": pool_time.isoformat() if pool_time else None,
                 },
             }
+            news_status: dict[str, Any] = {"status": "unknown", "age_seconds": None}
+            if news_heartbeat is not None:
+                news_time = news_heartbeat.last_heartbeat_at
+                if news_time.tzinfo is None:
+                    news_time = news_time.replace(tzinfo=UTC)
+                news_age = max(0, int((now - news_time).total_seconds()))
+                news_status = {
+                    "status": "stale" if news_age > 600 else news_heartbeat.status,
+                    "age_seconds": news_age,
+                    "last_heartbeat_at": news_time.isoformat(),
+                    "last_success_at": news_heartbeat.last_success_at.isoformat() if news_heartbeat.last_success_at else None,
+                    "last_error": news_heartbeat.last_error,
+                }
             if heartbeat is not None:
                 last_heartbeat = heartbeat.last_heartbeat_at
                 if last_heartbeat.tzinfo is None:
@@ -154,6 +168,7 @@ def create_app(
             "live_execution_enabled": False,
             "storage": storage_status,
             "collector": collector_status,
+            "news_collector": news_status if storage_status == "ready" else {"status": "unavailable", "age_seconds": None},
             "market_data": market_data_status if storage_status == "ready" else {
                 "bitcoin_1m": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
                 "thorchain_pools": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
@@ -162,6 +177,39 @@ def create_app(
                 "thorchain": {"mode": "read_only", "health": "checked_on_request"},
                 "bitcoin": {"mode": "read_only", "source": "Binance public market data"},
             },
+        }
+
+    @app.get("/v1/news/latest", tags=["news"])
+    async def latest_news(
+        limit: int = Query(default=100, ge=1, le=500),
+        severity: str | None = Query(default=None, min_length=3, max_length=30),
+        tag: str | None = Query(default=None, min_length=2, max_length=24),
+    ) -> dict[str, Any]:
+        try:
+            items = await market_store.get_news_items(limit=limit, severity=severity, tag=tag)
+        except (SQLAlchemyError, RuntimeError, OSError) as exc:
+            raise HTTPException(status_code=503, detail="News storage is unavailable.") from exc
+        return {
+            "count": len(items),
+            "filters": {"severity": severity, "tag": tag.upper() if tag else None},
+            "data": [
+                {
+                    "source_id": item.source_id,
+                    "source_name": item.source_name,
+                    "source_type": item.source_type,
+                    "trust_tier": item.trust_tier,
+                    "title": item.title,
+                    "url": item.url,
+                    "summary": item.summary,
+                    "published_at": item.published_at.isoformat() if item.published_at else None,
+                    "fetched_at": item.fetched_at.isoformat(),
+                    "timestamp_quality": item.timestamp_quality,
+                    "tags": [tag for tag in item.tags.strip("|").split("|") if tag],
+                    "severity": item.severity,
+                    "impact_score": item.impact_score,
+                }
+                for item in items
+            ],
         }
 
     @app.get("/v1/thorchain/pools", tags=["thorchain"])
