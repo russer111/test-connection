@@ -141,6 +141,24 @@ def _utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
+
+class CopyTraderSnapshot(Base):
+    __tablename__ = "copy_trader_snapshots"
+    __table_args__ = (
+        UniqueConstraint("venue", "unique_code", "instrument_type", "source", "observed_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venue: Mapped[str] = mapped_column(String(30), index=True)
+    unique_code: Mapped[str] = mapped_column(String(32), index=True)
+    instrument_type: Mapped[str] = mapped_column(String(12), index=True)
+    source: Mapped[str] = mapped_column(String(80))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    trust_tier: Mapped[str] = mapped_column(String(20), default="B")
+    ranking_eligible: Mapped[bool] = mapped_column(default=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class MarketStore:
     """Small async repository. Defaults to local SQLite; accepts PostgreSQL URLs."""
 
@@ -173,7 +191,7 @@ class MarketStore:
             tables = await connection.run_sync(
                 lambda sync_connection: set(inspect(sync_connection).get_table_names())
             )
-        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations", "order_book_samples"}
+        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations", "order_book_samples", "copy_trader_snapshots"}
         missing = required - tables
         if missing:
             raise RuntimeError(f"Database schema is incomplete; missing tables: {sorted(missing)}")
@@ -611,5 +629,63 @@ class MarketStore:
                 statement = statement.where(ThorchainPoolSnapshot.source == source)
             result = await session.scalars(
                 statement.order_by(ThorchainPoolSnapshot.observed_at.desc()).limit(limit)
+            )
+            return list(reversed(result.all()))
+
+    async def save_copy_trader_snapshot(self, snapshot: dict[str, Any]) -> bool:
+        """Append one public trader profile observation; never elevate its trust tier."""
+        observed_raw = snapshot.get("observed_at")
+        if not isinstance(observed_raw, str):
+            raise ValueError("Copy trader snapshot requires an ISO observed_at timestamp")
+        observed_at = _utc(datetime.fromisoformat(observed_raw.replace("Z", "+00:00")))
+        venue = str(snapshot.get("venue") or "")
+        unique_code = str(snapshot.get("unique_code") or "")
+        instrument_type = str(snapshot.get("inst_type") or "SWAP")
+        source = str(snapshot.get("source") or "")
+        if not venue or not unique_code or not source:
+            raise ValueError("Copy trader snapshot is missing identity or source fields")
+        payload = dict(snapshot)
+        payload["trust_tier"] = "B"
+        payload["ranking_eligible"] = False
+        async with self.sessions() as session:
+            async with session.begin():
+                existing = await session.scalar(
+                    select(CopyTraderSnapshot).where(
+                        CopyTraderSnapshot.venue == venue,
+                        CopyTraderSnapshot.unique_code == unique_code,
+                        CopyTraderSnapshot.instrument_type == instrument_type,
+                        CopyTraderSnapshot.source == source,
+                        CopyTraderSnapshot.observed_at == observed_at,
+                    )
+                )
+                if existing is not None:
+                    return False
+                session.add(CopyTraderSnapshot(
+                    venue=venue,
+                    unique_code=unique_code,
+                    instrument_type=instrument_type,
+                    source=source,
+                    observed_at=observed_at,
+                    trust_tier="B",
+                    ranking_eligible=False,
+                    payload=payload,
+                ))
+        return True
+
+    async def get_copy_trader_snapshots(
+        self, venue: str, unique_code: str, instrument_type: str = "SWAP", limit: int = 100
+    ) -> list[CopyTraderSnapshot]:
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(CopyTraderSnapshot)
+                .where(
+                    CopyTraderSnapshot.venue == venue,
+                    CopyTraderSnapshot.unique_code == unique_code,
+                    CopyTraderSnapshot.instrument_type == instrument_type,
+                )
+                .order_by(CopyTraderSnapshot.observed_at.desc())
+                .limit(limit)
             )
             return list(reversed(result.all()))
