@@ -68,9 +68,36 @@ class HyperliquidFill:
     fee: Decimal | None
     fee_token: str | None
     transaction_hash: str | None
+    raw_payload: dict[str, Any]
     source: str = "hyperliquid_info_user_fills"
     trust_tier: str = "A"
     ranking_eligible: bool = False
+
+
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidFillPage:
+    fills: tuple[HyperliquidFill, ...]
+    start_time_ms: int
+    end_time_ms: int
+    possible_truncation: bool
+    source: str
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidFillHistory:
+    fills: tuple[HyperliquidFill, ...]
+    start_time_ms: int
+    end_time_ms: int
+    pages_fetched: int
+    pagination_complete: bool
+    possible_truncation: bool
+    api_history_limit: int
+    history_cap_may_apply: bool
+    history_cap_reached: bool
+    source: str
+    stop_reason: str | None = None
 
 
 class HyperliquidPublicDataClient:
@@ -110,6 +137,64 @@ class HyperliquidPublicDataClient:
             response.raise_for_status()
             return response.json()
 
+    @staticmethod
+    def _parse_fill(account: str, item: Any, *, source: str) -> HyperliquidFill:
+        if not isinstance(item, dict):
+            raise ValueError("Malformed Hyperliquid fill")
+        try:
+            raw_timestamp = item["time"]
+            if isinstance(raw_timestamp, bool):
+                raise ValueError("boolean timestamp is invalid")
+            if isinstance(raw_timestamp, int):
+                timestamp_ms = raw_timestamp
+            elif isinstance(raw_timestamp, str) and raw_timestamp.isdecimal():
+                timestamp_ms = int(raw_timestamp)
+            else:
+                raise ValueError("timestamp must be an integer millisecond value")
+            quantity = Decimal(str(item["sz"]))
+            price = Decimal(str(item["px"]))
+            closed_pnl = Decimal(str(item.get("closedPnl", "0")))
+            fee = Decimal(str(item["fee"])) if item.get("fee") is not None else None
+        except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+            raise ValueError("Malformed numeric field in Hyperliquid fill") from exc
+        decimals = [quantity, price, closed_pnl] + ([fee] if fee is not None else [])
+        if timestamp_ms <= 0 or any(not value.is_finite() for value in decimals):
+            raise ValueError("Hyperliquid fill contains invalid or non-finite numeric values")
+        if quantity <= 0 or price <= 0:
+            raise ValueError("Hyperliquid fill has invalid timestamp, size, or price")
+
+        tid = item.get("tid")
+        if tid is not None:
+            if isinstance(tid, bool) or not isinstance(tid, (int, str)) or not str(tid).strip():
+                raise ValueError("Hyperliquid fill has invalid trade identifier")
+            event_id = str(tid)
+        else:
+            canonical = json.dumps(item, sort_keys=True, separators=(",", ":"), default=str)
+            event_id = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        side_raw = str(item.get("side", "")).upper()
+        symbol = str(item.get("coin", "")).strip()
+        if side_raw not in {"B", "A"}:
+            raise ValueError("Unknown Hyperliquid fill side")
+        if not symbol:
+            raise ValueError("Hyperliquid fill has no symbol")
+        return HyperliquidFill(
+            venue="hyperliquid",
+            account=account,
+            event_id=event_id,
+            timestamp=datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC),
+            symbol=symbol,
+            side="buy" if side_raw == "B" else "sell",
+            direction=str(item.get("dir", "")),
+            quantity=quantity,
+            price=price,
+            closed_pnl=closed_pnl,
+            fee=fee,
+            fee_token=str(item["feeToken"]) if item.get("feeToken") else None,
+            transaction_hash=str(item["hash"]) if item.get("hash") else None,
+            raw_payload=dict(item),
+            source=source,
+        )
+
     async def get_user_fills(self, address: str) -> list[HyperliquidFill]:
         account = self.validate_address(address)
         raw = await self._post_info({
@@ -119,43 +204,124 @@ class HyperliquidPublicDataClient:
         })
         if not isinstance(raw, list) or len(raw) > self.MAX_FILLS:
             raise ValueError("Unexpected Hyperliquid fills response")
-        fills: list[HyperliquidFill] = []
-        for item in raw:
-            if not isinstance(item, dict):
-                raise ValueError("Malformed Hyperliquid fill")
-            try:
-                timestamp_ms = int(item["time"])
-                quantity = Decimal(str(item["sz"]))
-                price = Decimal(str(item["px"]))
-                closed_pnl = Decimal(str(item.get("closedPnl", "0")))
-                fee = Decimal(str(item["fee"])) if item.get("fee") is not None else None
-            except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
-                raise ValueError("Malformed numeric field in Hyperliquid fill") from exc
-            if timestamp_ms <= 0 or quantity <= 0 or price <= 0:
-                raise ValueError("Hyperliquid fill has invalid timestamp, size, or price")
-            tid = item.get("tid")
-            event_id = str(tid if tid is not None else f'{item.get("hash", "")}:{item.get("oid", "")}:{timestamp_ms}')
-            if event_id in {":", ""}:
-                raise ValueError("Hyperliquid fill has no stable event identifier")
-            side_raw = str(item.get("side", "")).upper()
-            if side_raw not in {"B", "A"}:
-                raise ValueError("Unknown Hyperliquid fill side")
-            fills.append(HyperliquidFill(
-                venue="hyperliquid",
-                account=account,
-                event_id=event_id,
-                timestamp=datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC),
-                symbol=str(item.get("coin", "")),
-                side="buy" if side_raw == "B" else "sell",
-                direction=str(item.get("dir", "")),
-                quantity=quantity,
-                price=price,
-                closed_pnl=closed_pnl,
-                fee=fee,
-                fee_token=str(item["feeToken"]) if item.get("feeToken") else None,
-                transaction_hash=str(item["hash"]) if item.get("hash") else None,
-            ))
+        fills = [
+            self._parse_fill(account, item, source="hyperliquid_info_user_fills")
+            for item in raw
+        ]
         return sorted(fills, key=lambda fill: (fill.timestamp, fill.event_id))
+
+    async def _get_user_fills_by_time(
+        self,
+        address: str,
+        *,
+        start_time_ms: int,
+        end_time_ms: int | None = None,
+    ) -> HyperliquidFillPage:
+        account = self.validate_address(address)
+        start, end = self._validate_time_range(start_time_ms, end_time_ms)
+        raw = await self._post_info({
+            "type": "userFillsByTime",
+            "user": account,
+            "startTime": start,
+            "endTime": end,
+            "aggregateByTime": False,
+        })
+        if not isinstance(raw, list) or len(raw) > self.MAX_FILLS:
+            raise ValueError("Unexpected Hyperliquid fills-by-time response")
+        fills = tuple(sorted(
+            (
+                self._parse_fill(account, item, source="hyperliquid_info_user_fills_by_time")
+                for item in raw
+            ),
+            key=lambda fill: (fill.timestamp, fill.event_id),
+        ))
+        for fill in fills:
+            timestamp_ms = int(fill.timestamp.timestamp() * 1000)
+            if timestamp_ms < start or timestamp_ms > end:
+                raise ValueError("Hyperliquid fill falls outside requested time range")
+        return HyperliquidFillPage(
+            fills=fills,
+            start_time_ms=start,
+            end_time_ms=end,
+            possible_truncation=len(raw) == self.MAX_FILLS,
+            source="userFillsByTime",
+        )
+
+    async def get_user_fills_by_time(
+        self,
+        address: str,
+        *,
+        start_time_ms: int,
+        end_time_ms: int | None = None,
+    ) -> HyperliquidFillPage:
+        """Fetch one inclusive time-range page; 2,000 rows may be truncated."""
+        return await self._get_user_fills_by_time(
+            address, start_time_ms=start_time_ms, end_time_ms=end_time_ms
+        )
+
+    async def get_user_fills_by_time_paginated(
+        self,
+        address: str,
+        *,
+        start_time_ms: int,
+        end_time_ms: int | None = None,
+        max_pages: int = 5,
+    ) -> HyperliquidFillHistory:
+        """Fetch at most the API's 10,000 most recent fills; never claim lifetime completeness."""
+        account = self.validate_address(address)
+        start, end = self._validate_time_range(start_time_ms, end_time_ms)
+        if isinstance(max_pages, bool) or not isinstance(max_pages, int) or not 1 <= max_pages <= 5:
+            raise ValueError("max_pages must be an integer between 1 and 5")
+
+        cursor = start
+        seen: dict[str, HyperliquidFill] = {}
+        pages_fetched = 0
+        pagination_complete = False
+        stop_reason: str | None = "max_pages"
+        for _ in range(max_pages):
+            try:
+                page = await self._get_user_fills_by_time(
+                    account, start_time_ms=cursor, end_time_ms=end
+                )
+            except httpx.HTTPError:
+                stop_reason = "upstream_error"
+                break
+            pages_fetched += 1
+            new_fills = 0
+            for fill in page.fills:
+                if fill.event_id not in seen:
+                    seen[fill.event_id] = fill
+                    new_fills += 1
+
+            if not page.possible_truncation:
+                pagination_complete = True
+                stop_reason = None
+                break
+            if new_fills == 0:
+                stop_reason = "cursor_no_progress"
+                break
+
+            last_timestamp_ms = int(page.fills[-1].timestamp.timestamp() * 1000)
+            if last_timestamp_ms > cursor:
+                cursor = last_timestamp_ms
+        else:
+            stop_reason = "api_history_cap" if max_pages == 5 else "max_pages"
+
+        fills = tuple(sorted(seen.values(), key=lambda fill: (fill.timestamp, fill.event_id)))
+        history_cap_reached = stop_reason == "api_history_cap"
+        return HyperliquidFillHistory(
+            fills=fills,
+            start_time_ms=start,
+            end_time_ms=end,
+            pages_fetched=pages_fetched,
+            pagination_complete=pagination_complete,
+            possible_truncation=not pagination_complete,
+            api_history_limit=10000,
+            history_cap_may_apply=True,
+            history_cap_reached=history_cap_reached,
+            source="userFillsByTime",
+            stop_reason=stop_reason,
+        )
 
     @staticmethod
     def _validate_time_range(start_time_ms: int, end_time_ms: int | None) -> tuple[int, int]:
