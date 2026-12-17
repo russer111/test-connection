@@ -141,5 +141,55 @@ async def test_postgres_market_store_integration():
         assert len(family_rows) == 1
         assert family_rows[0].scope_verified is True
         assert set(family_rows[0].members) == {account, subaccount}
+
+        from bot.providers.hyperliquid import (
+            HyperliquidUserVaultEquities,
+            HyperliquidUserVaultPosition,
+            HyperliquidVaultDetails,
+            HyperliquidVaultDiscovery,
+        )
+
+        vault_address = "0x" + "4" * 40
+        leader_address = "0x" + "5" * 40
+        vault_raw = {"vaultAddress": vault_address, "equity": "321.987"}
+        vault_position = HyperliquidUserVaultPosition(
+            account=account, vault_address=vault_address,
+            equity=Decimal("321.987"), observed_at=observed_at,
+            raw_payload=vault_raw,
+        )
+        user_vault_equities = HyperliquidUserVaultEquities(
+            account=account, positions=(vault_position,), observed_at=observed_at,
+            source="hyperliquid_info_user_vault_equities",
+            completeness="point_in_time_equity_snapshot_not_historical_return",
+        )
+        vault_details = HyperliquidVaultDetails(
+            vault_address=vault_address, leader=leader_address,
+            name="Postgres vault", description="", user=account,
+            apr=Decimal("0.1"), leader_fraction=Decimal("0.05"),
+            leader_commission=Decimal("0"), max_distributable=Decimal("500"),
+            max_withdrawable=Decimal("400"), is_closed=False,
+            allow_deposits=True, always_close_on_withdraw=False,
+            follower_state={"vaultEquity": "321.987"},
+            relationship=None, portfolio=(), followers=(),
+            observed_at=observed_at,
+            raw_payload={
+                "name": "Postgres vault", "vaultAddress": vault_address,
+                "leader": leader_address, "followers": [],
+            },
+        )
+        vault_discovery = HyperliquidVaultDiscovery(
+            account=account, equities=user_vault_equities,
+            details=(vault_details,), details_complete=True,
+            stop_reason=None, observed_at=observed_at,
+        )
+        vault_save = await store.save_hyperliquid_vault_discovery(vault_discovery)
+        assert vault_save["equity_snapshots"] == 1
+        assert vault_save["vault_detail_snapshots"] == 1
+        vault_equity_rows = await store.get_hyperliquid_user_vault_equity_snapshots(account)
+        assert len(vault_equity_rows) == 1
+        assert vault_equity_rows[0].equity == "321.987"
+        vault_detail_rows = await store.get_hyperliquid_vault_details_snapshots(vault_address, user=account)
+        assert len(vault_detail_rows) == 1
+        assert vault_detail_rows[0].leader == leader_address
     finally:
         await store.close()
