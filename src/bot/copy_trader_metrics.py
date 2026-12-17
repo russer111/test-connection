@@ -124,16 +124,21 @@ def calculate_trader_metrics(
     )
     approximately_daily = 20 <= mean_gap_hours <= 28 and regular_sampling
     periods_per_year = (365.0 * 24.0) / mean_gap_hours
+    period_std = stdev(returns) if len(returns) >= 2 else None
+    # Floating-point compounding can make mathematically constant returns differ
+    # by a few machine epsilons. Treat that as zero dispersion, not huge Sharpe.
+    zero_dispersion = period_std is not None and math.isclose(
+        period_std, 0.0, rel_tol=0.0, abs_tol=1e-12
+    )
     volatility = (
-        stdev(returns) * math.sqrt(periods_per_year)
-        if len(returns) >= 2 and approximately_daily
+        0.0 if zero_dispersion
+        else period_std * math.sqrt(periods_per_year)
+        if period_std is not None and approximately_daily
         else None
     )
     sharpe = None
-    if volatility is not None:
-        period_std = stdev(returns)
-        if period_std > 0:
-            sharpe = (mean(returns) / period_std) * math.sqrt(periods_per_year)
+    if period_std is not None and approximately_daily and not zero_dispersion:
+        sharpe = (mean(returns) / period_std) * math.sqrt(periods_per_year)
 
     enough_history = history_days >= minimum_history_days and len(returns) >= minimum_returns
     complete = (
