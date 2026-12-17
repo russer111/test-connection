@@ -126,3 +126,43 @@ THORCHAIN BTC ACCUMULATOR — Android-ориентированная анали�
 - Создан `docs/PORTAL_PRODUCT_MASTER_PLAN.md`.
 - README дополнен ссылкой на мастер-план.
 - Далее обновляется этот транскрипт; каждый GitHub write проверяется повторным чтением.
+
+
+## 2026-12-17 — Master plan and first implementation slice
+
+### Пользователь
+ок. ну чтоже обобщи все начальные данные по проекту портала,концепцию,развитие,монетизацию,продвижение вдальнейшем,обдумай все еще тщательно по этапам реализации и давай приступать
+
+### Ассистент
+Подготовлен и сохранён подробный документ `docs/PORTAL_PRODUCT_MASTER_PLAN.md` (концепция, целевая аудитория, разделы портала, общая архитектура, аналитика и Capital Protection, качество исследований, тарифы, продвижение, безопасность/приватность, правовые вопросы ЕС, этапы разработки и критерии готовности).
+
+Основное позиционирование: Crypto Intelligence & Capital Protection Platform. Первые предметные области — BTC и THORChain; далее DEX/LP, мультичейн и другие протоколы. Интерфейс предлагается делать mobile-first web/PWA, а нативное Android-приложение — позднее на том же backend. Начальная архитектура — модульный Python backend, версионированный API, PostgreSQL, фоновые ingestion/analytics workers, Docker и наблюдаемость. Сначала read-only и paper mode; никаких live trades или автоматических транзакций в MVP.
+
+Согласованы этапы: (0) фундамент и тестирование; (1) read-only BTC/THORChain portal MVP; (2) история и BTC paper strategy; (3) news intelligence и Telegram; (4) фундаментальная база, исторические исследования и AI advisors; (5) Capital Protection; (6) DEX/LP discovery и simulator; (7) аккаунты и закрытая beta; (8) публичный запуск/монетизация; (9) масштабирование, API/B2B и дальнейшие интеграции.
+
+Коммерческая гипотеза: free tier как вход, Pro/Premium/VIP подписки, затем при достаточной аудитории ограниченная прозрачная реклама/спонсорство, позднее disclosed affiliate и B2B/API. Продвижение через публичные исследования, образовательный контент, Telegram, opt-in waitlist, beta-пользователей, SEO и демонстрации. Платное продвижение — только после подтверждения retention и unit economics. Цены остаются непроверенными гипотезами.
+
+### Реально выполненная первая часть реализации
+После проверки текущих файлов репозитория создан начальный read-only API vertical slice:
+- `src/bot/api.py`: FastAPI endpoints `/health`, `/v1/system/status`, `/v1/thorchain/pools`; live execution явно выключен.
+- `tests/test_api.py`: тесты health, read-only status и инъекции тестового провайдера.
+- `.github/workflows/python-ci.yml`: GitHub Actions для pytest и Ruff.
+- `Dockerfile`: контейнерный запуск API.
+- README дополнен инструкцией запуска API, ссылками на master plan и recovery/transcript файлы.
+- Master plan дополнен текущим статусом первой реализации.
+
+Коммиты реализации:
+- API: `5d5d6e55d9d1532facdcba401ed6d8b0a3b6a306`
+- API tests: `685e6e59b6bca9ed0ee0dd7f2bd6f0a7cbfdff6e`
+- GitHub Actions CI: `a2a617a127fbd199b74b30b664a45bd70f2bde09`
+- Dockerfile: `0101267de3765f01c28ebd3be00e7492b4c83e9d`
+- README: `0a217cfa42937942ef94523eab01c69f8138f15c`
+- Master plan status update: `9351667dd563929aee2a6e9f5586665f616f6d95`
+
+GitHub Actions run для коммита Dockerfile найден и был в статусе `in_progress` на момент записи. Успешный pytest/Ruff результат пока НЕ подтверждён. Не утверждать, что тесты прошли, пока не проверен финальный статус workflow.
+
+Ссылки:
+- Master plan: https://github.com/russer111/test-connection/blob/foundation/modular-bot/docs/PORTAL_PRODUCT_MASTER_PLAN.md
+- API: https://github.com/russer111/test-connection/blob/foundation/modular-bot/src/bot/api.py
+- CI: https://github.com/russer111/test-connection/blob/foundation/modular-bot/.github/workflows/python-ci.yml
+- Dockerfile: https://github.com/russer111/test-connection/blob/foundation/modular-bot/Dockerfile
