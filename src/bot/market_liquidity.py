@@ -1,6 +1,7 @@
 """Read-only order-book liquidity metrics. Visible depth is indicative, not guaranteed."""
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from decimal import Decimal
 from statistics import median
 from typing import Any
@@ -152,6 +153,45 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
         value = payload.get("depth_usd", {}).get("0.5", {}).get(f"{side}_usd")
         return float(value) if value is not None else None
 
+    timestamps = []
+    for item in selected:
+        stamp = item.get("observed_at") if isinstance(item, dict) else getattr(item, "observed_at", None)
+        if stamp is None and isinstance(item, dict):
+            stamp = item.get("sampled_at") or payload_of(item).get("sampled_at")
+        if isinstance(stamp, str):
+            try:
+                stamp = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+            except ValueError:
+                stamp = None
+        if isinstance(stamp, datetime):
+            stamp = stamp.replace(tzinfo=UTC) if stamp.tzinfo is None else stamp.astimezone(UTC)
+            timestamps.append(stamp)
+    history_quality = {"timestamp_coverage": "unavailable"}
+    history_qualified = len(selected) >= 4
+    if len(timestamps) == len(selected) and len(timestamps) >= 2:
+        span_seconds = max(0, (timestamps[-1] - timestamps[0]).total_seconds())
+        gaps = [
+            (right - left).total_seconds()
+            for left, right in zip(timestamps, timestamps[1:])
+        ]
+        max_gap = max(gaps, default=0)
+        expected_intervals = max(1.0, span_seconds / 15.0)
+        coverage_pct = min(100.0, (len(timestamps) - 1) / expected_intervals * 100)
+        history_qualified = (
+            len(timestamps) >= 200
+            and span_seconds >= 2700
+            and max_gap <= 45
+            and coverage_pct >= 75
+        )
+        history_quality = {
+            "timestamp_coverage": "checked",
+            "window_span_seconds": int(span_seconds),
+            "max_sample_gap_seconds": int(max_gap),
+            "expected_15s_sampling_coverage_pct": round(coverage_pct, 2),
+            "minimum_samples": 200,
+            "minimum_window_seconds": 2700,
+            "maximum_gap_seconds": 45,
+        }
     current = payload_of(selected[-1])
     previous = payload_of(selected[-2])
     sides: dict[str, Any] = {}
@@ -215,7 +255,7 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
             "persistence_pct": round(occurrences / len(selected) * 100, 2),
         })
     return {
-        "status": "review_required" if collapse else "observed",
+        "status": "review_required" if collapse and history_qualified else "observed" if history_qualified else "warming_up",
         "sample_count": len(selected),
         "window_samples": len(selected),
         "depth_0_5pct": sides,
@@ -225,5 +265,7 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
         "wall_match_tolerance_bps": 5,
         "depth_collapse_threshold_vs_rolling_median_pct": -50,
         "thresholds_calibrated": False,
+        "history_qualified": history_qualified,
+        "history_quality": history_quality,
         "notice": "Descriptive heuristics only. A vanished visible order is not proof of spoofing or manipulation.",
     }
