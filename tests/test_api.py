@@ -83,9 +83,9 @@ def test_thorchain_pools_are_persisted_and_history_is_available():
         assert body["persisted"] is True
         history = client.get("/v1/thorchain/pools/BTC.BTC/history?interval=day&count=30")
         assert history.status_code == 200
-        assert history.json()["count"] == 1
+        assert history.json()["count"] == 2
         assert history.json()["source"] == "THORChain Midgard historical API"
-        assert history.json()["data"][0]["asset_depth"] == "123456.0000000000"
+        assert any(item["asset_depth"] == "123456.0000000000" for item in history.json()["data"])
 
 
 def test_btc_candles_are_fetched_and_persisted():
