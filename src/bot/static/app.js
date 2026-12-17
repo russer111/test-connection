@@ -273,6 +273,62 @@ async function loadPools() {
   setProviderState("ok", "MIDGARD: ДОСТУПЕН");
 }
 
+async function loadHistoricalResearch() {
+  const days = Number(byId("research-days").value || 365);
+  const response = await fetch("/v1/research/btc/history?days=" + encodeURIComponent(days) + "&horizons=1,7,30", { cache: "no-store" });
+  if (!response.ok) throw new Error("Historical research endpoint returned HTTP " + response.status);
+  const report = await response.json();
+  const host = byId("research-table");
+  host.replaceChildren();
+  const labels = { "1": "1 день", "7": "7 дней", "30": "30 дней" };
+  for (const [horizon, item] of Object.entries(report.horizons || {})) {
+    const row = document.createElement("tr");
+    const values = [
+      labels[horizon] || (horizon + " наблюдений"),
+      String(item.sample_count),
+      item.realized_volatility_pct == null ? "Недостаточно данных" : item.realized_volatility_pct.toFixed(4) + "%",
+      item.absolute_move_p95_pct == null ? "—" : item.absolute_move_p95_pct.toFixed(4) + "%",
+      item.absolute_move_p99_pct == null ? "—" : item.absolute_move_p99_pct.toFixed(4) + "%",
+      item.holdout_exceedance_rate_pct == null ? "Не рассчитано" : item.holdout_exceedance_rate_pct.toFixed(2) + "%"
+    ];
+    for (const value of values) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    host.append(row);
+  }
+  if (!host.children.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 6;
+    cell.className = "empty-state";
+    cell.textContent = "Нет исторических наблюдений.";
+    row.append(cell);
+    host.append(row);
+  }
+  const quality = report.data_quality || {};
+  byId("research-summary").textContent =
+    "Период: " + report.requested_days + " дней · свечей: " + quality.candle_count +
+    " · метод: хронологическая выборка train/holdout · " + (report.research_only ? "ТОЛЬКО ИССЛЕДОВАНИЕ" : "СТАТУС НЕИЗВЕСТЕН");
+  byId("research-quality").textContent =
+    "Качество: " + (quality.status || "unknown") + " · пропусков дневных интервалов: " +
+    (quality.gap_count ?? "—") + " · последняя закрытая свеча: " +
+    (quality.last_candle_at ? new Date(quality.last_candle_at).toLocaleString() : "нет данных") +
+    " · live thresholds updated: " + String(report.live_threshold_updated === true);
+  byId("research-error").hidden = true;
+}
+
+async function refreshHistoricalResearch() {
+  try {
+    await loadHistoricalResearch();
+  } catch (problem) {
+    byId("research-error").textContent = "Историческая аналитика недоступна: " +
+      (problem instanceof Error ? problem.message : "неизвестная ошибка");
+    byId("research-error").hidden = false;
+  }
+}
+
 async function refreshDashboard() {
   const button = byId("refresh-button");
   const error = byId("pool-error");
@@ -280,7 +336,7 @@ async function refreshDashboard() {
   error.hidden = true;
   try {
     await loadStatus();
-    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews(), loadProtection()]);
+    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews(), loadProtection(), loadHistoricalResearch()]);
     const failures = [];
     if (results[0].status === "rejected") {
       byId("btc-source-status").className = "provider-pill error";
@@ -302,6 +358,11 @@ async function refreshDashboard() {
       byId("protection-summary").textContent = "Не удалось проверить входные данные. Считайте состояние риска заблокированным.";
       failures.push("Capital Protection: " + String(results[3].reason));
     }
+    if (results[4].status === "rejected") {
+      byId("research-error").textContent = "Историческая аналитика: " + String(results[4].reason);
+      byId("research-error").hidden = false;
+      failures.push("Historical research: " + String(results[4].reason));
+    }
     if (failures.length) {
       error.textContent = failures.join(" · ");
       error.hidden = false;
@@ -320,4 +381,5 @@ async function refreshDashboard() {
 }
 
 byId("refresh-button").addEventListener("click", refreshDashboard);
+byId("research-days").addEventListener("change", refreshHistoricalResearch);
 refreshDashboard();
