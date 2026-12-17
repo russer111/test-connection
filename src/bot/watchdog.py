@@ -123,6 +123,7 @@ class AlertManager:
         if not getattr(self.notifier, "enabled", True):
             return
         try:
+            delivery_complete = True
             for _ in range(10):
                 event = await self.store.claim_notification_outbox_event()
                 if event is None:
@@ -132,8 +133,10 @@ class AlertManager:
                     event["id"], delivered=delivered
                 )
                 if not delivered:
+                    delivery_complete = False
                     break
-            self.active_signature = signature
+            if delivery_complete:
+                self.active_signature = signature
         except Exception as exc:
             # The claimed event's lease expires and makes it eligible for retry.
             logger.error(
