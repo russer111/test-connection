@@ -43,6 +43,23 @@ services:
       retries: 5
       start_period: 10s
 
+  copy-trading-collector:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "bot.copy_trading_collector"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://portal:${POSTGRES_PASSWORD}@db:5432/portal
+      COPY_TRADING_LOOP: "1"
+      COPY_TRADING_REFRESH_INTERVAL_SECONDS: ${COPY_TRADING_REFRESH_INTERVAL_SECONDS:-21600}
+      COPY_TRADING_MARKETS: ${COPY_TRADING_MARKETS:-SWAP,SPOT}
+      COPY_TRADING_DISCOVERY_LIMIT: ${COPY_TRADING_DISCOVERY_LIMIT:-5}
+      COPY_TRADING_MIN_LEAD_DAYS: ${COPY_TRADING_MIN_LEAD_DAYS:-3}
+      COPY_TRADING_PROFILE_PERIOD: ${COPY_TRADING_PROFILE_PERIOD:-4}
+      LOG_LEVEL: INFO
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   watchdog:
     build: .
     restart: unless-stopped
