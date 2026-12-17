@@ -112,3 +112,23 @@ Commits:
 - `9bc36b7b4effe7833f0d88eea613a7a3ad340186` — test request assertion correction.
 
 Status at this documentation update: adapter and tests are committed; the GitHub Actions workflow for the test commit is still running. No production feed, trader leaderboard, verified ranking, database persistence, copy-trading UI, or paper-copy execution has been completed yet.
+
+
+## Implementation progress — OKX public leaderboard source
+
+A second read-only source has been added for trader discovery:
+- `src/bot/providers/okx_copytrading.py` calls the documented public endpoint `GET /api/v5/copytrading/public-lead-traders`.
+- It normalizes the exchange's published 90-day PnL and PnL ratio, AUM, win ratio, lead-days, follower count, instrument list, profile image and leaderboard data version.
+- Supports venue sort options and bounded pagination (maximum 20 rows per page); rejects unsupported filters, unsuccessful API codes, malformed rows and non-finite numeric values.
+- Default host is `https://eea.okx.com` for EU-region accounts; base URL is configurable for other eligible regions. OKX documentation says EU-registered accounts on my.okx.com must use the EEA API domain.
+- This is exchange-reported leaderboard data (trust tier B), not independent account-level proof. All returned traders remain `ranking_eligible=false` pending independent history reconstruction, costs, transfers, open-position and copy-follower outcome reconciliation.
+- Tests cover endpoint/parameters, metric normalization, explicit trust/ranking status, API errors, malformed numeric data and filter validation.
+
+Official API documentation describes `public-lead-traders`, sort types, page limit, data version, 90-day PnL fields and update-version behavior. The same documentation exposes daily PnL, trader stats and lead-position history endpoints for later profile enrichment. These will be integrated only with explicit coverage labels; the leaderboard is a discovery feed, not our final ranking.
+
+Commits:
+- `f6d307691b2a93a1f1e87853cc544863a2348d10` — OKX public leaderboard adapter.
+- `7b2b040ef39d0b7b272669a25f8c7f0b82195294` — adapter tests.
+- `35c2f554d0ac11c7dfee9adc97aff5802bcf3e74` — remove unused test import.
+
+CI for these commits was still running when this note was prepared. No live OKX connection test or production integration has been claimed.
