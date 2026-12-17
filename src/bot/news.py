@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
@@ -209,6 +208,8 @@ def parse_feed(
         fetched = fetched.replace(tzinfo=UTC)
     if len(payload) > 3_000_000:
         raise ValueError("Feed exceeds the 3 MB ingestion limit.")
+    if b"<!DOCTYPE" in payload.upper() or b"<!ENTITY" in payload.upper():
+        raise ValueError("DTD and entity declarations are not allowed in feeds.")
     try:
         root = ET.fromstring(payload)
     except ET.ParseError as exc:
@@ -276,6 +277,9 @@ class NewsAggregator:
                         headers={"Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"},
                     )
                     response.raise_for_status()
+                    expected_host = urlsplit(source.feed_url).hostname
+                    if response.url.hostname != expected_host:
+                        raise ValueError("Cross-domain feed redirects are not allowed.")
                     return parse_feed(response.content, source), None
                 except (httpx.HTTPError, ValueError) as exc:
                     logger.warning("News source %s failed (%s)", source.source_id, type(exc).__name__)
