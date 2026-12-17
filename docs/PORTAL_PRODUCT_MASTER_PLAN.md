@@ -462,3 +462,16 @@ This is a meaningful integration check, but it does not prove production uptime 
 6. Only then deepen news ingestion, historical analytics and deterministic Capital Protection; add fault-injection tests before any public beta.
 
 Proposed SLO values in the reliability document are targets for later measurement, not current guarantees. No production deployment, APK or capital-protection guarantee is claimed.
+
+### Reliability foundation implementation update (2026-12-17)
+
+Implemented and CI-verified:
+- Alembic initial schema migration for BTC candles and THORChain pool snapshots.
+- A one-shot Compose migration service; API and collector wait for successful migration and no longer race to create the production PostgreSQL schema.
+- Database-aware /ready endpoint distinct from process liveness /health; system status reports storage ready/degraded based on an actual DB/schema check.
+- PostgreSQL integration test applies Alembic migration before exercising persistence.
+- Encrypted PostgreSQL backup and guarded restore scripts plus disaster-recovery runbook. Scripts are syntax-checked in CI, but have not yet been run against a real off-site provider or restore target.
+
+GitHub Actions run 50067422019 completed successfully: 15 tests passed (1 warning), Ruff passed, Compose configuration validated, migration service completed, API /health and /ready returned success, system status reported storage ready, and the full API/collector/PostgreSQL stack smoke test passed.
+
+Next reliability tasks: prove encrypted off-site backup and isolated restore, add source freshness/gap checks and collector heartbeat/watchdog, add external monitoring/alert routing, and fault-inject DB/provider interruptions. No production deployment or measured SLO is claimed.
