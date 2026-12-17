@@ -1,0 +1,47 @@
+# Deterministic capital protection engine — first milestone
+
+## Scope
+
+`src/bot/protection.py` is a pure, deterministic decision module. It evaluates a typed risk snapshot and emits one of four states:
+
+1. `allow_new_risk`
+2. `pause_new_risk`
+3. `reduce_exposure_review`
+4. `global_kill_switch`
+
+It never places orders, transfers assets, signs transactions, or automatically reduces a position. Every returned decision has `execution_authorized=false`. A reduction is a human-review proposal, not an instruction to trade.
+
+## Default thresholds (initial engineering placeholders)
+
+| Signal | Pause / review threshold | Critical latch |
+| --- | ---: | ---: |
+| BTC 5-minute absolute move | 3% pause; 5% exposure review | — |
+| Realized volatility, 1 hour | 8% pause | — |
+| THORChain pool liquidity decline, 1 hour | 20% pause; 30% review | 60% |
+| Stablecoin depeg | 1% review | 5% |
+| Oracle divergence | 2% pause | 10% |
+| Portfolio exposure / NAV | 50% review | — |
+| Snapshot age | over 30 seconds pauses new risk | — |
+| BTC feed / THORChain feed / collector state | anything other than `healthy` pauses new risk | — |
+| Protocol incident flag | — | immediate latch |
+
+These values are initial conservative software defaults, not statistically calibrated trading parameters or validated safe limits. They must be reviewed against historical data, venue behavior, asset composition and the actual risk mandate before being used operationally. Percentage signals must be normalized consistently by the upstream data adapter.
+
+## Fail-closed behavior
+
+- Missing/stale/future-dated risk snapshots pause new risk.
+- BTC, THORChain or collector states other than `healthy` pause new risk.
+- Review-level events require manual exposure review and keep new risk disabled.
+- Critical events latch the global kill switch. The latch remains active after the signal disappears.
+- Reset requires explicit manual approval and rejects reset while a critical protocol incident, liquidity loss, depeg or oracle divergence remains active.
+- A reset does not override other active pause/review conditions: the next evaluation can still block new risk.
+
+## Tests
+
+`tests/test_protection.py` exercises normal operation, stale/missing feeds, volatility, rapid BTC movement, liquidity decline, stablecoin depeg, oracle divergence, concentration review, critical latching and manual reset restrictions.
+
+## Integration boundary
+
+This module is currently a tested library component, not yet connected to live BTC/THORChain metrics, portfolio balances, protocol incident feeds, the portal risk cockpit or Telegram. The watchdog separately monitors service and market-data freshness. Next work is to build audited adapters and a versioned risk snapshot, persist every decision with its input provenance, display the result in the portal, and run historical replay/fault-injection tests.
+
+Live execution remains disabled. A kill switch inside an application cannot guarantee capital preservation or stop external wallet activity.
