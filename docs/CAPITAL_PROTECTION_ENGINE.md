@@ -126,3 +126,12 @@ Important limits:
 
 
 The system status endpoint also exposes the stablecoin monitor state. The independent watchdog treats missing, stale or `review_required` stablecoin observations as operational issues and routes them through the existing deduplicated Telegram alert path when credentials are configured. This alert does not itself execute a trade or change a wallet.
+
+
+## Protocol incident review gate from the news feed
+
+The protection snapshot now reads recent `critical_review` and `high_review` articles from the persisted news feed over a rolling 24-hour window. It also requires a recent successful `news_collector` heartbeat. Any high-priority item changes the input to `review_required` and includes its title, source, trust tier, severity, tags and URL for human verification. Missing or stale news collection remains unknown/stale/degraded and blocks the snapshot.
+
+The same state is exposed in `/v1/system/status`; the watchdog raises a deduplicated operational alert for stale monitoring or review-required incident reports. The portal displays the number of reports requiring review.
+
+This is keyword triage over configured RSS/Atom feeds, not confirmed incident intelligence and not exhaustive coverage of the crypto ecosystem. A feed with no flagged articles is not proof that no incident exists. Critical decisions still require verification against primary protocol, exchange and chain sources. No LLM can clear this gate.
