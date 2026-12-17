@@ -1158,3 +1158,90 @@ async def test_hyperliquid_collection_cycle_lifecycle_and_reference_validation()
             },
         )
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_completed_collection_cycle_requires_all_sources_and_audit():
+    from dataclasses import dataclass
+    from uuid import uuid4
+
+    @dataclass(frozen=True)
+    class Source:
+        account: str
+
+    @dataclass(frozen=True)
+    class Family:
+        requested_account: str
+        members: tuple[str, ...]
+
+    account = "0x" + "4" * 40
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    refs = {}
+    for key in (
+        "account_family", "fills", "funding", "non_funding_ledger",
+        "portfolio", "vault_discovery",
+    ):
+        source = (
+            Family(requested_account=account, members=(account,))
+            if key == "account_family" else Source(account=account)
+        )
+        refs[key] = await store.save_hyperliquid_collection_source_snapshot(
+            account, key, source
+        )
+    audit_id = await store.save_hyperliquid_reconciliation_run({
+        "schema_version": "1", "venue": "hyperliquid", "account": account,
+        "generated_at": datetime(2026, 12, 18, tzinfo=UTC).isoformat(),
+        "source_snapshot_refs": refs,
+        "report": {
+            "account": account,
+            "verified_return_available": False,
+            "ranking_eligible": False,
+        },
+        "verified_return_available": False,
+        "ranking_eligible": False,
+        "classification": "coverage_only_unverified",
+    })
+    cycle_id = str(uuid4())
+    await store.begin_hyperliquid_collection_cycle(
+        cycle_id, account, started_at=datetime(2026, 12, 18, tzinfo=UTC)
+    )
+    cycle_payload = {
+        "schema_version": "1",
+        "accounts": [{
+            "account": account, "status": "completed",
+            "source_snapshot_refs": refs,
+            "source_status": {key: "saved" for key in refs},
+            "audit_run_id": audit_id, "coverage_flags": ["history_incomplete"],
+        }],
+        "errors": [],
+        "summary": {"accounts_collected": 1, "audit_runs_saved": 1},
+    }
+    await store.finish_hyperliquid_collection_cycle(
+        cycle_id, status="completed",
+        finished_at=datetime(2026, 12, 18, 1, tzinfo=UTC),
+        cycle_payload=cycle_payload,
+    )
+    rows = await store.get_hyperliquid_collection_cycles(account, limit=10)
+    assert rows[0].status == "completed"
+    assert rows[0].cycle_payload["accounts"][0]["audit_run_id"] == audit_id
+
+    incomplete_cycle_id = str(uuid4())
+    await store.begin_hyperliquid_collection_cycle(
+        incomplete_cycle_id, account, started_at=datetime(2026, 12, 18, tzinfo=UTC)
+    )
+    incomplete_payload = {
+        **cycle_payload,
+        "accounts": [{
+            **cycle_payload["accounts"][0],
+            "source_snapshot_refs": {**refs, "fills": None},
+            "source_status": {**{key: "saved" for key in refs}, "fills": "failed"},
+        }],
+    }
+    with pytest.raises(ValueError, match="all six saved source snapshots"):
+        await store.finish_hyperliquid_collection_cycle(
+            incomplete_cycle_id, status="completed",
+            finished_at=datetime(2026, 12, 18, 1, tzinfo=UTC),
+            cycle_payload=incomplete_payload,
+        )
+    await store.close()
