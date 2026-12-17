@@ -133,3 +133,42 @@ async def test_collector_rejects_naive_clock_and_bool_limits():
         )
     with pytest.raises(ValueError):
         await collect_hyperliquid_once(store, client, accounts=(ROOT,), max_pages=True)
+
+@pytest.mark.asyncio
+async def test_overlapping_explicit_roots_do_not_collect_same_family_member_twice():
+    class OverlappingFamilies(FakeClient):
+        async def get_user_account_family(self, address):
+            self.calls.append(("family", address))
+            return SimpleNamespace(members=(ROOT, SUB) if address == ROOT else (SUB,))
+
+    client, store = OverlappingFamilies(), FakeStore()
+    result = await collect_hyperliquid_once(
+        store, client, accounts=(ROOT, SUB)
+    )
+    assert result["roots"] == 2
+    assert result["family_snapshots_saved"] == 2
+    assert result["accounts_discovered"] == 3
+    assert result["accounts_collected"] == 2
+    assert result["fill_ingestions_saved"] == 2
+    assert [call for call in client.calls if call[0] == "fills"] == [
+        ("fills", ROOT), ("fills", SUB)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_collector_isolates_source_failure_and_continues_other_sources():
+    class OneSourceFails(FakeClient):
+        async def get_user_portfolio_history(self, address):
+            self.calls.append(("portfolio", address))
+            if address == ROOT:
+                raise RuntimeError("portfolio endpoint unavailable")
+            return SimpleNamespace(account=address)
+
+    client, store = OneSourceFails(), FakeStore()
+    result = await collect_hyperliquid_once(
+        store, client, accounts=(ROOT,)
+    )
+    assert result["source_failures"] == 1
+    assert result["fill_ingestions_saved"] == 2
+    assert result["portfolio_ingestions_saved"] == 1
+    assert result["vault_ingestions_saved"] == 2
