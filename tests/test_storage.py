@@ -1226,6 +1226,27 @@ async def test_hyperliquid_completed_collection_cycle_requires_all_sources_and_a
     assert rows[0].status == "completed"
     assert rows[0].cycle_payload["accounts"][0]["audit_run_id"] == audit_id
 
+    alternate_portfolio_id = await store.save_hyperliquid_collection_source_snapshot(
+        account, "portfolio", Source(account)
+    )
+    mismatched_cycle_id = str(uuid4())
+    await store.begin_hyperliquid_collection_cycle(
+        mismatched_cycle_id, account, started_at=datetime(2026, 12, 18, tzinfo=UTC)
+    )
+    mismatched_refs = {**refs, "portfolio": alternate_portfolio_id}
+    with pytest.raises(ValueError, match="audit reference/source snapshot mismatch"):
+        await store.finish_hyperliquid_collection_cycle(
+            mismatched_cycle_id, status="completed",
+            finished_at=datetime(2026, 12, 18, 1, tzinfo=UTC),
+            cycle_payload={
+                **cycle_payload,
+                "accounts": [{
+                    **cycle_payload["accounts"][0],
+                    "source_snapshot_refs": mismatched_refs,
+                }],
+            },
+        )
+
     incomplete_cycle_id = str(uuid4())
     await store.begin_hyperliquid_collection_cycle(
         incomplete_cycle_id, account, started_at=datetime(2026, 12, 18, tzinfo=UTC)
