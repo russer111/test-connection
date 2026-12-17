@@ -1415,3 +1415,32 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 - юридическая проверка применимых требований ЕС/Нидерландов до запуска персонализированного копи-трейдинга; платное продвижение не влияет на риск-оценки и органический рейтинг.
 
 На момент записи создана и сохранена спецификация; сам функциональный модуль ещё не реализован. Не заявлять, что копи-трейдинг уже доступен в работающем портале.
+
+
+## 17 декабря 2026 — источники данных для копи-трейдинга и единый рейтинг
+
+Пользователь спросил, откуда получать данные об успешных сделках, лучших трейдерах и рейтингах и как объединить их в портале.
+
+Принята архитектура агрегатора из нескольких источников:
+- биржевые рейтинги и публичные copy-trading feeds — OKX, Bybit, Bitget, Binance и другие после проверки фактической доступности, региональных ограничений, условий API и прав на использование/перераспространение;
+- публичные on-chain данные — прежде всего Hyperliquid: адреса, fills, позиции и доступные PnL/equity observations; API имеет ограничения по глубине истории, а web leaderboard не следует автоматически считать документированным API;
+- внешние агрегаторы вроде Kopyon можно оценить как ускоритель интеграции, но не как единственный источник истины. Проверить vendor, покрытие по каждому источнику, полноту/свежесть истории, rate limits, SLA, права на данные, экспорт, стоимость и возможность прямой сверки;
+- пользовательские публичные wallet/account identifiers — только с маркировкой уровня проверки; никогда не запрашивать приватные ключи или секреты трейдеров.
+
+В `docs/COPY_TRADING_MODULE.md` добавлен раздел Data acquisition and trader discovery strategy (commit `60adeea5a85e041d4f1286787376770198f2bb18`):
+- единая canonical модель трейдера/сделки/позиции/перевода с provenance, timestamps, source tier, payload hash и completeness flags;
+- trust tiers A (independently reconstructable), B (exchange-reported), C (vendor-normalized), D (self-reported/unverified); C/D не входят в verified ranking без независимой сверки;
+- собственный рейтинг вместо копирования чужих leaderboard: net PnL после известных costs, max drawdown, tail/downside risk, leverage, exposure, consistency, capacity/liquidity, длительность истории и полнота данных;
+- отдельные рейтинги по стилю и рынку; follower count, social popularity и headline ROI не являются доказательством мастерства;
+- сохранять собственную историю с первого дня, не терять исключённых/неуспешных трейдеров (survivorship bias);
+- direct adapters + replaceable vendor adapter; рекомендуемый пилот: один CEX copy-trading feed и Hyperliquid on-chain source, затем расширение;
+- тесты полноты пагинации, дедупликации, transfers-adjusted PnL, fees/funding, partial fills, missing history и vendor/direct-source divergence.
+
+Проверенные веб-источники в ходе исследования:
+- OKX trader ranking methodology/help: https://www.okx.com/en-eu/help/copy-traders-how-to-choose-a-lead-trader
+- Bybit copy trading API docs: https://bybit-exchange.github.io/docs/v5/copytrade
+- Bitget API catalog: https://www.bitget.com/docs/catalog
+- Hyperliquid info endpoint: https://hyperliquid.gitbook.io/Hyperliquid-docs/for-developers/api/info-endpoint
+- Kopyon API and docs: https://kopyon.com/api/ and https://kopyon.com/docs/
+
+Статус: multi-source strategy зафиксирована в документации. Реальные интеграционные адаптеры, рейтинговый pipeline и UI ещё не реализованы; не заявлять их как готовые.
