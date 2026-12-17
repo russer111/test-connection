@@ -513,3 +513,26 @@ Watchdog является отдельным процессом/контейне
 
 ### Проверка
 На момент этой записи полный CI для новых watchdog/freshness commits ещё ожидается. Run 50071328201 (run 125) был ранее проверен как success, но он не включает эти изменения. До нового успешного run нельзя заявлять, что текущий watchdog integration прошёл CI.
+
+
+## 2026-12-17 — First deterministic Capital Protection engine
+
+### Реализация
+- Добавлен `src/bot/protection.py`: чистый детерминированный engine с четырьмя результатами: allow new risk, pause new risk, reduce exposure review, global kill switch.
+- Условия включают свежесть/качество BTC и THORChain feed, состояние collector, быстрые движения BTC, часовую волатильность, падение глубины пула, stablecoin depeg, oracle divergence, концентрацию exposure и protocol incident.
+- Критические события latch-ят global kill switch. Он остаётся активным после исчезновения события и требует явного manual approval для reset; reset запрещён при сохраняющемся критическом событии.
+- Любое решение имеет `execution_authorized=false`. Engine не торгует, не подписывает транзакции и не закрывает позиции. Reduce exposure — только запрос на ручную проверку.
+- Добавлены параметризованные fault-injection tests для feed failures, stale snapshot, volatility, BTC gap, liquidity shock, depeg, oracle divergence, exposure concentration, protocol incident, latch/reset.
+- Добавлен `docs/CAPITAL_PROTECTION_ENGINE.md` с thresholds, test coverage и границами интеграции; README обновлён.
+
+### Важные инженерные оговорки
+Default thresholds — инженерные placeholders, а не статистически откалиброванные параметры. Engine пока не подключён к реальным портфельным остаткам, live market signals, protocol incident feed, portal risk cockpit или Telegram. Нельзя считать, что он уже защищает реальный капитал. Следующий этап — адаптеры с provenance, audit trail, отображение risk state в портале, историческая калибровка и дополнительные fault-injection tests.
+### CI
+- Run 50073375939 (run 136) завершился failure на двух watchdog tests: тесты ещё не содержали новую `market_data` часть status contract. Это несовпадение тестовых фикстур с только что расширенным контрактом, а не сбой runtime/Compose.
+- Следующие коммиты обновили fixtures/assertions и добавили API freshness test. Runs 137–141 и новые runs на момент записи ещё выполняются; итоговый успешный workflow для текущего набора изменений пока не подтверждён.
+
+### Коммиты Capital Protection
+- Engine: 0c33f06bbd945e09b1e6b20130ca8a80e153de14
+- Tests: c8889570a4a5d4e2c1c23b28d0014375e70f3c8c
+- Documentation: fcb1a7c193235f811d98596ff08722c2f9583b55
+- README: fd06b441e2d52bf625bfe5e0e01d863696ba1a99
