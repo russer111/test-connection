@@ -144,8 +144,8 @@ async def collect_hyperliquid_once(
         counters_before = {
             key: result[key] for key in (
                 "accounts_discovered", "accounts_collected",
-                "accounts_skipped_by_family_cap", "audit_runs_saved",
-                "audit_failures", "source_failures",
+                "accounts_skipped_by_family_cap", "family_snapshots_saved",
+                "audit_runs_saved", "audit_failures", "source_failures",
             )
         }
         try:
@@ -186,7 +186,9 @@ async def collect_hyperliquid_once(
                 },
             )
             continue
-        selected = members[:max_family_accounts]
+        # Always include the explicitly configured root even when the provider
+        # returns it after other family members and the bounded cap is reached.
+        selected = (root, *tuple(member for member in members if member != root)[:max_family_accounts - 1])
         result["accounts_discovered"] += len(members)
         result["accounts_skipped_by_family_cap"] += max(0, len(members) - len(selected))
         if len(members) > len(selected):
@@ -255,6 +257,7 @@ async def collect_hyperliquid_once(
                 source_status["fills"] = "saved"
             else:
                 source_status["fills"] = "failed"
+                cycle_errors.append({"scope": f"fills:{account}", "code": "source_fetch_or_persist_failed"})
 
             ledger_histories: dict[str, Any] = {}
             for ref_key, label, fetch in (
@@ -285,6 +288,7 @@ async def collect_hyperliquid_once(
                     source_status[ref_key] = "saved"
                 else:
                     source_status[ref_key] = "failed"
+                    cycle_errors.append({"scope": f"{ref_key}:{account}", "code": "source_fetch_or_persist_failed"})
 
             async def persist_portfolio(history: Any, a: str = account) -> int:
                 await store.save_hyperliquid_portfolio_history(history)
@@ -302,6 +306,7 @@ async def collect_hyperliquid_once(
                 source_status["portfolio"] = "saved"
             else:
                 source_status["portfolio"] = "failed"
+                cycle_errors.append({"scope": f"portfolio:{account}", "code": "source_fetch_or_persist_failed"})
 
             async def persist_vaults(discovery: Any, a: str = account) -> int:
                 await store.save_hyperliquid_vault_discovery(discovery)
@@ -321,6 +326,7 @@ async def collect_hyperliquid_once(
                 source_status["vault_discovery"] = "saved"
             else:
                 source_status["vault_discovery"] = "failed"
+                cycle_errors.append({"scope": f"vault_discovery:{account}", "code": "source_fetch_or_persist_failed"})
 
             audit_run_id: int | None = None
             coverage_flags: list[str] = []
