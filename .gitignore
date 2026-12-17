@@ -11,3 +11,6 @@ venv/
 dist/
 build/
 *.egg-info/
+
+# Private local portfolio quantities are not committed.
+config/portfolio.yaml
