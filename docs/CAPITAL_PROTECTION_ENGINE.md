@@ -50,3 +50,26 @@ Live execution remains disabled. A kill switch inside an application cannot guar
 ## CI verification
 
 GitHub Actions run `50073773610` (run 143) completed successfully with **44 passed, 1 warning**. Ruff, shell syntax, encrypted PostgreSQL backup/isolated restore, Compose configuration and full Compose build/start smoke-test all passed. This validates the module and current Compose stack in CI; it does not validate real-market calibration or integration with live portfolio data.
+
+
+## Versioned input-coverage endpoint — first integration slice
+
+The read-only API exposes `GET /v1/protection/inputs`. It returns schema version `1.0`, generation timestamp, source observations and freshness, unhealthy inputs, missing required metrics, and explicit authorization flags.
+
+Currently observed inputs:
+- Binance BTC 1-minute candle freshness.
+- Latest THORChain Midgard pool snapshot freshness.
+- Market collector heartbeat freshness/status.
+
+The response deliberately lists the following as missing until dedicated adapters and validated calculations exist:
+- Portfolio exposure and NAV.
+- Stablecoin depeg/reserve status.
+- Oracle divergence.
+- Protocol incident status.
+- Realized volatility and 5-minute BTC move.
+- Pool liquidity change over time.
+
+The endpoint is fail-closed: missing, unknown, stale, degraded or future-dated observations are marked unhealthy; incomplete coverage is blocked. Even when all declared input slots are present and healthy, the response only says `ready_for_manual_review`; `new_risk_allowed` and `execution_authorized` remain false. This endpoint is an observability contract, not a trading signal and not yet a persisted engine decision.
+
+The API endpoint and contract have targeted tests for incomplete coverage, unhealthy inputs, future-dated observations and the invariant that this layer never authorizes risk or execution. The complete CI result for this change must be recorded only after its GitHub Actions run finishes successfully.
+
