@@ -2156,3 +2156,14 @@ Collector пока не включён в Railway и не получает ре�
 - Binance Futures Smart Money and Copy Trading Leaderboard are documented as official UI products, but not integrated because no supported public API contract was identified in reviewed developer documentation. No scraping or private endpoint reverse-engineering.
 - Bybit's reviewed copy-trading API is an authenticated order workflow, not public leaderboard discovery; no trading keys are requested.
 - Exchange discovery ranks remain separate from independently verified ranking. Verified ranking and live copy execution remain disabled.
+
+
+## 2026-12-18 — Protected notification outbox monitoring API (PR #23 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/23
+- CI run `50186174570` passed on exact head `926b72ab46b9e36c1d407145a6392b8d5768bfb3`: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation, Docker build and smoke test.
+- Squash merge commit: `1b29aa22099d358413088d770e54a6f5f7759f67`.
+- Adds `GET /v1/admin/notifications/outbox`, protected by the same `ADMIN_API_TOKEN` guard.
+- Returns aggregate pending/sending/sent counts, oldest queue timestamps, event type, attempts, leases, retry timestamps and generic error codes.
+- Does not expose message text, fault signatures, Telegram token or chat ID; response is private/no-store.
+- Supports bounded status filtering and is disabled until a strong admin secret is provisioned. No token provisioned and no deployment.
