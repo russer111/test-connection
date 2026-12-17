@@ -71,7 +71,7 @@ def analyze_order_book(payload: dict[str, Any], *, symbol: str, observed_at: str
         bid_usd = _depth_usd(bids, mid, band, "bid")
         ask_usd = _depth_usd(asks, mid, band, "ask")
         total = bid_usd + ask_usd
-        depth[f"{band * 100}%".rstrip("0").rstrip(".")] = {
+        depth[f"{format(band * 100, 'f').rstrip('0').rstrip('.')}"] = {
             "bid_usd": float(bid_usd),
             "ask_usd": float(ask_usd),
             "total_usd": float(total),
