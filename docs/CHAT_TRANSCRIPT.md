@@ -1228,3 +1228,9 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 - Корреляция является только описательной; короткая или неполная история приводит к withheld coefficient.
 - После завершения CI следующий приоритет — расширить качество данных и coverage report для Midgard/BTC, затем построить отдельный stablecoin issuer/reserve/redemption risk monitor. Spot price deviation не будет выдаваться за доказательство резервного обеспечения.
 - Режим остаётся read-only/paper; нет live execution, signing, production deployment, Telegram credentials или APK.
+
+
+### Итоговая проверка CI (добавление)
+- Run 406, ID `50094171666`, завершился `completed / success` для кода корреляции и тестового исправления.
+- Подтверждено: `109 passed, 1 warning`; Ruff, shell syntax, JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose config и полный Docker Compose build/smoke test — успешно.
+- Предыдущая запись о незавершённом smoke test относится к моменту архивации; теперь все шаги run 406 завершены успешно.
