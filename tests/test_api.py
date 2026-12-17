@@ -123,6 +123,9 @@ def test_portal_homepage_is_served():
         assert "/v1/news/latest" in script.text
         assert "/v1/protection/inputs" in script.text
         assert 'id="protection-state"' in response.text
+        assert 'id="protection-metrics"' in response.text
+        assert "realized_volatility_5m_pct" in script.text
+        assert "pool.change_pct" in script.text
 
 
 def test_btc_data_quality_marks_old_observations_stale():
