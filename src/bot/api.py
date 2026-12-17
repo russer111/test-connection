@@ -330,6 +330,8 @@ def create_app(
         normalized = symbol.upper()
         if not normalized.isalnum() or len(normalized) > 20:
             raise HTTPException(status_code=400, detail="Invalid market symbol.")
+        if limit not in {5, 10, 20, 50, 100, 500, 1000, 5000}:
+            raise HTTPException(status_code=400, detail="Unsupported order-book depth limit.")
         try:
             snapshot = await bitcoin.get_order_book(normalized, limit=limit)
             return analyze_order_book(
@@ -440,6 +442,7 @@ def create_app(
 
         missing = [
             "stablecoin_reserve_and_redemption_status",
+            "sequence_synchronised_centralized_order_book_depth_and_exit_cost",
         ]
         if inputs["btc_realized_volatility_and_5m_move"]["status"] != "healthy":
             missing.append("realized_volatility_and_5m_btc_move")
