@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -58,9 +59,23 @@ def create_app(
 
     @app.get("/v1/system/status", tags=["system"])
     async def system_status() -> dict[str, Any]:
+        collector_status: dict[str, Any] = {"status": "unknown", "last_heartbeat_at": None, "age_seconds": None}
         try:
             await market_store.check_ready()
             storage_status = "ready"
+            heartbeat = await market_store.get_service_heartbeat("market_collector")
+            if heartbeat is not None:
+                last_heartbeat = heartbeat.last_heartbeat_at
+                if last_heartbeat.tzinfo is None:
+                    last_heartbeat = last_heartbeat.replace(tzinfo=UTC)
+                age_seconds = max(0, int((datetime.now(UTC) - last_heartbeat).total_seconds()))
+                collector_status = {
+                    "status": "stale" if age_seconds > 180 else heartbeat.status,
+                    "last_heartbeat_at": last_heartbeat.isoformat(),
+                    "age_seconds": age_seconds,
+                    "last_success_at": heartbeat.last_success_at.isoformat() if heartbeat.last_success_at else None,
+                    "last_error": heartbeat.last_error,
+                }
         except (SQLAlchemyError, RuntimeError, OSError):
             storage_status = "degraded"
         return {
@@ -68,6 +83,7 @@ def create_app(
             "mode": "read_only_paper",
             "live_execution_enabled": False,
             "storage": storage_status,
+            "collector": collector_status,
             "providers": {
                 "thorchain": {"mode": "read_only", "health": "checked_on_request"},
                 "bitcoin": {"mode": "read_only", "source": "Binance public market data"},
