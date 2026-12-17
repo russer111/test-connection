@@ -980,3 +980,43 @@ Run 318 validates stablecoin work but predates the new protocol incident gate. A
 
 ### Current CI boundary
 Run 328 validates the incident-gate code but predates the new historical backfill module and Compose command. A new CI run on the backfill changes is required before that slice is marked green.
+
+
+## 2026-12-17 — Read-only portfolio NAV adapter implemented
+
+### Implemented
+- Added `src/bot/portfolio.py` with strict YAML configuration parsing and Decimal-based NAV/concentration calculation.
+- Allowed quote sources: Binance market candles, DeFiLlama stablecoin prices and THORChain Midgard pool USD prices.
+- NAV is withheld unless every configured position has a fresh valid quote; no partial portfolio is presented as complete.
+- Added `GET /v1/protection/portfolio` and integrated `portfolio_exposure_and_nav` into the protection snapshot.
+- Added portfolio status to `/v1/system/status`; watchdog alerts when portfolio valuation is unknown, stale or invalid.
+- Portal now displays NAV only when full quote coverage is available.
+- Added `config/portfolio.example.yaml`; the real `config/portfolio.yaml` is git-ignored. Parser permits only asset, quantity, price source and quote reference; it rejects private keys, seed phrases and unknown fields.
+- Collector can fetch additional Binance symbols via `PORTFOLIO_BINANCE_SYMBOLS` (default BTCUSDT). This allows RUNEUSDT or other supported symbols to be configured without hardcoding them into the app.
+- API and collector receive `PORTFOLIO_CONFIG_PATH` from Compose.
+- Explicit limitation: this is manual quantity configuration, not wallet balance discovery; LP positions, unclaimed fees, debt/liabilities, derivatives and off-chain assets are not included. No wallet key or signing permission is used.
+
+### Portfolio commits
+- `c16d0987f2a8ac342472cf801a547384f36610af` — portfolio parser and NAV calculator.
+- `bd9bdb7621988ab0cfa1aac0ad48cc67193a768d` — portfolio calculation tests.
+- `f72176138ddbfd3eba4a194d998d0b95194743af` — example config.
+- `a24889289acba88583b767f75b7af094c1b2b893` — ignore private portfolio config.
+- `7aba8b8b9d6dfc9c60f069bd8e8d5d727ac69b4c` — config path.
+- `8f1a9e9b32201acdfefd8f80afd6a60bd16e340e` — portfolio API and protection integration.
+- `66c5c55b48429664f01cdcb5c3a7b2b7ead9a683` — configurable Binance collector markets.
+- `8052f091222007c8ed75b473d3ac908fa6c943b2` — collector market tests.
+- `03dae69341d295e330578a73d4357f03171bc0c4` — portfolio market config.
+- `12004245f5020e88883aee9da259bc73be007a5f` — Compose settings.
+- `1651ba6b328ed8b7b30cf9955aa11e0547313e29` — system status.
+- `2c997a7bd69c1dd3d218cbe76fc3a81589f34d41` — watchdog.
+- `2bf63abf39205cbef02458f05cd65c54790f74ef` — API tests.
+- `7c08a115edc6d2907654836a724c53a62b65456a` — watchdog tests.
+- `03c341a0676e2ce6da5eddc25556564fc2031a34` — portal NAV display.
+- `d1c4c3f8eadcd6a3c44e48fed973dd5ce48f9564` — strict config field allowlist.
+- `d6da69c2901cd7b6b8e1fd43423f1ea38820b02b`, `a7917fda47adaeb0abe396dc93c8dde27e7a995f`, `a7f4784740cdeae0215c9c0b620ee2824b7915d9`, `484d27306432b401b3ac4867af73c975cb7b9f5c` — API tests, Compose env and documentation.
+- `9b5dfa93e4d2993e7855db8edb0cadafa9df2494` — watchdog test-order correction.
+
+### CI state
+- Run `50083602844` (run 354) reached 94 passed, 1 failed. The sole failure was a test expectation ordering issue after adding the portfolio watchdog state; portfolio parsing, NAV, API, collector and Compose code tests passed in that run.
+- Updated the expected issue ordering in commit `9b5dfa93e4d2993e7855db8edb0cadafa9df2494`.
+- A fresh full CI run is required before marking portfolio integration green.
