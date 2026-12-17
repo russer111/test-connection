@@ -79,6 +79,7 @@ def test_system_status_is_read_only_by_default():
         assert body["news_collector"]["status"] == "unknown"
         assert body["stablecoins"]["status"] == "unknown"
         assert body["protocol_incidents"]["status"] == "unknown"
+        assert body["portfolio"]["status"] == "unknown"
         assert body["market_data"]["bitcoin_1m"]["status"] == "unknown"
         assert body["market_data"]["thorchain_pools"]["status"] == "unknown"
 
@@ -218,3 +219,14 @@ def test_news_latest_endpoint_returns_persisted_feed_contract():
             "filters": {"severity": None, "tag": None},
             "data": [],
         }
+
+
+def test_protection_portfolio_endpoint_withholds_nav_without_private_config():
+    with make_client() as client:
+        response = client.get("/v1/protection/portfolio")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"] == "unknown"
+        assert body["reason"] == "portfolio_config_not_found"
+        assert body["total_nav_usd"] is None
+        assert body["new_risk_allowed"] is False
