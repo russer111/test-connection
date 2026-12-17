@@ -52,11 +52,11 @@ def _update(event_id: str, delta: dict, event_type: str | None = None) -> Hyperl
         ),
         (
             {"type": "spotTransfer", "amount": "2", "usdcValue": "10", "fee": "0.01", "user": ACCOUNT, "destination": OTHER_ACCOUNT},
-            "internal_transfer_candidate", "internal",
+            "transfer_scope_unresolved", "unresolved",
         ),
         (
             {"type": "accountClassTransfer", "usdc": "12", "toPerp": True},
-            "internal_transfer_candidate", "internal",
+            "internal_account_class_transfer", "internal",
         ),
         ({"type": "liquidation", "accountValue": "50"}, "liquidation_event", "not_cashflow"),
         ({"type": "vaultDeposit", "vault": OTHER_ACCOUNT, "usdc": "10"}, "vault_flow_unresolved", "unresolved"),
