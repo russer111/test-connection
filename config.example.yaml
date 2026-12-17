@@ -1,0 +1,27 @@
+app:
+  name: modular-crypto-bot
+  timezone: UTC
+  mode: paper
+
+risk:
+  max_position_fraction: 0.02
+  max_daily_loss_fraction: 0.01
+  max_spread_bps: 30
+  max_slippage_bps: 50
+  max_market_data_age_seconds: 10
+  require_liquidity_check: true
+  live_trading_enabled: false
+
+thorchain:
+  enabled: false
+  midgard_base_url: https://midgard.thorchain.network/v2
+  thornode_base_url: https://thornode.ninerealms.com
+  quote_timeout_seconds: 10
+
+market_data:
+  enabled_exchanges: []
+  websocket_enabled: false
+  refresh_seconds: 5
+
+notifications:
+  telegram_enabled: false
