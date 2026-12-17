@@ -68,3 +68,17 @@ async def test_midgard_historical_depth_buckets_are_persisted_idempotently():
     assert len(rows) == 1
     assert rows[0].asset_price_usd == Decimal("65000.0000000000")
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_service_heartbeat_tracks_startup_and_success():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.update_service_heartbeat("market_collector", "starting", started=True)
+    await store.update_service_heartbeat("market_collector", "healthy", mark_success=True)
+    heartbeat = await store.get_service_heartbeat("market_collector")
+    assert heartbeat is not None
+    assert heartbeat.status == "healthy"
+    assert heartbeat.last_success_at is not None
+    assert heartbeat.last_heartbeat_at >= heartbeat.started_at
+    await store.close()
