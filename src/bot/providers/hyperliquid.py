@@ -23,6 +23,7 @@ class HyperliquidLedgerUpdate:
     timestamp: datetime
     event_type: str
     delta: dict[str, Any]
+    raw_payload: dict[str, Any]
     transaction_hash: str | None
     source: str
     trust_tier: str = "A"
@@ -207,6 +208,7 @@ class HyperliquidPublicDataClient:
                 timestamp=datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC),
                 event_type=event_type,
                 delta=dict(delta),
+                raw_payload=dict(item),
                 transaction_hash=tx_hash,
                 source=(
                     "hyperliquid_info_user_funding"

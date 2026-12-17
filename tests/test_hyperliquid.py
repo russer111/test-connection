@@ -219,3 +219,18 @@ async def test_hyperliquid_ledger_rejects_boolean_timestamp():
             await HyperliquidPublicDataClient(client=client).get_user_funding_history(
                 ADDRESS, start_time_ms=1, end_time_ms=3000
             )
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_page_exposes_full_raw_payload():
+    async def handler(request):
+        return httpx.Response(200, json=[{
+            "time": 2500, "hash": "0xabc", "extra": "preserve-me",
+            "delta": {"type": "deposit", "usdc": "10"},
+        }])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await HyperliquidPublicDataClient(client=client).get_user_non_funding_ledger_updates(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert page.events[0].raw_payload["extra"] == "preserve-me"
+    assert page.events[0].raw_payload["delta"] == page.events[0].delta
