@@ -176,7 +176,10 @@ class HyperliquidPublicDataClient:
             if not isinstance(item, dict) or not isinstance(item.get("delta"), dict):
                 raise ValueError("Malformed Hyperliquid ledger update")
             try:
-                timestamp_ms = int(item["time"])
+                raw_timestamp = item["time"]
+                if isinstance(raw_timestamp, bool):
+                    raise ValueError("boolean timestamp is invalid")
+                timestamp_ms = int(raw_timestamp)
             except (KeyError, TypeError, ValueError) as exc:
                 raise ValueError("Hyperliquid ledger update has invalid timestamp") from exc
             if timestamp_ms < start or timestamp_ms > end:
