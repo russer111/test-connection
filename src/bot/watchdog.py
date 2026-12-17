@@ -44,6 +44,11 @@ def assess_health(ready_status: int | None, system_status: Mapping[str, Any] | N
     if stablecoin_state != "healthy":
         problems.append(f"Stablecoin monitor state: {stablecoin_state}")
 
+    portfolio = system_status.get("portfolio") or {}
+    portfolio_state = portfolio.get("status", "unknown")
+    if portfolio_state != "healthy":
+        problems.append(f"Portfolio valuation state: {portfolio_state}")
+
     incidents = system_status.get("protocol_incidents") or {}
     incident_state = incidents.get("status", "unknown")
     if incident_state != "healthy":
