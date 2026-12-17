@@ -562,3 +562,38 @@ This update supersedes the earlier note that runs 137–141 were still executing
 - Ruff passed; backup/restore encryption and isolated restore passed; Compose config validation passed; full Compose build/start smoke-test passed.
 - This is the first fully green CI result including the deterministic Capital Protection engine and its fault-injection tests. It does not mean the risk module is calibrated or connected to live feeds/portfolio data.
 - README and `docs/CAPITAL_PROTECTION_ENGINE.md` were updated with this evidence. Previous note that the latest watchdog integration was awaiting CI is superseded.
+
+
+## 2026-12-17 — Multi-source crypto news ingestion MVP
+
+### Реализация
+- Добавлен `src/bot/news.py`: RSS/Atom parser, concurrent fetch с ограничением параллелизма, per-source error isolation, timestamp normalization, canonical URL, duplicate headline fingerprint, tags, keyword triage и severity hints.
+- Добавлен registry `config/news_sources.yaml` с семью источниками: CoinDesk, Cointelegraph, The Block, Decrypt, THORChain Blog, Bitcoin Core и Ethereum Foundation.
+- Для THORChain Blog использован RSS endpoint, опубликованный на официальном сайте THORChain; media feed URLs сверены с актуальными RSS-каталогами.
+- Добавлены XML safety boundaries: 3 MB payload limit, reject DTD/entity declarations, reject cross-domain redirects.
+- Добавлена SQLAlchemy модель `news_articles`, storage upsert/query, Alembic migration `0003_news_articles`.
+- Collector опрашивает news feeds каждые 300 секунд по умолчанию, сохраняет публикации и пишет отдельный `news_collector` heartbeat. Ошибки отдельных источников дают degraded state.
+- API: `GET /v1/news/latest` с limit, severity, tag filters; `/v1/system/status` показывает news collector status; watchdog также отслеживает его состояние.
+- Compose/CI обновлены: конфигурация cadence, проверка heartbeat news collector, backup/restore проверяет Alembic revision `0003_news_articles`.
+- Добавлены parser, Atom/RSS, URL, dedup, timestamp, security triage, DTD, redirect, source failure, storage, API tests. Добавлен `docs/NEWS_INTELLIGENCE_PIPELINE.md`.
+
+### Важные ограничения
+- Severity/impact scoring — keyword heuristics, не AI fact-checking, не прогноз и не торговый сигнал.
+- Source trust_tier — provenance metadata, а не гарантия достоверности.
+- Пока нет cross-publisher clustering, multilingual NLP, article corroboration, social feeds, exchange status APIs, on-chain alert adapters, portal news UI или Telegram high-severity routing.
+- Публикуются только короткие summaries и ссылки; для коммерческого использования RSS headlines/content/image rights требуется отдельная проверка условий каждого издателя.
+- Feed polling не может обещать coverage «всех источников»; registry расширяется постепенно и мониторится по source-level errors.
+
+### CI — найденная проблема и исправление
+- Первые CI runs 161–169 падали при сборе тестов из-за синтаксической ошибки в return annotation `_decimal` в `storage.py` (неверный перенос строки при добавлении NewsArticle). Ошибка исправлена в commit `438cce67a4c499f1d5ce5b93c940e24486738fc4`.
+- Дополнительно поправлен cross-domain redirect test, чтобы mock server возвращал конечный ответ после redirect.
+- На момент записи runs 170 и 171 ещё выполнялись. Успешная проверка миграции, API, collector, parser и Compose integration пока не подтверждена; нужно дождаться green workflow и устранить оставшиеся ошибки.
+
+### Коммиты новостного этапа
+- News parser/aggregator: 5d4ea3f7d58215449a32cc278a67a76d1b19a6d1
+- News tests: 202b5453a14089a77c50cc989b66aa274d985456
+- Source registry: 5c8cb4ec5936e265a71d0a96b1984b1804281419
+- News persistence and migration: commits recorded in GitHub branch `foundation/modular-bot`
+- XML/redirect hardening: 21c807cb1a87f568a3746d660fabc52e451a8cce
+- Redirect test fix: 2fac666f2dab1a24b520a9c2ec6c0f033a870cb8
+- News pipeline guide: fc8e18f9d74191e38f3da4e8883900becd78940f
