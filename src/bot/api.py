@@ -266,6 +266,11 @@ def create_app(
                 pool_time = pool_time.replace(tzinfo=UTC)
             pool_age = max(0, int((now - pool_time).total_seconds())) if pool_time else None
             orderbook_latest = await market_store.get_latest_order_book_sample("BTCUSDT")
+            orderbook_rune_latest = await market_store.get_latest_order_book_sample("RUNEUSDT")
+            orderbook_rune_raw_age = None
+            if orderbook_rune_latest is not None:
+                rune_book_time = orderbook_rune_latest.observed_at.replace(tzinfo=UTC) if orderbook_rune_latest.observed_at.tzinfo is None else orderbook_rune_latest.observed_at
+                orderbook_rune_raw_age = int((now - rune_book_time).total_seconds())
             orderbook_age = None
             if orderbook_latest is not None:
                 orderbook_time = orderbook_latest.observed_at
@@ -286,6 +291,17 @@ def create_app(
                     "future_dated": orderbook_raw_age is not None and orderbook_raw_age < -1,
                     "last_observed_at": orderbook_latest.observed_at.isoformat() if orderbook_latest else None,
                     "last_update_id": orderbook_latest.last_update_id if orderbook_latest else None,
+                },
+                "orderbook_runeusdt": {
+                    "status": "unknown" if orderbook_rune_latest is None else (
+                        "stale" if orderbook_rune_raw_age is None or orderbook_rune_raw_age < -1 or orderbook_rune_raw_age > 30
+                        else "healthy" if orderbook_rune_latest.data_status == "sequence_synchronised"
+                        else "degraded"
+                    ),
+                    "age_seconds": max(0, orderbook_rune_raw_age) if orderbook_rune_raw_age is not None else None,
+                    "future_dated": orderbook_rune_raw_age is not None and orderbook_rune_raw_age < -1,
+                    "last_observed_at": orderbook_rune_latest.observed_at.isoformat() if orderbook_rune_latest else None,
+                    "last_update_id": orderbook_rune_latest.last_update_id if orderbook_rune_latest else None,
                 },
                 "bitcoin_1m": {
                     "status": "unknown" if btc_age is None else ("stale" if btc_age > 180 else "healthy"),
