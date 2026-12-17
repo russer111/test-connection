@@ -39,6 +39,11 @@ def assess_health(ready_status: int | None, system_status: Mapping[str, Any] | N
     if news_state != "healthy":
         problems.append(f"News collector state: {news_state}")
 
+    stablecoins = system_status.get("stablecoins") or {}
+    stablecoin_state = stablecoins.get("status", "unknown")
+    if stablecoin_state != "healthy":
+        problems.append(f"Stablecoin monitor state: {stablecoin_state}")
+
     market_data = system_status.get("market_data") or {}
     for source in ("bitcoin_1m", "thorchain_pools"):
         source_state = (market_data.get(source) or {}).get("status", "unknown")
