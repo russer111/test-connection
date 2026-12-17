@@ -192,6 +192,9 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
             "minimum_window_seconds": 2700,
             "maximum_gap_seconds": 45,
         }
+    elif timestamps:
+        history_qualified = False
+        history_quality = {"timestamp_coverage": "incomplete", "sample_timestamps": len(timestamps)}
     current = payload_of(selected[-1])
     previous = payload_of(selected[-2])
     sides: dict[str, Any] = {}
