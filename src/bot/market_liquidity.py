@@ -130,3 +130,99 @@ def analyze_order_book(payload: dict[str, Any], *, symbol: str, observed_at: str
         ],
         "max_age_seconds": max_age_seconds,
     }
+
+
+
+def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) -> dict[str, Any]:
+    """Describe depth regime, wall persistence and vanished visible walls; heuristics only."""
+    selected = samples[-max_samples:]
+    if len(selected) < 4:
+        return {
+            "status": "warming_up",
+            "sample_count": len(selected),
+            "minimum_samples": 4,
+            "thresholds_calibrated": False,
+        }
+
+    def payload_of(item: Any) -> dict[str, Any]:
+        return item.get("payload", {}) if isinstance(item, dict) else item.payload
+
+    def depth_of(payload: dict[str, Any], side: str) -> float | None:
+        value = payload.get("depth_usd", {}).get("0.5", {}).get(f"{side}_usd")
+        return float(value) if value is not None else None
+
+    current = payload_of(selected[-1])
+    previous = payload_of(selected[-2])
+    sides: dict[str, Any] = {}
+    collapse = False
+    for side in ("bid", "ask"):
+        values = [depth_of(payload_of(item), side) for item in selected]
+        valid = [value for value in values if value is not None and value >= 0]
+        current_value = depth_of(current, side)
+        previous_value = depth_of(previous, side)
+        baseline = sorted(valid)[len(valid) // 2] if valid else None
+        change = (
+            (current_value / previous_value - 1) * 100
+            if current_value is not None and previous_value not in (None, 0)
+            else None
+        )
+        baseline_change = (
+            (current_value / baseline - 1) * 100
+            if current_value is not None and baseline not in (None, 0)
+            else None
+        )
+        collapsed = (
+            len(valid) >= 4
+            and current_value is not None
+            and baseline is not None
+            and baseline > 0
+            and current_value < baseline * 0.5
+        )
+        collapse = collapse or collapsed
+        sides[side] = {
+            "latest_depth_usd": current_value,
+            "previous_depth_usd": previous_value,
+            "rolling_median_depth_usd": baseline,
+            "change_since_previous_pct": change,
+            "change_vs_rolling_median_pct": baseline_change,
+            "depth_collapse_review": collapsed,
+        }
+
+    current_walls = current.get("visible_large_orders", [])
+    previous_walls = previous.get("visible_large_orders", [])
+
+    def same_wall(left: dict[str, Any], right: dict[str, Any]) -> bool:
+        if left.get("side") != right.get("side"):
+            return False
+        left_price, right_price = float(left.get("price", 0)), float(right.get("price", 0))
+        return left_price > 0 and right_price > 0 and abs(left_price / right_price - 1) * 10000 <= 5
+
+    vanished = [
+        wall for wall in previous_walls
+        if not any(same_wall(wall, candidate) for candidate in current_walls)
+    ]
+    persistence = []
+    for wall in current_walls[:20]:
+        occurrences = sum(
+            1
+            for item in selected
+            if any(same_wall(wall, candidate) for candidate in payload_of(item).get("visible_large_orders", []))
+        )
+        persistence.append({
+            **wall,
+            "observed_samples": occurrences,
+            "persistence_pct": round(occurrences / len(selected) * 100, 2),
+        })
+    return {
+        "status": "review_required" if collapse else "observed",
+        "sample_count": len(selected),
+        "window_samples": len(selected),
+        "depth_0_5pct": sides,
+        "depth_collapse_detected": collapse,
+        "previous_sample_walls_disappeared": vanished[:20],
+        "current_wall_persistence": persistence,
+        "wall_match_tolerance_bps": 5,
+        "depth_collapse_threshold_vs_rolling_median_pct": -50,
+        "thresholds_calibrated": False,
+        "notice": "Descriptive heuristics only. A vanished visible order is not proof of spoofing or manipulation.",
+    }
