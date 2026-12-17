@@ -1,6 +1,8 @@
 """Read-only FastAPI portal with persistent BTC and THORChain market history."""
 from __future__ import annotations
 
+import asyncio
+import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -136,6 +138,21 @@ def create_app(
     bitcoin = btc_client or BinanceMarketDataClient()
     market_store = store or MarketStore()
     copy_trading_source = okx_client or OKXCopyTradingPublicClient()
+    # Process-local shared caches prevent a burst of page views from fan-out to OKX.
+    leaderboard_cache: dict[tuple[Any, ...], tuple[float, Any]] = {}
+    profile_cache: dict[tuple[Any, ...], tuple[float, Any]] = {}
+    leaderboard_cache_lock = asyncio.Lock()
+    profile_cache_lock = asyncio.Lock()
+
+    async def cached_copy_source_value(cache, lock, key, ttl_seconds, loader):
+        async with lock:
+            now = time.monotonic()
+            cached = cache.get(key)
+            if cached is not None and cached[0] > now:
+                return cached[1]
+            value = await loader()
+            cache[key] = (time.monotonic() + ttl_seconds, value)
+            return value
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -977,12 +994,19 @@ def create_app(
     ) -> dict[str, Any]:
         """Exchange-reported discovery feed; never represented as verified performance."""
         try:
-            result = await copy_trading_source.get_leaderboard(
-                inst_type=inst_type,
-                sort_type=sort_type,
-                page=page,
-                limit=limit,
-                min_lead_days=min_lead_days,
+            cache_key = (inst_type, sort_type, page, limit, min_lead_days)
+            result = await cached_copy_source_value(
+                leaderboard_cache,
+                leaderboard_cache_lock,
+                cache_key,
+                600,
+                lambda: copy_trading_source.get_leaderboard(
+                    inst_type=inst_type,
+                    sort_type=sort_type,
+                    page=page,
+                    limit=limit,
+                    min_lead_days=min_lead_days,
+                ),
             )
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(
@@ -1034,11 +1058,18 @@ def create_app(
     ) -> dict[str, Any]:
         """Public exchange-reported trader profile; never marked independently verified."""
         try:
-            profile = await copy_trading_source.get_trader_profile(
-                unique_code,
-                inst_type=inst_type,
-                last_days=last_days,
-                position_limit=position_limit,
+            cache_key = (unique_code, inst_type, last_days, position_limit)
+            profile = await cached_copy_source_value(
+                profile_cache,
+                profile_cache_lock,
+                cache_key,
+                1800,
+                lambda: copy_trading_source.get_trader_profile(
+                    unique_code,
+                    inst_type=inst_type,
+                    last_days=last_days,
+                    position_limit=position_limit,
+                ),
             )
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(
