@@ -23,6 +23,7 @@ from bot.risk_snapshot import (
     calculate_protocol_incident_status,
 )
 from bot.providers.thorchain import ThorchainClient
+from bot.portfolio import calculate_portfolio_nav, load_portfolio_positions
 from bot.storage import MarketStore
 
 
@@ -122,6 +123,69 @@ def create_app(
         description="Read-only market data API with persistent historical observations.",
         lifespan=lifespan,
     )
+
+    async def build_portfolio_snapshot(now: datetime | None = None) -> dict[str, Any]:
+        timestamp = now or datetime.now(UTC)
+        config_path = os.getenv("PORTFOLIO_CONFIG_PATH", "config/portfolio.yaml")
+        try:
+            positions = load_portfolio_positions(config_path)
+        except FileNotFoundError:
+            return {
+                "status": "unknown",
+                "reason": "portfolio_config_not_found",
+                "total_nav_usd": None,
+                "coverage_complete": False,
+                "new_risk_allowed": False,
+            }
+        except (ValueError, OSError) as exc:
+            return {
+                "status": "invalid",
+                "reason": str(exc),
+                "total_nav_usd": None,
+                "coverage_complete": False,
+                "new_risk_allowed": False,
+            }
+
+        quotes: dict[tuple[str, str], dict[str, Any]] = {}
+        for position in positions:
+            key = (position.price_source, position.reference)
+            if position.price_source == "binance":
+                candles = await market_store.get_btc_candles(
+                    symbol=position.reference, interval="1m", limit=3
+                )
+                closed = [
+                    candle
+                    for candle in candles
+                    if (
+                        candle.close_time.replace(tzinfo=UTC)
+                        if candle.close_time.tzinfo is None
+                        else candle.close_time
+                    ) <= timestamp + timedelta(seconds=1)
+                ]
+                if closed:
+                    candle = closed[-1]
+                    quotes[key] = {
+                        "price_usd": candle.close,
+                        "observed_at": candle.close_time,
+                        "source": "Binance public market data",
+                    }
+            elif position.price_source == "stablecoin":
+                rows = await market_store.get_latest_stablecoin_prices([position.reference])
+                if rows:
+                    quotes[key] = {
+                        "price_usd": rows[0].price_usd,
+                        "observed_at": rows[0].observed_at,
+                        "source": "DeFiLlama stablecoins API",
+                    }
+            elif position.price_source == "thorchain_pool":
+                pool_quote = await market_store.get_latest_pool_snapshot(pool=position.reference)
+                if pool_quote and pool_quote.asset_price_usd is not None:
+                    quotes[key] = {
+                        "price_usd": pool_quote.asset_price_usd,
+                        "observed_at": pool_quote.observed_at,
+                        "source": "THORChain Midgard",
+                    }
+        return calculate_portfolio_nav(positions, quotes, now=timestamp)
 
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, str]:
@@ -231,6 +295,17 @@ def create_app(
             },
         }
 
+    @app.get("/v1/protection/portfolio", tags=["capital-protection"])
+    async def protection_portfolio() -> dict[str, Any]:
+        """Return a read-only portfolio NAV only when all configured quotes are fresh."""
+        try:
+            await market_store.check_ready()
+            return await build_portfolio_snapshot()
+        except (SQLAlchemyError, RuntimeError, OSError) as exc:
+            raise HTTPException(
+                status_code=503, detail="Portfolio valuation storage is unavailable."
+            ) from exc
+
     @app.get("/v1/protection/inputs", tags=["capital-protection"])
     async def protection_inputs() -> dict[str, Any]:
         """Expose a fail-closed, versioned view of available protection inputs."""
@@ -278,6 +353,7 @@ def create_app(
                 expected_stablecoins,
                 now=now,
             )
+            portfolio_metrics = await build_portfolio_snapshot(now=now)
             if btc_state["status"] != "healthy" or pool_state["status"] != "healthy":
                 source_statuses = {btc_state["status"], pool_state["status"]}
                 oracle_status = "unknown" if "unknown" in source_statuses else "stale"
@@ -309,12 +385,12 @@ def create_app(
                 },
                 "stablecoin_depeg": stablecoin_metrics,
                 "protocol_incidents": incident_metrics,
+                "portfolio_exposure_and_nav": portfolio_metrics,
             }
         except (SQLAlchemyError, RuntimeError, OSError) as exc:
             raise HTTPException(status_code=503, detail="Protection input storage is unavailable.") from exc
 
         missing = [
-            "portfolio_exposure_and_nav",
             "stablecoin_reserve_and_redemption_status",
         ]
         if inputs["btc_realized_volatility_and_5m_move"]["status"] != "healthy":
@@ -327,6 +403,8 @@ def create_app(
             missing.append("stablecoin_depeg_status")
         if inputs["protocol_incidents"]["status"] in {"unknown", "stale", "degraded"}:
             missing.append("protocol_incident_status")
+        if inputs["portfolio_exposure_and_nav"]["status"] in {"unknown", "invalid"}:
+            missing.append("portfolio_exposure_and_nav")
         snapshot = build_risk_snapshot(inputs=inputs, missing_inputs=missing, generated_at=now)
         try:
             event_id = await market_store.record_protection_snapshot(snapshot)
