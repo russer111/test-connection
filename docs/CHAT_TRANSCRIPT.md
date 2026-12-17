@@ -597,3 +597,24 @@ This update supersedes the earlier note that runs 137–141 were still executing
 - XML/redirect hardening: 21c807cb1a87f568a3746d660fabc52e451a8cce
 - Redirect test fix: 2fac666f2dab1a24b520a9c2ec6c0f033a870cb8
 - News pipeline guide: fc8e18f9d74191e38f3da4e8883900becd78940f
+
+
+## 2026-12-17 — News ingestion backend verified; portal news feed UI added
+
+### CI verification
+- GitHub Actions run 50075316770 (run 176): **53 passed, 1 warning**, full workflow success including PostgreSQL, encrypted backup/restore, Docker Compose config and full Compose smoke-test.
+- GitHub Actions run 50075359170 (run 178): **54 passed, 1 warning**, full workflow success including Ruff, shell syntax, encrypted backup/restore, Compose config and full Compose build/start smoke-test. This includes the corrected HTTPX redirect validation and ticker token-boundary logic.
+- The news registry file is copied into the Docker image; Compose smoke test confirms the `news_collector` heartbeat is persisted.
+- Run 178 verifies RSS/Atom parser, source failure isolation, DTD/redirect safeguards, news persistence, API, Alembic revision 0003 and news collector startup.
+
+### Portal UI
+- Enabled the Новости navigation item.
+- Added a multi-source news panel and summary metric; it loads `/v1/news/latest`.
+- Each article displays severity label, source and trust tier, timestamp quality, summary, tags and the heuristic impact score; links open the original publisher.
+- All article text is rendered through DOM `textContent`, not HTML interpolation.
+- Added responsive news-feed styles.
+- Added homepage/API test assertions for the news section and news endpoint script.
+- Added CI Node syntax check for the portal JavaScript.
+
+### Remaining limitations
+News UI and final JavaScript syntax-check changes are newer than run 178 and are awaiting their own latest CI runs. Cross-publisher clustering, full source credibility calibration, historical event studies, AI-assisted fact-checking, Telegram high-severity news routing and automated protective proposals remain unfinished. The 54-test result applies to backend news ingestion before the final UI/Node-check commits.
