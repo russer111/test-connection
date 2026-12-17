@@ -84,21 +84,33 @@ def calculate_trader_metrics(
         max_drawdown = max(max_drawdown, (peak - row.equity) / peak)
 
     cumulative_return = rows[-1].equity / rows[0].equity - 1.0
-    volatility = stdev(returns) * math.sqrt(365) if len(returns) >= 2 else None
+    # sqrt(365) annualization is valid only for approximately daily samples.
+    # Never silently treat intraday, irregular, or multi-day returns as daily.
+    daily_sampling = all(20 <= gap <= 28 for gap in gaps)
+    volatility = (
+        stdev(returns) * math.sqrt(365)
+        if len(returns) >= 2 and daily_sampling
+        else None
+    )
     sharpe = None
     if volatility is not None and volatility > 0:
         daily_std = stdev(returns)
         sharpe = (mean(returns) / daily_std) * math.sqrt(365)
 
     enough_history = history_days >= minimum_history_days and len(returns) >= minimum_returns
-    complete = max_gap <= 36 and transfers_reconciled and fees_and_funding_reconciled
+    complete = (
+        max_gap <= 36
+        and daily_sampling
+        and transfers_reconciled
+        and fees_and_funding_reconciled
+    )
     eligible = source_tier == "A" and enough_history and complete
     if eligible:
         quality = "ranking_candidate"
     elif not enough_history:
         quality = "insufficient_history"
     elif not complete:
-        quality = "incomplete_reconciliation_or_gaps"
+        quality = "incomplete_reconciliation_or_gaps_or_sampling"
     else:
         quality = "research_only_source_tier"
 
