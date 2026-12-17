@@ -442,3 +442,13 @@ The standalone equity-curve metrics now reject boolean/non-numeric/non-finite eq
 Annualized volatility and Sharpe-style ratio are published only when observations are approximately daily and sufficiently regular. The annualization factor is derived from the observed mean sampling interval (365*24 / mean gap hours), rather than assuming every interval is exactly 24 hours. Irregular or intraday samples do not receive daily annualized metrics and cannot qualify for ranking. Zero-volatility series return no Sharpe ratio rather than infinity.
 
 These are still research metrics over an externally reconstructed equity curve. They do not reconstruct equity from exchange headline ROI, vault aggregate returns, or unreconciled cash flows. A ranking candidate is not automatically a published ranking.
+
+## Hyperliquid scheduled collector
+
+The optional `bot.hyperliquid_collector` service performs bounded, read-only ingestion for explicitly configured public account roots. It is disabled at the data-source level until `HYPERLIQUID_ACCOUNTS` contains one or more owner-supplied 0x addresses; an empty setting performs no upstream requests. Never configure a private key or signing secret.
+
+For each explicit root it records the account-family snapshot first. Only addresses returned by that verified family response are then collected; if family discovery fails, the collector does not guess or expand scope. The collector sequentially fetches fills, funding, non-funding ledger updates, portfolio history, and vault discovery for each selected family member. Existing storage methods persist append-only ingestion metadata and idempotent event/observation data. Every source retains its own pagination/completeness status; incomplete windows are not promoted to complete.
+
+Safety bounds: at most 10 configured roots, 25 members per family per cycle (default 20), 1–20 pages per paginated source (default 8), 1–3,650 lookback days, and 1–50 vault detail lookups (default 20). Info requests are serialized with a default 250 ms minimum interval. The service refreshes every six hours by default (allowed 15 minutes–24 hours). Errors are isolated per source/account and surfaced in structured cycle counters/logs; the next scheduled cycle is not triggered early by retries.
+
+The collector does not compute ROI, verified returns, rankings, or copy allocations. It does not submit orders or move funds. Current account-family scope is a snapshot, not proof of historical ownership. API history caps and source-specific truncation remain visible; vault portfolio aggregates are not substituted for follower equity. Ranking eligibility stays disabled until independent reconciliation is complete.
