@@ -1,0 +1,114 @@
+"""Read-only order-book liquidity metrics. Visible depth is indicative, not guaranteed."""
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+BANDS = (Decimal("0.001"), Decimal("0.005"), Decimal("0.01"))
+DEFAULT_NOTIONALS_USD = (Decimal("10000"), Decimal("50000"), Decimal("100000"))
+
+
+def _levels(raw: list[list[Any]], *, descending: bool) -> list[tuple[Decimal, Decimal]]:
+    levels: list[tuple[Decimal, Decimal]] = []
+    for row in raw:
+        if len(row) < 2:
+            raise ValueError("Malformed order-book level")
+        price, quantity = Decimal(str(row[0])), Decimal(str(row[1]))
+        if not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity <= 0:
+            raise ValueError("Order-book levels must contain finite positive values")
+        levels.append((price, quantity))
+    levels.sort(key=lambda item: item[0], reverse=descending)
+    return levels
+
+
+def _depth_usd(levels: list[tuple[Decimal, Decimal]], mid: Decimal, band: Decimal, side: str) -> Decimal:
+    edge = mid * (Decimal(1) - band if side == "bid" else Decimal(1) + band)
+    selected = (p * q for p, q in levels if (p >= edge if side == "bid" else p <= edge))
+    return sum(selected, Decimal(0))
+
+
+def _simulate(levels: list[tuple[Decimal, Decimal]], mid: Decimal, notional: Decimal, side: str) -> dict[str, Any]:
+    remaining = notional
+    base_filled = Decimal(0)
+    quote_used = Decimal(0)
+    for price, quantity in levels:
+        available_quote = price * quantity
+        take_quote = min(remaining, available_quote)
+        if take_quote <= 0:
+            break
+        base_filled += take_quote / price
+        quote_used += take_quote
+        remaining -= take_quote
+        if remaining <= Decimal("0.00000001"):
+            break
+    filled = notional - remaining
+    vwap = quote_used / base_filled if base_filled else None
+    impact = ((vwap / mid) - 1) * 100 if vwap is not None else None
+    if side == "sell" and impact is not None:
+        impact = -impact
+    return {
+        "requested_notional_usd": float(notional),
+        "filled_notional_usd": float(filled),
+        "fill_ratio_pct": float(filled / notional * 100) if notional else 0.0,
+        "vwap": float(vwap) if vwap is not None else None,
+        "estimated_slippage_pct": float(impact) if impact is not None else None,
+        "fully_filled": remaining <= Decimal("0.00000001"),
+    }
+
+
+def analyze_order_book(payload: dict[str, Any], *, symbol: str, observed_at: str,
+                       max_age_seconds: int = 10) -> dict[str, Any]:
+    """Calculate spread, banded depth, imbalance, visible walls and indicative exit cost."""
+    bids = _levels(payload.get("bids", []), descending=True)
+    asks = _levels(payload.get("asks", []), descending=False)
+    if not bids or not asks or bids[0][0] >= asks[0][0]:
+        raise ValueError("Order book is empty or crossed")
+    best_bid, best_ask = bids[0][0], asks[0][0]
+    mid = (best_bid + best_ask) / 2
+    spread_bps = (best_ask - best_bid) / mid * Decimal(10000)
+    depth = {}
+    for band in BANDS:
+        bid_usd = _depth_usd(bids, mid, band, "bid")
+        ask_usd = _depth_usd(asks, mid, band, "ask")
+        total = bid_usd + ask_usd
+        depth[f"{band * 100}%".rstrip("0").rstrip(".")] = {
+            "bid_usd": float(bid_usd),
+            "ask_usd": float(ask_usd),
+            "total_usd": float(total),
+            "imbalance": float((bid_usd - ask_usd) / total) if total else None,
+        }
+    visible = [(p, p * q, side) for side, levels in (("bid", bids), ("ask", asks)) for p, q in levels]
+    median_notional = sorted(x[1] for x in visible)[len(visible) // 2]
+    walls = [
+        {"side": side, "price": float(price), "notional_usd": float(notional)}
+        for price, notional, side in visible
+        if notional >= median_notional * 5 and notional >= Decimal("10000")
+    ]
+    simulations = {
+        str(int(size)): {
+            "buy": _simulate(asks, mid, size, "buy"),
+            "sell": _simulate(bids, mid, size, "sell"),
+        }
+        for size in DEFAULT_NOTIONALS_USD
+    }
+    return {
+        "symbol": symbol.upper(),
+        "source": "Binance Spot public REST depth snapshot",
+        "observed_at": observed_at,
+        "data_status": "snapshot_only",
+        "best_bid": float(best_bid),
+        "best_ask": float(best_ask),
+        "mid_price": float(mid),
+        "spread_bps": float(spread_bps),
+        "depth_usd": depth,
+        "visible_large_orders": walls[:20],
+        "simulated_execution": simulations,
+        "book_levels": {"bids": len(bids), "asks": len(asks)},
+        "limitations": [
+            "REST snapshot, not a sequence-synchronised live order book",
+            "Displayed orders can be cancelled or spoofed before execution",
+            "Depth and slippage estimates exclude fees, latency and market impact",
+            "Not an execution guarantee or a trading instruction",
+        ],
+        "max_age_seconds": max_age_seconds,
+    }
