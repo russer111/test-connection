@@ -910,3 +910,11 @@ The stablecoin code, tests, migration and updated workflow have been committed. 
 - Corrected the revision ID to `0006_stablecoin_prices`; the migration filename remains descriptive. Updated the CI restore assertion and Capital Protection documentation.
 - Fix commits: `6e678df86317c6531483b6bddf1d858f4429dfe2`, `0235102e43144fd821ee1a04d2e6b40d840cb672`, `4cd2aa807e54c31fb5ea07bd736e634c2fc41ee9`.
 - Fresh full CI run `50082039512` (run 307) was in progress when this correction was archived. Stablecoin implementation is not marked fully green until that run succeeds.
+
+
+### Stablecoin migration CI follow-up
+- Run `50082039512` (run 307) successfully completed **83 tests**, Ruff, shell syntax and portal JavaScript syntax; encrypted backup/restore stage failed because that run was triggered by the migration-ID fix commit before the corresponding CI assertion update landed. Its restore check still expected the old long revision ID.
+- The CI expected revision was then corrected to `0006_stablecoin_prices` in commit `0235102e43144fd821ee1a04d2e6b40d840cb672`.
+- Stablecoin state was also added to `/v1/system/status`; the watchdog now treats unknown/stale/depegged quotes as operational alerts. Added API and watchdog tests.
+- Follow-up commits: `12e906c657cbe4df9073b2976e997d34469acf71`, `77daab5ad8c27b90726acf3e17b7eb7ed5da08d7`, `109f32b4bceecab7dc1795f7e524eea05fdb1179`, `ddd64947f682986e30b44acae15dc1a1f1e9e1b3`, `3c097498e97839d0af3ff7775a6a9ad6d8756dff`, `45aca15a404bfee46e2777385d36083614932b97`.
+- A fresh full CI run on the combined stablecoin implementation, corrected restore assertion and watchdog integration is still required.
