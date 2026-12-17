@@ -33,6 +33,7 @@ async function loadProtection() {
   const state = byId("protection-state");
   const summary = byId("protection-summary");
   const missing = byId("protection-missing");
+  const metrics = byId("protection-metrics");
   const unhealthyCount = (data.unhealthy_inputs || []).length;
   state.className = "provider-pill " + (data.state === "ready_for_manual_review" ? "pending" : "error");
   state.textContent = data.state === "ready_for_manual_review"
@@ -41,6 +42,32 @@ async function loadProtection() {
   summary.textContent = "Неисправных/неизвестных источников: " + unhealthyCount
     + ". Недостающих групп показателей: " + (data.missing_inputs || []).length
     + ". Новые риски разрешены: нет. Исполнение: запрещено.";
+  metrics.replaceChildren();
+  const btc = data.inputs?.btc_realized_volatility_and_5m_move;
+  const pool = data.inputs?.pool_liquidity_change;
+  const metricLines = [];
+  if (btc?.status === "healthy") {
+    metricLines.push(
+      "BTC · 5 мин: " + btc.five_minute_move_pct.toFixed(3) + "%; realized vol: "
+      + btc.realized_volatility_5m_pct.toFixed(3) + "%"
+    );
+  } else {
+    metricLines.push("BTC · 5 мин: пока нет надёжного окна (" + (btc?.reason || btc?.status || "нет данных") + ")");
+  }
+  if (pool?.status === "healthy") {
+    metricLines.push(
+      "THORChain · ликвидность " + pool.pool + ": "
+      + (pool.change_pct >= 0 ? "+" : "") + pool.change_pct.toFixed(3) + "% за "
+      + pool.elapsed_seconds + " сек."
+    );
+  } else {
+    metricLines.push("THORChain · изменение ликвидности: пока нет двух свежих наблюдений");
+  }
+  for (const line of metricLines) {
+    const row = document.createElement("p");
+    row.textContent = line;
+    metrics.appendChild(row);
+  }
   missing.replaceChildren();
   for (const item of (data.missing_inputs || [])) {
     const row = document.createElement("li");
