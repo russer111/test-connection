@@ -2073,6 +2073,24 @@ class MarketStore:
                     raise ValueError(f"invalid collection cycle source reference: {key}")
                 if source_status[key] not in {"saved", "failed", "not_attempted"}:
                     raise ValueError(f"invalid collection cycle source status: {key}")
+                if (
+                    (source_status[key] == "saved" and snapshot_id is None)
+                    or (source_status[key] != "saved" and snapshot_id is not None)
+                ):
+                    raise ValueError(f"collection cycle source status/reference mismatch: {key}")
+            if item["status"] == "completed" and any(
+                refs[key] is None or source_status[key] != "saved"
+                for key in required_sources
+            ):
+                raise ValueError("completed account requires all six saved source snapshots")
+            if item["status"] == "completed" and item.get("audit_run_id") is None:
+                raise ValueError("completed account requires a reconciliation audit")
+            if item["status"] == "skipped_duplicate" and (
+                any(value is not None for value in refs.values())
+                or any(value != "not_attempted" for value in source_status.values())
+                or item.get("audit_run_id") is not None
+            ):
+                raise ValueError("duplicate-skipped account cannot claim collected sources")
             audit_id = item.get("audit_run_id")
             if audit_id is not None and (
                 isinstance(audit_id, bool) or not isinstance(audit_id, int) or audit_id <= 0
