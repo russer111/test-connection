@@ -1,0 +1,382 @@
+"""Conservative Hyperliquid ledger classification and reconciliation coverage.
+
+This module deliberately reports evidence and coverage only. It never labels a
+candidate transfer as a verified external cash flow or computes a verified return.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from bot.providers.hyperliquid import (
+    HyperliquidFillHistory,
+    HyperliquidLedgerHistory,
+    HyperliquidLedgerUpdate,
+    HyperliquidPortfolioHistory,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerEventClassification:
+    account: str
+    event_id: str
+    event_type: str
+    category: str
+    cashflow_role: str
+    timestamp: datetime
+    amount_fields: dict[str, Decimal]
+    related_addresses: tuple[str, ...]
+    token: str | None
+    to_perp: bool | None
+    issues: tuple[str, ...]
+    verified_external_cashflow: bool
+    source: str
+    transaction_hash: str | None
+    raw_delta: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidReconciliationReport:
+    account: str
+    as_of: datetime | None
+    account_value_observations: int
+    account_value_start: Decimal | None
+    account_value_end: Decimal | None
+    observed_account_value_change: Decimal | None
+    candidate_external_inflow_usdc: Decimal | None
+    candidate_external_outflow_usdc: Decimal | None
+    candidate_net_external_flow_usdc: Decimal | None
+    internal_transfer_events: int
+    vault_events: int
+    income_candidate_events: int
+    liquidation_events: int
+    unresolved_ledger_events: int
+    funding_events: int
+    funding_net_usdc: Decimal | None
+    fills_count: int
+    fills_closed_pnl_observed_sum: Decimal | None
+    fills_fee_observed_sum: Decimal | None
+    non_funding_history_complete: bool
+    funding_history_complete: bool
+    fills_pagination_complete: bool
+    fills_history_cap_may_apply: bool
+    fills_history_cap_reached: bool
+    verified_return_available: bool
+    ranking_eligible: bool
+    flags: tuple[str, ...]
+
+
+def _decimal_field(delta: dict[str, Any], name: str, issues: list[str], *, required: bool) -> Decimal | None:
+    if name not in delta or delta[name] is None:
+        if required:
+            issues.append(f"missing_{name}")
+        return None
+    raw = delta[name]
+    if isinstance(raw, bool):
+        issues.append(f"invalid_{name}")
+        return None
+    try:
+        value = Decimal(str(raw))
+    except (InvalidOperation, TypeError, ValueError):
+        issues.append(f"invalid_{name}")
+        return None
+    if not value.is_finite():
+        issues.append(f"non_finite_{name}")
+        return None
+    return value
+
+
+def classify_hyperliquid_ledger_update(
+    update: HyperliquidLedgerUpdate,
+) -> LedgerEventClassification:
+    """Classify known source event types without promoting candidates to verified flows."""
+    delta = update.delta if isinstance(update.delta, dict) else {}
+    issues: list[str] = []
+    delta_type = delta.get("type")
+    update_type = str(update.event_type or "")
+    event_type = str(delta_type or update_type or "unknown")
+    if not isinstance(delta_type, str) or not delta_type.strip():
+        issues.append("missing_or_invalid_delta_type")
+    if delta_type is not None and update_type and str(delta_type) != update_type:
+        issues.append("event_type_mismatch")
+
+    required_numeric: dict[str, tuple[str, ...]] = {
+        "deposit": ("usdc",),
+        "withdraw": ("usdc", "fee"),
+        "internalTransfer": ("usdc", "fee"),
+        "subAccountTransfer": ("usdc",),
+        "liquidation": ("accountValue",),
+        "vaultCreate": ("usdc",),
+        "vaultDeposit": ("usdc",),
+        "vaultDistribution": ("usdc",),
+        "vaultWithdraw": ("requestedUsd", "commission", "closingCost", "basis", "netWithdrawnUsd"),
+        "vaultLeaderCommission": ("usdc",),
+        "spotTransfer": ("amount", "usdcValue", "fee"),
+        "accountClassTransfer": ("usdc",),
+        "spotGenesis": ("amount",),
+        "rewardsClaim": ("amount",),
+    }
+    numeric_names = required_numeric.get(event_type, ())
+    amount_fields: dict[str, Decimal] = {}
+    for name in numeric_names:
+        value = _decimal_field(delta, name, issues, required=True)
+        if value is not None:
+            amount_fields[name] = value
+
+    categories = {
+        "deposit": ("external_cashflow_candidate", "inflow_candidate"),
+        "withdraw": ("external_cashflow_candidate", "outflow_candidate"),
+        "internalTransfer": ("internal_transfer_candidate", "internal"),
+        "subAccountTransfer": ("internal_transfer_candidate", "internal"),
+        "spotTransfer": ("internal_transfer_candidate", "internal"),
+        "accountClassTransfer": ("internal_transfer_candidate", "internal"),
+        "liquidation": ("liquidation_event", "not_cashflow"),
+        "vaultCreate": ("vault_flow_unresolved", "unresolved"),
+        "vaultDeposit": ("vault_flow_unresolved", "unresolved"),
+        "vaultDistribution": ("vault_flow_unresolved", "unresolved"),
+        "vaultWithdraw": ("vault_flow_unresolved", "unresolved"),
+        "vaultLeaderCommission": ("income_candidate", "income"),
+        "rewardsClaim": ("income_candidate", "income"),
+        "spotGenesis": ("initial_balance_unresolved", "unresolved"),
+    }
+    category, cashflow_role = categories.get(event_type, ("unresolved", "unresolved"))
+    if event_type not in categories:
+        issues.append("unknown_event_type")
+    if "event_type_mismatch" in issues or "missing_or_invalid_delta_type" in issues:
+        category, cashflow_role = "unresolved", "unresolved"
+
+    to_perp = delta.get("toPerp")
+    if event_type == "accountClassTransfer" and not isinstance(to_perp, bool):
+        issues.append("invalid_toPerp")
+        to_perp = None
+    related = tuple(
+        str(delta[key]).lower()
+        for key in ("user", "destination", "vault")
+        if isinstance(delta.get(key), str) and delta[key].strip()
+    )
+    token_value = delta.get("token")
+    token = str(token_value) if isinstance(token_value, str) and token_value else None
+
+    if not isinstance(update.timestamp, datetime) or update.timestamp.tzinfo is None or update.timestamp.utcoffset() is None:
+        raise ValueError("Hyperliquid ledger event timestamp must be timezone-aware")
+    if not str(update.event_id or "").strip():
+        raise ValueError("Hyperliquid ledger event ID is required")
+    return LedgerEventClassification(
+        account=str(update.account).lower(),
+        event_id=str(update.event_id),
+        event_type=event_type,
+        category=category,
+        cashflow_role=cashflow_role,
+        timestamp=update.timestamp.astimezone(UTC),
+        amount_fields=amount_fields,
+        related_addresses=related,
+        token=token,
+        to_perp=to_perp,
+        issues=tuple(issues),
+        verified_external_cashflow=False,
+        source=str(update.source),
+        transaction_hash=update.transaction_hash,
+        raw_delta=dict(delta),
+    )
+
+
+def _funding_amount(update: HyperliquidLedgerUpdate) -> Decimal | None:
+    delta = update.delta if isinstance(update.delta, dict) else {}
+    if delta.get("type") != "funding":
+        return None
+    issues: list[str] = []
+    return _decimal_field(delta, "usdc", issues, required=True)
+
+
+def build_hyperliquid_reconciliation_report(
+    *,
+    portfolio_history: HyperliquidPortfolioHistory | None,
+    non_funding_history: HyperliquidLedgerHistory | None,
+    funding_history: HyperliquidLedgerHistory | None,
+    fills_history: HyperliquidFillHistory | None,
+) -> HyperliquidReconciliationReport:
+    """Summarize source coverage and candidate amounts; never calculate verified return."""
+    histories = [
+        item for item in (portfolio_history, non_funding_history, funding_history, fills_history)
+        if item is not None
+    ]
+    def input_account(item: Any) -> str:
+        account_value = getattr(item, "account", None)
+        if account_value:
+            return str(account_value).lower()
+        for collection_name in ("events", "fills"):
+            collection = getattr(item, collection_name, ())
+            if collection:
+                return str(getattr(collection[0], "account", "")).lower()
+        return ""
+
+    accounts = {input_account(item) for item in histories if input_account(item)}
+    if len(accounts) > 1:
+        raise ValueError("Hyperliquid reconciliation inputs refer to different accounts")
+    account = next(iter(accounts), "")
+    if not account:
+        raise ValueError("At least one Hyperliquid history source is required")
+
+    flags: list[str] = [
+        "external_flows_not_verified",
+        "account_value_change_is_not_return",
+        "unrealized_pnl_and_position_mark_changes_not_reconciled",
+        "ranking_disabled_until_full_reconciliation",
+    ]
+    as_of = portfolio_history.observed_at if portfolio_history is not None else None
+    account_points = []
+    if portfolio_history is None:
+        flags.append("missing_portfolio_history")
+    else:
+        account_points = sorted(
+            (
+                point for point in portfolio_history.points
+                if point.window == "allTime" and point.metric == "account_value"
+            ),
+            key=lambda point: point.timestamp,
+        )
+        if portfolio_history.completeness != "complete":
+            flags.append("portfolio_history_not_reconciled")
+    if len(account_points) < 2:
+        flags.append("insufficient_allTime_account_value_observations")
+        equity_start = equity_end = equity_change = None
+    else:
+        equity_start = account_points[0].value
+        equity_end = account_points[-1].value
+        equity_change = equity_end - equity_start
+
+    inflows: Decimal | None = None
+    outflows: Decimal | None = None
+    internal_count = vault_count = income_count = liquidation_count = unresolved_count = 0
+    non_funding_complete = False
+    if non_funding_history is None:
+        flags.append("missing_non_funding_ledger_history")
+    else:
+        non_funding_complete = non_funding_history.complete
+        if not non_funding_complete:
+            flags.append("non_funding_ledger_history_incomplete")
+        inflows = Decimal("0")
+        outflows = Decimal("0")
+        candidate_flow_amounts_valid = True
+        for update in non_funding_history.events:
+            classification = classify_hyperliquid_ledger_update(update)
+            if classification.category == "external_cashflow_candidate":
+                amount = classification.amount_fields.get("usdc")
+                if amount is None or classification.issues:
+                    candidate_flow_amounts_valid = False
+                    flags.append("invalid_candidate_external_flow_amount")
+                elif classification.cashflow_role == "inflow_candidate":
+                    inflows += amount
+                elif classification.cashflow_role == "outflow_candidate":
+                    outflows += amount
+            elif classification.category == "internal_transfer_candidate":
+                internal_count += 1
+            elif classification.category == "vault_flow_unresolved":
+                vault_count += 1
+            elif classification.category == "income_candidate":
+                income_count += 1
+            elif classification.category == "liquidation_event":
+                liquidation_count += 1
+            if (
+                classification.category in {"unresolved", "initial_balance_unresolved", "vault_flow_unresolved"}
+                or classification.issues
+            ):
+                unresolved_count += 1
+            if classification.issues:
+                flags.append("ledger_events_with_invalid_or_incomplete_fields")
+        if unresolved_count:
+            flags.append("unresolved_non_funding_ledger_events")
+        if internal_count:
+            flags.append("internal_transfer_scope_not_verified")
+        if vault_count:
+            flags.append("vault_flows_not_reconciled")
+    net_external = (
+        inflows - outflows
+        if inflows is not None and outflows is not None
+        and non_funding_complete
+        and candidate_flow_amounts_valid
+        and not internal_count and not vault_count and not unresolved_count
+        else None
+    )
+
+    funding_complete = False
+    funding_count = 0
+    funding_total: Decimal | None = None
+    if funding_history is None:
+        flags.append("missing_funding_history")
+    else:
+        funding_complete = funding_history.complete
+        if not funding_complete:
+            flags.append("funding_history_incomplete")
+        funding_total = Decimal("0")
+        funding_amounts_valid = True
+        for update in funding_history.events:
+            amount = _funding_amount(update)
+            if amount is None:
+                funding_amounts_valid = False
+                flags.append("invalid_funding_amount")
+                continue
+            funding_count += 1
+            funding_total += amount
+        if not funding_amounts_valid:
+            funding_total = None
+            funding_complete = False
+        elif not funding_complete:
+            funding_total = None
+
+    fills_complete = False
+    fills_cap_may_apply = False
+    fills_cap_reached = False
+    fills_count = 0
+    fills_closed_pnl: Decimal | None = None
+    fills_fees: Decimal | None = None
+    if fills_history is None:
+        flags.append("missing_fills_history")
+    else:
+        fills_complete = fills_history.pagination_complete
+        fills_cap_may_apply = fills_history.history_cap_may_apply
+        fills_cap_reached = fills_history.history_cap_reached
+        fills_count = len(fills_history.fills)
+        fills_closed_pnl = sum((fill.closed_pnl for fill in fills_history.fills), Decimal("0"))
+        fills_fees = sum(
+            (fill.fee for fill in fills_history.fills if fill.fee is not None),
+            Decimal("0"),
+        )
+        if not fills_complete:
+            flags.append("fills_history_incomplete")
+        if fills_cap_may_apply:
+            flags.append("fills_source_history_cap_may_apply")
+        if fills_cap_reached:
+            flags.append("fills_source_history_cap_reached")
+
+    return HyperliquidReconciliationReport(
+        account=account,
+        as_of=as_of,
+        account_value_observations=len(account_points),
+        account_value_start=equity_start,
+        account_value_end=equity_end,
+        observed_account_value_change=equity_change,
+        candidate_external_inflow_usdc=inflows,
+        candidate_external_outflow_usdc=outflows,
+        candidate_net_external_flow_usdc=net_external,
+        internal_transfer_events=internal_count,
+        vault_events=vault_count,
+        income_candidate_events=income_count,
+        liquidation_events=liquidation_count,
+        unresolved_ledger_events=unresolved_count,
+        funding_events=funding_count,
+        funding_net_usdc=funding_total,
+        fills_count=fills_count,
+        fills_closed_pnl_observed_sum=fills_closed_pnl,
+        fills_fee_observed_sum=fills_fees,
+        non_funding_history_complete=non_funding_complete,
+        funding_history_complete=funding_complete,
+        fills_pagination_complete=fills_complete,
+        fills_history_cap_may_apply=fills_cap_may_apply,
+        fills_history_cap_reached=fills_cap_reached,
+        verified_return_available=False,
+        ranking_eligible=False,
+        flags=tuple(dict.fromkeys(flags)),
+    )

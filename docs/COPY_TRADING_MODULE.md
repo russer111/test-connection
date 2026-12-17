@@ -382,3 +382,20 @@ Migration 0011 adds:
 - hyperliquid_portfolio_ingestions: append-only fetch observations with window payloads, point/window counts and the explicit partial-until-reconciled completeness status.
 
 SQLite and PostgreSQL tests cover parsing, exact-value persistence, duplicate refresh, negative-equity rejection and raw window retention. ranking_eligible remains false. These series are evidence about account value and PnL, not yet a verified return calculation: deposits, withdrawals, internal transfers, funding, fees and fills still need reconciliation. The day/week/month/allTime windows are retained separately and are never combined as if they were independent accounts.
+
+
+## Implementation progress — Hyperliquid cash-flow classification and reconciliation coverage
+
+A read-only reconciliation module now classifies the official non-funding ledger event types without promoting them to verified cash flows:
+
+- deposit / withdraw: external cash-flow candidates only; withdrawal fee remains a separate field and is not silently netted.
+- internalTransfer / subAccountTransfer / spotTransfer / accountClassTransfer: internal-transfer candidates. They are not treated as external flows without a verified account-family scope.
+- liquidation: liquidation/risk event, not an external cash flow.
+- vaultCreate / vaultDeposit / vaultDistribution / vaultWithdraw: unresolved vault flows.
+- vaultLeaderCommission / rewardsClaim: income candidates, not deposits.
+- spotGenesis: unresolved initial-balance event.
+- Unknown event types and malformed/mismatched fields remain unresolved.
+
+The reconciliation report summarizes allTime account-value change, candidate deposits/withdrawals, internal/vault/unresolved event counts, funding net, fill closed PnL and fees, and source completeness/cap flags. Candidate net external flow is withheld when internal transfers, vault flows, unknown events or invalid candidate amounts make the scope ambiguous.
+
+The report deliberately does not calculate profit, ROI, Sharpe, or a verified return. Account-value change is not profit; open-position mark changes, all cash-flow scope, vault accounting and full source reconciliation are not yet proven. verified_return_available and ranking_eligible remain false for every report.

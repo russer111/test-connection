@@ -870,6 +870,9 @@ class MarketStore:
             char not in "0123456789abcdef" for char in account[2:]
         ):
             raise ValueError("A normalized Hyperliquid account address is required")
+        page_account = getattr(page, "account", None)
+        if page_account and str(page_account).strip().lower() != account:
+            raise ValueError("Hyperliquid ledger page account mismatch")
         if not isinstance(complete, bool):
             raise ValueError("complete must be a boolean")
         possible_truncation = getattr(page, "possible_truncation", None)
@@ -1009,6 +1012,9 @@ class MarketStore:
             char not in "0123456789abcdef" for char in account[2:]
         ):
             raise ValueError("A normalized Hyperliquid account address is required")
+        history_account = getattr(history, "account", None)
+        if history_account and str(history_account).strip().lower() != account:
+            raise ValueError("Hyperliquid fill history account mismatch")
         start = getattr(history, "start_time_ms", None)
         end = getattr(history, "end_time_ms", None)
         source = str(getattr(history, "source", "") or "").strip()

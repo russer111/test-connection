@@ -51,6 +51,7 @@ class HyperliquidLedgerHistory:
     possible_truncation: bool
     source: str
     stop_reason: str | None = None
+    account: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +101,7 @@ class HyperliquidFillHistory:
     history_cap_reached: bool
     source: str
     stop_reason: str | None = None
+    account: str | None = None
 
 
 
@@ -373,6 +375,7 @@ class HyperliquidPublicDataClient:
             request_weight_budget=request_weight_budget,
             source="userFillsByTime",
             stop_reason=stop_reason,
+            account=account,
         )
 
     @staticmethod
@@ -557,6 +560,7 @@ class HyperliquidPublicDataClient:
             possible_truncation=not complete,
             source=update_type,
             stop_reason=stop_reason,
+            account=account,
         )
 
     async def get_user_funding_history_paginated(
