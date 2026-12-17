@@ -200,3 +200,26 @@ Commits:
 - `182ff9617514eb74f4e25bc131d43a771e56de04` — storage tests.
 - `37e9c6124268c9520a2351934466b822653b4fd4` — API test fixture.
 - `1d2e97af4192b4ea794162be95b96c7caf6871df` — transcript archive before persistence stage.
+
+
+
+## Implementation progress — bounded discovery collector
+
+- Added `src/bot/copy_trading_collector.py` as a one-shot, read-only discovery cycle. It fetches a bounded top slice from the official OKX leaderboard (up to 20 traders per selected market), then requests and stores each trader's public profile.
+- Supports SWAP/SPOT markets, configurable maximum traders per market, minimum lead days, and profile observation period.
+- A failed market leaderboard or individual profile is counted/logged and does not silently mark the whole collection as successful. The result reports discovered, saved and failed counts.
+- CLI: `python -m bot.copy_trading_collector`.
+- Environment controls: `COPY_TRADING_MARKETS=SWAP,SPOT`, `COPY_TRADING_DISCOVERY_LIMIT=10`, `COPY_TRADING_MIN_LEAD_DAYS=3`, `COPY_TRADING_PROFILE_PERIOD=4`.
+- The worker is deliberately one-shot, not a permanent daemon; scheduling/retention and distributed rate limiting must be deployed separately. No production scheduler has been enabled.
+- Added tests for bounded discovery, snapshot persistence and invalid limits.
+
+Commits:
+- `e1861ffabd9b8bcc8fad51ba71aef73a22d307a8` — one-shot collector.
+- `d11d84a2c68188d64929870e099433272fff46ce` — collector tests.
+- `e2e133ee7cd51d66e6254c2cc02e4ac582176902` — CI backup restore check updated to require Alembic head `0008_copy_trader_snapshots`.
+- `e4971804524fa39540a0b6aceaf44540b93dab5a` — API source errors separated from persistence errors for clearer failure handling.
+
+CI sequencing notes:
+- Earlier runs for the new persistence stage exposed two expected integration-order issues: before migration 0008 was added, PostgreSQL readiness correctly failed because the new table was absent; after migration 0008, the encrypted-restore CI assertion still expected the old migration head `0007_orderbook_samples`. The workflow assertion has now been updated to expect `0008_copy_trader_snapshots`.
+- An API test run before the fixture update also returned 503 because the fake profile omitted the newly required observation timestamp/identity fields. The fixture was corrected in `37e9c6124268c9520a2351934466b822653b4fd4`.
+- Final full CI for the latest collector, API, migration and workflow changes remains pending; do not treat intermediate failures as resolved until a complete latest run passes.
