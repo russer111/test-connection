@@ -635,6 +635,82 @@ def create_app(
             ],
         }
 
+    @app.get("/v1/research/thorchain/btc-pool", tags=["historical-research"])
+    async def thorchain_btc_pool_research(
+        days: int = Query(default=365, ge=30, le=365),
+        horizons: str = Query(default="1,7,30", min_length=1, max_length=30),
+    ) -> dict[str, Any]:
+        """Research historical BTC.BTC pool depth using cached Midgard daily buckets only."""
+        try:
+            selected_horizons = sorted({int(value.strip()) for value in horizons.split(",")})
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Horizons must be comma-separated integers.") from exc
+        if not selected_horizons or any(value < 1 or value > 90 for value in selected_horizons):
+            raise HTTPException(status_code=422, detail="Horizons must be between 1 and 90 observations.")
+        now = datetime.now(UTC)
+        try:
+            cached = await market_store.get_pool_snapshots(
+                pool="BTC.BTC", limit=min(days + 1, 500), source="thorchain_midgard_history"
+            )
+        except SQLAlchemyError as exc:
+            raise HTTPException(status_code=503, detail="THORChain historical storage is unavailable.") from exc
+        cutoff = now - timedelta(days=days)
+        selected = []
+        for item in cached:
+            observed_at = item.observed_at.replace(tzinfo=UTC) if item.observed_at.tzinfo is None else item.observed_at
+            if cutoff <= observed_at <= now:
+                selected.append(item)
+
+        def series_report(field: str) -> dict[str, Any]:
+            observations = [
+                {"timestamp": item.observed_at, "close": getattr(item, field)}
+                for item in selected
+                if getattr(item, field) is not None
+            ]
+            return analyze_price_history(
+                observations,
+                horizons=tuple(selected_horizons),
+                expected_interval_seconds=86400,
+                min_calibration_samples=100,
+            )
+
+        gap_count = sum(
+            1 for previous, current in zip(selected, selected[1:])
+            if (
+                (current.observed_at.replace(tzinfo=UTC) if current.observed_at.tzinfo is None else current.observed_at)
+                - (previous.observed_at.replace(tzinfo=UTC) if previous.observed_at.tzinfo is None else previous.observed_at)
+            ).total_seconds() > 86400 * 1.5
+        )
+        last_time = selected[-1].observed_at if selected else None
+        if last_time is not None and last_time.tzinfo is None:
+            last_time = last_time.replace(tzinfo=UTC)
+        age_seconds = max(0, int((now - last_time).total_seconds())) if last_time else None
+        stale = age_seconds is not None and age_seconds > 216000
+        return {
+            "schema_version": "1.0",
+            "pool": "BTC.BTC",
+            "source": "THORChain Midgard historical API · local database cache",
+            "requested_days": days,
+            "interval": "day",
+            "data_quality": {
+                "status": "no_data" if not selected else "stale" if stale else "gaps_detected" if gap_count else "checked",
+                "observation_count": len(selected),
+                "gap_count": gap_count,
+                "stale": stale,
+                "age_seconds": age_seconds,
+                "first_observation_at": selected[0].observed_at.isoformat() if selected else None,
+                "last_observation_at": selected[-1].observed_at.isoformat() if selected else None,
+            },
+            "asset_depth": series_report("asset_depth"),
+            "rune_depth": series_report("rune_depth"),
+            "liquidity_usd": series_report("liquidity_usd"),
+            "research_only": True,
+            "live_threshold_updated": False,
+            "live_risk_gate_changed": False,
+            "execution_authorized": False,
+            "notice": "Asset and RUNE depths are separate units; they are not added or treated as USD liquidity. USD liquidity is reported only when supplied by the source.",
+        }
+
     @app.get("/v1/thorchain/pools/{pool}/history", tags=["thorchain"])
     async def thorchain_pool_history(
         pool: str,
