@@ -653,3 +653,101 @@ async def test_hyperliquid_fills_pagination_obeys_request_weight_budget(monkeypa
     assert history.stop_reason == "request_weight_budget"
     assert history.estimated_request_weight == 960
     assert history.request_weight_budget == 1000
+
+@pytest.mark.asyncio
+async def test_hyperliquid_portfolio_history_parses_account_value_and_pnl_windows():
+    response = [
+        ["day", {
+            "accountValueHistory": [[1000, "100.25"], [2000, "101.50"]],
+            "pnlHistory": [[1000, "0.0"], [2000, "1.25"]],
+            "vlm": "2500.0",
+        }],
+        ["allTime", {
+            "accountValueHistory": [[1000, "100.25"], [2000, "101.50"]],
+            "pnlHistory": [[1000, "-0.5"], [2000, "1.0"]],
+            "vlm": "9000.0",
+        }],
+        ["perpAllTime", {
+            "accountValueHistory": [[2000, "80.0"]],
+            "pnlHistory": [[2000, "-2.0"]],
+            "vlm": "8000.0",
+        }],
+    ]
+
+    async def handler(request):
+        assert json.loads(request.content) == {"type": "portfolio", "user": ADDRESS.lower()}
+        return httpx.Response(200, json=response)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        history = await HyperliquidPublicDataClient(client=client).get_user_portfolio_history(ADDRESS)
+    assert history.account == ADDRESS.lower()
+    assert history.ranking_eligible is False
+    assert "partial_until" in history.completeness
+    assert len(history.windows) == 3
+    assert len(history.points) == 10
+    account_values = [
+        point for point in history.points
+        if point.window == "allTime" and point.metric == "account_value"
+    ]
+    assert [point.value for point in account_values] == [Decimal("100.25"), Decimal("101.50")]
+    pnl = [
+        point for point in history.points
+        if point.window == "allTime" and point.metric == "pnl"
+    ]
+    assert pnl[0].value == Decimal("-0.5")
+    assert next(window for window in history.windows if window.name == "allTime").raw_payload["vlm"] == "9000.0"
+
+
+def test_hyperliquid_portfolio_parser_rejects_boolean_timestamp_and_non_finite_values():
+    provider = HyperliquidPublicDataClient()
+    base = {
+        "venue": "hyperliquid",
+        "account": ADDRESS,
+        "observed_at": datetime.now(UTC),
+        "source": "hyperliquid_info_portfolio",
+        "windows": {
+            "allTime": {
+                "accountValueHistory": [[True, "100"]],
+                "pnlHistory": [],
+                "vlm": "10",
+            }
+        },
+    }
+    with pytest.raises(ValueError, match="cannot be boolean"):
+        provider.parse_user_portfolio_history(base)
+
+    base["windows"]["allTime"]["accountValueHistory"] = [[1000, "NaN"]]
+    with pytest.raises(ValueError, match="non-finite"):
+        provider.parse_user_portfolio_history(base)
+
+
+def test_hyperliquid_portfolio_parser_rejects_duplicate_timestamps_and_negative_equity():
+    provider = HyperliquidPublicDataClient()
+    base = {
+        "venue": "hyperliquid",
+        "account": ADDRESS,
+        "observed_at": datetime.now(UTC),
+        "source": "hyperliquid_info_portfolio",
+        "windows": {
+            "allTime": {
+                "accountValueHistory": [[1000, "100"], [1000, "101"]],
+                "pnlHistory": [],
+                "vlm": "10",
+            }
+        },
+    }
+    with pytest.raises(ValueError, match="duplicated"):
+        provider.parse_user_portfolio_history(base)
+
+    base["windows"]["allTime"]["accountValueHistory"] = [[1000, "-1"]]
+    with pytest.raises(ValueError, match="out of range"):
+        provider.parse_user_portfolio_history(base)
+
+@pytest.mark.asyncio
+async def test_hyperliquid_portfolio_endpoint_rejects_malformed_window_rows():
+    async def handler(request):
+        return httpx.Response(200, json=[["allTime", {}], ["bad-row"]])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValueError, match="Malformed Hyperliquid portfolio window"):
+            await HyperliquidPublicDataClient(client=client).get_user_portfolio_history(ADDRESS)
