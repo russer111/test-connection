@@ -282,8 +282,8 @@ class HyperliquidPublicDataClient:
     ) -> HyperliquidLedgerHistory:
         account = self.validate_address(address)
         start, end = self._validate_time_range(start_time_ms, end_time_ms)
-        if isinstance(max_pages, bool) or not isinstance(max_pages, int) or not 1 <= max_pages <= 100:
-            raise ValueError("max_pages must be an integer between 1 and 100")
+        if isinstance(max_pages, bool) or not isinstance(max_pages, int) or not 1 <= max_pages <= 20:
+            raise ValueError("max_pages must be an integer between 1 and 20")
         if update_type not in {"userFunding", "userNonFundingLedgerUpdates"}:
             raise ValueError("Unsupported Hyperliquid ledger update type")
 
