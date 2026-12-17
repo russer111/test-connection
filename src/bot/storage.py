@@ -317,6 +317,62 @@ class HyperliquidAccountFamilySnapshot(Base):
     raw_subaccounts_payload: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
 
 
+
+
+class HyperliquidUserVaultEquitySnapshot(Base):
+    __tablename__ = "hyperliquid_user_vault_equity_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venue: Mapped[str] = mapped_column(String(30), index=True)
+    account: Mapped[str] = mapped_column(String(42), index=True)
+    vault_address: Mapped[str] = mapped_column(String(42), index=True)
+    equity: Mapped[str] = mapped_column(String(80))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String(100), index=True)
+    raw_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class HyperliquidVaultDetailsSnapshot(Base):
+    __tablename__ = "hyperliquid_vault_details_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venue: Mapped[str] = mapped_column(String(30), index=True)
+    vault_address: Mapped[str] = mapped_column(String(42), index=True)
+    leader: Mapped[str] = mapped_column(String(42), index=True)
+    user: Mapped[str | None] = mapped_column(String(42), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    apr: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    leader_fraction: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    leader_commission: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    max_distributable: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    max_withdrawable: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    is_closed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    allow_deposits: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    always_close_on_withdraw: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    raw_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class HyperliquidVaultDiscoveryIngestion(Base):
+    __tablename__ = "hyperliquid_vault_discovery_ingestions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venue: Mapped[str] = mapped_column(String(30), index=True)
+    account: Mapped[str] = mapped_column(String(42), index=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String(100), index=True)
+    positions_count: Mapped[int] = mapped_column(Integer)
+    details_count: Mapped[int] = mapped_column(Integer)
+    details_complete: Mapped[bool] = mapped_column(Boolean)
+    stop_reason: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    completeness: Mapped[str] = mapped_column(String(100))
+    vault_addresses: Mapped[list[str]] = mapped_column(JSON)
+    raw_equities_payload: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+
+
 class MarketStore:
     """Small async repository. Defaults to local SQLite; accepts PostgreSQL URLs."""
 
@@ -349,7 +405,7 @@ class MarketStore:
             tables = await connection.run_sync(
                 lambda sync_connection: set(inspect(sync_connection).get_table_names())
             )
-        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations", "order_book_samples", "copy_trader_snapshots", "hyperliquid_ledger_events", "hyperliquid_ledger_ingestions", "hyperliquid_fill_events", "hyperliquid_fill_ingestions", "hyperliquid_portfolio_observations", "hyperliquid_portfolio_ingestions", "hyperliquid_account_family_snapshots"}
+        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations", "order_book_samples", "copy_trader_snapshots", "hyperliquid_ledger_events", "hyperliquid_ledger_ingestions", "hyperliquid_fill_events", "hyperliquid_fill_ingestions", "hyperliquid_portfolio_observations", "hyperliquid_portfolio_ingestions", "hyperliquid_account_family_snapshots", "hyperliquid_user_vault_equity_snapshots", "hyperliquid_vault_details_snapshots", "hyperliquid_vault_discovery_ingestions"}
         missing = required - tables
         if missing:
             raise RuntimeError(f"Database schema is incomplete; missing tables: {sorted(missing)}")
@@ -1478,6 +1534,192 @@ class MarketStore:
                     HyperliquidAccountFamilySnapshot.requested_account == account,
                 )
                 .order_by(HyperliquidAccountFamilySnapshot.observed_at.desc())
+                .limit(limit)
+            )
+            return list(result.all())
+
+
+    async def save_hyperliquid_vault_discovery(self, discovery: Any) -> dict[str, int]:
+        """Append user vault-equity and vault-detail snapshots without treating them as returns."""
+        account = str(getattr(discovery, "account", "") or "").strip().lower()
+        if len(account) != 42 or not account.startswith("0x") or any(
+            char not in "0123456789abcdef" for char in account[2:]
+        ):
+            raise ValueError("A normalized Hyperliquid account is required")
+        equities = getattr(discovery, "equities", None)
+        if equities is None or str(getattr(equities, "account", "")).lower() != account:
+            raise ValueError("Hyperliquid vault discovery equity account mismatch")
+        positions = tuple(getattr(equities, "positions", ()))
+        details = tuple(getattr(discovery, "details", ()))
+        if len(positions) > 10000 or len(details) > 50:
+            raise ValueError("Hyperliquid vault discovery exceeds storage limits")
+        details_complete = getattr(discovery, "details_complete", None)
+        if not isinstance(details_complete, bool):
+            raise ValueError("Hyperliquid vault details_complete must be boolean")
+        stop_reason = getattr(discovery, "stop_reason", None)
+        if stop_reason is not None and (not isinstance(stop_reason, str) or len(stop_reason) > 80):
+            raise ValueError("Hyperliquid vault discovery stop_reason is invalid")
+        if details_complete and (stop_reason is not None or len(details) != len(positions)):
+            raise ValueError("Complete Hyperliquid vault discovery has inconsistent detail coverage")
+        if not details_complete and (not stop_reason or len(details) >= len(positions)):
+            raise ValueError("Incomplete Hyperliquid vault discovery requires a stop reason and omitted details")
+
+        discovery_observed_at = getattr(discovery, "observed_at", None)
+        equities_observed_at = getattr(equities, "observed_at", None)
+        for value in (discovery_observed_at, equities_observed_at):
+            if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError("Hyperliquid vault discovery timestamps must be timezone-aware")
+        source = str(getattr(equities, "source", "") or "").strip()
+        completeness = str(getattr(equities, "completeness", "") or "").strip()
+        if not source or len(source) > 100 or not completeness or len(completeness) > 100:
+            raise ValueError("Hyperliquid vault equity source metadata is invalid")
+
+        position_by_vault: dict[str, Any] = {}
+        equity_values: list[dict[str, Any]] = []
+        for position in positions:
+            position_account = str(getattr(position, "account", "") or "").strip().lower()
+            vault = str(getattr(position, "vault_address", "") or "").strip().lower()
+            equity = getattr(position, "equity", None)
+            raw_payload = getattr(position, "raw_payload", None)
+            timestamp = getattr(position, "observed_at", None)
+            if position_account != account or len(vault) != 42 or not vault.startswith("0x") or any(
+                char not in "0123456789abcdef" for char in vault[2:]
+            ):
+                raise ValueError("Hyperliquid user vault position account or address mismatch")
+            if vault in position_by_vault:
+                raise ValueError("Duplicate Hyperliquid user vault position")
+            if not isinstance(equity, Decimal) or not equity.is_finite() or equity < 0 or len(str(equity)) > 80:
+                raise ValueError("Hyperliquid user vault equity must be finite and non-negative")
+            if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
+                raise ValueError("Hyperliquid user vault position timestamp must be timezone-aware")
+            if not isinstance(raw_payload, dict):
+                raise ValueError("Hyperliquid user vault position raw payload is invalid")
+            position_by_vault[vault] = position
+            equity_values.append({
+                "vault_address": vault,
+                "equity": str(equity),
+                "observed_at": _utc(timestamp),
+                "raw_payload": raw_payload,
+            })
+
+        detail_values: list[dict[str, Any]] = []
+        for detail in details:
+            vault = str(getattr(detail, "vault_address", "") or "").strip().lower()
+            leader = str(getattr(detail, "leader", "") or "").strip().lower()
+            user = getattr(detail, "user", None)
+            user = str(user).strip().lower() if user is not None else None
+            if vault not in position_by_vault or len(leader) != 42 or not leader.startswith("0x") or any(
+                char not in "0123456789abcdef" for char in leader[2:]
+            ) or user != account:
+                raise ValueError("Hyperliquid vault detail is not linked to the requested user's equity snapshot")
+            name = str(getattr(detail, "name", "") or "")
+            raw_payload = getattr(detail, "raw_payload", None)
+            timestamp = getattr(detail, "observed_at", None)
+            if not name or len(name) > 200 or not isinstance(raw_payload, dict):
+                raise ValueError("Hyperliquid vault detail name or raw payload is invalid")
+            if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
+                raise ValueError("Hyperliquid vault detail timestamp must be timezone-aware")
+            numeric_fields = {}
+            for field in ("apr", "leader_fraction", "leader_commission", "max_distributable", "max_withdrawable"):
+                value = getattr(detail, field, None)
+                if value is not None and (not isinstance(value, Decimal) or not value.is_finite()):
+                    raise ValueError(f"Hyperliquid vault detail {field} must be a finite Decimal")
+                if value is not None and len(str(value)) > 80:
+                    raise ValueError(f"Hyperliquid vault detail {field} exceeds storage limit")
+                numeric_fields[field] = str(value) if value is not None else None
+            bool_fields = {}
+            for field in ("is_closed", "allow_deposits", "always_close_on_withdraw"):
+                value = getattr(detail, field, None)
+                if value is not None and not isinstance(value, bool):
+                    raise ValueError(f"Hyperliquid vault detail {field} must be boolean")
+                bool_fields[field] = value
+            detail_values.append({
+                "vault_address": vault, "leader": leader, "user": user, "name": name,
+                "observed_at": _utc(timestamp), "raw_payload": raw_payload,
+                **numeric_fields, **bool_fields,
+            })
+
+        async with self.sessions() as session:
+            async with session.begin():
+                fetched_at = datetime.now(UTC)
+                for values in equity_values:
+                    session.add(HyperliquidUserVaultEquitySnapshot(
+                        venue="hyperliquid", account=account, source=source,
+                        fetched_at=fetched_at, **values,
+                    ))
+                for values in detail_values:
+                    session.add(HyperliquidVaultDetailsSnapshot(
+                        venue="hyperliquid", fetched_at=fetched_at, **values,
+                    ))
+                ingestion = HyperliquidVaultDiscoveryIngestion(
+                    venue="hyperliquid", account=account,
+                    observed_at=_utc(discovery_observed_at), fetched_at=fetched_at,
+                    source=source, positions_count=len(positions),
+                    details_count=len(details), details_complete=details_complete,
+                    stop_reason=stop_reason, completeness=completeness,
+                    vault_addresses=[value["vault_address"] for value in equity_values],
+                    raw_equities_payload=[value["raw_payload"] for value in equity_values],
+                )
+                session.add(ingestion)
+                await session.flush()
+                return {
+                    "equity_snapshots": len(equity_values),
+                    "vault_detail_snapshots": len(detail_values),
+                    "ingestion_id": int(ingestion.id),
+                }
+
+    async def get_hyperliquid_user_vault_equity_snapshots(
+        self, account: str, *, vault_address: str | None = None, limit: int = 1000
+    ) -> list[HyperliquidUserVaultEquitySnapshot]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 10000:
+            raise ValueError("limit must be between 1 and 10000")
+        async with self.sessions() as session:
+            statement = select(HyperliquidUserVaultEquitySnapshot).where(
+                HyperliquidUserVaultEquitySnapshot.venue == "hyperliquid",
+                HyperliquidUserVaultEquitySnapshot.account == account,
+            )
+            if vault_address is not None:
+                statement = statement.where(
+                    HyperliquidUserVaultEquitySnapshot.vault_address == str(vault_address).lower()
+                )
+            result = await session.scalars(
+                statement.order_by(HyperliquidUserVaultEquitySnapshot.observed_at.desc()).limit(limit)
+            )
+            return list(result.all())
+
+    async def get_hyperliquid_vault_details_snapshots(
+        self, vault_address: str, *, user: str | None = None, limit: int = 100
+    ) -> list[HyperliquidVaultDetailsSnapshot]:
+        vault = str(vault_address or "").strip().lower()
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            statement = select(HyperliquidVaultDetailsSnapshot).where(
+                HyperliquidVaultDetailsSnapshot.venue == "hyperliquid",
+                HyperliquidVaultDetailsSnapshot.vault_address == vault,
+            )
+            if user is not None:
+                statement = statement.where(HyperliquidVaultDetailsSnapshot.user == str(user).lower())
+            result = await session.scalars(
+                statement.order_by(HyperliquidVaultDetailsSnapshot.observed_at.desc()).limit(limit)
+            )
+            return list(result.all())
+
+    async def get_hyperliquid_vault_discovery_ingestions(
+        self, account: str, *, limit: int = 100
+    ) -> list[HyperliquidVaultDiscoveryIngestion]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(HyperliquidVaultDiscoveryIngestion)
+                .where(
+                    HyperliquidVaultDiscoveryIngestion.venue == "hyperliquid",
+                    HyperliquidVaultDiscoveryIngestion.account == account,
+                )
+                .order_by(HyperliquidVaultDiscoveryIngestion.fetched_at.desc())
                 .limit(limit)
             )
             return list(result.all())
