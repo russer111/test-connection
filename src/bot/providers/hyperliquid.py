@@ -1,6 +1,8 @@
 """Read-only public Hyperliquid account-history adapter for copy-trading research."""
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -11,6 +13,29 @@ import httpx
 
 
 _ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidLedgerUpdate:
+    venue: str
+    account: str
+    event_id: str
+    timestamp: datetime
+    event_type: str
+    delta: dict[str, Any]
+    transaction_hash: str | None
+    source: str
+    trust_tier: str = "A"
+    ranking_eligible: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidLedgerPage:
+    events: tuple[HyperliquidLedgerUpdate, ...]
+    start_time_ms: int
+    end_time_ms: int
+    possible_truncation: bool
+    source: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +141,115 @@ class HyperliquidPublicDataClient:
                 transaction_hash=str(item["hash"]) if item.get("hash") else None,
             ))
         return sorted(fills, key=lambda fill: (fill.timestamp, fill.event_id))
+
+    @staticmethod
+    def _validate_time_range(start_time_ms: int, end_time_ms: int | None) -> tuple[int, int]:
+        if isinstance(start_time_ms, bool) or not isinstance(start_time_ms, int) or start_time_ms <= 0:
+            raise ValueError("start_time_ms must be a positive integer")
+        end = int(datetime.now(UTC).timestamp() * 1000) if end_time_ms is None else end_time_ms
+        if isinstance(end, bool) or not isinstance(end, int) or end < start_time_ms:
+            raise ValueError("end_time_ms must be an integer not earlier than start_time_ms")
+        return start_time_ms, end
+
+    async def _get_ledger_updates(
+        self,
+        address: str,
+        *,
+        update_type: str,
+        start_time_ms: int,
+        end_time_ms: int | None = None,
+    ) -> HyperliquidLedgerPage:
+        account = self.validate_address(address)
+        start, end = self._validate_time_range(start_time_ms, end_time_ms)
+        if update_type not in {"userFunding", "userNonFundingLedgerUpdates"}:
+            raise ValueError("Unsupported Hyperliquid ledger update type")
+        raw = await self._post_info({
+            "type": update_type,
+            "user": account,
+            "startTime": start,
+            "endTime": end,
+        })
+        if not isinstance(raw, list) or len(raw) > 500:
+            raise ValueError("Unexpected Hyperliquid ledger response")
+        events: list[HyperliquidLedgerUpdate] = []
+        for item in raw:
+            if not isinstance(item, dict) or not isinstance(item.get("delta"), dict):
+                raise ValueError("Malformed Hyperliquid ledger update")
+            try:
+                timestamp_ms = int(item["time"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("Hyperliquid ledger update has invalid timestamp") from exc
+            if timestamp_ms < start or timestamp_ms > end:
+                raise ValueError("Hyperliquid ledger update falls outside requested time range")
+            delta = item["delta"]
+            event_type = str(delta.get("type") or "unknown").strip()
+            if update_type == "userFunding":
+                if event_type != "funding" or "usdc" not in delta:
+                    raise ValueError("Malformed Hyperliquid funding update")
+                try:
+                    amount = Decimal(str(delta["usdc"]))
+                except (InvalidOperation, ValueError, TypeError) as exc:
+                    raise ValueError("Malformed Hyperliquid funding amount") from exc
+                if not amount.is_finite():
+                    raise ValueError("Non-finite Hyperliquid funding amount")
+            tx_hash = str(item["hash"]) if item.get("hash") else None
+            if tx_hash:
+                event_id = tx_hash
+            else:
+                canonical = json.dumps(item, sort_keys=True, separators=(",", ":"), default=str)
+                event_id = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            events.append(HyperliquidLedgerUpdate(
+                venue="hyperliquid",
+                account=account,
+                event_id=event_id,
+                timestamp=datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC),
+                event_type=event_type,
+                delta=dict(delta),
+                transaction_hash=tx_hash,
+                source=(
+                    "hyperliquid_info_user_funding"
+                    if update_type == "userFunding"
+                    else "hyperliquid_info_user_non_funding_ledger_updates"
+                ),
+            ))
+        events.sort(key=lambda event: (event.timestamp, event.event_id))
+        return HyperliquidLedgerPage(
+            events=tuple(events),
+            start_time_ms=start,
+            end_time_ms=end,
+            possible_truncation=len(raw) == 500,
+            source=update_type,
+        )
+
+    async def get_user_funding_history(
+        self,
+        address: str,
+        *,
+        start_time_ms: int,
+        end_time_ms: int | None = None,
+    ) -> HyperliquidLedgerPage:
+        """Fetch one bounded page of funding payments; 500 rows may be truncated."""
+        return await self._get_ledger_updates(
+            address,
+            update_type="userFunding",
+            start_time_ms=start_time_ms,
+            end_time_ms=end_time_ms,
+        )
+
+    async def get_user_non_funding_ledger_updates(
+        self,
+        address: str,
+        *,
+        start_time_ms: int,
+        end_time_ms: int | None = None,
+    ) -> HyperliquidLedgerPage:
+        """Fetch deposits, withdrawals and transfers in one bounded time range."""
+        return await self._get_ledger_updates(
+            address,
+            update_type="userNonFundingLedgerUpdates",
+            start_time_ms=start_time_ms,
+            end_time_ms=end_time_ms,
+        )
 
     async def get_user_portfolio(self, address: str) -> dict[str, Any]:
         account = self.validate_address(address)
