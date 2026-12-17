@@ -47,7 +47,7 @@
 
       <section class="notice" aria-label="Статус версии">
         <span class="notice-icon">i</span>
-        <div><strong>Ранняя рабочая версия</strong><p>Подключён read-only источник THORChain. BTC-история, новости, LP-аналитика и риск-модуль будут добавляться поэтапно. Реальные сделки отключены.</p></div>
+        <div><strong>Ранняя рабочая версия</strong><p>Подключён read-only источник THORChain. История BTC уже загружается из публичного источника и сохраняется в локальную базу. Новости, LP-аналитика и риск-модуль будут добавляться поэтапно. Реальные сделки отключены.</p></div>
       </section>
 
       <section id="overview" class="metric-grid" aria-label="Состояние системы">
@@ -63,14 +63,23 @@
         </article>
         <article class="metric-card">
           <div class="metric-label">BTC MARKET DATA</div>
-          <div class="metric-value muted-value">Не подключено</div>
-          <div class="metric-foot">Следующая задача разработки</div>
+          <div id="btc-price" class="metric-value">Загрузка…</div>
+          <div id="btc-change" class="metric-foot">BTC / USDT · дневные свечи</div>
         </article>
         <article class="metric-card">
           <div class="metric-label">NEWS INTELLIGENCE</div>
           <div class="metric-value muted-value">Не подключено</div>
           <div class="metric-foot">Мониторинг будет добавлен отдельно</div>
         </article>
+      </section>
+
+      <section id="btc" class="panel chart-panel">
+        <div class="panel-heading">
+          <div><div class="eyebrow">BITCOIN MARKET DATA</div><h2>BTC / USDT</h2><p>Дневные свечи · публичные данные Binance · сохраняются в базе</p></div>
+          <span id="btc-source-status" class="provider-pill pending">ЗАГРУЗКА</span>
+        </div>
+        <div id="btc-chart" class="chart-area"><div class="empty-state">Загружаем исторические котировки…</div></div>
+        <div class="chart-legend"><span>Цена закрытия, USDT</span><span id="btc-period">Последние 90 дней</span></div>
       </section>
 
       <section id="thorchain" class="panel">
