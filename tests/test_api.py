@@ -37,6 +37,13 @@ class FakeThorchainClient:
 
 
 class FakeBTCClient:
+    async def get_order_book(self, symbol="BTCUSDT", limit=1000):
+        return {
+            "lastUpdateId": 1,
+            "bids": [["99", "100"], ["98.5", "80"], ["97", "200"]],
+            "asks": [["101", "90"], ["101.5", "70"], ["103", "180"]],
+        }
+
     async def get_klines(self, symbol: str = "BTCUSDT", interval: str = "1d", limit: int = 365):
         return [{
             "symbol": symbol,
@@ -442,3 +449,16 @@ def test_daily_btc_pool_correlation_does_not_bridge_missing_days():
     report = correlate_daily_returns(btc, pool, pool_fields=("asset_depth",), min_samples=30)
     assert report["metrics"]["asset_depth"]["paired_sample_count"] < 30
     assert report["metrics"]["asset_depth"]["pearson_r"] is None
+
+
+def test_order_book_endpoint_returns_read_only_liquidity_metrics():
+    with make_client() as client:
+        response = client.get("/v1/market/orderbook/BTCUSDT?limit=1000")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["symbol"] == "BTCUSDT"
+        assert body["data_status"] == "snapshot_only"
+        assert body["spread_bps"] == 200
+        assert "0.1" in body["depth_usd"]
+        assert body["simulated_execution"]["10000"]["sell"]["fully_filled"] is True
+        assert body["limitations"]
