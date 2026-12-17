@@ -1,0 +1,15 @@
+# Copy to config/portfolio.yaml and enter quantities for assets you actually hold.
+# This file contains quantities only. Never put seed phrases, private keys or API secrets here.
+portfolio:
+  base_currency: USD
+  positions: []
+  # Example position (uncomment and edit):
+  # positions:
+  #   - asset: BTC
+  #     quantity: "0.025"
+  #     price_source: binance
+  #     reference: BTCUSDT
+  #   - asset: USDC
+  #     quantity: "250"
+  #     price_source: stablecoin
+  #     reference: USDC
