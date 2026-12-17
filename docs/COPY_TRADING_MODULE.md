@@ -334,7 +334,7 @@ The read-only ledger adapter now has paginated history methods for funding and n
 
 - The initial request starts at the caller's requested timestamp. When a response reaches the 500-item boundary, the next request reuses the last returned event timestamp as the next inclusive startTime, as specified by Hyperliquid.
 - Overlapping boundary events are deduplicated by the canonical SHA-256 event ID. The original requested time window is retained in the aggregate history object so the complete range can be stored as one ingestion record.
-- Pagination has a configurable hard page limit (default 20, maximum 100). A short page marks the requested range complete; a full page at the limit remains incomplete.
+- Pagination has a configurable hard page limit (default and maximum 20). A short page marks the requested range complete; a full page at the limit remains incomplete.
 - Repeated full pages with no new event IDs stop with cursor_no_progress. If multiple new events share the same timestamp, the same inclusive cursor can be retried, but only within the page limit.
 - A temporary HTTP error returns the successfully collected partial events with complete=false and stop_reason=upstream_error. Malformed payloads and invalid event timestamps still raise rather than being silently accepted.
 - The aggregate history object matches the storage page contract and can be persisted through save_hyperliquid_ledger_page; complete can be true only when the paginated request actually exhausted the range.
