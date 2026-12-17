@@ -1444,3 +1444,24 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 - Kopyon API and docs: https://kopyon.com/api/ and https://kopyon.com/docs/
 
 Статус: multi-source strategy зафиксирована в документации. Реальные интеграционные адаптеры, рейтинговый pipeline и UI ещё не реализованы; не заявлять их как готовые.
+
+
+## 17 декабря 2026 — пользователь поручил продолжать разработку по плану с учётом копи-трейдинга
+
+Пользователь подтвердил, что источники данных и способ интеграции можно выбирать самостоятельно, и поручил продолжать работу по общему плану с учётом всех обсуждённых дополнений.
+
+### Первый технический шаг по источникам копи-трейдинга
+- Исследована актуальная официальная документация Hyperliquid Info API. Публичный `userFills` возвращает до 2,000 последних сделок; `userFillsByTime` ограничен 2,000 записей на ответ и доступной историей до 10,000 последних сделок. Портфельный endpoint `portfolio` даёт account-value/PnL history windows. Источник: https://hyperliquid.gitbook.io/Hyperliquid-docs/for-developers/api/info-endpoint
+- Добавлен `src/bot/providers/hyperliquid.py`: read-only клиент публичного `POST /info`, строгая проверка публичного адреса, нормализация fill event, UTC timestamps, side, quantity, price, closed PnL и доступных fee полей, получение portfolio observations.
+- Клиент не использует API secrets/private keys и не умеет подписывать, создавать или отменять ордера.
+- Важное ограничение: fills и portfolio snapshots по отдельности не дают полного account PnL. Пока не сверены deposits/withdrawals/transfers, funding, open positions, fees и историческая полнота, данные помечены `ranking_eligible=false`. Никаких «проверенных лучших трейдеров» из неполной выборки не строим.
+- Добавлены `tests/test_hyperliquid.py`: нормализация и сортировка fills, комиссии, частичный статус полноты, отказ на некорректный адрес и malformed payload.
+- Обновлена `docs/COPY_TRADING_MODULE.md` с прогрессом и ограничениями.
+
+Коммиты:
+- `16330aa953ed108bf626ceb9690cf5926ca3ba7b` — Hyperliquid read-only adapter.
+- `49f2c4b9cea551fef5fe20444b0c3fe57c1501ef` — initial tests.
+- `9bc36b7b4effe7833f0d88eea613a7a3ad340186` — correction to test request assertions.
+- `0255da52871e0d286ec322db010df8efa920a9c9` — copy-trading specification progress update.
+
+На момент архивирования CI run `50106691901` для тестового коммита ещё выполнялся; успешный результат не подтверждён. Предыдущий run `50106685076` для добавления адаптера также выполнялся. Следующий шаг — дождаться/проверить CI, исправить возможные ошибки, затем построить canonical persistence и read-only discovery API, после чего подключить официальный биржевой leaderboard adapter и UI. Реальный copy execution остаётся отключённым.
