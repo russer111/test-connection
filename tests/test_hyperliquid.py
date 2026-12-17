@@ -608,3 +608,47 @@ async def test_hyperliquid_fills_by_time_marks_500_row_boundary_as_truncated():
         )
     assert len(page.fills) == 500
     assert page.possible_truncation is True
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_pagination_obeys_request_weight_budget(monkeypatch):
+    from bot.providers.hyperliquid import HyperliquidFill, HyperliquidFillPage
+
+    provider = HyperliquidPublicDataClient()
+    base_fills = tuple(
+        HyperliquidFill(
+            venue="hyperliquid", account=ADDRESS.lower(), event_id=str(index),
+            timestamp=datetime.fromtimestamp(1, tz=UTC), symbol="BTC", side="buy",
+            direction="Open Long", quantity=Decimal("1"), price=Decimal("10"),
+            closed_pnl=Decimal("0"), fee=None, fee_token=None,
+            transaction_hash=None, raw_payload={"tid": index},
+        )
+        for index in range(2000)
+    )
+    calls = 0
+
+    async def fake_page(address, *, start_time_ms, end_time_ms=None):
+        nonlocal calls
+        calls += 1
+        new_fill = HyperliquidFill(
+            venue="hyperliquid", account=ADDRESS.lower(), event_id=f"new-{calls}",
+            timestamp=datetime.fromtimestamp(1, tz=UTC), symbol="BTC", side="buy",
+            direction="Open Long", quantity=Decimal("1"), price=Decimal("10"),
+            closed_pnl=Decimal("0"), fee=None, fee_token=None,
+            transaction_hash=None, raw_payload={"tid": f"new-{calls}"},
+        )
+        fills = base_fills if calls == 1 else base_fills[:-1] + (new_fill,)
+        return HyperliquidFillPage(
+            fills=fills, start_time_ms=start_time_ms, end_time_ms=end_time_ms,
+            possible_truncation=True, source="userFillsByTime",
+        )
+
+    monkeypatch.setattr(provider, "_get_user_fills_by_time", fake_page)
+    history = await provider.get_user_fills_by_time_paginated(
+        ADDRESS, start_time_ms=1000, end_time_ms=5000
+    )
+    assert calls == 8
+    assert history.pages_fetched == 8
+    assert history.pagination_complete is False
+    assert history.stop_reason == "request_weight_budget"
+    assert history.estimated_request_weight == 960
+    assert history.request_weight_budget == 1000
