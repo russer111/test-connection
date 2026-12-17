@@ -918,3 +918,40 @@ The stablecoin code, tests, migration and updated workflow have been committed. 
 - Stablecoin state was also added to `/v1/system/status`; the watchdog now treats unknown/stale/depegged quotes as operational alerts. Added API and watchdog tests.
 - Follow-up commits: `12e906c657cbe4df9073b2976e997d34469acf71`, `77daab5ad8c27b90726acf3e17b7eb7ed5da08d7`, `109f32b4bceecab7dc1795f7e524eea05fdb1179`, `ddd64947f682986e30b44acae15dc1a1f1e9e1b3`, `3c097498e97839d0af3ff7775a6a9ad6d8756dff`, `45aca15a404bfee46e2777385d36083614932b97`.
 - A fresh full CI run on the combined stablecoin implementation, corrected restore assertion and watchdog integration is still required.
+
+
+## 2026-12-17 — Stablecoin monitor passed full CI; protocol incident gate implemented
+
+### Stablecoin milestone final CI
+- GitHub Actions run `50082298585` (run 318) completed successfully.
+- **84 passed, 1 warning**.
+- Passed SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation and full Compose build/start smoke-test.
+- This run includes the DeFiLlama provider, stablecoin storage migration `0006_stablecoin_prices`, collector integration, API protection gate, system status and stablecoin watchdog alerting.
+- The backup restore check confirmed the latest Alembic revision. This is a CI local-rclone restore test, not yet a real cloud/off-host restore.
+
+### New protocol incident review gate
+- Added `MarketStore.get_recent_high_priority_news()` for the latest 24-hour high/critical feed items.
+- Added `calculate_protocol_incident_status()`: requires a fresh successful news-collector poll; any high/critical article becomes `review_required` and is included with title, source, trust tier, severity, tags and URL for human verification.
+- Missing/stale/degraded news coverage blocks; no flagged article means only “none detected in monitored feeds,” never a guarantee of no incident.
+- Integrated this state into `GET /v1/protection/inputs` and `GET /v1/system/status`.
+- Watchdog alerts on `review_required` or unhealthy incident monitoring.
+- Portal now displays incident-review count/status.
+- Added tests for flagged reports, stale news heartbeat, API gate, watchdog alert and storage retrieval.
+- README and Capital Protection documentation now describe the limitation: RSS keyword triage is not verified/exhaustive intelligence and cannot be cleared by an LLM.
+
+### Incident gate commits
+- `7924834ec4de5bded76c79819e43db78bc3fcd27` — recent high-priority news query.
+- `2c5797834033cc15d4c978460d4b5e7e83d27e40` — incident status calculation.
+- `e030fbdc037d8ed5f6a193441c6b311c07876744` — API/system status integration.
+- `cb1ea0858cf89880848577db8be9ddbc73ebb401` — incident metric tests.
+- `af07520743654f53d3ac79485ab88969924a7533` — API tests.
+- `8b2bb911ecc09dab6a0410ac2d7822f1d3e8ebf0` — watchdog tests.
+- `ad478781661000d6dbcc3c83acdeda156d070457` — watchdog incident alerts.
+- `505124d8a4411eb0e9a66bb22b830085211af7c8` — dashboard incident display.
+- `553313352c68fae5c0c4ec96c7e6f97f37f7ae71` — UI assertions.
+- `e38f4d9bf149e679907ca277be41985350f7d610` — storage query test.
+- `ca4f08b406491d843f1f14de2c76444ecde2b3ec` — incident gate documentation.
+- `24fbf1501cf5f69c25e3df6ff5285dc1d072dfe9` — README.
+
+### CI state
+Run 318 validates stablecoin work but predates the new protocol incident gate. A fresh CI run on the combined incident-gate code and tests is still required.
