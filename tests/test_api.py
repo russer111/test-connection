@@ -19,6 +19,15 @@ class FakeThorchainClient:
             "volume24h": "250000",
         }]
 
+    async def get_pool_depth_history(self, pool: str, interval: str = "day", count: int = 90):
+        return {"intervals": [{
+            "startTime": "1797379200000",
+            "endTime": "1797465600000",
+            "assetDepth": "123456",
+            "runeDepth": "789012",
+            "assetPriceUSD": "65000",
+        }]}
+
 
 class FakeBTCClient:
     async def get_klines(self, symbol: str = "BTCUSDT", interval: str = "1d", limit: int = 365):
@@ -72,9 +81,10 @@ def test_thorchain_pools_are_persisted_and_history_is_available():
         assert body["source"] == "THORChain Midgard"
         assert body["count"] == 1
         assert body["persisted"] is True
-        history = client.get("/v1/thorchain/pools/BTC.BTC/history")
+        history = client.get("/v1/thorchain/pools/BTC.BTC/history?interval=day&count=30")
         assert history.status_code == 200
         assert history.json()["count"] == 1
+        assert history.json()["source"] == "THORChain Midgard historical API"
         assert history.json()["data"][0]["asset_depth"] == "123456.0000000000"
 
 
