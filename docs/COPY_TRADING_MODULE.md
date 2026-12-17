@@ -176,3 +176,8 @@ New commits:
 - `a706422c45b303cbd95ac0184e687ad82a228264` — test cleanup.
 
 Official API reference: https://www.okx.com/docs-v5/en/ (Copy Trading → Lead trader daily pnl, Lead trader stats, current lead positions, lead position history and currency preferences). The docs state the closed lead-position history endpoint only provides the most recent three months and rate limits these public endpoints to 5 requests per 2 seconds per IP. Current implementation makes five profile requests concurrently; before scaling to multi-user production, a shared per-IP rate limiter and bounded concurrency must be added.
+
+
+
+### OKX public API rate limiting
+The adapter now routes both leaderboard and trader-profile requests through a per-client shared asynchronous limiter, spacing requests by at least 400 ms (maximum five requests per two-second window) to respect the documented public endpoint IP limit. Five profile enrichments are still concurrent at the orchestration layer, but the limiter serializes their outbound HTTP starts. Multi-process deployments will require a distributed per-IP limiter because an in-process lock cannot coordinate separate workers/containers.
