@@ -77,3 +77,48 @@ def test_order_book_history_measures_wall_persistence_across_samples():
     report = analyze_order_book_history(samples)
     assert report["current_wall_persistence"][0]["observed_samples"] == 4
     assert report["current_wall_persistence"][0]["persistence_pct"] == 100
+
+
+def test_order_book_history_requires_dense_recent_samples_before_qualification():
+    from datetime import UTC, datetime, timedelta
+
+    start = datetime(2026, 12, 17, tzinfo=UTC)
+    samples = [
+        {
+            "observed_at": start + timedelta(seconds=index * 60),
+            "payload": {
+                "depth_usd": {"0.5": {"bid_usd": 100000, "ask_usd": 100000}},
+                "visible_large_orders": [],
+            },
+        }
+        for index in range(4)
+    ]
+    report = analyze_order_book_history(samples)
+    assert report["status"] == "warming_up"
+    assert report["history_qualified"] is False
+    assert report["history_quality"]["max_sample_gap_seconds"] == 60
+
+
+def test_order_book_history_qualifies_one_hour_baseline_before_depth_collapse_alert():
+    from datetime import UTC, datetime, timedelta
+
+    start = datetime(2026, 12, 17, tzinfo=UTC)
+    samples = [
+        {
+            "observed_at": start + timedelta(seconds=index * 15),
+            "payload": {
+                "depth_usd": {
+                    "0.5": {
+                        "bid_usd": 40000 if index == 199 else 100000,
+                        "ask_usd": 100000,
+                    }
+                },
+                "visible_large_orders": [],
+            },
+        }
+        for index in range(200)
+    ]
+    report = analyze_order_book_history(samples)
+    assert report["history_qualified"] is True
+    assert report["status"] == "review_required"
+    assert report["depth_collapse_detected"] is True
