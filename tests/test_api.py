@@ -77,6 +77,7 @@ def test_system_status_is_read_only_by_default():
         assert body["storage"] == "ready"
         assert body["collector"]["status"] == "unknown"
         assert body["news_collector"]["status"] == "unknown"
+        assert body["stablecoins"]["status"] == "unknown"
         assert body["market_data"]["bitcoin_1m"]["status"] == "unknown"
         assert body["market_data"]["thorchain_pools"]["status"] == "unknown"
 
