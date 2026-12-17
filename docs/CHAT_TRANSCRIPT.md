@@ -407,3 +407,47 @@ Backup/restore scripts пока только добавлены и провер�
 
 ### Следующий этап
 Проверить синтаксис backup/restore scripts в CI, затем добавить контроль свежести и пропусков данных, heartbeat/watchdog сборщика и внешние аварийные уведомления. После настройки реального off-site remote выполнить backup и восстановление в изолированную PostgreSQL базу с фиксацией времени и целостности.
+## 2026-12-17 — Heartbeat, data-quality controls and CI backup/restore drill
+
+### Пользователь
+продолжай
+
+### Реализация
+- Добавлена таблица service_heartbeats и Alembic migration 0002. Collector пишет startup heartbeat, last heartbeat, last successful cycle, status и bounded error field.
+- /v1/system/status показывает collector status, last_heartbeat_at, age_seconds, last_success_at и last_error. Возраст heartbeat более 180 секунд маркируется stale; отсутствие записи отображается unknown.
+- Collector записывает per-source status. Ошибки источника или записи в БД дают degraded state; процесс продолжает попытки по следующему циклу.
+- Binance и THORChain клиенты получили bounded retries для transport errors, HTTP 429 и 5xx с exponential backoff, jitter и Retry-After.
+- BTC candles endpoint показывает data_quality: healthy/stale/gaps_detected/no_data, age_seconds, max_age_seconds и gap_count. Cached fallback явно считается stale.
+- Добавлены тесты на retry, устаревшие BTC свечи и пропуски исторических интервалов.
+- В CI добавлен end-to-end backup/restore тест: PostgreSQL 16 custom dump, age encryption, локальный rclone destination, проверка копии, восстановление в отдельную БД, проверка строк и Alembic revision.
+- Compose smoke test теперь подтверждает, что collector остаётся running и записал heartbeat в PostgreSQL.
+
+### Проверенные результаты
+GitHub Actions run 50070634559 завершился успешно: **20 passed, 1 warning**, Ruff passed, bash -n для backup/restore scripts passed, encrypted backup/restore passed, Compose configuration passed, полный Compose build/start smoke test passed.
+Backup/restore run подтверждает CI-сценарий на ephemeral PostgreSQL 16 и local rclone filesystem remote. Это не production cloud backup и не проверка реального внешнего хранилища.
+Во время CI внешнее разрешение DNS для THORChain было недоступно; collector сообщил degraded, сохранил ошибку в heartbeat и не выдавал ложный healthy. В другом запуске heartbeat был в состоянии starting, так как цикл сбора ещё не успел завершиться до завершения smoke test.
+
+### Исправленные по результатам CI проблемы
+- Исправлена миграция 0002: Alembic требует атрибут down_revision.
+- Backup script создаёт remote directory перед загрузкой и сравнивает содержимое директорий через rclone check.
+- CI использует PostgreSQL 16 client tools, соответствующие тестовому серверу; несовместимость pg_dump/pg_restore более новой версии с сервером 16 выявлена и устранена.
+- CI контейнеры PostgreSQL-клиентов монтируют временную директорию runner, чтобы pg_restore --list мог проверить dump-файл.
+
+### Последние обновления документации
+- Reliability plan: e3a0455398a790f01cabed07bff6504b7f1fcf1c
+- Master plan: 2e2efb92446e7e8c94e89d713548ea27bbcf7fae
+- README: 2de2d26bce77c54feca8d4df5735f1cce11c99e0
+- Этот транскрипт дополняется текущим блоком и будет прочитан обратно после записи.
+
+### Что ещё не готово
+- Реальный off-site provider/rclone remote не настроен, production host отсутствует.
+- Внешний мониторинг heartbeat и аварийные уведомления ещё не подключены.
+- Реальный scheduled backup и restore drill с облачного remote не выполнялись; RPO/RTO не измерены.
+- Нет multi-host failover, load/security review и production SLO.
+
+### Следующий порядок
+1. Подключить внешний мониторинг и оповещения о stale/degraded collector/provider/DB.
+2. Добавить независимый watchdog и тест зависшего collector процесса.
+3. Настроить настоящий отдельный off-site storage и GitLab mirror, когда пользователь предоставит адрес/доступ.
+4. Провести восстановление с off-site копии в отдельную БД и зафиксировать измеренные RPO/RTO.
+5. Затем переходить к расширенной news intelligence и deterministic Capital Protection с fault-injection тестами.
