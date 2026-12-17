@@ -751,3 +751,38 @@ GitHub Actions run `50077913962` (run 225), связанный с кодовым
 
 ### Boundary
 The portal now visualizes the coverage gate, but it does not yet show a portfolio-level risk score or persisted protection decisions. No capital is managed and no transactions are executed.
+
+
+## 2026-12-17 — UI smoke tests passed; protection audit history implemented
+
+### Previous UI milestone final verification
+The two GitHub Actions runs that were still pending in the prior entry have now both completed successfully:
+- `50078299892` (run 231): success.
+- `50078353929` (run 232): success.
+Both completed tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Compose validation and full Compose build/start smoke-test.
+
+### New implementation: persisted Capital Protection audit trail
+- Added SQLAlchemy model `ProtectionAuditEvent` and table `protection_audit_events`.
+- Added Alembic migration `0004_protection_audit_events`, chained after `0003_news_articles`.
+- Added canonical SHA-256 snapshot fingerprint. It excludes only `generated_at`, so repeated polling with unchanged source observations is deduplicated; a changed observation yields a new audit event.
+- Added `MarketStore.record_protection_snapshot()` and `get_protection_events()`.
+- `GET /v1/protection/inputs` now persists the current input snapshot and returns `audit_event_id`. If audit persistence fails, API responds HTTP 503 rather than silently presenting an unrecorded assessment.
+- Added `GET /v1/protection/events?limit=50` for persisted snapshot history.
+- Updated readiness schema checks to require the audit table.
+- Added SQLite storage tests for persistence/deduplication and API tests for audit event retrieval and fail-closed authorization fields.
+- Updated `docs/CAPITAL_PROTECTION_ENGINE.md` and README with the schema, endpoint and limitations.
+
+### Relevant commits
+- `b1261333cc683b7a4e2fc6da5f475cd74a14de55` — audit model and storage.
+- `987152578e43e8c0d5e21f41ade13df4fc1f774f` — audit API endpoints.
+- `47e8ef44f458b0abd182d828261fd6c3ae76134b` — Alembic migration 0004.
+- `9106ce8636ec36eb846e2c14eb43c7a8ebc3edd1` — storage audit tests.
+- `90afb641d8870b80773109b3a69dd6efe1ddec56` — API audit tests.
+- `34c386939789b16e05cc5da323a1f1a8d4244d7f` — Capital Protection audit documentation.
+- `53eb7a6854bbf7e751fb62ba2dd10d56221cbc99` — README endpoint documentation.
+
+### CI state for the audit implementation
+GitHub Actions run `50079177222` (run 238), triggered by API audit test commit `90afb641d8870b80773109b3a69dd6efe1ddec56`, was in progress when this transcript entry was written. Do not mark the audit milestone fully green until the workflow conclusion is confirmed as `success`.
+
+### Security and product boundary
+This is an application-level append-only history, not a tamper-proof ledger: database administrators can still alter rows. Production hardening still needs restricted DB roles, external immutable/WORM retention, access logging and verified independent backups. This audit trail records input snapshots, not portfolio actions or executed transactions. Trading and wallet signing remain disabled.
