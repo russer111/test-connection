@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -174,8 +175,20 @@ async def run_watchdog() -> None:
             await store.initialize()
         alerts = AlertManager(TelegramNotifier(), store=store)
         logger.info("System watchdog started; target=%s interval=%ss", base_url, interval)
+        last_outbox_prune = 0.0
         async with httpx.AsyncClient(base_url=base_url, timeout=8) as client:
             while True:
+                if time.monotonic() - last_outbox_prune >= 86400:
+                    try:
+                        deleted = await store.prune_notification_outbox(keep_days=90)
+                        if deleted:
+                            logger.info("Pruned %d sent notification outbox event(s)", deleted)
+                    except Exception as exc:
+                        logger.warning(
+                            "Notification outbox retention pass failed (%s)",
+                            type(exc).__name__,
+                        )
+                    last_outbox_prune = time.monotonic()
                 try:
                     problems = await check_once(client, alerts)
                     if problems:

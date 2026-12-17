@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Integer, Numeric, String, Text, UniqueConstraint, func, inspect, select, text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Integer, Numeric, String, Text, UniqueConstraint, delete, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -855,6 +855,38 @@ class MarketStore:
                 "oldest_pending_at": oldest_pending,
                 "oldest_sending_at": oldest_sending,
             }
+
+    async def get_recent_notification_outbox_events(
+        self, *, limit: int = 100
+    ) -> list[NotificationOutbox]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("notification outbox limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(NotificationOutbox)
+                .order_by(NotificationOutbox.created_at.desc(), NotificationOutbox.id.desc())
+                .limit(limit)
+            )
+            return list(result.all())
+
+    async def prune_notification_outbox(
+        self, *, now: datetime | None = None, keep_days: int = 90
+    ) -> int:
+        now = now or datetime.now(UTC)
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("notification retention timestamp must be timezone-aware")
+        if isinstance(keep_days, bool) or not isinstance(keep_days, int) or not 7 <= keep_days <= 365:
+            raise ValueError("notification retention must be between 7 and 365 days")
+        cutoff = _utc(now) - timedelta(days=keep_days)
+        async with self.sessions() as session:
+            async with session.begin():
+                result = await session.execute(
+                    delete(NotificationOutbox).where(
+                        NotificationOutbox.status == "sent",
+                        NotificationOutbox.created_at < cutoff,
+                    )
+                )
+                return int(result.rowcount or 0)
 
     async def get_notification_outbox_events(
         self, *, limit: int = 100
