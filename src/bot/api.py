@@ -1246,6 +1246,74 @@ def create_app(
             ),
         }
 
+    @app.get(
+        "/v1/admin/notifications/outbox",
+        tags=["admin"],
+        dependencies=[Depends(require_admin_token)],
+    )
+    async def notification_outbox_status(
+        response: Response,
+        status: str = Query(default="all", pattern="^(all|pending|sending|sent)$"),
+        limit: int = Query(default=50, ge=1, le=100),
+    ) -> dict[str, Any]:
+        """Expose delivery state only; never return message text or fault signatures."""
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
+        try:
+            summary = await market_store.get_notification_outbox_status()
+            stored_events = await market_store.get_notification_outbox_events(limit=1000)
+        except SQLAlchemyError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Notification outbox storage is unavailable.",
+            ) from exc
+
+        filtered = [
+            event for event in stored_events
+            if status == "all" or event.status == status
+        ]
+        selected = list(reversed(filtered[-limit:]))
+
+        def format_outbox_timestamp(value: datetime | None) -> str | None:
+            if value is None:
+                return None
+            normalized = value.replace(tzinfo=UTC) if value.tzinfo is None else value
+            return normalized.astimezone(UTC).isoformat()
+
+        return {
+            "schema_version": "1",
+            "source": "internal_notification_outbox",
+            "summary": {
+                **summary,
+                "oldest_pending_at": format_outbox_timestamp(
+                    summary["oldest_pending_at"]
+                ),
+                "oldest_sending_at": format_outbox_timestamp(
+                    summary["oldest_sending_at"]
+                ),
+            },
+            "filter": {"status": status, "limit": limit},
+            "events": [
+                {
+                    "id": event.id,
+                    "channel": event.channel,
+                    "event_type": event.event_type,
+                    "status": event.status,
+                    "attempts": event.attempts,
+                    "created_at": format_outbox_timestamp(event.created_at),
+                    "next_attempt_at": format_outbox_timestamp(event.next_attempt_at),
+                    "lease_until": format_outbox_timestamp(event.lease_until),
+                    "sent_at": format_outbox_timestamp(event.sent_at),
+                    "last_error_code": event.last_error_code,
+                }
+                for event in selected
+            ],
+            "notice": (
+                "Delivery metadata only. Message bodies, fault signatures, Telegram "
+                "credentials and chat IDs are intentionally not exposed."
+            ),
+        }
+
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir():
         @app.get("/", include_in_schema=False)
