@@ -818,3 +818,19 @@ This is an application-level append-only history, not a tamper-proof ledger: dat
 ### Migration chain
 - The protection audit migration is now file `migrations/versions/0005_protection_audit_events.py`, revision `0005_protection_audit_events`, after `0004_news_alert_delivery`.
 - CI restore verification now checks that exact revision.
+
+
+### Successful CI milestone for the market-metric slice
+- GitHub Actions run `50080375110` (run 262) completed successfully.
+- **74 passed, 1 warning**.
+- Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Compose configuration, full Docker Compose build/start smoke-test all passed.
+- This run tested commit `37725ba92fa0617e0d6dc51680dec9b12f0f3bb5`, including the corrected closed-candle test fixtures and the revised Alembic chain.
+- The later refinements described below were committed after run 262 and require their own fresh CI run.
+
+### Dashboard and audit hardening follow-up
+- Capital Protection dashboard now displays BTC five-minute move/realized volatility and THORChain pool liquidity percentage change when healthy observations are available; unavailable or stale metrics remain visibly unavailable.
+- UI assertions now verify the metrics container and metric rendering code.
+- Audit snapshot deduplication now ignores volatile `age_seconds` counters as well as generation timestamp, but still includes source observation timestamps, values and health status. This avoids creating a new event on every dashboard poll when the underlying observations have not changed.
+- Concurrent duplicate snapshot inserts are handled by re-reading the row after a unique-fingerprint race.
+- README updated: volatility/liquidity metrics are implemented when history is sufficient; portfolio exposure, stablecoin, oracle and incident adapters remain outstanding.
+- Follow-up commits: `71e27a0af69ccb1816756553197f359976c17e76` (concurrent audit dedup), `60b5297e0e7d01b0a2e2fdd1721691e7f73e4f70` (stable fingerprint), `a4c76186d17e3113c0a692a25bcec6fa0ee1a2ac` (dedup test), `5d067fc34afd3785379bb523c00a288846027505`, `84fdedb4430881a27f1691c768803cee89c86bf2`, `100e49d34206763e54a25b9be6c14b3d4cc24939` (dashboard metrics), `4cf4602b96ae16bc38ad1b742703bfa8d2e2fef4` (UI assertions), `f3265b5db85b0a22ee0ed10084585fcfc4945374` (documentation), `b349b72a0aab6e529c27e25e2c200cce1eb0325f` (README).
