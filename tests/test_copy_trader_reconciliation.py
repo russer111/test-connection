@@ -1,0 +1,197 @@
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import pytest
+
+from bot.copy_trader_reconciliation import (
+    build_hyperliquid_reconciliation_report,
+    classify_hyperliquid_ledger_update,
+)
+from bot.providers.hyperliquid import (
+    HyperliquidFill,
+    HyperliquidFillHistory,
+    HyperliquidLedgerHistory,
+    HyperliquidLedgerUpdate,
+    HyperliquidPortfolioHistory,
+    HyperliquidPortfolioPoint,
+)
+
+
+ACCOUNT = "0x" + "1" * 40
+OTHER_ACCOUNT = "0x" + "2" * 40
+NOW = datetime(2026, 12, 17, tzinfo=UTC)
+
+
+def _update(event_id: str, delta: dict, event_type: str | None = None) -> HyperliquidLedgerUpdate:
+    return HyperliquidLedgerUpdate(
+        venue="hyperliquid",
+        account=ACCOUNT,
+        event_id=event_id,
+        timestamp=NOW,
+        event_type=event_type or str(delta.get("type", "unknown")),
+        delta=delta,
+        raw_payload={"time": 1797465600000, "hash": f"0x{event_id}", "delta": delta},
+        transaction_hash=f"0x{event_id}",
+        source="hyperliquid_info_user_non_funding_ledger_updates",
+    )
+
+
+@pytest.mark.parametrize(
+    ("delta", "category", "role"),
+    [
+        ({"type": "deposit", "usdc": "100"}, "external_cashflow_candidate", "inflow_candidate"),
+        ({"type": "withdraw", "usdc": "20", "fee": "1"}, "external_cashflow_candidate", "outflow_candidate"),
+        (
+            {"type": "internalTransfer", "usdc": "30", "fee": "0.1", "user": ACCOUNT, "destination": OTHER_ACCOUNT},
+            "internal_transfer_candidate", "internal",
+        ),
+        (
+            {"type": "subAccountTransfer", "usdc": "15", "user": ACCOUNT, "destination": OTHER_ACCOUNT},
+            "internal_transfer_candidate", "internal",
+        ),
+        (
+            {"type": "spotTransfer", "amount": "2", "usdcValue": "10", "fee": "0.01", "user": ACCOUNT, "destination": OTHER_ACCOUNT},
+            "internal_transfer_candidate", "internal",
+        ),
+        (
+            {"type": "accountClassTransfer", "usdc": "12", "toPerp": True},
+            "internal_transfer_candidate", "internal",
+        ),
+        ({"type": "liquidation", "accountValue": "50"}, "liquidation_event", "not_cashflow"),
+        ({"type": "vaultDeposit", "vault": OTHER_ACCOUNT, "usdc": "10"}, "vault_flow_unresolved", "unresolved"),
+        (
+            {"type": "vaultWithdraw", "vault": OTHER_ACCOUNT, "requestedUsd": "10", "commission": "1", "closingCost": "0.1", "basis": "8", "netWithdrawnUsd": "8.9"},
+            "vault_flow_unresolved", "unresolved",
+        ),
+        ({"type": "vaultLeaderCommission", "user": ACCOUNT, "usdc": "2"}, "income_candidate", "income"),
+        ({"type": "rewardsClaim", "amount": "0.5"}, "income_candidate", "income"),
+        ({"type": "spotGenesis", "token": "PURR", "amount": "10"}, "initial_balance_unresolved", "unresolved"),
+        ({"type": "futureNewType", "value": "1"}, "unresolved", "unresolved"),
+    ],
+)
+def test_hyperliquid_ledger_event_classification_is_conservative(delta, category, role):
+    result = classify_hyperliquid_ledger_update(_update("abc", delta))
+    assert result.category == category
+    assert result.cashflow_role == role
+    assert result.verified_external_cashflow is False
+    assert result.raw_delta == delta
+
+
+def test_hyperliquid_ledger_classification_flags_invalid_amount_and_type_mismatch():
+    invalid = classify_hyperliquid_ledger_update(
+        _update("bad", {"type": "deposit", "usdc": True})
+    )
+    assert invalid.category == "external_cashflow_candidate"
+    assert "invalid_usdc" in invalid.issues
+    assert invalid.amount_fields == {}
+
+    mismatch = classify_hyperliquid_ledger_update(
+        _update("mismatch", {"type": "withdraw", "usdc": "10", "fee": "0"}, "deposit")
+    )
+    assert mismatch.category == "unresolved"
+    assert "event_type_mismatch" in mismatch.issues
+
+
+def _portfolio() -> HyperliquidPortfolioHistory:
+    return HyperliquidPortfolioHistory(
+        account=ACCOUNT,
+        observed_at=NOW,
+        points=(
+            HyperliquidPortfolioPoint(
+                window="allTime", metric="account_value",
+                timestamp=datetime(2026, 12, 15, tzinfo=UTC),
+                value=Decimal("1000"),
+                raw_payload={"timestamp_ms": 1797292800000, "value": "1000"},
+            ),
+            HyperliquidPortfolioPoint(
+                window="allTime", metric="account_value",
+                timestamp=datetime(2026, 12, 17, tzinfo=UTC),
+                value=Decimal("1010"),
+                raw_payload={"timestamp_ms": 1797465600000, "value": "1010"},
+            ),
+        ),
+        windows=(),
+        source="hyperliquid_info_portfolio",
+        completeness="partial_until_transfers_funding_fills_and_equity_are_reconciled",
+        ranking_eligible=False,
+    )
+
+
+def test_reconciliation_report_reports_coverage_not_verified_return():
+    non_funding = HyperliquidLedgerHistory(
+        events=(
+            _update("deposit", {"type": "deposit", "usdc": "100"}),
+            _update("withdraw", {"type": "withdraw", "usdc": "20", "fee": "1"}),
+            _update(
+                "internal",
+                {"type": "internalTransfer", "usdc": "30", "fee": "0", "user": ACCOUNT, "destination": OTHER_ACCOUNT},
+            ),
+            _update("unknown", {"type": "newEvent", "value": "1"}),
+        ),
+        start_time_ms=1, end_time_ms=1797465600000, pages_fetched=1,
+        complete=True, possible_truncation=False,
+        source="userNonFundingLedgerUpdates", account=ACCOUNT,
+    )
+    funding = HyperliquidLedgerHistory(
+        events=(_update("funding", {"type": "funding", "usdc": "-5"}, "funding"),),
+        start_time_ms=1, end_time_ms=1797465600000, pages_fetched=1,
+        complete=True, possible_truncation=False,
+        source="userFunding", account=ACCOUNT,
+    )
+    fill = HyperliquidFill(
+        venue="hyperliquid", account=ACCOUNT, event_id="fill-1",
+        timestamp=NOW, symbol="BTC", side="buy", direction="Open Long",
+        quantity=Decimal("1"), price=Decimal("10"), closed_pnl=Decimal("2"),
+        fee=Decimal("0.1"), fee_token="USDC", transaction_hash="0xfill",
+        raw_payload={"tid": "fill-1"},
+        source="hyperliquid_info_user_fills_by_time",
+    )
+    fills = HyperliquidFillHistory(
+        fills=(fill,), start_time_ms=1, end_time_ms=1797465600000,
+        pages_fetched=1, pagination_complete=False, possible_truncation=True,
+        api_history_limit=10000, history_cap_may_apply=True,
+        estimated_request_weight=960, request_weight_budget=1000,
+        history_cap_reached=False, source="userFillsByTime",
+        stop_reason="request_weight_budget", account=ACCOUNT,
+    )
+
+    report = build_hyperliquid_reconciliation_report(
+        portfolio_history=_portfolio(),
+        non_funding_history=non_funding,
+        funding_history=funding,
+        fills_history=fills,
+    )
+    assert report.account_value_observations == 2
+    assert report.observed_account_value_change == Decimal("10")
+    assert report.candidate_external_inflow_usdc == Decimal("100")
+    assert report.candidate_external_outflow_usdc == Decimal("20")
+    assert report.candidate_net_external_flow_usdc is None
+    assert report.internal_transfer_events == 1
+    assert report.unresolved_ledger_events == 1
+    assert report.funding_net_usdc == Decimal("-5")
+    assert report.fills_closed_pnl_total == Decimal("2")
+    assert report.fills_fee_total == Decimal("0.1")
+    assert report.fills_history_cap_may_apply is True
+    assert report.verified_return_available is False
+    assert report.ranking_eligible is False
+    assert "account_value_change_is_not_return" in report.flags
+    assert "internal_transfer_scope_not_verified" in report.flags
+    assert "unresolved_non_funding_ledger_events" in report.flags
+
+
+def test_reconciliation_report_rejects_mixed_account_histories():
+    fills = HyperliquidFillHistory(
+        fills=(), start_time_ms=1, end_time_ms=2, pages_fetched=0,
+        pagination_complete=True, possible_truncation=False,
+        api_history_limit=10000, history_cap_may_apply=True,
+        estimated_request_weight=0, request_weight_budget=1000,
+        history_cap_reached=False, source="userFillsByTime",
+        stop_reason=None, account=OTHER_ACCOUNT,
+    )
+    with pytest.raises(ValueError, match="different accounts"):
+        build_hyperliquid_reconciliation_report(
+            portfolio_history=_portfolio(),
+            non_funding_history=None,
+            funding_history=None,
+            fills_history=fills,
+        )
