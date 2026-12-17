@@ -75,3 +75,14 @@ After restore:
 - No RPO/RTO commitment is made until a measured restore drill is completed.
 - The user has not yet supplied the independent GitLab repository or off-site storage account/remote. Configure these separately; do not place secrets in GitHub.
 - A Docker named volume is persistence for container recreation, not an independent backup.
+
+## CI verification evidence (2026-12-17)
+
+GitHub Actions run 50070634559 completed successfully with the backup and restore step enabled. The test:
+- used an ephemeral PostgreSQL 16 database and matching PostgreSQL 16 client tools;
+- generated a temporary age keypair and encrypted the custom-format dump;
+- uploaded the encrypted file to a local rclone filesystem destination and verified it with rclone check;
+- restored the encrypted dump into a separate empty PostgreSQL database;
+- verified that BTC candle rows were restored and that Alembic revision 0002_service_heartbeats was present.
+
+This is a genuine end-to-end CI test of dump, encryption, copy verification and restore logic. The rclone destination was local to the ephemeral runner, not a real cloud/off-site account. A production-host backup and an isolated restore from a real remote provider remain mandatory before launch.
