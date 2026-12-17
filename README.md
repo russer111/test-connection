@@ -11,7 +11,7 @@ An extensible Python platform for market monitoring, signal research and (initia
 ## Planned modules
 1. Market data adapters: THORNode/Midgard, exchange WebSockets/REST, DEX data.
 2. Normalization: common instruments, timestamps, prices, order books, pool depth and fees.
-3. Opportunity scanners: BTC accumulation, volatility/range expansion, cross-venue price divergence.
+3. Opportunity scanners: BTC accumulation, volatility/range expansion, cross-venue price divergence, DEX LP pool discovery and position analytics.
 4. Strategy interface: isolated plugins with independent parameters and metrics.
 5. Risk engine: exposure, liquidity, spread, slippage, loss limits, stale data and kill switch.
 6. Paper broker and ledger: simulated fills, fees, balances and P&L.
