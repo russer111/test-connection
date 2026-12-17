@@ -1058,3 +1058,31 @@ Run 328 validates the incident-gate code but predates the new historical backfil
 
 ### Current boundary
 The portfolio quantity file remains local and git-ignored; no holdings were supplied or configured. No wallet address, private key or seed phrase was requested or stored. The platform is still read-only/paper-only; no APK, production host, live trading or wallet signing has been delivered.
+
+
+---
+
+## 2026-12-17 — Историческая проверка риск-сигналов
+
+### Пользователь
+Да, продолжай.
+
+### Ассистент
+Продолжаю. Следующий этап — историческая проверка риск-сигналов: система должна не просто реагировать на заданные пороги, а уметь сравнивать текущие движения BTC и ликвидности THORChain с историческими данными, оценивать частоту аномалий и показывать, насколько надёжны выбранные пороги.
+
+Важное ограничение сохраняю: историческая статистика не будет автоматически разрешать сделки или ослаблять защиту. Пока пороги не прошли проверку на независимом периоде, они останутся экспериментальными, а режим допуска нового риска — закрытым.
+
+### Выполненная реализация
+- Добавлен `src/bot/historical_research.py`: расчёт close-to-close доходностей для нескольких горизонтов, mean/median, RMS volatility, абсолютные p95/p99, хронологическое разделение train/holdout и частота превышения обучающего p99 на более позднем holdout.
+- Включена проверка дубликатов временных меток и неположительных цен; при заданном интервале исключаются окна с пропущенными/нерегулярными свечами.
+- Результаты явно помечаются `research_only`; код не меняет live thresholds, не подключён к risk gate и не разрешает исполнение.
+- Добавлены unit-тесты в `tests/test_historical_research.py` и методические ограничения в `docs/HISTORICAL_RISK_RESEARCH.md`.
+- Коммиты:
+  - `2bf901e34a7486ac6a34483380c08338e763f352` — модуль исторического анализа.
+  - `d8235187780b19b5e597f15e9338608f40487146` — тесты.
+  - `c054a65519551486d68fd618e2bdc5bb53ad0e98` — документация.
+- CI для последнего commit пока не подтверждён; проверка GitHub Actions ещё ожидается. Не считать тесты пройденными до фактического результата CI.
+- Live risk gate остаётся fail-closed; `new_risk_allowed=false`, `execution_authorized=false`.
+
+### Следующий шаг
+Подключить read-only выборку исторических BTC candles из хранилища к исследовательскому отчёту и вывести endpoint/страницу с периодом, качеством данных, sample count и holdout-статистикой. Пороговые значения оставить только исследовательскими.
