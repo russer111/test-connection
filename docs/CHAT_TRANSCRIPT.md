@@ -490,3 +490,26 @@ Watchdog является отдельным процессом/контейне
 3. Реализовать deterministic Capital Protection engine: data-quality gate, volatility/liquidity/depeg/protocol incident triggers, proposal-only pause/reduce exposure, latched kill switch и audit trail с fault-injection tests.
 4. После подключения независимого хостинга/внешнего провайдера добавить внешний uptime monitor и alert-on-silence.
 5. Настроить GitLab mirror и отдельное off-site backup storage, когда будет предоставлена ссылка/доступ.
+
+
+## 2026-12-17 — Market-data freshness added to watchdog contract
+
+### Продолжение реализации
+- В `MarketStore` добавлены запросы последнего BTC 1m candle и последнего текущего THORChain pool snapshot.
+- `/v1/system/status` теперь дополнительно возвращает `market_data.bitcoin_1m` и `market_data.thorchain_pools` с состоянием `healthy/stale/unknown/unavailable`, возрастом и timestamp последнего наблюдения.
+- Порог stale для обеих operational feeds сейчас 180 секунд. Отсутствие хотя бы одной первой записи считается `unknown`, а не healthy.
+- Watchdog расширен: оповещает не только о collector heartbeat, но и об устаревших/отсутствующих BTC и THORChain observations.
+- Добавлен API test на отсутствие данных и на stale BTC vs fresh THORChain snapshot; обновлены watchdog tests, runbook и README.
+- Read-back выполнен для кода watchdog/API/tests и обновлённых документов.
+
+### Новые коммиты
+- Storage latest observation queries: acbe62e89a91a11820450b86befc5b39e01e8158
+- API market data freshness status: b9921872c79b0ab999c4830c98e76b22abf47cc7
+- Watchdog feed freshness checks: 196f7a47695144f282ee9d51b39737cb4ad09d9e
+- Watchdog tests update: 36a8a6736f56c71f53f26eac88752bdfac520178
+- API tests: 1c969917713a9bd58b60f126ed61cba1a05222e4
+- Operations guide: 027af70524852a2b9dc9c633df9e29b5206f12b2
+- README: a392e458c552a122a4ef2f6726b34e75f37d598a
+
+### Проверка
+На момент этой записи полный CI для новых watchdog/freshness commits ещё ожидается. Run 50071328201 (run 125) был ранее проверен как success, но он не включает эти изменения. До нового успешного run нельзя заявлять, что текущий watchdog integration прошёл CI.
