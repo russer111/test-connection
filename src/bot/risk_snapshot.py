@@ -22,6 +22,7 @@ def calculate_btc_risk_metrics(
         return {"status": "unknown", "reason": "need_six_one_minute_candles"}
     window = candles[-6:]
     opens = []
+    close_times = []
     closes = []
     for candle in window:
         opened = candle.open_time
@@ -31,10 +32,11 @@ def calculate_btc_risk_metrics(
         if closed.tzinfo is None:
             closed = closed.replace(tzinfo=UTC)
         opens.append(opened)
+        close_times.append(closed)
         closes.append(float(candle.close))
     if any((opens[index] - opens[index - 1]).total_seconds() != expected_interval_seconds for index in range(1, 6)):
         return {"status": "unknown", "reason": "one_minute_candle_gap"}
-    age = (timestamp - closes[-1]).total_seconds()
+    age = (timestamp - close_times[-1]).total_seconds()
     if age < -1 or age > max_age_seconds:
         return {"status": "stale", "reason": "latest_candle_not_fresh", "age_seconds": max(0, int(age))}
     if any(value <= 0 for value in closes):
@@ -49,7 +51,7 @@ def calculate_btc_risk_metrics(
         "five_minute_move_pct": round(move_pct, 6),
         "realized_volatility_5m_pct": round(realized_volatility_pct, 6),
         "latest_close": closes[-1],
-        "latest_close_at": closes and window[-1].close_time.isoformat(),
+        "latest_close_at": close_times[-1].isoformat(),
         "age_seconds": max(0, int(age)),
         "method": "sqrt_sum_squared_log_returns",
     }
