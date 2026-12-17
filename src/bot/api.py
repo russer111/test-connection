@@ -207,6 +207,7 @@ def create_app(
                     "tags": [tag for tag in item.tags.strip("|").split("|") if tag],
                     "severity": item.severity,
                     "impact_score": item.impact_score,
+                    "alerted": item.alerted_at is not None,
                 }
                 for item in items
             ],
