@@ -295,6 +295,7 @@ class HyperliquidPublicDataClient:
             if request_weight + 120 > request_weight_budget:
                 stop_reason = "request_weight_budget"
                 break
+            request_weight += 20
             try:
                 page = await self._get_user_fills_by_time(
                     account, start_time_ms=cursor, end_time_ms=end
@@ -303,7 +304,7 @@ class HyperliquidPublicDataClient:
                 stop_reason = "upstream_error"
                 break
             pages_fetched += 1
-            request_weight += 20 + (len(page.fills) + 19) // 20
+            request_weight += (len(page.fills) + 19) // 20
             new_fills = 0
             for fill in page.fills:
                 if fill.event_id not in seen:
