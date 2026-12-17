@@ -97,6 +97,13 @@ class HyperliquidVaultReconciliationCoverage:
 def hyperliquid_accounting_semantics() -> dict[str, Any]:
     """Return conservative accounting constraints from official Hyperliquid documentation."""
     return {
+        "semantics_source": "official_hyperliquid_documentation",
+        "source_urls": [
+            "https://hyperliquid.gitbook.io/hyperliquid-docs/trading/portfolio-graphs",
+            "https://hyperliquid.gitbook.io/hyperliquid-docs/trading/entry-price-and-pnl",
+            "https://hyperliquid.gitbook.io/hyperliquid-docs/trading/funding",
+            "https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint",
+        ],
         "portfolio_pnl_definition": "account_value + deposits - withdrawals",
         "portfolio_graph_sampling": "every_15_minutes_and_on_deposits_withdrawals",
         "portfolio_graph_precise_accounting": False,
