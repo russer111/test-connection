@@ -388,6 +388,9 @@ def test_thorchain_historical_research_uses_only_cached_daily_source_and_keeps_u
         assert body["rune_depth"]["research_only"] is True
         assert body["liquidity_usd"]["observation_count"] == 0
         assert body["notice"].startswith("Asset and RUNE depths are separate units")
+        assert body["btc_pool_correlation"]["research_only"] is True
+        assert body["btc_pool_correlation"]["metrics"]["asset_depth"]["status"] == "insufficient_samples"
+        assert body["btc_data_quality"]["daily_candle_count"] == 0
         assert body["live_threshold_updated"] is False
         assert body["execution_authorized"] is False
 
