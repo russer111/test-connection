@@ -63,7 +63,12 @@ class FakeBTCClient:
 
 
 class FakeOKXCopyTradingClient:
+    def __init__(self):
+        self.profile_calls = 0
+        self.leaderboard_calls = 0
+
     async def get_trader_profile(self, unique_code, **kwargs):
+        self.profile_calls += 1
         return {
             "venue": "okx",
             "unique_code": unique_code,
@@ -79,6 +84,7 @@ class FakeOKXCopyTradingClient:
         }
 
     async def get_leaderboard(self, **kwargs):
+        self.leaderboard_calls += 1
         return OKXLeaderboardPage(
             traders=(OKXLeadTrader(
                 venue="okx",
@@ -575,3 +581,22 @@ def test_copy_trading_trader_profile_rejects_bad_query_parameters():
     with make_client() as client:
         response = client.get("/v1/copy-trading/traders/ABCDEF0123456789?last_days=9")
         assert response.status_code == 422
+
+
+def test_copy_trading_leaderboard_uses_shared_ttl_cache():
+    source = FakeOKXCopyTradingClient()
+    with make_client(source) as client:
+        first = client.get("/v1/copy-trading/leaderboard")
+        second = client.get("/v1/copy-trading/leaderboard")
+        assert first.status_code == second.status_code == 200
+        assert source.leaderboard_calls == 1
+
+
+def test_copy_trading_profile_uses_shared_ttl_cache():
+    source = FakeOKXCopyTradingClient()
+    with make_client(source) as client:
+        path = "/v1/copy-trading/traders/ABCDEF0123456789?last_days=3"
+        first = client.get(path)
+        second = client.get(path)
+        assert first.status_code == second.status_code == 200
+        assert source.profile_calls == 1
