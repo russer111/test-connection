@@ -818,6 +818,8 @@ def test_admin_reconciliation_endpoint_exposes_coverage_report_without_raw_sourc
         assert run["source_snapshot_refs"]["portfolio"] == 5
         assert run["verified_return_available"] is False
         assert run["ranking_eligible"] is False
+        assert run["report"]["verified_return_available"] is False
+        assert run["report"]["ranking_eligible"] is False
         assert "raw_provider_payload" not in response.text
         assert "must_not_be_exposed" not in response.text
         invalid = client.get(
