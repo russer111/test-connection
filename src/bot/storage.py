@@ -2033,7 +2033,7 @@ class MarketStore:
             normalized_cycle_id = str(uuid.UUID(str(cycle_id)))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ValueError("cycle_id must be a valid UUID") from exc
-        if status not in {"completed", "partial", "failed"}:
+        if not isinstance(status, str) or status not in {"completed", "partial", "failed"}:
             raise ValueError("invalid Hyperliquid collection cycle status")
         if not isinstance(finished_at, datetime) or finished_at.tzinfo is None or finished_at.utcoffset() is None:
             raise ValueError("collection cycle finished_at must be timezone-aware")
@@ -2058,7 +2058,10 @@ class MarketStore:
             ) or account in seen_accounts:
                 raise ValueError("invalid or duplicate collection cycle account")
             seen_accounts.add(account)
-            if item.get("status") not in {"completed", "partial", "failed", "skipped_duplicate"}:
+            account_status = item.get("status")
+            if not isinstance(account_status, str) or account_status not in {
+                "completed", "partial", "failed", "skipped_duplicate"
+            }:
                 raise ValueError("invalid collection cycle account status")
             refs = item.get("source_snapshot_refs")
             source_status = item.get("source_status")
@@ -2071,7 +2074,9 @@ class MarketStore:
                     isinstance(snapshot_id, bool) or not isinstance(snapshot_id, int) or snapshot_id <= 0
                 ):
                     raise ValueError(f"invalid collection cycle source reference: {key}")
-                if source_status[key] not in {"saved", "failed", "not_attempted"}:
+                if not isinstance(source_status[key], str) or source_status[key] not in {
+                    "saved", "failed", "not_attempted"
+                }:
                     raise ValueError(f"invalid collection cycle source status: {key}")
                 if (
                     (source_status[key] == "saved" and snapshot_id is None)
@@ -2105,6 +2110,15 @@ class MarketStore:
         for key, value in summary.items():
             if not isinstance(key, str) or isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ValueError("collection cycle summary counters must be non-negative integers")
+        try:
+            canonical_payload = json.dumps(
+                cycle_payload, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("collection cycle payload must contain strict JSON values") from exc
+        if len(canonical_payload.encode("utf-8")) > 1_000_000:
+            raise ValueError("collection cycle payload exceeds the 1 MB limit")
         async with self.sessions() as session:
             async with session.begin():
                 row = await session.get(HyperliquidCollectionCycle, normalized_cycle_id)
