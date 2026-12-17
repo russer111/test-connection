@@ -155,3 +155,17 @@ async def test_protection_snapshots_are_persisted_and_deduplicated():
     assert events[0].state == "blocked_incomplete_inputs"
     assert events[0].payload["execution_authorized"] is False
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_latest_pool_snapshot_can_be_filtered_to_btc_pool():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.save_pool_snapshots([
+        {"asset": "ETH.ETH", "status": "Available", "liquidityInUSD": "2000000"},
+        {"asset": "BTC.BTC", "status": "Available", "liquidityInUSD": "1000000"},
+    ])
+    latest_btc = await store.get_latest_pool_snapshot(pool="BTC.BTC")
+    assert latest_btc is not None
+    assert latest_btc.pool == "BTC.BTC"
+    await store.close()
