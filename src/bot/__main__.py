@@ -2,12 +2,12 @@
 import logging
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict
 from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", env_file=".env")
     app_env: str = "development"
     log_level: str = "INFO"
     config_path: str = "config.example.yaml"
