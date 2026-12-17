@@ -487,3 +487,13 @@ Further implemented and verified:
 GitHub Actions run 50070634559 passed: 20 tests (1 warning), Ruff, shell syntax, encrypted backup/restore, Compose config, and full Compose stack smoke test including collector process and heartbeat. Run 50070504852 also passed the backup/restore and stack integration checks before the final two data-quality tests were added.
 
 Production boundary: the backup test uses an ephemeral database and local rclone filesystem, not an actual cloud account. No independent off-site remote, production host, external heartbeat alerting, measured RPO/RTO, or production SLO is in place. The collector heartbeat is recorded, but a separate external watchdog/alerting service is still required.
+
+## Copy-trading and trader-discovery source policy
+
+The dedicated source matrix is maintained in `docs/COPY_TRADING_DATA_SOURCES.md`.
+
+- OKX public lead-trader discovery is integrated as an exchange-reported, trust-tier-B feed; the EEA host is used for EU accounts. It is not independently verified performance.
+- Hyperliquid account-address collection is integrated for configured public addresses, but there is no assumed public leaderboard. Coverage audits remain unverified.
+- Binance Futures Smart Money and Copy Trading leaderboards are recognized official discovery products, but no supported public API contract was identified in the reviewed developer documentation. Do not scrape authenticated pages or reverse-engineer private endpoints.
+- Bybit's reviewed copy-trading API is for authenticated order workflows, not public trader discovery. Never request trade-enabled API keys for public-data ingestion.
+- Exchange discovery ranks must never be presented as the platform's independently verified ranking. If no trader passes the verified-ranking gate, show that no verified ranking is available.
