@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 
 from bot.collector import collect_once
@@ -51,7 +53,7 @@ class FakeStablecoins:
                 "symbol": "USDC",
                 "name": "USD Coin",
                 "price_usd": "1.0001",
-                "observed_at": __import__("datetime").datetime.now(__import__("datetime").UTC),
+                "observed_at": datetime.now(UTC),
                 "source": "test",
             }
         ]
