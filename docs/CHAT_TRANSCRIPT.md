@@ -1795,3 +1795,28 @@ Production deployment не выполнялся. Railway остаётся неп
 
 ### Ограничения
 Пагинация пока реализована на уровне provider methods и не подключена к постоянно работающему collector. User fills by time ещё требуют отдельной bounded pagination (API limit 2,000 per response and 10,000 most recent fills). Полная реконструкция equity и reconciliation с fills, funding, transfers и accountValue history ещё не выполнены. Verified ranking остаётся закрытым; live execution не включался.
+
+
+## 17 декабря 2026 — Hyperliquid fills-by-time ingestion и pagination
+
+### Реализация
+- Добавлен parser Hyperliquid fills с сохранением полного raw payload, stable tid, canonical SHA-256 fallback ID, UTC timestamp, coin, side, direction, size, price, closedPnl, fee, feeToken и transaction hash.
+- Numeric fields проверяются на конечность; size/price должны быть положительными; timestamp bool/non-integer/out-of-range отвергается; side/symbol/identifier валидируются.
+- Добавлен read-only userFillsByTime endpoint adapter с aggregateByTime=false, inclusive startTime/endTime и pagination.
+- Overlap страниц дедуплицируется по event ID. Учтены 2,000 fills/response, консервативная 500-row/distinct-block time-range boundary и 10,000 последних fills, доступных через API.
+- Максимум 20 страниц на вызов; 10,000 уникальных fills приводят к history_cap_reached и incomplete result, без заявления lifetime completeness.
+- Введён per-call estimated request-weight budget 1,000 с резервированием worst-case 120 перед каждым запросом. При превышении возвращается partial history со stop_reason=request_weight_budget. Учитывается базовый вес и неуспешного HTTP-запроса.
+- Повторная страница без новых IDs прекращает пагинацию с cursor_no_progress; HTTP errors возвращают ранее полученные fills как incomplete; malformed payloads fail closed.
+- Документ COPY_TRADING_MODULE.md обновлён по endpoint, limits, rate budget и ограничениям полноты.
+
+### Проверка
+- PR #5 успешно объединён squash в foundation/modular-bot.
+- Последний CI run для точного head commit PR: 50148347276, conclusion success. Полностью прошли SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation и Docker build/smoke test.
+- Merge commit: 47133b4317fa03eef5e0732c95e6a9a7e045568e.
+- PR: https://github.com/russer111/test-connection/pull/5
+
+### Ограничения
+Fills пока не сохраняются в отдельную постоянную таблицу и не подключены к collector. История API ограничена последними 10,000 fills; данные не являются полной lifetime историей. Нет equity reconciliation, verified ranking или live execution.
+
+### Следующий инженерный этап
+Добавить отдельные append-only таблицы Hyperliquid fills и fill-ingestion metadata, идемпотентную запись и тесты SQLite/PostgreSQL. Затем связать ledger/fills/accountValue history и отдельно классифицировать внешние cash flows и внутренние переводы, не превращая переводы в прибыль или убыток.
