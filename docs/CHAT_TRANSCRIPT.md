@@ -324,3 +324,52 @@ GitHub Actions run `50063829953` успешно завершился:
 - Транскрипт — этот коммит.
 
 Не заявлять полный Compose deployment успешным, пока run `50064091967` не завершится success.
+
+
+## 2026-12-17 — Приоритет надёжности и успешная полная проверка Docker Compose
+
+### Пользователь
+да,смотри как главное-надежность работы в будущем
+
+### Ассистент
+Подтверждён приоритет: надёжность, целостность данных и безопасное поведение при отказах важнее скорости добавления функций. Принцип системы: лучше явно перейти в degraded/paused и сообщить об ошибке, чем продолжить работу на устаревших, неполных или противоречивых данных.
+
+### Проверка ранее ожидавшегося CI run
+GitHub Actions run `50064091967` завершился со статусом **success**. Успешны все шаги:
+- SQLite и PostgreSQL tests;
+- Ruff lint;
+- Docker Compose configuration validation;
+- full Docker Compose build/start smoke test для PostgreSQL, API и collector;
+- HTTP smoke checks `/health` и `/v1/system/status`;
+- cleanup контейнеров.
+
+Это подтверждает интеграционную сборку и запуск стека в среде CI. Это не доказывает production uptime, реальную отказоустойчивость между хостами, доступность внешних API из production, backup/restore или защиту капитала.
+
+### Новый документ надёжности
+Создан `docs/RELIABILITY_ENGINEERING_AND_OPERATIONS.md`, commit `bfb07a010b7c6a53125e50ed3f64df900c77f62f`.
+
+Документ фиксирует:
+- fail-closed для критических stale/missing/conflicting data;
+- разделение liveness и dependency-aware readiness;
+- таймауты, bounded retries, backoff, circuit breakers, source freshness и gap detection;
+- watchdog/heartbeat фонового сборщика;
+- Alembic migrations и единый migration step вместо конкурирующего create_all на старте нескольких процессов;
+- зашифрованные off-host backups и обязательные изолированные restore drills;
+- независимость deterministic risk engine от AI/news/Telegram;
+- мониторинг, incident response, rollback и release gates;
+- предварительные SLO-кандидаты, которые нельзя выдавать за достигнутые гарантии.
+
+### Обновлённые документы
+- README обновлён: commit `7dccb6b3fbe2d519e64f71dc9f38d56a46491fd2`.
+- Master plan дополнен обязательной reliability-first политикой и следующим порядком работ: commit `220586ecaf2170d1a5a22052ff1b661de96a622a`.
+- Этот транскрипт дополнен текущей записью; после записи требуется read-back.
+
+### Следующий порядок реализации
+1. Alembic migrations и единый управляемый migration step.
+2. Readiness с реальной проверкой PostgreSQL и версии схемы.
+3. Provider timeout/retry/circuit breaker, freshness/gap checks и collector watchdog.
+4. Зашифрованные резервные копии вне production host и тест восстановления.
+5. Внешний мониторинг, incident/rollback runbook.
+6. Затем расширение аналитики, news и Capital Protection с fault-injection тестами.
+
+GitLab/off-site mirror пока не настроен: ожидается URL отдельного репозитория. До его предоставления GitHub остаётся единственной подключённой удалённой копией кода.
