@@ -36,7 +36,7 @@ def test_order_book_rejects_empty_crossed_or_invalid_books(payload):
 
 def test_order_book_history_flags_depth_collapse_against_rolling_median():
     samples = []
-    for index, bid_depth in enumerate([100000, 100000, 100000, 40000]):
+    for bid_depth in [100000, 100000, 100000, 40000]:
         samples.append({
             "payload": {
                 "depth_usd": {"0.5": {"bid_usd": bid_depth, "ask_usd": 100000}},
