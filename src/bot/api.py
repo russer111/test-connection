@@ -665,14 +665,19 @@ def create_app(
             observations = [
                 {"timestamp": item.observed_at, "close": getattr(item, field)}
                 for item in selected
-                if getattr(item, field) is not None
+                if getattr(item, field) is not None and getattr(item, field) > 0
             ]
-            return analyze_price_history(
+            report = analyze_price_history(
                 observations,
                 horizons=tuple(selected_horizons),
                 expected_interval_seconds=86400,
                 min_calibration_samples=100,
             )
+            report["excluded_nonpositive_observations"] = sum(
+                1 for item in selected
+                if getattr(item, field) is not None and getattr(item, field) <= 0
+            )
+            return report
 
         gap_count = sum(
             1 for previous, current in zip(selected, selected[1:])
