@@ -616,10 +616,18 @@ async function loadCopyTrading() {
     row.appendChild(profileCell);
     body.appendChild(row);
   }
-  byId("copy-trading-status").className = "provider-pill " + (data.traders?.length ? "ok" : "pending");
-  byId("copy-trading-status").textContent = data.traders?.length ? "OKX · EXCHANGE DATA" : "НЕТ ДАННЫХ";
+  const cacheStatus = data.cache?.status || "unknown";
+  const cacheAge = Number(data.cache?.age_seconds || 0);
+  const staleLabel = cacheStatus === "stale"
+    ? " · УСТАРЕВШИЕ ДАННЫЕ · " + Math.floor(cacheAge / 60) + " мин"
+    : "";
+  byId("copy-trading-status").className = "provider-pill " +
+    (cacheStatus === "stale" ? "pending" : (data.traders?.length ? "ok" : "pending"));
+  byId("copy-trading-status").textContent =
+    (data.traders?.length ? "OKX · EXCHANGE DATA" : "НЕТ ДАННЫХ") + staleLabel;
   byId("copy-trading-version").textContent =
-    "Версия рейтинга: " + (data.data_version || "—") + " · Страница " + data.page + " из " + data.total_pages;
+    "Версия рейтинга: " + (data.data_version || "—") + " · Страница " + data.page + " из " + data.total_pages +
+    " · Кэш: " + cacheStatus + " · Возраст: " + cacheAge + " сек.";
   byId("copy-trading-quality").textContent = data.notice;
   byId("copy-trading-error").hidden = true;
 }
@@ -639,7 +647,11 @@ async function loadCopyTradingProfile(code) {
   heading.textContent = "Профиль OKX · " + profile.unique_code;
   panel.appendChild(heading);
   const notice = document.createElement("p");
-  notice.textContent = "Биржевые данные, не независимый аудит. История закрытых позиций ограничена последними тремя месяцами; переводы и полный lifetime PnL не сверены.";
+  const profileCacheStatus = profile.cache?.status || "unknown";
+  const profileCacheAge = Number(profile.cache?.age_seconds || 0);
+  notice.textContent = "Биржевые данные, не независимый аудит. История закрытых позиций ограничена последними тремя месяцами; переводы и полный lifetime PnL не сверены. " +
+    "Состояние кэша: " + profileCacheStatus + ", возраст данных: " + profileCacheAge + " сек." +
+    (profileCacheStatus === "stale" ? " Данные устарели; не использовать для новых торговых решений." : "");
   panel.appendChild(notice);
   const stats = document.createElement("p");
   stats.textContent = "Win ratio: " + formatRatio(profile.stats?.win_ratio) +
