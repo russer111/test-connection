@@ -863,3 +863,42 @@ This is an application-level append-only history, not a tamper-proof ledger: dat
 - Run `50081181186` (run 283) completed with 76 passed and 1 failed. The only failure was the expected classification of a missing price source: API returned `stale` rather than `unknown`.
 - Corrected the API classification in commit `0199ec39d14d27a46570664d734d14aa7d256817`.
 - Follow-up run `50081267466` (run 284) was in progress at the time of this entry. Its final result must be checked before declaring this oracle consistency slice green.
+
+
+## 2026-12-17 — Oracle consistency CI passed; stablecoin monitor added
+
+### Oracle consistency slice final verification
+- GitHub Actions run `50081267466` (run 284) completed with `success`.
+- **77 passed, 1 warning**.
+- Passed SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation and full Compose startup smoke-test.
+- This validates the Midgard BTC.BTC vs Binance BTCUSDT consistency check, missing/stale classification, and prior audit/metric work.
+
+### New stablecoin price monitoring slice
+- Added `DefiLlamaStablecoinClient` using the public stablecoins endpoint with current prices enabled.
+- Default watchlist is configurable through `MONITORED_USD_STABLECOINS`; default symbols: `USDT,USDC,DAI,USDS,USDE`.
+- Parser accepts only USD-pegged entries with numeric positive prices, omits null quotes, and fails closed on ambiguous duplicate symbols.
+- Collector now polls and persists stablecoin prices alongside BTC and THORChain data. A stablecoin provider failure degrades the market collector heartbeat, which blocks dependent risk snapshots.
+- Added SQLAlchemy `StablecoinPriceObservation`, storage methods and Alembic revision `0006_stablecoin_price_observations`.
+- Protection snapshot evaluates latest quotes for every configured symbol, enforces 180-second freshness and reports worst absolute depeg. Provisional 0.5% deviation triggers `review_required`; threshold is explicitly uncalibrated.
+- Missing price quotes and stale quotes block. Reserve sufficiency, issuer solvency and redemption liquidity are not inferred from price; `stablecoin_reserve_and_redemption_status` remains a separate missing input.
+- Portal now displays stablecoin depeg status.
+- Updated `.env.example`, Docker Compose environment, README, Capital Protection docs and backup CI expected Alembic head.
+
+### Stablecoin commits
+- `779f13c0645acd684f6393d28bec0060683f365a` — DeFiLlama client.
+- `245f0b6f56a5068d572e72fa6b55376f45d021a8` — provider parser tests.
+- `6aa28eb717462313125f46f0a800fd2b5156ed88` — storage model and methods.
+- `42733fbaeef19e3df613c3ce22242b3593b56281` — Alembic revision 0006.
+- `cad981c8f3ef7ec4c852e9cd927ab2b1006c98aa` — stablecoin depeg calculation.
+- `3a602bc56b01c2e29a5280182036ea5f21a332b7` — depeg calculation tests.
+- `4465e56c053356dbb86ca5d6931869a7f8032767` — collector integration.
+- `a1f671646ee01fb3287c93374cf5ac489b9a0115` — collector tests.
+- `39c4d300b8e59abe2b6c8ee55f542f67ff6c8524` and `9e39234716f83193c8c4531595c2573f07a25b73` — environment and Compose.
+- `d5fc8003f3cf1a142803699e93dd1fc18b2e1d06` — API integration.
+- `4bae89c93cf4e7b985d6eb96fb75b2566d48eb47` and `cfcb1ef181bc3abd54e838a68d11ed65a1c9f604` — storage/API tests.
+- `abad3c124ecba658d587e0642acea8e1ef90f9c5` and `0498158baa167e98b476f223af36d43f9d9acded` — dashboard and UI assertion.
+- `4fe99580125a28d1fde56ab938758202882721ea` and `0ed80cabb93d969550890f069134cffa0fb02e24` — product docs/README.
+- `c9ca1e5cc13a9748d3decf90af1e1ed64797c167` and `9ccd1ed0e93ade9e334f531a4873702f8951df61` — CI restore revision and DR docs.
+
+### CI state for stablecoin work
+The stablecoin code, tests, migration and updated workflow have been committed. A fresh full CI result is still required; do not treat run 284 as covering the stablecoin changes because it predates them.
