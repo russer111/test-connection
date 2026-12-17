@@ -73,3 +73,17 @@ The endpoint is fail-closed: missing, unknown, stale, degraded or future-dated o
 
 The API endpoint and contract have targeted tests for incomplete coverage, unhealthy inputs, future-dated observations and the invariant that this layer never authorizes risk or execution. The complete CI result for this change must be recorded only after its GitHub Actions run finishes successfully.
 
+
+
+## Immutable audit trail for protection snapshots
+
+Every distinct `GET /v1/protection/inputs` observation is now persisted in `protection_audit_events`. A canonical SHA-256 fingerprint excludes only the generation timestamp, so repeated dashboard polling with identical inputs is deduplicated while a changed source timestamp/status or changed missing-input set creates a new event.
+
+The record stores event type, schema version, protection state, UTC generation timestamp, fingerprint and the complete JSON snapshot payload. The table is created by Alembic revision `0004_protection_audit_events`; production PostgreSQL schema remains migration-managed.
+
+- `GET /v1/protection/events?limit=50` returns the latest persisted snapshots for review.
+- `GET /v1/protection/inputs` returns the audit event ID associated with the current snapshot.
+- Audit storage failure returns HTTP 503 rather than silently presenting an unrecorded protection assessment.
+- The snapshot remains fail-closed: no risk or execution authorization is ever granted.
+
+This is an append-only application-level audit history for input snapshots, not a tamper-proof ledger. Database administrators can still alter records; production hardening should add restricted DB roles, external immutable/WORM retention, access logging and backup verification. It records input coverage, not portfolio actions or executed transactions.
