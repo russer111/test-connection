@@ -1408,8 +1408,8 @@ class MarketStore:
         if scope_verified:
             if role != "user" or master != requested:
                 raise ValueError("Verified family scope requires a user-role master account")
-        elif master is not None:
-            raise ValueError("Unverified account-family scope cannot claim a master account")
+        elif master is not None or members != (requested,):
+            raise ValueError("Unverified account-family scope cannot claim master or additional members")
 
         observed_at = getattr(family, "observed_at", None)
         if not isinstance(observed_at, datetime) or observed_at.tzinfo is None or observed_at.utcoffset() is None:
@@ -1425,12 +1425,18 @@ class MarketStore:
         ):
             raise ValueError("Hyperliquid account-family source or raw payload is invalid")
 
+        if raw_role.get("role") != role:
+            raise ValueError("Hyperliquid account-family role disagrees with raw role payload")
         if scope_verified:
             expected_members = {master}
             for item in raw_subaccounts:
                 subaccount = str(item.get("subAccountUser", "")).strip().lower()
                 row_master = str(item.get("master", "")).strip().lower()
-                if row_master != master or len(subaccount) != 42 or not subaccount.startswith("0x"):
+                if (
+                    row_master != master or len(subaccount) != 42 or not subaccount.startswith("0x")
+                    or any(char not in "0123456789abcdef" for char in subaccount[2:])
+                    or subaccount in expected_members
+                ):
                     raise ValueError("Hyperliquid subaccount raw payload does not match verified master")
                 expected_members.add(subaccount)
             if set(members) != expected_members:
