@@ -420,3 +420,27 @@ async def test_hyperliquid_ledger_storage_rejects_mismatched_account_and_false_c
     with pytest.raises(ValueError, match="cannot be marked complete"):
         await store.save_hyperliquid_ledger_page(account, truncated, complete=True)
     await store.close()
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_storage_rejects_out_of_window_timestamp_and_non_boolean_complete():
+    from bot.providers.hyperliquid import HyperliquidLedgerPage, HyperliquidLedgerUpdate
+
+    account = "0x" + "1" * 40
+    event = HyperliquidLedgerUpdate(
+        venue="hyperliquid", account=account, event_id="d" * 64,
+        timestamp=datetime.fromtimestamp(4, tz=UTC), event_type="deposit",
+        delta={"type": "deposit", "usdc": "1"},
+        raw_payload={"time": 4000, "delta": {"type": "deposit", "usdc": "1"}},
+        transaction_hash=None, source="hyperliquid_info_user_non_funding_ledger_updates",
+    )
+    page = HyperliquidLedgerPage(
+        events=(event,), start_time_ms=1000, end_time_ms=3000,
+        possible_truncation=False, source="userNonFundingLedgerUpdates",
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    with pytest.raises(ValueError, match="outside page range"):
+        await store.save_hyperliquid_ledger_page(account, page)
+    with pytest.raises(ValueError, match="complete must be a boolean"):
+        await store.save_hyperliquid_ledger_page(account, page, complete="yes")
+    await store.close()
