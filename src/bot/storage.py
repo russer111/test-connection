@@ -691,8 +691,10 @@ class MarketStore:
         now = now or datetime.now(UTC)
         if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("watchdog alert timestamp must be timezone-aware")
-        if any(not isinstance(item, str) for item in signature):
-            raise ValueError("watchdog alert signature must contain strings")
+        if not isinstance(signature, (list, tuple)) or any(
+            not isinstance(item, str) for item in signature
+        ):
+            raise ValueError("watchdog alert signature must be a list or tuple of strings")
         normalized = sorted(set(signature))
         if len(normalized) > 100 or any(
             not item.strip() or len(item) > 500 for item in normalized
