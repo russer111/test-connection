@@ -160,6 +160,71 @@ class HyperliquidAccountFamily:
     raw_subaccounts_payload: tuple[dict[str, Any], ...]
 
 
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidUserVaultPosition:
+    account: str
+    vault_address: str
+    equity: Decimal
+    observed_at: datetime
+    raw_payload: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidUserVaultEquities:
+    account: str
+    positions: tuple[HyperliquidUserVaultPosition, ...]
+    observed_at: datetime
+    source: str
+    completeness: str
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidVaultFollower:
+    user: str
+    vault_equity: Decimal
+    pnl: Decimal
+    all_time_pnl: Decimal
+    days_following: int
+    vault_entry_time_ms: int
+    lockup_until_ms: int
+    raw_payload: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidVaultDetails:
+    vault_address: str
+    leader: str
+    name: str
+    description: str
+    user: str | None
+    apr: Decimal | None
+    leader_fraction: Decimal | None
+    leader_commission: Decimal | None
+    max_distributable: Decimal | None
+    max_withdrawable: Decimal | None
+    is_closed: bool | None
+    allow_deposits: bool | None
+    always_close_on_withdraw: bool | None
+    follower_state: dict[str, Any] | None
+    relationship: dict[str, Any] | None
+    portfolio: tuple[dict[str, Any], ...]
+    followers: tuple[HyperliquidVaultFollower, ...]
+    observed_at: datetime
+    raw_payload: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidVaultDiscovery:
+    account: str
+    equities: HyperliquidUserVaultEquities
+    details: tuple[HyperliquidVaultDetails, ...]
+    details_complete: bool
+    stop_reason: str | None
+    observed_at: datetime
+
+
 class HyperliquidPublicDataClient:
     """Fetch public account fills and portfolio observations; never signs or submits orders.
 
@@ -794,6 +859,168 @@ class HyperliquidPublicDataClient:
             completeness="master_and_all_reported_subaccounts_observed",
             raw_role_payload=role_response["raw_payload"],
             raw_subaccounts_payload=raw_rows,
+        )
+
+    @staticmethod
+    def _parse_vault_decimal(raw: Any, field: str, *, non_negative: bool = False) -> Decimal | None:
+        if raw is None:
+            return None
+        if isinstance(raw, bool):
+            raise ValueError(f"Hyperliquid vault {field} cannot be boolean")
+        try:
+            value = Decimal(str(raw))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError(f"Hyperliquid vault {field} is invalid") from exc
+        if not value.is_finite() or (non_negative and value < 0):
+            raise ValueError(f"Hyperliquid vault {field} is non-finite or out of range")
+        return value
+
+    async def get_user_vault_equities(self, address: str) -> HyperliquidUserVaultEquities:
+        account = self.validate_address(address)
+        raw = await self._post_info({"type": "userVaultEquities", "user": account})
+        if not isinstance(raw, list) or len(raw) > 10000:
+            raise ValueError("Malformed or excessive Hyperliquid userVaultEquities response")
+        observed_at = datetime.now(UTC)
+        positions: list[HyperliquidUserVaultPosition] = []
+        seen: set[str] = set()
+        for row in raw:
+            if not isinstance(row, dict):
+                raise ValueError("Malformed Hyperliquid user vault equity record")
+            vault_address = self.validate_address(str(row.get("vaultAddress", "")))
+            if vault_address in seen:
+                raise ValueError("Duplicate Hyperliquid user vault equity record")
+            seen.add(vault_address)
+            equity = self._parse_vault_decimal(row.get("equity"), "equity", non_negative=True)
+            if equity is None:
+                raise ValueError("Hyperliquid user vault equity is missing")
+            positions.append(HyperliquidUserVaultPosition(
+                account=account,
+                vault_address=vault_address,
+                equity=equity,
+                observed_at=observed_at,
+                raw_payload=dict(row),
+            ))
+        positions.sort(key=lambda item: item.vault_address)
+        return HyperliquidUserVaultEquities(
+            account=account,
+            positions=tuple(positions),
+            observed_at=observed_at,
+            source="hyperliquid_info_user_vault_equities",
+            completeness="point_in_time_equity_snapshot_not_historical_return",
+        )
+
+    async def get_vault_details(
+        self, vault_address: str, *, user: str | None = None
+    ) -> HyperliquidVaultDetails:
+        vault = self.validate_address(vault_address)
+        account = self.validate_address(user) if user is not None else None
+        payload: dict[str, Any] = {"type": "vaultDetails", "vaultAddress": vault}
+        if account is not None:
+            payload["user"] = account
+        raw = await self._post_info(payload)
+        if not isinstance(raw, dict):
+            raise ValueError("Malformed Hyperliquid vaultDetails response")
+        returned_vault = self.validate_address(str(raw.get("vaultAddress", "")))
+        leader = self.validate_address(str(raw.get("leader", "")))
+        if returned_vault != vault:
+            raise ValueError("Hyperliquid vaultDetails returned a different vault address")
+        name = raw.get("name")
+        description = raw.get("description", "")
+        if not isinstance(name, str) or not name or len(name) > 200:
+            raise ValueError("Hyperliquid vault name is invalid")
+        if not isinstance(description, str) or len(description) > 5000:
+            raise ValueError("Hyperliquid vault description is invalid")
+
+        portfolio_raw = raw.get("portfolio", [])
+        followers_raw = raw.get("followers", [])
+        follower_state = raw.get("followerState")
+        relationship = raw.get("relationship")
+        if (
+            not isinstance(portfolio_raw, list) or len(portfolio_raw) > 16
+            or not isinstance(followers_raw, list) or len(followers_raw) > 10000
+            or (follower_state is not None and not isinstance(follower_state, dict))
+            or (relationship is not None and not isinstance(relationship, dict))
+        ):
+            raise ValueError("Hyperliquid vault portfolio, followers or relationship payload is invalid")
+
+        portfolio: list[dict[str, Any]] = []
+        for row in portfolio_raw:
+            if not isinstance(row, list) or len(row) != 2 or not isinstance(row[0], str) or not isinstance(row[1], dict):
+                raise ValueError("Malformed Hyperliquid vault portfolio window")
+            portfolio.append({"window": row[0], "payload": dict(row[1])})
+
+        followers: list[HyperliquidVaultFollower] = []
+        seen_followers: set[str] = set()
+        for row in followers_raw:
+            if not isinstance(row, dict):
+                raise ValueError("Malformed Hyperliquid vault follower record")
+            follower = self.validate_address(str(row.get("user", "")))
+            if follower in seen_followers:
+                raise ValueError("Duplicate Hyperliquid vault follower")
+            seen_followers.add(follower)
+            days = row.get("daysFollowing")
+            entry_time = row.get("vaultEntryTime")
+            lockup = row.get("lockupUntil")
+            for field, value in (("daysFollowing", days), ("vaultEntryTime", entry_time), ("lockupUntil", lockup)):
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                    raise ValueError(f"Hyperliquid vault follower {field} is invalid")
+            vault_equity = self._parse_vault_decimal(row.get("vaultEquity"), "follower vaultEquity", non_negative=True)
+            pnl = self._parse_vault_decimal(row.get("pnl"), "follower pnl")
+            all_time_pnl = self._parse_vault_decimal(row.get("allTimePnl"), "follower allTimePnl")
+            if vault_equity is None or pnl is None or all_time_pnl is None:
+                raise ValueError("Hyperliquid vault follower financial fields are incomplete")
+            followers.append(HyperliquidVaultFollower(
+                user=follower, vault_equity=vault_equity, pnl=pnl,
+                all_time_pnl=all_time_pnl, days_following=days,
+                vault_entry_time_ms=entry_time, lockup_until_ms=lockup,
+                raw_payload=dict(row),
+            ))
+
+        def optional_bool(field: str) -> bool | None:
+            value = raw.get(field)
+            if value is not None and not isinstance(value, bool):
+                raise ValueError(f"Hyperliquid vault {field} must be boolean")
+            return value
+
+        return HyperliquidVaultDetails(
+            vault_address=vault,
+            leader=leader,
+            name=name,
+            description=description,
+            user=account,
+            apr=self._parse_vault_decimal(raw.get("apr"), "apr"),
+            leader_fraction=self._parse_vault_decimal(raw.get("leaderFraction"), "leaderFraction"),
+            leader_commission=self._parse_vault_decimal(raw.get("leaderCommission"), "leaderCommission"),
+            max_distributable=self._parse_vault_decimal(raw.get("maxDistributable"), "maxDistributable", non_negative=True),
+            max_withdrawable=self._parse_vault_decimal(raw.get("maxWithdrawable"), "maxWithdrawable", non_negative=True),
+            is_closed=optional_bool("isClosed"),
+            allow_deposits=optional_bool("allowDeposits"),
+            always_close_on_withdraw=optional_bool("alwaysCloseOnWithdraw"),
+            follower_state=follower_state,
+            relationship=relationship,
+            portfolio=tuple(portfolio),
+            followers=tuple(followers),
+            observed_at=datetime.now(UTC),
+            raw_payload=dict(raw),
+        )
+
+    async def get_user_vault_discovery(
+        self, address: str, *, max_vault_details: int = 20
+    ) -> HyperliquidVaultDiscovery:
+        if isinstance(max_vault_details, bool) or not isinstance(max_vault_details, int) or not 1 <= max_vault_details <= 50:
+            raise ValueError("max_vault_details must be between 1 and 50")
+        equities = await self.get_user_vault_equities(address)
+        details: list[HyperliquidVaultDetails] = []
+        for position in equities.positions[:max_vault_details]:
+            details.append(await self.get_vault_details(position.vault_address, user=equities.account))
+        complete = len(equities.positions) <= max_vault_details
+        return HyperliquidVaultDiscovery(
+            account=equities.account,
+            equities=equities,
+            details=tuple(details),
+            details_complete=complete,
+            stop_reason=None if complete else "max_vault_details",
+            observed_at=datetime.now(UTC),
         )
 
     async def get_user_portfolio(self, address: str) -> dict[str, Any]:
