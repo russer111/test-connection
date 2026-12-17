@@ -1277,3 +1277,11 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 ### CI и верификация
 - Первые CI запуски нового этапа выявили неверное ожидание в тесте: тест ошибочно ожидал bid liquidity внутри диапазона 0.1%, хотя тестовая лучшая цена bid была на 1% ниже mid. Исправлено: диапазон 0.1% корректно ожидает нулевую глубину, а 1% — $9,900. Это ошибка тестового ожидания, не основание объявлять реализацию проверенной.
 - На момент этой записи GitHub Actions run 424, ID `50097208855`, для исправленного commit `4a645fd077fab1b76f7d15801fc2a54d9a24e4ac` ещё выполняется. Полный CI результат не заявляется до завершения.
+
+
+### CI addendum и уточнение расчёта выхода
+- Run 424, ID `50097208855`, для исправленного тестового commit `4a645fd077fab1b76f7d15801fc2a54d9a24e4ac` завершился `completed / success`: 109+ suite (точное число в этом запуске не извлечено), tests, Ruff, shell/JS syntax, encrypted PostgreSQL backup/isolated restore, Compose config и полный Compose smoke — все шаги успешны.
+- После проверки модели дополнительно уточнён sell-side simulation: для продажи задаётся целевое количество базового актива, эквивалентное выбранному USD notional по mid-price; расчёт проходит по bid уровням и показывает фактическую quote proceeds сумму и slippage. Это корректнее, чем ошибочно трактовать sell notional как целевую выручку в quote currency.
+- Дополнительные коммиты: `47d776126cf706f711d1b08ae9dcc541aa21b733` — корректная модель sell-side размера; `ff601b81137d4cff7f639a1a88bb12e58fb9f673` — тест проскальзывания и quote proceeds.
+- GitHub Actions для этих двух последних коммитов: runs 426 (`50097517763`) и 427 (`50097526331`) на момент этой записи прошли тесты, lint, syntax, backup/restore и Compose config; полный Docker Compose smoke ещё выполнялся. Не объявлять окончательный CI для последних sell-side изменений завершённым до получения итогового статуса.
+- Последний fetch/read-back подтвердил файлы модуля, Binance provider, API, HTML/JS/CSS, тесты и документацию в ветке `foundation/modular-bot`. Полный transcript повторно проверяется после добавления этого addendum.
