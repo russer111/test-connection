@@ -86,10 +86,7 @@ async function loadProtection() {
     metricLines.push("Стейблкоины · нет полного свежего набора котировок");
   }
   if (portfolio?.status === "healthy") {
-    metricLines.push(
-      "Портфель · NAV: $" + Number(portfolio.total_nav_usd).toLocaleString("en-US", { maximumFractionDigits: 2 })
-      + " · позиций: " + portfolio.position_count
-    );
+    metricLines.push("Портфель · оценка полной экспозиции доступна (финансовые детали скрыты)");
   } else {
     metricLines.push("Портфель · NAV не рассчитан: нет полного свежего набора котировок/настроек");
   }
