@@ -63,6 +63,7 @@ async def test_postgres_market_store_integration():
             stop_reason=None, estimated_request_weight=21, request_weight_budget=1000,
         )
         assert await store.save_hyperliquid_fill_history(account, history) == 1
+        assert await store.save_hyperliquid_fill_history(account, history) == 0
         stored_fills = await store.get_hyperliquid_fills(account)
         assert len(stored_fills) == 1
         assert stored_fills[0].price == str(fill.price)
