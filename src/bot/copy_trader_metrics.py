@@ -52,9 +52,15 @@ def calculate_trader_metrics(
     if minimum_history_days < 1 or minimum_returns < 2:
         raise ValueError("minimum history and return thresholds are invalid")
 
-    rows = sorted(observations, key=lambda row: row.observed_at)
-    if any(row.observed_at.tzinfo is None for row in rows):
-        raise ValueError("equity observation timestamps must be timezone-aware")
+    rows = list(observations)
+    for row in rows:
+        if (
+            not isinstance(row.observed_at, datetime)
+            or row.observed_at.tzinfo is None
+            or row.observed_at.utcoffset() is None
+        ):
+            raise ValueError("equity observation timestamps must be timezone-aware")
+    rows.sort(key=lambda row: row.observed_at)
     if any(not math.isfinite(row.equity) or row.equity <= 0 for row in rows):
         raise ValueError("equity values must be finite and greater than zero")
     if any(a.observed_at == b.observed_at for a, b in zip(rows, rows[1:])):
@@ -76,6 +82,8 @@ def calculate_trader_metrics(
         (current.equity / previous.equity) - 1.0
         for previous, current in zip(rows, rows[1:])
     ]
+    if any(not math.isfinite(value) for value in returns):
+        raise ValueError("equity observations produce a non-finite return")
 
     peak = rows[0].equity
     max_drawdown = 0.0
