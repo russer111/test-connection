@@ -10,6 +10,10 @@ def healthy_status():
     return {
         "storage": "ready",
         "collector": {"status": "healthy", "age_seconds": 12},
+        "market_data": {
+            "bitcoin_1m": {"status": "healthy", "age_seconds": 10},
+            "thorchain_pools": {"status": "healthy", "age_seconds": 20},
+        },
     }
 
 
@@ -17,18 +21,32 @@ def test_assess_health_detects_api_database_and_collector_faults():
     issues = assess_health(503, {
         "storage": "degraded",
         "collector": {"status": "stale", "age_seconds": 240},
+        "market_data": {
+            "bitcoin_1m": {"status": "stale"},
+            "thorchain_pools": {"status": "unknown"},
+        },
     })
     assert "API/database readiness check failed" in issues
     assert "Database storage state: degraded" in issues
     assert "Market collector state: stale" in issues
+    assert "Market data bitcoin_1m state: stale" in issues
+    assert "Market data thorchain_pools state: unknown" in issues
 
 
 def test_assess_health_requires_a_real_collector_heartbeat():
     issues = assess_health(200, {
         "storage": "ready",
         "collector": {"status": "unknown", "age_seconds": None},
+        "market_data": {
+            "bitcoin_1m": {"status": "unknown"},
+            "thorchain_pools": {"status": "unknown"},
+        },
     })
-    assert issues == ["Market collector state: unknown"]
+    assert issues == [
+        "Market collector state: unknown",
+        "Market data bitcoin_1m state: unknown",
+        "Market data thorchain_pools state: unknown",
+    ]
 
 
 @pytest.mark.asyncio
