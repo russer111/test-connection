@@ -111,6 +111,29 @@ def create_app(
             await market_store.check_ready()
             storage_status = "ready"
             heartbeat = await market_store.get_service_heartbeat("market_collector")
+            now = datetime.now(UTC)
+            btc_latest = await market_store.get_latest_btc_candle(interval="1m")
+            pool_latest = await market_store.get_latest_pool_snapshot()
+            btc_age = (
+                max(0, int((now - (btc_latest.close_time.replace(tzinfo=UTC) if btc_latest.close_time.tzinfo is None else btc_latest.close_time)).total_seconds()))
+                if btc_latest else None
+            )
+            pool_time = pool_latest.observed_at if pool_latest else None
+            if pool_time is not None and pool_time.tzinfo is None:
+                pool_time = pool_time.replace(tzinfo=UTC)
+            pool_age = max(0, int((now - pool_time).total_seconds())) if pool_time else None
+            market_data_status = {
+                "bitcoin_1m": {
+                    "status": "unknown" if btc_age is None else ("stale" if btc_age > 180 else "healthy"),
+                    "age_seconds": btc_age,
+                    "last_observed_at": btc_latest.close_time.isoformat() if btc_latest else None,
+                },
+                "thorchain_pools": {
+                    "status": "unknown" if pool_age is None else ("stale" if pool_age > 180 else "healthy"),
+                    "age_seconds": pool_age,
+                    "last_observed_at": pool_time.isoformat() if pool_time else None,
+                },
+            }
             if heartbeat is not None:
                 last_heartbeat = heartbeat.last_heartbeat_at
                 if last_heartbeat.tzinfo is None:
@@ -131,6 +154,10 @@ def create_app(
             "live_execution_enabled": False,
             "storage": storage_status,
             "collector": collector_status,
+            "market_data": market_data_status if storage_status == "ready" else {
+                "bitcoin_1m": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
+                "thorchain_pools": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
+            },
             "providers": {
                 "thorchain": {"mode": "read_only", "health": "checked_on_request"},
                 "bitcoin": {"mode": "read_only", "source": "Binance public market data"},
