@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import DateTime, Integer, Numeric, String, UniqueConstraint, select
+from sqlalchemy import DateTime, Integer, Numeric, String, UniqueConstraint, inspect, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -75,9 +75,32 @@ class MarketStore:
         self.engine = create_async_engine(url, pool_pre_ping=True)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
 
+    @property
+    def is_sqlite(self) -> bool:
+        return self.engine.url.get_backend_name() == "sqlite"
+
     async def initialize(self) -> None:
+        """Create tables for isolated local/test databases only.
+
+        Production PostgreSQL schema changes are applied by the one-shot Alembic
+        migration service, never by concurrent API/collector startup.
+        """
+        if not self.is_sqlite:
+            raise RuntimeError("Production schema must be managed by Alembic migrations.")
         async with self.engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
+
+    async def check_ready(self) -> None:
+        """Verify DB connectivity and that all required tables exist."""
+        async with self.engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+            tables = await connection.run_sync(
+                lambda sync_connection: set(inspect(sync_connection).get_table_names())
+            )
+        required = {"btc_candles", "thorchain_pool_snapshots"}
+        missing = required - tables
+        if missing:
+            raise RuntimeError(f"Database schema is incomplete; missing tables: {sorted(missing)}")
 
     async def close(self) -> None:
         await self.engine.dispose()
