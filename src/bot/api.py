@@ -65,6 +65,30 @@ def _btc_data_quality(candles: list[Any], interval: str, stale_fallback: bool) -
     }
 
 
+
+def _protection_source_state(
+    observed_at: datetime | None, now: datetime, max_age: int
+) -> dict[str, Any]:
+    """Classify missing, stale and future-dated source observations fail-closed."""
+    if observed_at is None:
+        return {
+            "status": "unknown",
+            "observed_at": None,
+            "age_seconds": None,
+            "future_dated": False,
+        }
+    timestamp = observed_at.replace(tzinfo=UTC) if observed_at.tzinfo is None else observed_at
+    raw_age = int((now - timestamp).total_seconds())
+    age = max(0, raw_age)
+    future_dated = raw_age < -1
+    return {
+        "status": "stale" if future_dated or raw_age > max_age else "healthy",
+        "observed_at": timestamp.isoformat(),
+        "age_seconds": age,
+        "future_dated": future_dated,
+    }
+
+
 def create_app(
     thorchain_client: ThorchainClient | None = None,
     btc_client: BinanceMarketDataClient | None = None,
@@ -190,25 +214,12 @@ def create_app(
             pool = await market_store.get_latest_pool_snapshot()
             collector = await market_store.get_service_heartbeat("market_collector")
 
-            def source_state(observed_at: datetime | None, max_age: int) -> dict[str, Any]:
-                if observed_at is None:
-                    return {"status": "unknown", "observed_at": None, "age_seconds": None}
-                timestamp = observed_at.replace(tzinfo=UTC) if observed_at.tzinfo is None else observed_at
-                raw_age = int((now - timestamp).total_seconds())
-                age = max(0, raw_age)
-                return {
-                    "status": "stale" if raw_age < -1 or raw_age > max_age else "healthy",
-                    "observed_at": timestamp.isoformat(),
-                    "age_seconds": age,
-                    "future_dated": raw_age < -1,
-                }
-
-            btc_state = source_state(btc.close_time if btc else None, 180)
-            pool_state = source_state(pool.observed_at if pool else None, 180)
+            btc_state = _protection_source_state(btc.close_time if btc else None, now, 180)
+            pool_state = _protection_source_state(pool.observed_at if pool else None, now, 180)
             if collector is None:
-                collector_state = {"status": "unknown", "observed_at": None, "age_seconds": None}
+                collector_state = _protection_source_state(None, now, 180)
             else:
-                collector_state = source_state(collector.last_heartbeat_at, 180)
+                collector_state = _protection_source_state(collector.last_heartbeat_at, now, 180)
                 if collector_state["status"] == "healthy":
                     collector_state["status"] = collector.status
             inputs = {
