@@ -79,3 +79,11 @@ Compose runs PostgreSQL with a named persistent volume, the API, and a separate 
 - THORChain historical pool series are provider buckets; local snapshots are collected only while the collector is running.
 - No alerting, source failover, data-quality scoring, schema migration workflow, or production backup job is implemented yet.
 - This module is read-only. It does not place orders, sign transactions, or guarantee protection from market losses.
+
+## Database schema lifecycle
+
+Production PostgreSQL schema is now managed by Alembic. Docker Compose starts a one-shot migration service after PostgreSQL health is confirmed, then starts API and collector only after the migration service exits successfully. API and collector do not run concurrent production create_all operations.
+
+The API exposes /health for process liveness and /ready for database/schema readiness. The readiness check executes a database query and verifies the BTC candle and THORChain snapshot tables. System status reports storage ready or degraded based on that check.
+
+Local SQLite tests may still create schema directly. This convenience path is not the production migration strategy.
