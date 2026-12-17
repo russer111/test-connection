@@ -71,5 +71,49 @@ async def test_postgres_market_store_integration():
         stored_ingestions = await store.get_hyperliquid_fill_ingestions(account)
         assert len(stored_ingestions) == 1
         assert stored_ingestions[0].pagination_complete is True
+
+        from bot.providers.hyperliquid import (
+            HyperliquidPortfolioHistory,
+            HyperliquidPortfolioPoint,
+            HyperliquidPortfolioWindow,
+        )
+
+        portfolio_history = HyperliquidPortfolioHistory(
+            account=account, observed_at=observed_at,
+            points=(
+                HyperliquidPortfolioPoint(
+                    window="allTime", metric="account_value", timestamp=observed_at,
+                    value=Decimal("65000.123456789"), raw_payload={
+                        "timestamp_ms": observed_ms, "value": "65000.123456789",
+                    },
+                ),
+                HyperliquidPortfolioPoint(
+                    window="allTime", metric="pnl", timestamp=observed_at,
+                    value=Decimal("123.45"), raw_payload={
+                        "timestamp_ms": observed_ms, "value": "123.45",
+                    },
+                ),
+            ),
+            windows=(HyperliquidPortfolioWindow(
+                name="allTime", volume=Decimal("1000000"),
+                raw_payload={
+                    "accountValueHistory": [[observed_ms, "65000.123456789"]],
+                    "pnlHistory": [[observed_ms, "123.45"]],
+                    "vlm": "1000000",
+                },
+            ),),
+            source="hyperliquid_info_portfolio",
+            completeness="partial_until_transfers_funding_fills_and_equity_are_reconciled",
+            ranking_eligible=False,
+        )
+        assert await store.save_hyperliquid_portfolio_history(portfolio_history) == 2
+        stored_portfolio = await store.get_hyperliquid_portfolio_observations(
+            account, window="allTime", metric="account_value"
+        )
+        assert len(stored_portfolio) == 1
+        assert stored_portfolio[0].value == "65000.123456789"
+        assert stored_portfolio[0].ranking_eligible is False
+        stored_portfolio_ingestions = await store.get_hyperliquid_portfolio_ingestions(account)
+        assert len(stored_portfolio_ingestions) == 1
     finally:
         await store.close()
