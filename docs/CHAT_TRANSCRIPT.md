@@ -1976,3 +1976,25 @@ Coverage report is not a full accounting reconciliation. Current vault position 
 
 ### Следующий этап
 Перейти от разрозненных collectors к orchestration: регулярно обновлять master/subaccount family, userVaultEquities and vaultDetails snapshots, store per-source completeness/last-success, and persist auditable reconciliation runs that reference the exact source snapshots used. Keep all execution disabled.
+
+## 18 декабря 2026 — Copy-trader metrics sampling hardening
+
+### Реализация
+- PR #12 объединён squash в foundation/modular-bot после проверки точного head SHA.
+- Валидация source_tier, reconciliation flags, integer thresholds, timezone-aware timestamps и positive finite equity; boolean не принимается как число.
+- Дубликаты одинакового момента времени отклоняются даже при разных UTC offsets; observations сортируются.
+- Annualization factor рассчитывается из наблюдаемого среднего интервала между точками, а annualized volatility / Sharpe-style ratio публикуются только для регулярной приблизительно ежедневной выборки (mean gap 20–28h, отклонение каждого gap ограничено max(2h, 10% от среднего)).
+- При нулевой дисперсии volatility=0 только для qualifying daily sampling; Sharpe остаётся null. Нерегулярная постоянная серия не annualized.
+- Ranking eligibility остаётся закрытой без source tier A, 180d/120 observations, transfers и fees/funding reconciliation, и max gap <=36h.
+
+### Проверка
+- CI run 50173858007 завершился success на точном PR head f6291de58c388dc1b5ec6cec44a480a4cfeadcd6.
+- Все шаги прошли: SQLite/PostgreSQL tests, lint, shell syntax, portal JS syntax, encrypted backup/isolated restore, Docker Compose validation, Docker build and smoke test.
+- PR #12 успешно объединён squash; merge commit: a588aab276b27c31e731549bf45e6bda87028dde.
+- PR: https://github.com/russer111/test-connection/pull/12
+
+### Ограничения
+Метрики остаются research-only. Это не включает проверенную доходность, рейтинг, copy execution, deployment или production live test. Рейтинг остаётся отключённым до полной сверки источников и денежных потоков.
+
+### Следующий инженерный этап
+Построить единый bounded Hyperliquid account-family collector: обновлять master/subaccount scope, fills, funding, non-funding ledger, portfolio history и vault snapshots с централизованным расписанием, лимитами запросов, idempotent persistence и отдельным completeness audit. Адреса аккаунтов должны быть явно заданы владельцем; никаких догадок о master address. Все операции остаются read-only.
