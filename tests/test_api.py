@@ -275,6 +275,7 @@ def test_historical_research_endpoint_returns_cached_only_research_report():
         assert body["research_only"] is True
         assert body["live_risk_gate_changed"] is False
         assert body["execution_authorized"] is False
+        assert body["live_threshold_updated"] is False
         assert body["data_quality"]["status"] == "no_data"
         assert body["data_quality"]["candle_count"] == 0
         assert body["source"].endswith("local database cache")
