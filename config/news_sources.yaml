@@ -43,3 +43,29 @@ sources:
     type: foundation_primary
     trust_tier: primary
     enabled: true
+  - id: defillama_research
+    name: DeFiLlama Research
+    url: https://defillama.com/research/feed.xml
+    type: analytics_research
+    trust_tier: editorial
+    enabled: true
+  - id: coinmetrics_sotn
+    name: Coin Metrics State of the Network
+    url: https://coinmetrics.substack.com/feed
+    type: analytics_research
+    trust_tier: editorial
+    enabled: true
+  # Enable only after configuring an SEC-compliant User-Agent with a real operator contact.
+  - id: sec_press_releases
+    name: U.S. SEC Press Releases
+    url: https://www.sec.gov/news/pressreleases.rss
+    type: regulator_primary
+    trust_tier: primary
+    enabled: false
+  # CFTC RSS feeds were reported temporarily disabled in October 2026; revalidate before enabling.
+  - id: cftc_press_releases
+    name: CFTC Press Releases
+    url: https://www.cftc.gov/RSS/RSSGP/rssgp.xml
+    type: regulator_primary
+    trust_tier: primary
+    enabled: false
