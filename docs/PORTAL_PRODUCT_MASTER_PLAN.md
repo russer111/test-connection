@@ -416,6 +416,7 @@ Existing documents to maintain alongside this plan:
 - `docs/LP_RESEARCH_AND_MANAGEMENT.md`
 - `docs/COMMERCIALISATION_STRATEGY.md`
 - `docs/BACKUP_AND_CHANGE_POLICY.md`
+- `docs/MARKET_DATA_AND_STORAGE.md`
 - `docs/CHAT_ARCHIVE_AND_RECOVERY.md`
 - `docs/CHAT_TRANSCRIPT.md`
 
