@@ -374,6 +374,10 @@ async def test_hyperliquid_ledger_storage_is_idempotent_and_preserves_payload():
     await store.initialize()
     assert await store.save_hyperliquid_ledger_page(account, page) == 1
     assert await store.save_hyperliquid_ledger_page(account, page) == 0
+    ingestion_id = await store.save_hyperliquid_ledger_page(
+        account, page, return_ingestion_id=True
+    )
+    assert ingestion_id == (await store.get_hyperliquid_ledger_ingestions(account))[0].id
     rows = await store.get_hyperliquid_ledger_events(account)
     assert len(rows) == 1
     assert rows[0].raw_payload == raw
@@ -503,6 +507,10 @@ async def test_hyperliquid_fill_history_storage_is_idempotent_and_preserves_deci
     await store.initialize()
     assert await store.save_hyperliquid_fill_history(account, history) == 1
     assert await store.save_hyperliquid_fill_history(account, history) == 0
+    ingestion_id = await store.save_hyperliquid_fill_history(
+        account, history, return_ingestion_id=True
+    )
+    assert ingestion_id == (await store.get_hyperliquid_fill_ingestions(account))[0].id
     rows = await store.get_hyperliquid_fills(account)
     assert len(rows) == 1
     assert rows[0].quantity == raw["sz"]
@@ -661,13 +669,19 @@ async def test_hyperliquid_portfolio_history_storage_upserts_points_and_audits_f
     await store.initialize()
     assert await store.save_hyperliquid_portfolio_history(history) == 2
     assert await store.save_hyperliquid_portfolio_history(history) == 0
+    ingestion_id = await store.save_hyperliquid_portfolio_history(
+        history, return_ingestion_id=True
+    )
+    assert ingestion_id in {
+        row.id for row in await store.get_hyperliquid_portfolio_ingestions(account)
+    }
     rows = await store.get_hyperliquid_portfolio_observations(account)
     assert len(rows) == 2
     account_value = next(row for row in rows if row.metric == "account_value")
     assert account_value.value == "100.25"
     assert account_value.ranking_eligible is False
     ingestions = await store.get_hyperliquid_portfolio_ingestions(account)
-    assert len(ingestions) == 2
+    assert len(ingestions) == 3
     assert ingestions[0].windows_payload["allTime"]["vlm"] == "9000.5"
 
     revised_point = HyperliquidPortfolioPoint(
@@ -688,7 +702,7 @@ async def test_hyperliquid_portfolio_history_storage_upserts_points_and_audits_f
     )
     assert len(rows) == 1
     assert rows[0].value == "100.50"
-    assert len(await store.get_hyperliquid_portfolio_ingestions(account)) == 3
+    assert len(await store.get_hyperliquid_portfolio_ingestions(account)) == 4
     await store.close()
 
 
