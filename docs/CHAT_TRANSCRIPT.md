@@ -1904,3 +1904,27 @@ Portfolio windows сохраняются отдельно и являются и
 
 ### Следующий этап
 Сделать независимый account-family/scope model и сверить source payload semantics; затем построить reconciliation run с coverage, residuals и audit trail. До этого никакие candidate flows не повышаются до verified external cashflows и никакие trader rankings не активируются.
+
+
+## 17 декабря 2026 — Hyperliquid master/subaccount family scope
+
+### Реализация
+- Добавлены публичные Info API методы userRole и subAccounts.
+- role=user + корректный ответ subAccounts дают master + список subaccounts; каждый subAccountUser и master address валидируется, duplicate/mismatched rows rejected.
+- role=subAccount/agent/vault/missing не даёт оснований угадывать master; scope_verified=false, members содержит только запрошенный адрес.
+- Добавлен HyperliquidAccountFamily с source payloads, observed_at, role, master, members, completeness и scope_verified.
+- Добавлена таблица hyperliquid_account_family_snapshots (migration file 0012_hyperliquid_account_family.py, Alembic revision 0012_hl_account_family). Снимки append-only; storage проверяет raw role, master/subaccount relationships, duplicate members and exact member-list agreement.
+- Reconciliation classifier теперь признаёт internalTransfer/subAccountTransfer/spotTransfer внутренними только когда event account, user и destination находятся в проверенном master/subaccount family. Иначе перевод остаётся unresolved. accountClassTransfer внутренний для allTime view.
+- Candidate net external flow withheld when transfer scope unresolved; verified return/ranking remain disabled.
+
+### Проверка
+- PR #9 успешно объединён squash в foundation/modular-bot.
+- Последний CI run для точного head commit PR: 50154336590, conclusion success. SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation and Docker build/smoke all passed.
+- Merge commit: f5d998db2a276a9bdd67960f5a58ce7d712777d9.
+- PR: https://github.com/russer111/test-connection/pull/9
+
+### Ограничения
+Family scope отражает список, возвращённый Hyperliquid на момент запроса; не доказывает vault ownership и не заменяет последующее обновление. Deposits/withdrawals остаются candidate external cashflows; vault flows remain unresolved. No ROI, verified return or trader ranking enabled.
+
+### Следующий этап
+Сохранить и использовать account-family snapshots при reconciliation runs; построить auditable report с source windows, account scope, event classifications, pagination/cap completeness and explicit unresolved items. Затем исследовать vault ownership and vault equity/history endpoints before attempting any vault reconciliation.
