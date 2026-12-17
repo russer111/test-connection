@@ -300,11 +300,14 @@ def create_app(
                 "orderbook_runeusdt": {
                     "status": "unknown" if orderbook_rune_latest is None else (
                         "stale" if orderbook_rune_raw_age is None or orderbook_rune_raw_age < -1 or orderbook_rune_raw_age > 30
+                        else "review_required" if orderbook_rune_analysis.get("status") == "review_required"
+                        else "warming_up" if orderbook_rune_analysis.get("status") == "warming_up"
                         else "healthy" if orderbook_rune_latest.data_status == "sequence_synchronised"
                         else "degraded"
                     ),
                     "age_seconds": max(0, orderbook_rune_raw_age) if orderbook_rune_raw_age is not None else None,
                     "future_dated": orderbook_rune_raw_age is not None and orderbook_rune_raw_age < -1,
+                    "liquidity_condition": orderbook_rune_analysis,
                     "last_observed_at": orderbook_rune_latest.observed_at.isoformat() if orderbook_rune_latest else None,
                     "last_update_id": orderbook_rune_latest.last_update_id if orderbook_rune_latest else None,
                 },
