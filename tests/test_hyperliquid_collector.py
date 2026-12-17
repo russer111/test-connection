@@ -51,21 +51,34 @@ class FakeStore:
         self.calls.append(("family", family))
         return 1
 
-    async def save_hyperliquid_fill_history(self, account, history):
-        self.calls.append(("fills", account, history))
-        return 1
+    async def save_hyperliquid_collection_source_snapshot(self, account, source_key, source):
+        self.calls.append(("source_snapshot", account, source_key, source))
+        return {
+            "account_family": 1, "fills": 2, "funding": 3,
+            "non_funding_ledger": 4, "portfolio": 5, "vault_discovery": 6,
+        }[source_key] + (0 if account == ROOT else 10)
 
-    async def save_hyperliquid_ledger_page(self, account, history, *, complete):
-        self.calls.append(("ledger", account, complete, history))
-        return 1
+    async def save_hyperliquid_reconciliation_run(self, payload):
+        self.calls.append(("audit", payload))
+        return len([call for call in self.calls if call[0] == "audit"])
 
-    async def save_hyperliquid_portfolio_history(self, history):
-        self.calls.append(("portfolio", history))
-        return 1
+    async def save_hyperliquid_fill_history(self, account, history, *, return_ingestion_id=False):
+        self.calls.append(("fills", account, history, return_ingestion_id))
+        return 101 if return_ingestion_id else 1
+
+    async def save_hyperliquid_ledger_page(
+        self, account, history, *, complete, return_ingestion_id=False
+    ):
+        self.calls.append(("ledger", account, complete, history, return_ingestion_id))
+        return (201 if history.account == ROOT else 202) if return_ingestion_id else 1
+
+    async def save_hyperliquid_portfolio_history(self, history, *, return_ingestion_id=False):
+        self.calls.append(("portfolio", history, return_ingestion_id))
+        return 301 if return_ingestion_id else 1
 
     async def save_hyperliquid_vault_discovery(self, discovery):
         self.calls.append(("vaults", discovery))
-        return {"equities": 0, "details": 0}
+        return {"equities": 0, "details": 0, "ingestion_id": 401}
 
 
 def test_parse_configured_accounts_normalizes_and_rejects_duplicates():
@@ -93,9 +106,20 @@ async def test_collector_fetches_and_persists_each_source_for_explicit_family():
     assert result["portfolio_ingestions_saved"] == 2
     assert result["vault_ingestions_saved"] == 2
     assert result["source_failures"] == 0
+    # Fake histories are deliberately insufficient for a full report; the
+    # collector must surface the audit failure rather than fabricate an audit.
+    assert result["audit_failures"] == 2
+    assert result["audit_runs_saved"] == 0
+    source_snapshots = [call for call in store.calls if call[0] == "source_snapshot"]
+    assert len(source_snapshots) == 12
+    assert {call[2] for call in source_snapshots} == {
+        "account_family", "fills", "funding", "non_funding_ledger",
+        "portfolio", "vault_discovery",
+    }
     assert ("fills", ROOT) in client.calls and ("fills", SUB) in client.calls
-    assert ("ledger", ROOT, False, next(c[3] for c in store.calls if c[0] == "ledger" and c[1] == ROOT)) in store.calls
-    assert all(not getattr(c[-1], "ranking_eligible", False) for c in store.calls if c[0] == "fills")
+    assert any(c[0] == "fills" and c[1] == ROOT for c in store.calls)
+    assert any(c[0] == "ledger" and c[1] == ROOT for c in store.calls)
+    assert all(not getattr(c[2], "ranking_eligible", False) for c in store.calls if c[0] == "fills")
 
 
 @pytest.mark.asyncio
@@ -150,6 +174,7 @@ async def test_overlapping_explicit_roots_do_not_collect_same_family_member_twic
     assert result["accounts_discovered"] == 3
     assert result["accounts_collected"] == 2
     assert result["fill_ingestions_saved"] == 2
+    assert result["audit_failures"] == 2
     assert [call for call in client.calls if call[0] == "fills"] == [
         ("fills", ROOT), ("fills", SUB)
     ]
@@ -172,3 +197,46 @@ async def test_collector_isolates_source_failure_and_continues_other_sources():
     assert result["fill_ingestions_saved"] == 2
     assert result["portfolio_ingestions_saved"] == 1
     assert result["vault_ingestions_saved"] == 2
+
+
+@pytest.mark.asyncio
+async def test_collector_audit_references_exact_immutable_source_snapshot_ids(monkeypatch):
+    import bot.copy_trader_reconciliation as reconciliation
+
+    expected_report = object()
+
+    def build_report(**kwargs):
+        assert kwargs["account_family"] is not None
+        return expected_report
+
+    def build_payload(report, *, source_snapshot_refs, generated_at):
+        assert report is expected_report
+        assert generated_at.tzinfo is not None
+        assert set(source_snapshot_refs) == {
+            "account_family", "fills", "funding", "non_funding_ledger",
+            "portfolio", "vault_discovery",
+        }
+        assert all(isinstance(value, int) and value > 0 for value in source_snapshot_refs.values())
+        return {"source_snapshot_refs": dict(source_snapshot_refs)}
+
+    monkeypatch.setattr(
+        reconciliation, "build_hyperliquid_reconciliation_report", build_report
+    )
+    monkeypatch.setattr(
+        reconciliation, "build_hyperliquid_reconciliation_audit_payload", build_payload
+    )
+
+    client, store = FakeClient(), FakeStore()
+    result = await collect_hyperliquid_once(store, client, accounts=(ROOT,))
+    assert result["audit_runs_saved"] == 2
+    assert result["audit_failures"] == 0
+    audits = [call[1] for call in store.calls if call[0] == "audit"]
+    assert len(audits) == 2
+    assert audits[0]["source_snapshot_refs"] == {
+        "account_family": 1, "fills": 2, "funding": 3,
+        "non_funding_ledger": 4, "portfolio": 5, "vault_discovery": 6,
+    }
+    assert audits[1]["source_snapshot_refs"] == {
+        "account_family": 11, "fills": 12, "funding": 13,
+        "non_funding_ledger": 14, "portfolio": 15, "vault_discovery": 16,
+    }

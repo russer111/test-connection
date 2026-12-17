@@ -2018,3 +2018,18 @@ Collector пока не включён в Railway и не получает ре�
 
 ### Следующий этап
 Сохранять immutable reconciliation coverage runs с exact source ingestion IDs, report hash and unresolved flags; no verified return/ranking activation.
+
+
+## 2026-12-18 — Hyperliquid immutable source snapshot linkage (PR #15, pending)
+
+- PR: https://github.com/russer111/test-connection/pull/15
+- Branch: `feature/hyperliquid-collection-audit-linkage`.
+- Adds migration `0015_hl_collection_sources` and append-only `hyperliquid_collection_source_snapshots`.
+- Each provider result is serialized into strict JSON with decimals preserved as strings, UTC-normalized aware timestamps, non-finite numeric rejection, and a 10 MB per-snapshot limit.
+- Content-addressed snapshots are deduplicated by venue/account/source/hash. Concurrent duplicate insertions re-read the winning row.
+- Collector now saves operational source data, then freezes the exact provider result into the immutable snapshot table. Audit refs use these snapshot IDs, not operational ingestion IDs that can be upserted.
+- Audit persistence validates that every non-null source ref resolves to the same venue, account and source key. Failed/missing sources remain null.
+- Collector creates a coverage audit for each account with at least one report input. If all portfolio/fill/funding/non-funding report inputs fail, it records an audit failure instead of manufacturing an empty report.
+- Tests added for immutable content-addressed snapshots, account/source binding, collector source capture and exact per-account audit refs.
+- CI status at transcript update: PR #15 is open; CI for the latest branch head is pending/in progress. Do not merge until the complete CI suite passes on the exact latest head.
+- Safety remains unchanged: coverage-only; verified returns, ranking, trade execution and capital movement remain disabled. No Railway deployment or paid services used.

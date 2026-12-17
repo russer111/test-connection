@@ -92,7 +92,7 @@ async def collect_hyperliquid_once(
     max_vault_details: int = 20,
     now: datetime | None = None,
 ) -> dict[str, int]:
-    """Collect all supported public sources sequentially with hard bounds."""
+    """Collect bounded public sources and audit exact immutable provider snapshots."""
     if not isinstance(accounts, tuple) or len(accounts) > 10:
         raise ValueError("accounts must be a tuple containing at most 10 explicit roots")
     normalized = tuple(HyperliquidPublicDataClient.validate_address(a) for a in accounts)
@@ -115,25 +115,31 @@ async def collect_hyperliquid_once(
     result = {
         "roots": len(normalized), "accounts_discovered": 0, "accounts_collected": 0,
         "family_snapshots_saved": 0, "fill_ingestions_saved": 0,
-        "funding_ingestions_saved": 0, "non_funding_ledger_ingestions_saved": 0, "portfolio_ingestions_saved": 0,
-        "vault_ingestions_saved": 0, "source_failures": 0,
+        "funding_ingestions_saved": 0, "non_funding_ledger_ingestions_saved": 0,
+        "portfolio_ingestions_saved": 0, "vault_ingestions_saved": 0,
+        "audit_runs_saved": 0, "audit_failures": 0, "source_failures": 0,
         "accounts_skipped_by_family_cap": 0,
     }
 
-    async def run_source(label: str, account: str, operation: Any, persist: Any) -> None:
+    async def run_source(label: str, account: str, operation: Any, persist: Any) -> tuple[Any, Any]:
         try:
             value = await operation()
-            await persist(value)
+            persisted = await persist(value)
             result[label] += 1
+            return value, persisted
         except Exception as exc:
             result["source_failures"] += 1
             logger.warning("Hyperliquid %s failed for %s: %s", label, account, exc)
+            return None, None
 
     collected_accounts: set[str] = set()
     for root in normalized:
         try:
             family = await client.get_user_account_family(root)
             await store.save_hyperliquid_account_family(family)
+            root_family_snapshot_id = await store.save_hyperliquid_collection_source_snapshot(
+                root, "account_family", family
+            )
             result["family_snapshots_saved"] += 1
         except Exception as exc:
             result["source_failures"] += 1
@@ -155,40 +161,133 @@ async def collect_hyperliquid_once(
                 continue
             collected_accounts.add(account)
             result["accounts_collected"] += 1
-            await run_source(
+            family_snapshot_id: int | None = (
+                int(root_family_snapshot_id) if account == root else None
+            )
+            if family_snapshot_id is None:
+                try:
+                    family_snapshot_id = await store.save_hyperliquid_collection_source_snapshot(
+                        account, "account_family", family
+                    )
+                except Exception as exc:
+                    result["source_failures"] += 1
+                    logger.warning(
+                        "Hyperliquid account-family snapshot failed for %s: %s",
+                        account, exc,
+                    )
+            refs: dict[str, int | None] = {
+                "account_family": int(family_snapshot_id) if family_snapshot_id is not None else None,
+                "fills": None,
+                "funding": None,
+                "non_funding_ledger": None,
+                "portfolio": None,
+                "vault_discovery": None,
+            }
+            async def persist_fills(history: Any, a: str = account) -> int:
+                await store.save_hyperliquid_fill_history(a, history)
+                return await store.save_hyperliquid_collection_source_snapshot(
+                    a, "fills", history
+                )
+
+            fill_history, fill_id = await run_source(
                 "fill_ingestions_saved", account,
                 lambda a=account: client.get_user_fills_by_time_paginated(
                     a, start_time_ms=start_ms, end_time_ms=end_ms, max_pages=max_pages
                 ),
-                lambda history, a=account: store.save_hyperliquid_fill_history(a, history),
+                persist_fills,
             )
-            for label, fetch in (
-                ("funding_ingestions_saved", client.get_user_funding_history_paginated),
-                ("non_funding_ledger_ingestions_saved", client.get_user_non_funding_ledger_updates_paginated),
+            if fill_id is not None:
+                refs["fills"] = int(fill_id)
+
+            ledger_histories: dict[str, Any] = {}
+            for ref_key, label, fetch in (
+                ("funding", "funding_ingestions_saved", client.get_user_funding_history_paginated),
+                ("non_funding_ledger", "non_funding_ledger_ingestions_saved",
+                 client.get_user_non_funding_ledger_updates_paginated),
             ):
-                await run_source(
+                async def persist_ledger(
+                    value: Any, a: str = account, key: str = ref_key
+                ) -> int:
+                    await store.save_hyperliquid_ledger_page(
+                        a, value, complete=value.complete
+                    )
+                    return await store.save_hyperliquid_collection_source_snapshot(
+                        a, key, value
+                    )
+
+                history, snapshot_id = await run_source(
                     label, account,
                     lambda f=fetch, a=account: f(
                         a, start_time_ms=start_ms, end_time_ms=end_ms, max_pages=max_pages
                     ),
-                    lambda history, a=account: store.save_hyperliquid_ledger_page(
-                        a, history, complete=history.complete
-                    ),
+                    persist_ledger,
                 )
-            await run_source(
+                ledger_histories[ref_key] = history
+                if snapshot_id is not None:
+                    refs[ref_key] = int(snapshot_id)
+
+            async def persist_portfolio(history: Any, a: str = account) -> int:
+                await store.save_hyperliquid_portfolio_history(history)
+                return await store.save_hyperliquid_collection_source_snapshot(
+                    a, "portfolio", history
+                )
+
+            portfolio_history, portfolio_id = await run_source(
                 "portfolio_ingestions_saved", account,
                 lambda a=account: client.get_user_portfolio_history(a),
-                store.save_hyperliquid_portfolio_history,
+                persist_portfolio,
             )
-            await run_source(
+            if portfolio_id is not None:
+                refs["portfolio"] = int(portfolio_id)
+
+            async def persist_vaults(discovery: Any, a: str = account) -> int:
+                await store.save_hyperliquid_vault_discovery(discovery)
+                return await store.save_hyperliquid_collection_source_snapshot(
+                    a, "vault_discovery", discovery
+                )
+
+            vault_discovery, vault_snapshot_id = await run_source(
                 "vault_ingestions_saved", account,
                 lambda a=account: client.get_user_vault_discovery(
                     a, max_vault_details=max_vault_details
                 ),
-                store.save_hyperliquid_vault_discovery,
+                persist_vaults,
             )
-    return result
+            if vault_snapshot_id is not None:
+                refs["vault_discovery"] = int(vault_snapshot_id)
 
+            if any((portfolio_history, ledger_histories["non_funding_ledger"],
+                    ledger_histories["funding"], fill_history)):
+                try:
+                    from bot.copy_trader_reconciliation import (
+                        build_hyperliquid_reconciliation_audit_payload,
+                        build_hyperliquid_reconciliation_report,
+                    )
+
+                    report = build_hyperliquid_reconciliation_report(
+                        portfolio_history=portfolio_history,
+                        non_funding_history=ledger_histories["non_funding_ledger"],
+                        funding_history=ledger_histories["funding"],
+                        fills_history=fill_history,
+                        account_family=family if family_snapshot_id is not None else None,
+                    )
+                    payload = build_hyperliquid_reconciliation_audit_payload(
+                        report,
+                        source_snapshot_refs=refs,
+                        generated_at=datetime.now(UTC),
+                    )
+                    await store.save_hyperliquid_reconciliation_run(payload)
+                    result["audit_runs_saved"] += 1
+                except Exception as exc:
+                    result["audit_failures"] += 1
+                    logger.warning("Hyperliquid reconciliation audit failed for %s: %s", account, exc)
+            else:
+                result["audit_failures"] += 1
+                logger.warning(
+                    "Hyperliquid reconciliation audit skipped for %s: all report source fetches failed",
+                    account,
+                )
+    return result
 
 async def run_collection() -> dict[str, int]:
     accounts = parse_configured_accounts()
@@ -198,8 +297,8 @@ async def run_collection() -> dict[str, int]:
             "roots": 0, "accounts_discovered": 0, "accounts_collected": 0,
             "family_snapshots_saved": 0, "fill_ingestions_saved": 0,
             "funding_ingestions_saved": 0, "non_funding_ledger_ingestions_saved": 0, "portfolio_ingestions_saved": 0,
-            "vault_ingestions_saved": 0, "source_failures": 0,
-            "accounts_skipped_by_family_cap": 0,
+            "vault_ingestions_saved": 0, "audit_runs_saved": 0, "audit_failures": 0,
+            "source_failures": 0, "accounts_skipped_by_family_cap": 0,
         }
     lookback = _bounded_int(os.getenv("HYPERLIQUID_LOOKBACK_DAYS", "365"),
                             name="HYPERLIQUID_LOOKBACK_DAYS", minimum=1, maximum=3650)

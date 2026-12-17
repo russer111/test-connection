@@ -892,17 +892,38 @@ async def test_hyperliquid_vault_discovery_storage_rejects_unlinked_details():
 
 @pytest.mark.asyncio
 async def test_hyperliquid_reconciliation_runs_are_content_addressed_and_fail_closed():
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class AccountFamilySource:
+        requested_account: str
+
+    @dataclass(frozen=True)
+    class Source:
+        account: str
+
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
+    account = "0x" + "1" * 40
+    source_refs = {}
+    for source_key in (
+        "account_family", "fills", "funding", "non_funding_ledger",
+        "portfolio", "vault_discovery",
+    ):
+        source = (
+            AccountFamilySource(requested_account=account)
+            if source_key == "account_family"
+            else Source(account=account)
+        )
+        source_refs[source_key] = await store.save_hyperliquid_collection_source_snapshot(
+            account, source_key, source
+        )
     payload = {
         "schema_version": "1",
         "venue": "hyperliquid",
-        "account": "0x" + "1" * 40,
+        "account": account,
         "generated_at": "2026-12-18T00:00:00+00:00",
-        "source_snapshot_refs": {
-            "account_family": 1, "fills": 2, "funding": 3,
-            "non_funding_ledger": 4, "portfolio": 5, "vault_discovery": 6,
-        },
+        "source_snapshot_refs": source_refs,
         "report": {
             "account": "0x" + "1" * 40,
             "verified_return_available": False,
@@ -922,7 +943,123 @@ async def test_hyperliquid_reconciliation_runs_are_content_addressed_and_fail_cl
     assert rows[0].ranking_eligible is False
     assert rows[0].source_snapshot_refs == payload["source_snapshot_refs"]
 
+    swapped_refs = dict(source_refs)
+    swapped_refs["fills"], swapped_refs["funding"] = (
+        source_refs["funding"], source_refs["fills"]
+    )
+    with pytest.raises(ValueError, match="fills snapshot"):
+        await store.save_hyperliquid_reconciliation_run({
+            **payload, "source_snapshot_refs": swapped_refs,
+        })
+
+    other_account = "0x" + "2" * 40
+    foreign_fill_id = await store.save_hyperliquid_collection_source_snapshot(
+        other_account, "fills", Source(account=other_account)
+    )
+    foreign_refs = dict(source_refs)
+    foreign_refs["fills"] = foreign_fill_id
+    with pytest.raises(ValueError, match="fills snapshot"):
+        await store.save_hyperliquid_reconciliation_run({
+            **payload, "source_snapshot_refs": foreign_refs,
+        })
+
     invalid = {**payload, "ranking_eligible": True}
     with pytest.raises(ValueError, match="cannot enable"):
         await store.save_hyperliquid_reconciliation_run(invalid)
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_collection_source_snapshots_are_immutable_and_content_addressed():
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class PortfolioSource:
+        account: str
+        observed_at: datetime
+        equity: Decimal
+        raw_payload: dict
+
+    account = "0x" + "1" * 40
+    observed_at = datetime(2026, 12, 18, tzinfo=UTC)
+    source = PortfolioSource(
+        account=account, observed_at=observed_at,
+        equity=Decimal("123.4500"), raw_payload={"equity": "123.4500"},
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+
+    first_id = await store.save_hyperliquid_collection_source_snapshot(
+        account, "portfolio", source
+    )
+    duplicate_id = await store.save_hyperliquid_collection_source_snapshot(
+        account, "portfolio", source
+    )
+    assert first_id == duplicate_id
+
+    revised = PortfolioSource(
+        account=account, observed_at=observed_at,
+        equity=Decimal("124.00"), raw_payload={"equity": "124.00"},
+    )
+    revised_id = await store.save_hyperliquid_collection_source_snapshot(
+        account, "portfolio", revised
+    )
+    assert revised_id != first_id
+
+    rows = await store.get_hyperliquid_collection_source_snapshots(
+        account, source_key="portfolio"
+    )
+    assert {row.id for row in rows} == {first_id, revised_id}
+    original = next(row for row in rows if row.id == first_id)
+    assert original.source_payload["equity"] == "123.4500"
+    assert original.source_payload["observed_at"] == observed_at.isoformat()
+
+    @dataclass(frozen=True)
+    class AccountFamilySource:
+        requested_account: str
+        members: tuple[str, ...]
+
+    subaccount = "0x" + "2" * 40
+    family = AccountFamilySource(
+        requested_account=account, members=(account, subaccount)
+    )
+    family_snapshot_id = await store.save_hyperliquid_collection_source_snapshot(
+        subaccount, "account_family", family
+    )
+    family_rows = await store.get_hyperliquid_collection_source_snapshots(
+        subaccount, source_key="account_family"
+    )
+    assert [row.id for row in family_rows] == [family_snapshot_id]
+    with pytest.raises(ValueError, match="does not include"):
+        await store.save_hyperliquid_collection_source_snapshot(
+            "0x" + "3" * 40, "account_family", family
+        )
+    with pytest.raises(ValueError, match="account mismatch"):
+        await store.save_hyperliquid_collection_source_snapshot(
+            "0x" + "2" * 40, "portfolio", source
+        )
+
+    @dataclass(frozen=True)
+    class InvalidNumericSource:
+        account: str
+        value: Decimal
+
+    with pytest.raises(ValueError, match="non-finite Decimal"):
+        await store.save_hyperliquid_collection_source_snapshot(
+            account, "portfolio", InvalidNumericSource(account, Decimal("NaN"))
+        )
+
+    @dataclass(frozen=True)
+    class OversizedSource:
+        account: str
+        content: str
+
+    with pytest.raises(ValueError, match="10 MB limit"):
+        await store.save_hyperliquid_collection_source_snapshot(
+            account, "portfolio", OversizedSource(account, "x" * 10_000_001)
+        )
+    with pytest.raises(ValueError, match="Unsupported"):
+        await store.save_hyperliquid_collection_source_snapshot(
+            account, "unsupported", source
+        )
     await store.close()
