@@ -794,3 +794,27 @@ This is an application-level append-only history, not a tamper-proof ledger: dat
 - Corrected the protection migration revision identifier to `0005_protection_audit_events` and its `down_revision` to `0004_news_alert_delivery`. The migration file remains `0004_protection_audit_events.py`; Alembic revision IDs and file names are independent.
 - Fix commit: `9bf23c12a3a2a470c1d72868f4119da4c0bfb7b5`.
 - The corrected chain still requires a fresh PostgreSQL CI success before the audit milestone can be marked green.
+
+
+## 2026-12-17 — BTC volatility and THORChain liquidity metrics integrated
+
+### Implemented
+- Added `calculate_btc_risk_metrics()`: six consecutive *closed* BTCUSDT 1-minute candles, five-minute percentage move, and five-minute realized volatility using the square root of summed squared log returns.
+- Added strict handling for insufficient closed candles, one-minute gaps, stale/future latest close timestamps and non-positive prices. An in-progress Binance candle is excluded rather than mistaken for a closed observation.
+- Added `calculate_pool_liquidity_change()`: percentage change between the latest two THORChain pool USD liquidity observations, including elapsed time and latest observation freshness.
+- `GET /v1/protection/inputs` now fetches up to eight 1-minute BTC candles (to allow for the current unclosed bar), selects the latest closed candle for freshness and includes both derived metric groups in the versioned snapshot.
+- The two metric groups are removed from `missing_inputs` only when their calculations are healthy. Unknown/stale/gapped observations remain blocking.
+- Added tests for BTC five-minute move/realized volatility, candle gaps, pool liquidity percentage change and insufficient pool history.
+- Updated Capital Protection documentation with formulas, requirements and explicit warning that these short-window metrics are descriptive and not calibrated risk limits.
+
+### CI failures observed and corrections
+- Run `50079903848` (run 252) failed only in the backup/restore verification because the workflow still expected the previous Alembic head `0004_news_alert_delivery`. Updated expected restored revision to `0005_protection_audit_events`.
+- Run `50080053261` (run 256) reached tests but included an early BTC test fixture whose last candle was still future-dated; this correctly triggered the closed-candle gate.
+- Run `50080120616` (run 257) had 73 passed and one failed: the gap fixture still had a future close timestamp, so it was classified as insufficient closed candles before the gap assertion. The fixture was corrected.
+- Run `50080253300` (run 258) was based on an earlier commit before the final fixture correction and also failed during tests.
+- Run `50080276741` (run 261) was still in progress at the time of this entry.
+- Final fixture correction commit: `37725ba92fa0617e0d6dc51680dec9b12f0f3bb5`. Subsequent CI must be checked before declaring this calculation slice green.
+
+### Migration chain
+- The protection audit migration is now file `migrations/versions/0005_protection_audit_events.py`, revision `0005_protection_audit_events`, after `0004_news_alert_delivery`.
+- CI restore verification now checks that exact revision.
