@@ -892,17 +892,38 @@ async def test_hyperliquid_vault_discovery_storage_rejects_unlinked_details():
 
 @pytest.mark.asyncio
 async def test_hyperliquid_reconciliation_runs_are_content_addressed_and_fail_closed():
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class AccountFamilySource:
+        requested_account: str
+
+    @dataclass(frozen=True)
+    class Source:
+        account: str
+
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
+    account = "0x" + "1" * 40
+    source_refs = {}
+    for source_key in (
+        "account_family", "fills", "funding", "non_funding_ledger",
+        "portfolio", "vault_discovery",
+    ):
+        source = (
+            AccountFamilySource(requested_account=account)
+            if source_key == "account_family"
+            else Source(account=account)
+        )
+        source_refs[source_key] = await store.save_hyperliquid_collection_source_snapshot(
+            account, source_key, source
+        )
     payload = {
         "schema_version": "1",
         "venue": "hyperliquid",
-        "account": "0x" + "1" * 40,
+        "account": account,
         "generated_at": "2026-12-18T00:00:00+00:00",
-        "source_snapshot_refs": {
-            "account_family": 1, "fills": 2, "funding": 3,
-            "non_funding_ledger": 4, "portfolio": 5, "vault_discovery": 6,
-        },
+        "source_snapshot_refs": source_refs,
         "report": {
             "account": "0x" + "1" * 40,
             "verified_return_available": False,
@@ -921,6 +942,15 @@ async def test_hyperliquid_reconciliation_runs_are_content_addressed_and_fail_cl
     assert rows[0].verified_return_available is False
     assert rows[0].ranking_eligible is False
     assert rows[0].source_snapshot_refs == payload["source_snapshot_refs"]
+
+    swapped_refs = dict(source_refs)
+    swapped_refs["fills"], swapped_refs["funding"] = (
+        source_refs["funding"], source_refs["fills"]
+    )
+    with pytest.raises(ValueError, match="fills snapshot"):
+        await store.save_hyperliquid_reconciliation_run({
+            **payload, "source_snapshot_refs": swapped_refs,
+        })
 
     invalid = {**payload, "ranking_eligible": True}
     with pytest.raises(ValueError, match="cannot enable"):
