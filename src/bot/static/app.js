@@ -48,6 +48,7 @@ async function loadProtection() {
   const oracle = data.inputs?.btc_pool_price_divergence;
   const stablecoins = data.inputs?.stablecoin_depeg;
   const incidents = data.inputs?.protocol_incidents;
+  const orderbook = data.inputs?.centralized_order_book_liquidity;
   const portfolio = data.inputs?.portfolio_exposure_and_nav;
   const metricLines = [];
   if (btc?.status === "healthy") {
@@ -84,6 +85,16 @@ async function loadProtection() {
     );
   } else {
     metricLines.push("Стейблкоины · нет полного свежего набора котировок");
+  }
+  if (orderbook?.status === "healthy") {
+    metricLines.push(
+      "Стакан BTCUSDT · spread: " + Number(orderbook.spread_bps).toFixed(2) + " bps; bid/ask depth ±0,5%: "
+      + formatRaw(orderbook.bid_depth_0_5pct_usd) + " / " + formatRaw(orderbook.ask_depth_0_5pct_usd)
+      + " USD; imbalance: " + (Number(orderbook.depth_imbalance_0_5pct) * 100).toFixed(1) + "%"
+      + "; модель выхода $10k: " + Number(orderbook.simulated_10k_sell_slippage_pct).toFixed(3) + "%"
+    );
+  } else {
+    metricLines.push("Стакан BTCUSDT · синхронизированная книга неизвестна/устарела; риск выхода не подтверждён");
   }
   if (portfolio?.status === "healthy") {
     metricLines.push("Портфель · оценка полной экспозиции доступна (финансовые детали скрыты)");
@@ -433,8 +444,9 @@ async function loadOrderBook() {
   const response = await fetch("/v1/market/orderbook/" + encodeURIComponent(symbol) + "?limit=1000", { cache: "no-store" });
   if (!response.ok) throw new Error("Order-book endpoint returned HTTP " + response.status);
   const book = await response.json();
-  byId("orderbook-status").className = "provider-pill pending";
-  byId("orderbook-status").textContent = "СНИМОК · НЕ LIVE BOOK";
+  const synchronized = book.data_status === "sequence_synchronised" && !book.stale;
+  byId("orderbook-status").className = "provider-pill " + (synchronized ? "ok" : "pending");
+  byId("orderbook-status").textContent = synchronized ? "LIVE BOOK · СИНХРОНИЗИРОВАН" : "REST SNAPSHOT / НЕПРОВЕРЕННЫЙ ПОТОК";
   byId("orderbook-spread").textContent = "Спред: " + book.spread_bps.toFixed(2) + " bps";
   byId("orderbook-mid").textContent = "Mid: " + formatRaw(book.mid_price);
   const depthHost = byId("orderbook-depth");
@@ -470,9 +482,36 @@ async function loadOrderBook() {
     String((book.visible_large_orders || []).length) + " · не считать гарантированной поддержкой/сопротивлением.";
   byId("orderbook-quality").textContent = "Источник: " + book.source + " · уровни bid/ask: " +
     book.book_levels.bids + "/" + book.book_levels.asks + " · " + book.data_status +
-    " · снимок " + new Date(book.observed_at).toLocaleTimeString() +
-    " · оценки не включают комиссии, задержку и рыночное воздействие.";
+    " · возраст " + String(book.age_seconds ?? "—") + " сек. · update ID " + String(book.last_update_id ?? "—") +
+    " · оценки не включают комиссии, задержку, скрытую ликвидность и рыночное воздействие.";
   byId("orderbook-error").hidden = true;
+  try {
+    const historyResponse = await fetch("/v1/market/orderbook/" + encodeURIComponent(symbol) + "/history?hours=24&limit=2000", { cache: "no-store" });
+    if (historyResponse.ok) {
+      const history = await historyResponse.json();
+      const host = byId("orderbook-history");
+      host.replaceChildren();
+      for (const sample of (history.data || []).slice(-20).reverse()) {
+        const row = document.createElement("tr");
+        const half = sample.depth_usd?.["0.5"] || {};
+        for (const value of [
+          new Date(sample.observed_at).toLocaleTimeString(),
+          Number(sample.spread_bps).toFixed(2),
+          formatRaw(half.bid_usd),
+          formatRaw(half.ask_usd),
+          String(sample.last_update_id)
+        ]) {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          row.append(cell);
+        }
+        host.append(row);
+      }
+      if (!history.count) host.innerHTML = '<tr><td colspan="5" class="empty-state">История ещё не накоплена.</td></tr>';
+    }
+  } catch (_) {
+    byId("orderbook-history").innerHTML = '<tr><td colspan="5" class="empty-state">Исторический ряд временно недоступен.</td></tr>';
+  }
 }
 
 async function refreshOrderBook() {
