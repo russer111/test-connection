@@ -130,15 +130,16 @@ def calculate_trader_metrics(
     zero_dispersion = period_std is not None and math.isclose(
         period_std, 0.0, rel_tol=0.0, abs_tol=1e-12
     )
-    volatility = (
-        0.0 if zero_dispersion
-        else period_std * math.sqrt(periods_per_year)
-        if period_std is not None and approximately_daily
-        else None
-    )
+    volatility = None
     sharpe = None
-    if period_std is not None and approximately_daily and not zero_dispersion:
-        sharpe = (mean(returns) / period_std) * math.sqrt(periods_per_year)
+    if period_std is not None and approximately_daily:
+        volatility = (
+            0.0
+            if zero_dispersion
+            else period_std * math.sqrt(periods_per_year)
+        )
+        if not zero_dispersion:
+            sharpe = (mean(returns) / period_std) * math.sqrt(periods_per_year)
 
     enough_history = history_days >= minimum_history_days and len(returns) >= minimum_returns
     complete = (
