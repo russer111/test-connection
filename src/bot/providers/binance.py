@@ -1,6 +1,8 @@
 """Public BTC market-data client using Binance's unauthenticated market-data API."""
 from __future__ import annotations
 
+import asyncio
+import random
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -34,15 +36,33 @@ class BinanceMarketDataClient:
         if not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
         params = {"symbol": symbol.upper(), "interval": interval, "limit": limit}
+        async def fetch(client: httpx.AsyncClient) -> Any:
+            for attempt in range(3):
+                try:
+                    response = await client.get(f"{self.base_url}/klines", params=params)
+                    if response.status_code == 429 or response.status_code >= 500:
+                        if attempt == 2:
+                            response.raise_for_status()
+                        retry_after = response.headers.get("Retry-After")
+                        try:
+                            delay = min(5.0, float(retry_after)) if retry_after else 0.25 * (2 ** attempt)
+                        except ValueError:
+                            delay = 0.25 * (2 ** attempt)
+                        await asyncio.sleep(delay + random.uniform(0, 0.1))
+                        continue
+                    response.raise_for_status()
+                    return response.json()
+                except httpx.TransportError:
+                    if attempt == 2:
+                        raise
+                    await asyncio.sleep(0.25 * (2 ** attempt) + random.uniform(0, 0.1))
+            raise RuntimeError("Binance retry loop exhausted")
+
         if self._client is not None:
-            response = await self._client.get(f"{self.base_url}/klines", params=params)
-            response.raise_for_status()
-            raw = response.json()
+            raw = await fetch(self._client)
         else:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                response = await client.get(f"{self.base_url}/klines", params=params)
-                response.raise_for_status()
-                raw = response.json()
+                raw = await fetch(client)
         if not isinstance(raw, list):
             raise ValueError("Unexpected Binance klines response")
         candles = []
