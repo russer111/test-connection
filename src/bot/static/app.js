@@ -86,7 +86,9 @@ async function loadProtection() {
   } else {
     metricLines.push("Стейблкоины · нет полного свежего набора котировок");
   }
-  if (orderbook?.status === "healthy") {
+  if (orderbook?.status === "review_required") {
+    metricLines.push("Стакан BTCUSDT · резкое сокращение глубины относительно часовой медианы; новые риски заблокированы до проверки");
+  } else if (orderbook?.status === "healthy") {
     metricLines.push(
       "Стакан BTCUSDT · spread: " + Number(orderbook.spread_bps).toFixed(2) + " bps; bid/ask depth ±0,5%: "
       + formatRaw(orderbook.bid_depth_0_5pct_usd) + " / " + formatRaw(orderbook.ask_depth_0_5pct_usd)
