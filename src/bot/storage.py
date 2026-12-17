@@ -951,8 +951,7 @@ class MarketStore:
             return list(reversed(result.all()))
 
     async def save_hyperliquid_ledger_page(
-        self, account: str, page: Any, *, complete: bool = False,
-        return_ingestion_id: bool = False,
+        self, account: str, page: Any, *, complete: bool = False
     ) -> int:
         """Persist one public Hyperliquid ledger page idempotently.
 
@@ -967,8 +966,8 @@ class MarketStore:
         page_account = getattr(page, "account", None)
         if page_account and str(page_account).strip().lower() != account:
             raise ValueError("Hyperliquid ledger page account mismatch")
-        if not isinstance(complete, bool) or not isinstance(return_ingestion_id, bool):
-            raise ValueError("complete and return_ingestion_id must be booleans")
+        if not isinstance(complete, bool):
+            raise ValueError("complete must be a boolean")
         possible_truncation = getattr(page, "possible_truncation", None)
         if not isinstance(possible_truncation, bool):
             raise ValueError("possible_truncation must be a boolean")
@@ -1049,17 +1048,14 @@ class MarketStore:
                         "complete": bool(complete),
                     }
                     if ingestion is None:
-                        ingestion = HyperliquidLedgerIngestion(
+                        session.add(HyperliquidLedgerIngestion(
                             venue="hyperliquid", account=account, source=source,
                             start_time_ms=start, end_time_ms=end, **metadata,
-                        )
-                        session.add(ingestion)
+                        ))
                     else:
                         for name, value in metadata.items():
                             setattr(ingestion, name, value)
-                    await session.flush()
-                    ingestion_id = int(ingestion.id)
-            return ingestion_id if return_ingestion_id else saved
+            return saved
 
         try:
             return await persist()
@@ -1102,17 +1098,13 @@ class MarketStore:
             )
             return list(result.all())
 
-    async def save_hyperliquid_fill_history(
-        self, account: str, history: Any, *, return_ingestion_id: bool = False
-    ) -> int:
+    async def save_hyperliquid_fill_history(self, account: str, history: Any) -> int:
         """Persist a bounded Hyperliquid fills history without losing decimal precision."""
         account = str(account or "").strip().lower()
         if len(account) != 42 or not account.startswith("0x") or any(
             char not in "0123456789abcdef" for char in account[2:]
         ):
             raise ValueError("A normalized Hyperliquid account address is required")
-        if not isinstance(return_ingestion_id, bool):
-            raise ValueError("return_ingestion_id must be a boolean")
         history_account = getattr(history, "account", None)
         if history_account and str(history_account).strip().lower() != account:
             raise ValueError("Hyperliquid fill history account mismatch")
@@ -1259,17 +1251,14 @@ class MarketStore:
                         "stop_reason": stop_reason,
                     }
                     if ingestion is None:
-                        ingestion = HyperliquidFillIngestion(
+                        session.add(HyperliquidFillIngestion(
                             venue="hyperliquid", account=account, source=source,
                             start_time_ms=start, end_time_ms=end, **metadata,
-                        )
-                        session.add(ingestion)
+                        ))
                     else:
                         for name, value in metadata.items():
                             setattr(ingestion, name, value)
-                    await session.flush()
-                    ingestion_id = int(ingestion.id)
-            return ingestion_id if return_ingestion_id else saved
+            return saved
 
         try:
             return await persist()
@@ -1312,12 +1301,8 @@ class MarketStore:
             return list(result.all())
 
 
-    async def save_hyperliquid_portfolio_history(
-        self, history: Any, *, return_ingestion_id: bool = False
-    ) -> int:
+    async def save_hyperliquid_portfolio_history(self, history: Any) -> int:
         """Store raw portfolio windows and normalized account-value/PnL points."""
-        if not isinstance(return_ingestion_id, bool):
-            raise ValueError("return_ingestion_id must be a boolean")
         account = str(getattr(history, "account", "") or "").strip().lower()
         if len(account) != 42 or not account.startswith("0x") or any(
             char not in "0123456789abcdef" for char in account[2:]
@@ -1400,17 +1385,14 @@ class MarketStore:
                                 setattr(existing, name, values[name])
                             existing.fetched_at = fetched_at
                             existing.ranking_eligible = False
-                    ingestion = HyperliquidPortfolioIngestion(
+                    session.add(HyperliquidPortfolioIngestion(
                         venue="hyperliquid", account=account, source=source,
                         observed_at=_utc(observed_at), fetched_at=fetched_at,
                         windows_count=len(windows), points_count=len(normalized),
                         completeness=completeness, ranking_eligible=False,
                         windows_payload=window_payloads,
-                    )
-                    session.add(ingestion)
-                    await session.flush()
-                    ingestion_id = int(ingestion.id)
-            return ingestion_id if return_ingestion_id else inserted
+                    ))
+            return inserted
 
         try:
             return await persist()
