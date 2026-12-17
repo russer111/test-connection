@@ -50,3 +50,19 @@ async def test_binance_retries_transient_server_error():
         candles = await client.get_klines(interval="1d", limit=1)
     assert attempts == 2
     assert len(candles) == 1
+
+
+@pytest.mark.asyncio
+async def test_binance_order_book_snapshot_parser():
+    payload = {"lastUpdateId": 123, "bids": [["65000.0", "1.5"]], "asks": [["65001.0", "2.0"]]}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v3/depth"
+        assert request.url.params["symbol"] == "BTCUSDT"
+        assert request.url.params["limit"] == "1000"
+        return httpx.Response(200, json=payload)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        result = await BinanceMarketDataClient(client=http).get_order_book()
+    assert result["lastUpdateId"] == 123
+    assert result["bids"] == payload["bids"]
