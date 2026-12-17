@@ -24,6 +24,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Roadmap](docs/ROADMAP.md)
 - [DEX LP research and management](docs/LP_RESEARCH_AND_MANAGEMENT.md)
 - [Intelligence, historical research and capital protection](docs/ANALYTICS_INTELLIGENCE_AND_CAPITAL_PROTECTION.md)
+- [Deterministic capital protection engine](docs/CAPITAL_PROTECTION_ENGINE.md)
 - [Mandatory change preservation and backup policy](docs/BACKUP_AND_CHANGE_POLICY.md)
 - [Commercialisation and monetisation strategy](docs/COMMERCIALISATION_STRATEGY.md)
 - [Portal product master plan: concept, modules, architecture, phases, monetisation and promotion](docs/PORTAL_PRODUCT_MASTER_PLAN.md)
@@ -57,4 +58,4 @@ Verified GitHub Actions:
 - Run `50070634559`: 20 tests passed (1 warning), Ruff and shell syntax passed, encrypted backup/restore passed, Compose config and full API/collector startup smoke tests passed.
 - Run `50071328201`: documentation-only workflow completed successfully.
 
-This is CI evidence, not proof of production availability. Alembic migrations, database-aware readiness, collector heartbeat, provider retries and BTC freshness/gap reporting are integrated. CI has passed an age-encrypted PostgreSQL backup and isolated restore using a local rclone destination; a real cloud remote and production restore drill remain outstanding. Watchdog code and tests have been added; its latest Compose/CI integration is awaiting the next workflow result. Provider failover, real deployed-provider connectivity, the news pipeline, LP analytics and deterministic production risk controls remain unfinished. No APK or production deployment is claimed. This is not a profitable strategy or a production trading system. Never add wallet seed phrases or withdrawal-enabled API keys.
+This is CI evidence, not proof of production availability. Alembic migrations, database-aware readiness, collector heartbeat, provider retries and BTC freshness/gap reporting are integrated. CI has passed an age-encrypted PostgreSQL backup and isolated restore using a local rclone destination; a real cloud remote and production restore drill remain outstanding. Watchdog code and tests have been added; its latest Compose/CI integration is awaiting the next workflow result. Provider failover, real deployed-provider connectivity, the news pipeline, LP analytics and integration/calibration of the deterministic risk engine remain unfinished. No APK or production deployment is claimed. This is not a profitable strategy or a production trading system. Never add wallet seed phrases or withdrawal-enabled API keys.
