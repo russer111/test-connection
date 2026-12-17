@@ -61,6 +61,9 @@ def test_health_endpoint():
         response = client.get("/health")
         assert response.status_code == 200
         assert response.json() == {"status": "ok"}
+        ready = client.get("/ready")
+        assert ready.status_code == 200
+        assert ready.json() == {"status": "ready", "storage": "ready"}
 
 
 def test_system_status_is_read_only_by_default():
