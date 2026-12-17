@@ -58,17 +58,23 @@ class AlertManager:
         signature = tuple(sorted(set(problems)))
         if signature == self.active_signature:
             return
+        if not getattr(self.notifier, "enabled", True):
+            self.active_signature = signature
+            return
         if signature:
-            await self.notifier.send("🚨 THORCHAIN BTC ACCUMULATOR — SYSTEM ALERT\n" + "\n".join(
-                f"• {problem}" for problem in signature
-            ))
+            delivered = await self.notifier.send(
+                "🚨 THORCHAIN BTC ACCUMULATOR — SYSTEM ALERT\\n"
+                + "\\n".join(f"• {problem}" for problem in signature)
+            )
+            if delivered:
+                self.active_signature = signature
         elif self.active_signature:
-            await self.notifier.send(
+            delivered = await self.notifier.send(
                 "✅ THORCHAIN BTC ACCUMULATOR — система восстановлена. "
                 "Проверьте портал перед принятием решений."
             )
-        self.active_signature = signature
-
+            if delivered:
+                self.active_signature = ()
 
 async def check_once(client: httpx.AsyncClient, alerts: AlertManager) -> list[str]:
     """Poll readiness and detailed status; network failures become explicit alerts."""
