@@ -341,3 +341,28 @@ async def test_hyperliquid_ledger_pagination_rejects_unbounded_page_limits():
                 await provider.get_user_non_funding_ledger_updates_paginated(
                     ADDRESS, start_time_ms=1000, end_time_ms=2000, max_pages=invalid_limit
                 )
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_pagination_retries_same_timestamp_when_new_events_arrive():
+    first = [_ledger_row(1000, index) for index in range(500)]
+    second = [first[-1]] + [_ledger_row(1000, index) for index in range(500, 999)]
+    third = [second[-1], _ledger_row(1001, 999)]
+    starts = []
+
+    async def handler(request):
+        payload = json.loads(request.content)
+        starts.append(payload["startTime"])
+        if len(starts) == 1:
+            return httpx.Response(200, json=first)
+        if len(starts) == 2:
+            return httpx.Response(200, json=second)
+        return httpx.Response(200, json=third)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        history = await HyperliquidPublicDataClient(client=client).get_user_non_funding_ledger_updates_paginated(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert starts == [1000, 1000, 1000]
+    assert history.pages_fetched == 3
+    assert history.complete is True
+    assert len(history.events) == 1000
