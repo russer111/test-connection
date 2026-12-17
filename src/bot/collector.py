@@ -175,6 +175,11 @@ async def run_collector() -> None:
         for symbol in os.getenv("PORTFOLIO_BINANCE_SYMBOLS", "BTCUSDT").split(",")
         if symbol.strip()
     ]
+    orderbook_symbols = [
+        symbol.strip().upper()
+        for symbol in os.getenv("ORDERBOOK_SYMBOLS", "BTCUSDT,RUNEUSDT").split(",")
+        if symbol.strip()
+    ]
     if store.is_sqlite:
         await store.initialize()
     else:
@@ -185,6 +190,10 @@ async def run_collector() -> None:
     news = NewsAggregator(load_news_sources(news_sources_path))
     telegram = TelegramNotifier()
     await store.update_service_heartbeat("news_collector", "starting", started=True)
+    orderbook_task = asyncio.create_task(
+        run_order_book_collector(bitcoin, store, orderbook_symbols),
+        name="order-book-collector",
+    )
     last_news_poll = 0.0
     logger.info(
         "Market collector started; interval=%s seconds; news_interval=%s seconds",
@@ -238,6 +247,8 @@ async def run_collector() -> None:
                 logger.exception("Collector cycle or heartbeat update failed; retrying next cycle")
             await asyncio.sleep(interval_seconds)
     finally:
+        orderbook_task.cancel()
+        await asyncio.gather(orderbook_task, return_exceptions=True)
         await store.close()
 
 
