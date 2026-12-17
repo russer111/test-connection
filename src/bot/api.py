@@ -128,7 +128,7 @@ def create_app(
             await market_store.save_pool_history(pool, history.get("intervals", []))
             source = "THORChain Midgard historical API"
             stale = False
-        except (httpx.HTTPError, ValueError) as exc:
+        except (httpx.HTTPError, ValueError):
             history = None
             source = "Local historical cache"
             stale = True
