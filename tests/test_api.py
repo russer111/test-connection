@@ -126,6 +126,7 @@ def test_portal_homepage_is_served():
         assert 'id="protection-metrics"' in response.text
         assert "realized_volatility_5m_pct" in script.text
         assert "pool.change_pct" in script.text
+        assert "btc_pool_price_divergence" in script.text
 
 
 def test_btc_data_quality_marks_old_observations_stale():
@@ -178,6 +179,7 @@ def test_protection_inputs_endpoint_fails_closed_when_required_metrics_are_missi
         assert body["new_risk_allowed"] is False
         assert body["execution_authorized"] is False
         assert "portfolio_exposure_and_nav" in body["missing_inputs"]
+        assert body["inputs"]["btc_pool_price_divergence"]["status"] == "unknown"
         assert body["inputs"]["bitcoin_1m"]["status"] == "unknown"
         assert body["inputs"]["thorchain_pool"]["status"] == "unknown"
 
