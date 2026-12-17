@@ -720,3 +720,60 @@ async def test_hyperliquid_portfolio_storage_rejects_negative_account_value():
     with pytest.raises(ValueError, match="cannot be negative"):
         await store.save_hyperliquid_portfolio_history(history)
     await store.close()
+
+@pytest.mark.asyncio
+async def test_hyperliquid_account_family_snapshot_storage_preserves_verified_membership():
+    from bot.providers.hyperliquid import HyperliquidAccountFamily, HyperliquidSubAccount
+
+    account = "0x" + "1" * 40
+    subaccount = "0x" + "2" * 40
+    raw_subaccount = {
+        "name": "sub", "subAccountUser": subaccount, "master": account,
+        "clearinghouseState": {}, "spotState": {},
+    }
+    family = HyperliquidAccountFamily(
+        requested_account=account, role="user", master_account=account,
+        members=(account, subaccount),
+        subaccounts=(HyperliquidSubAccount(
+            address=subaccount, master=account, name="sub",
+            clearinghouse_state={}, spot_state={}, raw_payload=raw_subaccount,
+        ),),
+        scope_verified=True, observed_at=datetime.now(UTC),
+        source="userRole+subAccounts",
+        completeness="master_and_all_reported_subaccounts_observed",
+        raw_role_payload={"role": "user"},
+        raw_subaccounts_payload=(raw_subaccount,),
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    first_id = await store.save_hyperliquid_account_family(family)
+    second_id = await store.save_hyperliquid_account_family(family)
+    assert first_id != second_id
+    rows = await store.get_hyperliquid_account_family_snapshots(account)
+    assert len(rows) == 2
+    assert rows[0].scope_verified is True
+    assert rows[0].master_account == account
+    assert set(rows[0].members) == {account, subaccount}
+    assert rows[0].raw_subaccounts_payload[0]["subAccountUser"] == subaccount
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_account_family_storage_rejects_unverified_membership_claims():
+    from bot.providers.hyperliquid import HyperliquidAccountFamily
+
+    account = "0x" + "1" * 40
+    family = HyperliquidAccountFamily(
+        requested_account=account, role="subAccount", master_account=None,
+        members=(account, "0x" + "2" * 40), subaccounts=(),
+        scope_verified=False, observed_at=datetime.now(UTC),
+        source="userRole+subAccounts",
+        completeness="account_role_does_not_confirm_master_scope",
+        raw_role_payload={"role": "subAccount"},
+        raw_subaccounts_payload=(),
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    with pytest.raises(ValueError, match="cannot claim master or additional members"):
+        await store.save_hyperliquid_account_family(family)
+    await store.close()
