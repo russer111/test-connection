@@ -6,8 +6,8 @@ from bot.collector import collect_once
 
 
 class FakeBitcoin:
-    async def get_klines(self, interval="1m", limit=3):
-        return [{"symbol": "BTCUSDT", "interval": interval}]
+    async def get_klines(self, symbol="BTCUSDT", interval="1m", limit=3):
+        return [{"symbol": symbol, "interval": interval}]
 
 
 class FakeThorchain:
@@ -72,3 +72,18 @@ async def test_collect_once_persists_stablecoin_quotes_when_provider_is_enabled(
     assert result["stablecoin_prices"] == 1
     assert result["source_status"]["stablecoins"] == "ok"
     assert store.stablecoins[0]["symbol"] == "USDC"
+
+
+@pytest.mark.asyncio
+async def test_collect_once_fetches_configured_portfolio_markets():
+    store = FakeStore()
+    result = await collect_once(
+        FakeBitcoin(),
+        FakeThorchain(),
+        store,
+        binance_symbols=["BTCUSDT", "RUNEUSDT"],
+    )
+    assert result["btc_candles"] == 1
+    assert result["portfolio_candles"] == {"RUNEUSDT": 1}
+    assert result["source_status"]["binance_runeusdt"] == "ok"
+    assert {row["symbol"] for row in store.candles} == {"BTCUSDT", "RUNEUSDT"}
