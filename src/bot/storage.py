@@ -297,6 +297,26 @@ class HyperliquidPortfolioIngestion(Base):
     windows_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
+
+
+class HyperliquidAccountFamilySnapshot(Base):
+    __tablename__ = "hyperliquid_account_family_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venue: Mapped[str] = mapped_column(String(30), index=True)
+    requested_account: Mapped[str] = mapped_column(String(42), index=True)
+    role: Mapped[str] = mapped_column(String(20))
+    master_account: Mapped[str | None] = mapped_column(String(42), nullable=True, index=True)
+    members: Mapped[list[str]] = mapped_column(JSON)
+    scope_verified: Mapped[bool] = mapped_column(default=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String(100), index=True)
+    completeness: Mapped[str] = mapped_column(String(100))
+    raw_role_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    raw_subaccounts_payload: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+
+
 class MarketStore:
     """Small async repository. Defaults to local SQLite; accepts PostgreSQL URLs."""
 
@@ -329,7 +349,7 @@ class MarketStore:
             tables = await connection.run_sync(
                 lambda sync_connection: set(inspect(sync_connection).get_table_names())
             )
-        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations", "order_book_samples", "copy_trader_snapshots", "hyperliquid_ledger_events", "hyperliquid_ledger_ingestions", "hyperliquid_fill_events", "hyperliquid_fill_ingestions", "hyperliquid_portfolio_observations", "hyperliquid_portfolio_ingestions"}
+        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations", "order_book_samples", "copy_trader_snapshots", "hyperliquid_ledger_events", "hyperliquid_ledger_ingestions", "hyperliquid_fill_events", "hyperliquid_fill_ingestions", "hyperliquid_portfolio_observations", "hyperliquid_portfolio_ingestions", "hyperliquid_account_family_snapshots"}
         missing = required - tables
         if missing:
             raise RuntimeError(f"Database schema is incomplete; missing tables: {sorted(missing)}")
@@ -1350,6 +1370,114 @@ class MarketStore:
                     HyperliquidPortfolioIngestion.account == account,
                 )
                 .order_by(HyperliquidPortfolioIngestion.fetched_at.desc())
+                .limit(limit)
+            )
+            return list(result.all())
+
+
+    async def save_hyperliquid_account_family(self, family: Any) -> int:
+        """Append a source-auditable snapshot of a master/subaccount relationship."""
+        requested = str(getattr(family, "requested_account", "") or "").strip().lower()
+        if len(requested) != 42 or not requested.startswith("0x") or any(
+            char not in "0123456789abcdef" for char in requested[2:]
+        ):
+            raise ValueError("A normalized Hyperliquid requested account is required")
+        role = str(getattr(family, "role", "") or "").strip()
+        if role not in {"missing", "user", "agent", "vault", "subAccount"}:
+            raise ValueError("Hyperliquid account role is invalid")
+        scope_verified = getattr(family, "scope_verified", None)
+        if not isinstance(scope_verified, bool):
+            raise ValueError("Hyperliquid account-family scope_verified must be boolean")
+        master = getattr(family, "master_account", None)
+        if master is not None:
+            master = str(master).strip().lower()
+            if len(master) != 42 or not master.startswith("0x") or any(
+                char not in "0123456789abcdef" for char in master[2:]
+            ):
+                raise ValueError("Hyperliquid master account address is invalid")
+        members = tuple(str(value).strip().lower() for value in getattr(family, "members", ()))
+        if not members or len(members) > 1000 or len(set(members)) != len(members):
+            raise ValueError("Hyperliquid account-family members are empty, duplicated or excessive")
+        for member in members:
+            if len(member) != 42 or not member.startswith("0x") or any(
+                char not in "0123456789abcdef" for char in member[2:]
+            ):
+                raise ValueError("Hyperliquid account-family member address is invalid")
+        if requested not in members:
+            raise ValueError("Requested Hyperliquid account is not a family member")
+        if scope_verified:
+            if role != "user" or master != requested:
+                raise ValueError("Verified family scope requires a user-role master account")
+        elif master is not None or members != (requested,):
+            raise ValueError("Unverified account-family scope cannot claim master or additional members")
+
+        observed_at = getattr(family, "observed_at", None)
+        if not isinstance(observed_at, datetime) or observed_at.tzinfo is None or observed_at.utcoffset() is None:
+            raise ValueError("Hyperliquid account-family observed_at must be timezone-aware")
+        source = str(getattr(family, "source", "") or "").strip()
+        completeness = str(getattr(family, "completeness", "") or "").strip()
+        raw_role = getattr(family, "raw_role_payload", None)
+        raw_subaccounts = tuple(getattr(family, "raw_subaccounts_payload", ()))
+        if (
+            not source or len(source) > 100 or not completeness or len(completeness) > 100
+            or not isinstance(raw_role, dict) or len(raw_subaccounts) > 999
+            or any(not isinstance(item, dict) for item in raw_subaccounts)
+        ):
+            raise ValueError("Hyperliquid account-family source or raw payload is invalid")
+
+        if raw_role.get("role") != role:
+            raise ValueError("Hyperliquid account-family role disagrees with raw role payload")
+        if scope_verified:
+            expected_members = {master}
+            for item in raw_subaccounts:
+                subaccount = str(item.get("subAccountUser", "")).strip().lower()
+                row_master = str(item.get("master", "")).strip().lower()
+                if (
+                    row_master != master or len(subaccount) != 42 or not subaccount.startswith("0x")
+                    or any(char not in "0123456789abcdef" for char in subaccount[2:])
+                    or subaccount in expected_members
+                ):
+                    raise ValueError("Hyperliquid subaccount raw payload does not match verified master")
+                expected_members.add(subaccount)
+            if set(members) != expected_members:
+                raise ValueError("Hyperliquid account-family members disagree with raw subaccount records")
+        elif raw_subaccounts:
+            raise ValueError("Unverified account-family scope cannot store subaccount membership claims")
+
+        async with self.sessions() as session:
+            async with session.begin():
+                row = HyperliquidAccountFamilySnapshot(
+                    venue="hyperliquid",
+                    requested_account=requested,
+                    role=role,
+                    master_account=master,
+                    members=list(members),
+                    scope_verified=scope_verified,
+                    observed_at=_utc(observed_at),
+                    fetched_at=datetime.now(UTC),
+                    source=source,
+                    completeness=completeness,
+                    raw_role_payload=raw_role,
+                    raw_subaccounts_payload=list(raw_subaccounts),
+                )
+                session.add(row)
+                await session.flush()
+                return int(row.id)
+
+    async def get_hyperliquid_account_family_snapshots(
+        self, account: str, *, limit: int = 20
+    ) -> list[HyperliquidAccountFamilySnapshot]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(HyperliquidAccountFamilySnapshot)
+                .where(
+                    HyperliquidAccountFamilySnapshot.venue == "hyperliquid",
+                    HyperliquidAccountFamilySnapshot.requested_account == account,
+                )
+                .order_by(HyperliquidAccountFamilySnapshot.observed_at.desc())
                 .limit(limit)
             )
             return list(result.all())

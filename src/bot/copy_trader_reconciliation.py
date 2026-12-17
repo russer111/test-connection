@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from bot.providers.hyperliquid import (
+    HyperliquidAccountFamily,
     HyperliquidFillHistory,
     HyperliquidLedgerHistory,
     HyperliquidLedgerUpdate,
@@ -49,6 +50,8 @@ class HyperliquidReconciliationReport:
     candidate_external_outflow_usdc: Decimal | None
     candidate_net_external_flow_usdc: Decimal | None
     internal_transfer_events: int
+    internal_transfer_scope_unresolved_events: int
+    account_family_scope_verified: bool
     vault_events: int
     income_candidate_events: int
     liquidation_events: int
@@ -90,6 +93,7 @@ def _decimal_field(delta: dict[str, Any], name: str, issues: list[str], *, requi
 
 def classify_hyperliquid_ledger_update(
     update: HyperliquidLedgerUpdate,
+    account_family: HyperliquidAccountFamily | None = None,
 ) -> LedgerEventClassification:
     """Classify known source event types without promoting candidates to verified flows."""
     delta = update.delta if isinstance(update.delta, dict) else {}
@@ -128,10 +132,10 @@ def classify_hyperliquid_ledger_update(
     categories = {
         "deposit": ("external_cashflow_candidate", "inflow_candidate"),
         "withdraw": ("external_cashflow_candidate", "outflow_candidate"),
-        "internalTransfer": ("internal_transfer_candidate", "internal"),
-        "subAccountTransfer": ("internal_transfer_candidate", "internal"),
-        "spotTransfer": ("internal_transfer_candidate", "internal"),
-        "accountClassTransfer": ("internal_transfer_candidate", "internal"),
+        "internalTransfer": ("transfer_scope_unresolved", "unresolved"),
+        "subAccountTransfer": ("transfer_scope_unresolved", "unresolved"),
+        "spotTransfer": ("transfer_scope_unresolved", "unresolved"),
+        "accountClassTransfer": ("internal_account_class_transfer", "internal"),
         "liquidation": ("liquidation_event", "not_cashflow"),
         "vaultCreate": ("vault_flow_unresolved", "unresolved"),
         "vaultDeposit": ("vault_flow_unresolved", "unresolved"),
@@ -156,6 +160,42 @@ def classify_hyperliquid_ledger_update(
         for key in ("user", "destination", "vault")
         if isinstance(delta.get(key), str) and delta[key].strip()
     )
+    if event_type in {"internalTransfer", "subAccountTransfer", "spotTransfer"}:
+        family_members = set(account_family.members) if account_family is not None else set()
+        family_structure_verified = (
+            account_family is not None
+            and account_family.scope_verified
+            and account_family.role == "user"
+            and account_family.master_account == account_family.requested_account
+            and account_family.requested_account in family_members
+            and len(family_members) == len(account_family.members)
+        )
+        family_matches_event = (
+            family_structure_verified
+            and str(update.account).lower() in family_members
+        )
+        transfer_addresses = tuple(
+            str(delta[key]).lower()
+            for key in ("user", "destination")
+            if isinstance(delta.get(key), str) and delta[key].strip()
+        )
+        event_type_is_consistent = not {
+            "event_type_mismatch", "missing_or_invalid_delta_type"
+        }.intersection(issues)
+        if (
+            event_type_is_consistent
+            and family_matches_event
+            and len(transfer_addresses) == 2
+            and len(set(transfer_addresses)) == 2
+            and set(transfer_addresses).issubset(family_members)
+        ):
+            category, cashflow_role = "internal_transfer_confirmed", "internal"
+        else:
+            category, cashflow_role = "transfer_scope_unresolved", "unresolved"
+            if account_family is not None and account_family.scope_verified and not family_matches_event:
+                issues.append("account_family_scope_mismatch")
+    if event_type == "accountClassTransfer" and "invalid_toPerp" in issues:
+        category, cashflow_role = "unresolved", "unresolved"
     token_value = delta.get("token")
     token = str(token_value) if isinstance(token_value, str) and token_value else None
 
@@ -196,6 +236,7 @@ def build_hyperliquid_reconciliation_report(
     non_funding_history: HyperliquidLedgerHistory | None,
     funding_history: HyperliquidLedgerHistory | None,
     fills_history: HyperliquidFillHistory | None,
+    account_family: HyperliquidAccountFamily | None = None,
 ) -> HyperliquidReconciliationReport:
     """Summarize source coverage and candidate amounts; never calculate verified return."""
     histories = [
@@ -218,6 +259,23 @@ def build_hyperliquid_reconciliation_report(
     account = next(iter(accounts), "")
     if not account:
         raise ValueError("At least one Hyperliquid history source is required")
+    if account_family is not None and account not in {str(member).lower() for member in account_family.members}:
+        raise ValueError("Hyperliquid account family does not include the reconciliation account")
+    if account_family is not None and account_family.scope_verified and (
+        account_family.role != "user"
+        or account_family.master_account != account_family.requested_account
+        or account_family.requested_account not in account_family.members
+        or len(set(account_family.members)) != len(account_family.members)
+    ):
+        raise ValueError("Hyperliquid account-family verification metadata is inconsistent")
+    if account_family is not None and not account_family.scope_verified and (
+        account_family.master_account is not None
+        or tuple(account_family.members) != (account_family.requested_account,)
+    ):
+        raise ValueError("Unverified Hyperliquid account family cannot claim additional members")
+    account_family_scope_verified = bool(
+        account_family is not None and account_family.scope_verified
+    )
 
     flags: list[str] = [
         "external_flows_not_verified",
@@ -225,6 +283,8 @@ def build_hyperliquid_reconciliation_report(
         "unrealized_pnl_and_position_mark_changes_not_reconciled",
         "ranking_disabled_until_full_reconciliation",
     ]
+    if account_family is not None and not account_family_scope_verified:
+        flags.append("account_family_scope_not_verified")
     as_of = portfolio_history.observed_at if portfolio_history is not None else None
     account_points = []
     if portfolio_history is None:
@@ -249,7 +309,7 @@ def build_hyperliquid_reconciliation_report(
 
     inflows: Decimal | None = None
     outflows: Decimal | None = None
-    internal_count = vault_count = income_count = liquidation_count = unresolved_count = 0
+    internal_count = internal_scope_unresolved_count = vault_count = income_count = liquidation_count = unresolved_count = 0
     non_funding_complete = False
     if non_funding_history is None:
         flags.append("missing_non_funding_ledger_history")
@@ -261,7 +321,7 @@ def build_hyperliquid_reconciliation_report(
         outflows = Decimal("0")
         candidate_flow_amounts_valid = True
         for update in non_funding_history.events:
-            classification = classify_hyperliquid_ledger_update(update)
+            classification = classify_hyperliquid_ledger_update(update, account_family)
             if classification.category == "external_cashflow_candidate":
                 amount = classification.amount_fields.get("usdc")
                 if amount is None or classification.issues:
@@ -271,8 +331,11 @@ def build_hyperliquid_reconciliation_report(
                     inflows += amount
                 elif classification.cashflow_role == "outflow_candidate":
                     outflows += amount
-            elif classification.category == "internal_transfer_candidate":
+            elif classification.category in {"internal_transfer_confirmed", "internal_account_class_transfer"}:
                 internal_count += 1
+            elif classification.category == "transfer_scope_unresolved":
+                internal_count += 1
+                internal_scope_unresolved_count += 1
             elif classification.category == "vault_flow_unresolved":
                 vault_count += 1
             elif classification.category == "income_candidate":
@@ -280,7 +343,10 @@ def build_hyperliquid_reconciliation_report(
             elif classification.category == "liquidation_event":
                 liquidation_count += 1
             if (
-                classification.category in {"unresolved", "initial_balance_unresolved", "vault_flow_unresolved"}
+                classification.category in {
+                    "unresolved", "initial_balance_unresolved", "vault_flow_unresolved",
+                    "transfer_scope_unresolved",
+                }
                 or classification.issues
             ):
                 unresolved_count += 1
@@ -288,7 +354,7 @@ def build_hyperliquid_reconciliation_report(
                 flags.append("ledger_events_with_invalid_or_incomplete_fields")
         if unresolved_count:
             flags.append("unresolved_non_funding_ledger_events")
-        if internal_count:
+        if internal_scope_unresolved_count:
             flags.append("internal_transfer_scope_not_verified")
         if vault_count:
             flags.append("vault_flows_not_reconciled")
@@ -297,7 +363,7 @@ def build_hyperliquid_reconciliation_report(
         if inflows is not None and outflows is not None
         and non_funding_complete
         and candidate_flow_amounts_valid
-        and not internal_count and not vault_count and not unresolved_count
+        and not internal_scope_unresolved_count and not vault_count and not unresolved_count
         else None
     )
 
@@ -362,6 +428,8 @@ def build_hyperliquid_reconciliation_report(
         candidate_external_outflow_usdc=outflows,
         candidate_net_external_flow_usdc=net_external,
         internal_transfer_events=internal_count,
+        internal_transfer_scope_unresolved_events=internal_scope_unresolved_count,
+        account_family_scope_verified=account_family_scope_verified,
         vault_events=vault_count,
         income_candidate_events=income_count,
         liquidation_events=liquidation_count,

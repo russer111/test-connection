@@ -133,6 +133,33 @@ class HyperliquidPortfolioHistory:
     ranking_eligible: bool = False
 
 
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidSubAccount:
+    address: str
+    master: str
+    name: str | None
+    clearinghouse_state: dict[str, Any]
+    spot_state: dict[str, Any]
+    raw_payload: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidAccountFamily:
+    requested_account: str
+    role: str
+    master_account: str | None
+    members: tuple[str, ...]
+    subaccounts: tuple[HyperliquidSubAccount, ...]
+    scope_verified: bool
+    observed_at: datetime
+    source: str
+    completeness: str
+    raw_role_payload: dict[str, Any]
+    raw_subaccounts_payload: tuple[dict[str, Any], ...]
+
+
 class HyperliquidPublicDataClient:
     """Fetch public account fills and portfolio observations; never signs or submits orders.
 
@@ -692,6 +719,82 @@ class HyperliquidPublicDataClient:
     async def get_user_portfolio_history(self, address: str) -> HyperliquidPortfolioHistory:
         portfolio = await self.get_user_portfolio(address)
         return self.parse_user_portfolio_history(portfolio)
+
+    async def get_user_role(self, address: str) -> dict[str, Any]:
+        account = self.validate_address(address)
+        raw = await self._post_info({"type": "userRole", "user": account})
+        if not isinstance(raw, dict):
+            raise ValueError("Malformed Hyperliquid userRole response")
+        role = raw.get("role")
+        if role not in {"missing", "user", "agent", "vault", "subAccount"}:
+            raise ValueError("Unknown Hyperliquid userRole")
+        return {"venue": "hyperliquid", "account": account, "role": role, "raw_payload": raw}
+
+    async def get_user_subaccounts(self, address: str) -> tuple[HyperliquidSubAccount, ...]:
+        account = self.validate_address(address)
+        raw = await self._post_info({"type": "subAccounts", "user": account})
+        if not isinstance(raw, list):
+            raise ValueError("Malformed Hyperliquid subAccounts response")
+        subaccounts: list[HyperliquidSubAccount] = []
+        seen: set[str] = set()
+        for row in raw:
+            if not isinstance(row, dict):
+                raise ValueError("Malformed Hyperliquid subaccount record")
+            subaccount = self.validate_address(str(row.get("subAccountUser", "")))
+            master = self.validate_address(str(row.get("master", "")))
+            if master != account or subaccount == account or subaccount in seen:
+                raise ValueError("Hyperliquid subaccount master or identity mismatch")
+            seen.add(subaccount)
+            name = row.get("name")
+            if name is not None and (not isinstance(name, str) or len(name) > 100):
+                raise ValueError("Hyperliquid subaccount name is invalid")
+            clearinghouse = row.get("clearinghouseState", {})
+            spot = row.get("spotState", {})
+            if not isinstance(clearinghouse, dict) or not isinstance(spot, dict):
+                raise ValueError("Hyperliquid subaccount state payload is invalid")
+            subaccounts.append(HyperliquidSubAccount(
+                address=subaccount,
+                master=master,
+                name=name,
+                clearinghouse_state=clearinghouse,
+                spot_state=spot,
+                raw_payload=dict(row),
+            ))
+        return tuple(sorted(subaccounts, key=lambda item: item.address))
+
+    async def get_user_account_family(self, address: str) -> HyperliquidAccountFamily:
+        account = self.validate_address(address)
+        role_response = await self.get_user_role(account)
+        role = role_response["role"]
+        if role != "user":
+            return HyperliquidAccountFamily(
+                requested_account=account,
+                role=role,
+                master_account=None,
+                members=(account,),
+                subaccounts=(),
+                scope_verified=False,
+                observed_at=datetime.now(UTC),
+                source="userRole+subAccounts",
+                completeness="account_role_does_not_confirm_master_scope",
+                raw_role_payload=role_response["raw_payload"],
+                raw_subaccounts_payload=(),
+            )
+        subaccounts = await self.get_user_subaccounts(account)
+        raw_rows = tuple(item.raw_payload for item in subaccounts)
+        return HyperliquidAccountFamily(
+            requested_account=account,
+            role=role,
+            master_account=account,
+            members=(account, *(item.address for item in subaccounts)),
+            subaccounts=subaccounts,
+            scope_verified=True,
+            observed_at=datetime.now(UTC),
+            source="userRole+subAccounts",
+            completeness="master_and_all_reported_subaccounts_observed",
+            raw_role_payload=role_response["raw_payload"],
+            raw_subaccounts_payload=raw_rows,
+        )
 
     async def get_user_portfolio(self, address: str) -> dict[str, Any]:
         account = self.validate_address(address)

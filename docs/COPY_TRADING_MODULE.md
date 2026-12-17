@@ -399,3 +399,16 @@ A read-only reconciliation module now classifies the official non-funding ledger
 The reconciliation report summarizes allTime account-value change, candidate deposits/withdrawals, internal/vault/unresolved event counts, funding net, fill closed PnL and fees, and source completeness/cap flags. Candidate net external flow is withheld when internal transfers, vault flows, unknown events or invalid candidate amounts make the scope ambiguous.
 
 The report deliberately does not calculate profit, ROI, Sharpe, or a verified return. Account-value change is not profit; open-position mark changes, all cash-flow scope, vault accounting and full source reconciliation are not yet proven. verified_return_available and ranking_eligible remain false for every report.
+
+
+## Implementation progress — master/subaccount family scope
+
+The official info endpoint exposes userRole and subAccounts. The provider now reads both:
+
+- Only role=user proceeds to subAccounts discovery. The master address and each returned subAccountUser/master pair are validated; duplicate members, malformed rows and mismatched master addresses fail closed.
+- Roles subAccount, agent, vault and missing are retained as unverified scope; the code does not guess the master address from a subaccount.
+- A verified family contains the master and all subaccounts returned by the source at the observation time. It does not imply vault ownership or prove that a subaccount cannot be added later; snapshots are time-bounded evidence.
+
+Migration 0012 adds append-only hyperliquid_account_family_snapshots with role, master, members, observed_at, scope flag and both raw source payloads. Storage validates that verified members exactly match the raw subaccount list. PostgreSQL and SQLite tests cover discovery, mismatch/duplicate rejection and snapshot persistence.
+
+The reconciliation classifier now calls internalTransfer, subAccountTransfer and spotTransfer internal only when both source/destination addresses and the event account are members of a verified family. Otherwise the transfer remains unresolved and candidate net external flow is withheld. accountClassTransfer is treated as internal between spot/perp classes for the allTime account view. This does not resolve vault accounting or turn deposit/withdraw candidates into verified external flows.

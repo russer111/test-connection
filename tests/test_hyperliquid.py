@@ -751,3 +751,76 @@ async def test_hyperliquid_portfolio_endpoint_rejects_malformed_window_rows():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(ValueError, match="Malformed Hyperliquid portfolio window"):
             await HyperliquidPublicDataClient(client=client).get_user_portfolio_history(ADDRESS)
+
+@pytest.mark.asyncio
+async def test_hyperliquid_account_family_discovers_master_and_subaccounts():
+    subaccount = "0x" + "2" * 40
+    calls = []
+
+    async def handler(request):
+        body = json.loads(request.content)
+        calls.append(body["type"])
+        if body["type"] == "userRole":
+            return httpx.Response(200, json={"role": "user"})
+        if body["type"] == "subAccounts":
+            return httpx.Response(200, json=[{
+                "name": "Research subaccount",
+                "subAccountUser": subaccount,
+                "master": ADDRESS.lower(),
+                "clearinghouseState": {"marginSummary": {"accountValue": "10"}},
+                "spotState": {"balances": []},
+            }])
+        raise AssertionError("unexpected Hyperliquid info request")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        family = await HyperliquidPublicDataClient(client=client).get_user_account_family(ADDRESS)
+    assert calls == ["userRole", "subAccounts"]
+    assert family.role == "user"
+    assert family.master_account == ADDRESS.lower()
+    assert family.members == (ADDRESS.lower(), subaccount)
+    assert family.scope_verified is True
+    assert family.subaccounts[0].name == "Research subaccount"
+    assert family.subaccounts[0].master == ADDRESS.lower()
+    assert family.completeness == "master_and_all_reported_subaccounts_observed"
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_subaccount_role_does_not_claim_master_scope():
+    async def handler(request):
+        body = json.loads(request.content)
+        assert body["type"] == "userRole"
+        return httpx.Response(200, json={"role": "subAccount"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        family = await HyperliquidPublicDataClient(client=client).get_user_account_family(ADDRESS)
+    assert family.role == "subAccount"
+    assert family.master_account is None
+    assert family.members == (ADDRESS.lower(),)
+    assert family.scope_verified is False
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_subaccounts_reject_wrong_master_and_duplicate_addresses():
+    subaccount = "0x" + "2" * 40
+
+    async def wrong_master_handler(request):
+        return httpx.Response(200, json=[{
+            "name": "Wrong master", "subAccountUser": subaccount,
+            "master": "0x" + "3" * 40, "clearinghouseState": {}, "spotState": {},
+        }])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(wrong_master_handler)) as client:
+        with pytest.raises(ValueError, match="master or identity mismatch"):
+            await HyperliquidPublicDataClient(client=client).get_user_subaccounts(ADDRESS)
+
+    row = {
+        "name": "Duplicate", "subAccountUser": subaccount,
+        "master": ADDRESS.lower(), "clearinghouseState": {}, "spotState": {},
+    }
+
+    async def duplicate_handler(request):
+        return httpx.Response(200, json=[row, row])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(duplicate_handler)) as client:
+        with pytest.raises(ValueError, match="master or identity mismatch"):
+            await HyperliquidPublicDataClient(client=client).get_user_subaccounts(ADDRESS)
