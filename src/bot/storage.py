@@ -159,6 +159,49 @@ class CopyTraderSnapshot(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
+
+
+class HyperliquidLedgerEvent(Base):
+    __tablename__ = "hyperliquid_ledger_events"
+    __table_args__ = (
+        UniqueConstraint("venue", "account", "event_id", name="uq_hyperliquid_ledger_event_identity"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venue: Mapped[str] = mapped_column(String(30), index=True)
+    account: Mapped[str] = mapped_column(String(42), index=True)
+    event_id: Mapped[str] = mapped_column(String(64))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    event_type: Mapped[str] = mapped_column(String(80), index=True)
+    transaction_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    source: Mapped[str] = mapped_column(String(100), index=True)
+    trust_tier: Mapped[str] = mapped_column(String(20), default="A")
+    ranking_eligible: Mapped[bool] = mapped_column(default=False)
+    delta: Mapped[dict[str, Any]] = mapped_column(JSON)
+    raw_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class HyperliquidLedgerIngestion(Base):
+    __tablename__ = "hyperliquid_ledger_ingestions"
+    __table_args__ = (
+        UniqueConstraint(
+            "venue", "account", "source", "start_time_ms", "end_time_ms",
+            name="uq_hyperliquid_ledger_ingestion_window",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venue: Mapped[str] = mapped_column(String(30), index=True)
+    account: Mapped[str] = mapped_column(String(42), index=True)
+    source: Mapped[str] = mapped_column(String(100), index=True)
+    start_time_ms: Mapped[int] = mapped_column(BigInteger)
+    end_time_ms: Mapped[int] = mapped_column(BigInteger)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    events_count: Mapped[int] = mapped_column(Integer)
+    possible_truncation: Mapped[bool] = mapped_column(default=False)
+    complete: Mapped[bool] = mapped_column(default=False)
+
+
 class MarketStore:
     """Small async repository. Defaults to local SQLite; accepts PostgreSQL URLs."""
 
@@ -191,7 +234,7 @@ class MarketStore:
             tables = await connection.run_sync(
                 lambda sync_connection: set(inspect(sync_connection).get_table_names())
             )
-        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations", "order_book_samples", "copy_trader_snapshots"}
+        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations", "order_book_samples", "copy_trader_snapshots", "hyperliquid_ledger_events", "hyperliquid_ledger_ingestions"}
         missing = required - tables
         if missing:
             raise RuntimeError(f"Database schema is incomplete; missing tables: {sorted(missing)}")
@@ -718,3 +761,140 @@ class MarketStore:
                 .limit(limit)
             )
             return list(reversed(result.all()))
+
+    async def save_hyperliquid_ledger_page(
+        self, account: str, page: Any, *, complete: bool = False
+    ) -> int:
+        """Persist one public Hyperliquid ledger page idempotently.
+
+        A page is incomplete by default. Callers may mark it complete only after
+        pagination has established that the requested time window was exhausted.
+        """
+        account = str(account or "").strip().lower()
+        if len(account) != 42 or not account.startswith("0x") or any(
+            char not in "0123456789abcdef" for char in account[2:]
+        ):
+            raise ValueError("A normalized Hyperliquid account address is required")
+        if bool(getattr(page, "possible_truncation", False)) and complete:
+            raise ValueError("A possibly truncated Hyperliquid page cannot be marked complete")
+        start = getattr(page, "start_time_ms", None)
+        end = getattr(page, "end_time_ms", None)
+        source = str(getattr(page, "source", "") or "").strip()
+        if (
+            isinstance(start, bool) or not isinstance(start, int) or start <= 0
+            or isinstance(end, bool) or not isinstance(end, int) or end < start
+            or not source or len(source) > 100
+        ):
+            raise ValueError("Hyperliquid ledger page has invalid range or source")
+        events = tuple(getattr(page, "events", ()))
+        normalized: list[dict[str, Any]] = []
+        for event in events:
+            event_account = str(getattr(event, "account", "") or "").strip().lower()
+            event_venue = str(getattr(event, "venue", "") or "").strip().lower()
+            event_id = str(getattr(event, "event_id", "") or "").strip().lower()
+            event_source = str(getattr(event, "source", "") or "").strip()
+            event_type = str(getattr(event, "event_type", "") or "unknown").strip()
+            timestamp = getattr(event, "timestamp", None)
+            delta = getattr(event, "delta", None)
+            raw_payload = getattr(event, "raw_payload", None)
+            if event_account != account or event_venue != "hyperliquid":
+                raise ValueError("Hyperliquid ledger event account or venue mismatch")
+            if len(event_id) != 64 or any(char not in "0123456789abcdef" for char in event_id):
+                raise ValueError("Hyperliquid ledger event_id must be a SHA-256 hex digest")
+            if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
+                raise ValueError("Hyperliquid ledger event timestamp must be timezone-aware")
+            if not isinstance(delta, dict) or not isinstance(raw_payload, dict):
+                raise ValueError("Hyperliquid ledger event must preserve delta and raw payload objects")
+            if not event_source or len(event_source) > 100 or not event_type or len(event_type) > 80:
+                raise ValueError("Hyperliquid ledger event source or type exceeds storage contract")
+            tx_hash = getattr(event, "transaction_hash", None)
+            if tx_hash is not None and len(str(tx_hash)) > 128:
+                raise ValueError("Hyperliquid transaction hash exceeds storage limit")
+            normalized.append({
+                "venue": "hyperliquid", "account": account, "event_id": event_id,
+                "occurred_at": _utc(timestamp), "event_type": event_type,
+                "transaction_hash": str(tx_hash) if tx_hash is not None else None,
+                "source": event_source, "trust_tier": str(getattr(event, "trust_tier", "A"))[:20],
+                "ranking_eligible": False, "delta": delta, "raw_payload": raw_payload,
+            })
+
+        async def persist() -> int:
+            saved = 0
+            async with self.sessions() as session:
+                async with session.begin():
+                    for values in normalized:
+                        existing = await session.scalar(
+                            select(HyperliquidLedgerEvent).where(
+                                HyperliquidLedgerEvent.venue == values["venue"],
+                                HyperliquidLedgerEvent.account == account,
+                                HyperliquidLedgerEvent.event_id == values["event_id"],
+                            )
+                        )
+                        if existing is None:
+                            session.add(HyperliquidLedgerEvent(**values))
+                            saved += 1
+                    ingestion = await session.scalar(
+                        select(HyperliquidLedgerIngestion).where(
+                            HyperliquidLedgerIngestion.venue == "hyperliquid",
+                            HyperliquidLedgerIngestion.account == account,
+                            HyperliquidLedgerIngestion.source == source,
+                            HyperliquidLedgerIngestion.start_time_ms == start,
+                            HyperliquidLedgerIngestion.end_time_ms == end,
+                        )
+                    )
+                    metadata = {
+                        "fetched_at": datetime.now(UTC),
+                        "events_count": len(normalized),
+                        "possible_truncation": bool(page.possible_truncation),
+                        "complete": bool(complete),
+                    }
+                    if ingestion is None:
+                        session.add(HyperliquidLedgerIngestion(
+                            venue="hyperliquid", account=account, source=source,
+                            start_time_ms=start, end_time_ms=end, **metadata,
+                        ))
+                    else:
+                        for name, value in metadata.items():
+                            setattr(ingestion, name, value)
+            return saved
+
+        try:
+            return await persist()
+        except IntegrityError:
+            # A concurrent API/worker insert may win the same unique key.
+            # Retry once after rollback; existing immutable events become no-ops.
+            return await persist()
+
+    async def get_hyperliquid_ledger_events(
+        self, account: str, *, source: str | None = None, limit: int = 500
+    ) -> list[HyperliquidLedgerEvent]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 10000:
+            raise ValueError("limit must be between 1 and 10000")
+        async with self.sessions() as session:
+            statement = select(HyperliquidLedgerEvent).where(
+                HyperliquidLedgerEvent.venue == "hyperliquid",
+                HyperliquidLedgerEvent.account == account,
+            )
+            if source is not None:
+                statement = statement.where(HyperliquidLedgerEvent.source == source)
+            result = await session.scalars(
+                statement.order_by(HyperliquidLedgerEvent.occurred_at.asc(), HyperliquidLedgerEvent.event_id.asc())
+                .limit(limit)
+            )
+            return list(result.all())
+
+    async def get_hyperliquid_ledger_ingestions(
+        self, account: str, *, limit: int = 100
+    ) -> list[HyperliquidLedgerIngestion]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(HyperliquidLedgerIngestion)
+                .where(HyperliquidLedgerIngestion.venue == "hyperliquid", HyperliquidLedgerIngestion.account == account)
+                .order_by(HyperliquidLedgerIngestion.fetched_at.desc())
+                .limit(limit)
+            )
+            return list(result.all())
