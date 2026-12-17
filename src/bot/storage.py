@@ -991,10 +991,12 @@ class MarketStore:
         ):
             if not isinstance(value, bool):
                 raise ValueError(f"{name} must be a boolean")
-        if pagination_complete and possible_truncation:
-            raise ValueError("Complete Hyperliquid fills history cannot be possibly truncated")
-        if history_cap_reached and pagination_complete:
-            raise ValueError("History-cap-reached fills cannot be marked complete")
+        if pagination_complete == possible_truncation:
+            raise ValueError("Hyperliquid fills completeness and truncation flags are inconsistent")
+        if history_cap_reached and (pagination_complete or not history_cap_may_apply):
+            raise ValueError("History-cap-reached fills cannot be marked complete or lack a source cap")
+        if not pagination_complete and not getattr(history, "stop_reason", None):
+            raise ValueError("Incomplete Hyperliquid fills history must include a stop_reason")
 
         api_history_limit = getattr(history, "api_history_limit", None)
         estimated_weight = getattr(history, "estimated_request_weight", None)
@@ -1003,6 +1005,7 @@ class MarketStore:
             isinstance(api_history_limit, bool) or not isinstance(api_history_limit, int) or api_history_limit <= 0
             or isinstance(estimated_weight, bool) or not isinstance(estimated_weight, int) or estimated_weight < 0
             or isinstance(weight_budget, bool) or not isinstance(weight_budget, int) or weight_budget <= 0
+            or estimated_weight > weight_budget
         ):
             raise ValueError("Hyperliquid fills history has invalid API limit or request-weight metadata")
         stop_reason = getattr(history, "stop_reason", None)
