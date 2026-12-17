@@ -46,6 +46,7 @@ async function loadProtection() {
   const btc = data.inputs?.btc_realized_volatility_and_5m_move;
   const pool = data.inputs?.pool_liquidity_change;
   const oracle = data.inputs?.btc_pool_price_divergence;
+  const stablecoins = data.inputs?.stablecoin_depeg;
   const metricLines = [];
   if (btc?.status === "healthy") {
     metricLines.push(
@@ -72,6 +73,15 @@ async function loadProtection() {
     );
   } else {
     metricLines.push("BTC · расхождение цены пула: нет свежей пары источников");
+  }
+  if (stablecoins?.status === "healthy" || stablecoins?.status === "review_required") {
+    metricLines.push(
+      "Стейблкоины · худшее отклонение: "
+      + stablecoins.worst_absolute_depeg_pct.toFixed(3) + "%"
+      + (stablecoins.status === "review_required" ? " · ПРОВЕРИТЬ" : "")
+    );
+  } else {
+    metricLines.push("Стейблкоины · нет полного свежего набора котировок");
   }
   for (const line of metricLines) {
     const row = document.createElement("p");
