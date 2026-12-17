@@ -362,7 +362,7 @@ def test_thorchain_historical_research_uses_only_cached_daily_source_and_keeps_u
             observed += timedelta(days=1)
         rows.append(SimpleNamespace(
             observed_at=observed,
-            asset_depth=Decimal(str(10 + index)),
+            asset_depth=Decimal("0") if index == 0 else Decimal(str(10 + index)),
             rune_depth=Decimal(str(100 + index * 2)),
             liquidity_usd=None,
         ))
@@ -377,6 +377,7 @@ def test_thorchain_historical_research_uses_only_cached_daily_source_and_keeps_u
         assert body["data_quality"]["observation_count"] == 130
         assert body["data_quality"]["gap_count"] > 0
         assert body["asset_depth"]["research_only"] is True
+        assert body["asset_depth"]["excluded_nonpositive_observations"] == 1
         assert body["rune_depth"]["research_only"] is True
         assert body["liquidity_usd"]["observation_count"] == 0
         assert body["notice"].startswith("Asset and RUNE depths are separate units")
