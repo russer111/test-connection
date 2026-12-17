@@ -128,3 +128,29 @@ async def test_high_priority_news_alert_is_only_claimed_after_delivery():
     stored = await store.get_news_items()
     assert stored[0].alerted_at is not None
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_protection_snapshots_are_persisted_and_deduplicated():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    snapshot = {
+        "schema_version": "1.0",
+        "generated_at": datetime(2026, 12, 17, tzinfo=UTC).isoformat(),
+        "state": "blocked_incomplete_inputs",
+        "inputs": {"bitcoin_1m": {"status": "healthy"}},
+        "missing_inputs": ["portfolio_exposure"],
+        "new_risk_allowed": False,
+        "execution_authorized": False,
+    }
+    first_id = await store.record_protection_snapshot(snapshot)
+    second_id = await store.record_protection_snapshot({
+        **snapshot,
+        "generated_at": datetime(2026, 12, 17, 0, 1, tzinfo=UTC).isoformat(),
+    })
+    events = await store.get_protection_events()
+    assert first_id == second_id
+    assert len(events) == 1
+    assert events[0].state == "blocked_incomplete_inputs"
+    assert events[0].payload["execution_authorized"] is False
+    await store.close()
