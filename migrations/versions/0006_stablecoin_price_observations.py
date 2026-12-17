@@ -2,7 +2,7 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0006_stablecoin_price_observations"
+revision = "0006_stablecoin_prices"
 down_revision = "0005_protection_audit_events"
 branch_labels = None
 depends_on = None
