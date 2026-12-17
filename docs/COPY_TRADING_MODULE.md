@@ -412,3 +412,17 @@ The official info endpoint exposes userRole and subAccounts. The provider now re
 Migration 0012 adds append-only hyperliquid_account_family_snapshots with role, master, members, observed_at, scope flag and both raw source payloads. Storage validates that verified members exactly match the raw subaccount list. PostgreSQL and SQLite tests cover discovery, mismatch/duplicate rejection and snapshot persistence.
 
 The reconciliation classifier now calls internalTransfer, subAccountTransfer and spotTransfer internal only when both source/destination addresses and the event account are members of a verified family. Otherwise the transfer remains unresolved and candidate net external flow is withheld. accountClassTransfer is treated as internal between spot/perp classes for the allTime account view. This does not resolve vault accounting or turn deposit/withdraw candidates into verified external flows.
+
+
+## Implementation progress — Hyperliquid vault exposure snapshots
+
+The public Info API exposes userVaultEquities (current equity held by a user in each vault) and vaultDetails (vault leader/metadata, vault-level portfolio windows, follower state and follower rows). The adapter now:
+
+- parses user vault equity as finite, non-negative Decimal and rejects duplicate vault addresses;
+- fetches vaultDetails with the user's address so followerState can be retained;
+- validates vault address, leader, follower addresses, follower equity/PnL and lockup timestamps;
+- bounds detail requests (default 20, hard maximum 50) and marks details_complete=false when the user's vault list exceeds that limit.
+
+Migration 0013 adds append-only user-vault equity snapshots, vault-details snapshots and discovery-ingestion metadata. Raw responses are preserved. SQLite and PostgreSQL tests cover exact Decimal values, follower parsing, invalid data, bounded discovery and snapshot persistence.
+
+Important distinction: userVaultEquities is a point-in-time user holding, not a historical user-return series. vaultDetails.portfolio is the vault's aggregate performance, not the user's follower equity curve. These datasets are stored separately and must not be added together or treated as user profit without a validated accounting model. Vault deposits/withdrawals remain unresolved until they can be matched to the user's vault-equity movements.
