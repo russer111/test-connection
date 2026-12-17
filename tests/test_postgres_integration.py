@@ -117,3 +117,31 @@ async def test_postgres_market_store_integration():
         assert len(stored_portfolio_ingestions) == 1
     finally:
         await store.close()
+
+
+        from bot.providers.hyperliquid import HyperliquidAccountFamily, HyperliquidSubAccount
+
+        subaccount = "0x" + "3" * 40
+        raw_subaccount = {
+            "name": "pg-sub", "subAccountUser": subaccount, "master": account,
+            "clearinghouseState": {}, "spotState": {},
+        }
+        family = HyperliquidAccountFamily(
+            requested_account=account, role="user", master_account=account,
+            members=(account, subaccount),
+            subaccounts=(HyperliquidSubAccount(
+                address=subaccount, master=account, name="pg-sub",
+                clearinghouse_state={}, spot_state={}, raw_payload=raw_subaccount,
+            ),),
+            scope_verified=True, observed_at=observed_at,
+            source="userRole+subAccounts",
+            completeness="master_and_all_reported_subaccounts_observed",
+            raw_role_payload={"role": "user"},
+            raw_subaccounts_payload=(raw_subaccount,),
+        )
+        family_id = await store.save_hyperliquid_account_family(family)
+        assert family_id > 0
+        family_rows = await store.get_hyperliquid_account_family_snapshots(account)
+        assert len(family_rows) == 1
+        assert family_rows[0].scope_verified is True
+        assert set(family_rows[0].members) == {account, subaccount}
