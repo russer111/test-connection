@@ -1814,8 +1814,16 @@ class MarketStore:
             raise ValueError("Unsupported Hyperliquid collection source key")
         source_account = getattr(source, "account", None)
         if source_key == "account_family":
-            source_account = getattr(source, "requested_account", None)
-        if str(source_account or "").strip().lower() != account:
+            requested_account = str(
+                getattr(source, "requested_account", "") or ""
+            ).strip().lower()
+            family_members = {
+                str(member).strip().lower()
+                for member in getattr(source, "members", ())
+            }
+            if account != requested_account and account not in family_members:
+                raise ValueError("Hyperliquid account-family snapshot does not include this account")
+        elif str(source_account or "").strip().lower() != account:
             raise ValueError("Hyperliquid source snapshot account mismatch")
         payload = _hyperliquid_snapshot_json_value(source)
         if not isinstance(payload, dict):
