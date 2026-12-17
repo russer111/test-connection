@@ -1465,24 +1465,3 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 - `0255da52871e0d286ec322db010df8efa920a9c9` — copy-trading specification progress update.
 
 На момент архивирования CI run `50106691901` для тестового коммита ещё выполнялся; успешный результат не подтверждён. Предыдущий run `50106685076` для добавления адаптера также выполнялся. Следующий шаг — дождаться/проверить CI, исправить возможные ошибки, затем построить canonical persistence и read-only discovery API, после чего подключить официальный биржевой leaderboard adapter и UI. Реальный copy execution остаётся отключённым.
-
-
-### Второй источник discovery: публичный OKX leaderboard
-- По официальной документации OKX подтверждён публичный endpoint `GET /api/v5/copytrading/public-lead-traders`: фильтры `sortType` (overview, pnl, aum, win_ratio, pnl_ratio, current_copy_trader_pnl), минимальный стаж, страницы до 20 строк, версии рейтинга и поля AUM, PnL/PnL ratio за последние 90 дней, win ratio, lead days, follower count и инструменты трейдера. Data version обновляется примерно каждые 10 минут, хранятся последние пять версий.
-- OKX официальная документация указывает, что аккаунты, зарегистрированные в EU через my.okx.com, должны использовать API domain `eea.okx.com`; этот домен принят как default для адаптера, но он настраиваемый.
-- Добавлен `src/bot/providers/okx_copytrading.py`: read-only клиент публичного leaderboard, Decimal-нормализация, строгие allow-list фильтров/пагинации, проверка ответа API и finite numeric values. Объявляет источник как trust tier B (exchange-reported), а `ranking_eligible=false`: чужой рейтинг не становится нашим verified ranking автоматически.
-- Добавлен `tests/test_okx_copytrading.py`: endpoint, сортировка, EEA host, метрики, trust tier, ошибки API, NaN и параметры.
-- Обновлена `docs/COPY_TRADING_MODULE.md`.
-
-Коммиты OKX:
-- `f6d307691b2a93a1f1e87853cc544863a2348d10` — OKX adapter.
-- `7b2b040ef39d0b7b272669a25f8c7f0b82195294` — adapter tests.
-- `35c2f554d0ac11c7dfee9adc97aff5802bcf3e74` — test cleanup.
-- `647c8d455d2f11b02018ba29e1fe5acb8c4184f9` — source implementation progress documentation.
-
-Официальные источники:
-- Hyperliquid Info API: https://hyperliquid.gitbook.io/Hyperliquid-docs/for-developers/api/info-endpoint
-- OKX API copy-trading endpoints: https://www.okx.com/docs-v5/en/
-- OKX региональные API domains: https://www.okx.com/docs-v5/en/
-
-На момент этой записи CI runs `50106718018`, `50106930342`, `50106944601` и другие проверки ещё выполнялись. Run `50106691901` (старый тестовый commit до исправления assertion) завершился fail: 132 passed, 1 failed из-за оставшегося `request.json()` в MockTransport test handler. Исправление внесено в `9bc36b7b4effe7833f0d88eea613a7a3ad340186`; окончательный статус последующих runs пока не подтверждён. Не скрывать этот отказ и не объявлять suite зелёным до полного успешного CI.
