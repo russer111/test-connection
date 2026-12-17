@@ -299,3 +299,28 @@ GitHub Actions run `50059506169` завершился успешно на commit
 3. Провести live smoke tests внешних источников, зафиксировать freshness/error states.
 4. Улучшить Market Overview: live BTC quote отдельно от daily close, интервалы и более удобный график.
 5. Далее продолжать в историческую аналитику, event/news pipeline и Capital Protection.
+
+
+### Дополнительное усиление проверки инфраструктуры
+После успешного run `50063829953` добавлен следующий уровень CI:
+- `docker compose config --quiet` для проверки Compose-конфигурации.
+- Полный `docker compose up -d --build` с PostgreSQL, API и collector.
+- Smoke tests HTTP `/health` и `/v1/system/status`.
+- Автоматический cleanup через `docker compose down -v`.
+
+Коммит workflow: `770182235cebef0ffdd3033e9a00f52b73932731`.
+GitHub Actions run `50064091967` создан и на момент последней проверки находился на этапе инициализации PostgreSQL service; результат полного Compose smoke test ещё не подтверждён.
+
+### Подтверждённые результаты предыдущего уровня
+GitHub Actions run `50063829953` успешно завершился:
+- 15 passed, 1 warning.
+- PostgreSQL 16 integration test — success.
+- Ruff — all checks passed.
+- Docker image build — success.
+
+Обновлены:
+- `docs/PORTAL_PRODUCT_MASTER_PLAN.md` — commit `236cae0c441101645b30a6fa67b39c46fbd5089e`.
+- README — commit `0e34e10fe711332a3c120dfbfe25beb915c5f50d`.
+- Транскрипт — этот коммит.
+
+Не заявлять полный Compose deployment успешным, пока run `50064091967` не завершится success.
