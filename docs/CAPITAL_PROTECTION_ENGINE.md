@@ -77,7 +77,7 @@ The API endpoint and contract have targeted tests for incomplete coverage, unhea
 
 ## Immutable audit trail for protection snapshots
 
-Every distinct `GET /v1/protection/inputs` observation is now persisted in `protection_audit_events`. A canonical SHA-256 fingerprint excludes only the generation timestamp, so repeated dashboard polling with identical inputs is deduplicated while a changed source timestamp/status or changed missing-input set creates a new event.
+Every distinct `GET /v1/protection/inputs` observation is now persisted in `protection_audit_events`. A canonical SHA-256 fingerprint excludes the generation timestamp and volatile age counters, so repeated dashboard polling against the same source observations is deduplicated while a changed source timestamp/status or changed missing-input set creates a new event.
 
 The record stores event type, schema version, protection state, UTC generation timestamp, fingerprint and the complete JSON snapshot payload. The table is created by Alembic revision `0005_protection_audit_events` (file `migrations/versions/0005_protection_audit_events.py`); production PostgreSQL schema remains migration-managed.
 
