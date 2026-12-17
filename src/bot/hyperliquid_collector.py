@@ -136,7 +136,10 @@ async def collect_hyperliquid_once(
     for root in normalized:
         try:
             family = await client.get_user_account_family(root)
-            family_snapshot_id = await store.save_hyperliquid_account_family(family)
+            await store.save_hyperliquid_account_family(family)
+            family_snapshot_id = await store.save_hyperliquid_collection_source_snapshot(
+                root, "account_family", family
+            )
             result["family_snapshots_saved"] += 1
         except Exception as exc:
             result["source_failures"] += 1
@@ -166,14 +169,18 @@ async def collect_hyperliquid_once(
                 "portfolio": None,
                 "vault_discovery": None,
             }
+            async def persist_fills(history: Any, a: str = account) -> int:
+                await store.save_hyperliquid_fill_history(a, history)
+                return await store.save_hyperliquid_collection_source_snapshot(
+                    a, "fills", history
+                )
+
             fill_history, fill_id = await run_source(
                 "fill_ingestions_saved", account,
                 lambda a=account: client.get_user_fills_by_time_paginated(
                     a, start_time_ms=start_ms, end_time_ms=end_ms, max_pages=max_pages
                 ),
-                lambda history, a=account: store.save_hyperliquid_fill_history(
-                    a, history, return_ingestion_id=True
-                ),
+                persist_fills,
             )
             if fill_id is not None:
                 refs["fills"] = int(fill_id)
@@ -184,38 +191,56 @@ async def collect_hyperliquid_once(
                 ("non_funding_ledger", "non_funding_ledger_ingestions_saved",
                  client.get_user_non_funding_ledger_updates_paginated),
             ):
-                history, ingestion_id = await run_source(
+                async def persist_ledger(
+                    value: Any, a: str = account, key: str = ref_key
+                ) -> int:
+                    await store.save_hyperliquid_ledger_page(
+                        a, value, complete=value.complete
+                    )
+                    return await store.save_hyperliquid_collection_source_snapshot(
+                        a, key, value
+                    )
+
+                history, snapshot_id = await run_source(
                     label, account,
                     lambda f=fetch, a=account: f(
                         a, start_time_ms=start_ms, end_time_ms=end_ms, max_pages=max_pages
                     ),
-                    lambda value, a=account: store.save_hyperliquid_ledger_page(
-                        a, value, complete=value.complete, return_ingestion_id=True
-                    ),
+                    persist_ledger,
                 )
                 ledger_histories[ref_key] = history
-                if ingestion_id is not None:
-                    refs[ref_key] = int(ingestion_id)
+                if snapshot_id is not None:
+                    refs[ref_key] = int(snapshot_id)
+
+            async def persist_portfolio(history: Any, a: str = account) -> int:
+                await store.save_hyperliquid_portfolio_history(history)
+                return await store.save_hyperliquid_collection_source_snapshot(
+                    a, "portfolio", history
+                )
 
             portfolio_history, portfolio_id = await run_source(
                 "portfolio_ingestions_saved", account,
                 lambda a=account: client.get_user_portfolio_history(a),
-                lambda history: store.save_hyperliquid_portfolio_history(
-                    history, return_ingestion_id=True
-                ),
+                persist_portfolio,
             )
             if portfolio_id is not None:
                 refs["portfolio"] = int(portfolio_id)
 
-            vault_discovery, vault_result = await run_source(
+            async def persist_vaults(discovery: Any, a: str = account) -> int:
+                await store.save_hyperliquid_vault_discovery(discovery)
+                return await store.save_hyperliquid_collection_source_snapshot(
+                    a, "vault_discovery", discovery
+                )
+
+            vault_discovery, vault_snapshot_id = await run_source(
                 "vault_ingestions_saved", account,
                 lambda a=account: client.get_user_vault_discovery(
                     a, max_vault_details=max_vault_details
                 ),
-                store.save_hyperliquid_vault_discovery,
+                persist_vaults,
             )
-            if isinstance(vault_result, dict) and vault_result.get("ingestion_id") is not None:
-                refs["vault_discovery"] = int(vault_result["ingestion_id"])
+            if vault_snapshot_id is not None:
+                refs["vault_discovery"] = int(vault_snapshot_id)
 
             if any((portfolio_history, ledger_histories["non_funding_ledger"],
                     ledger_histories["funding"], fill_history)):
