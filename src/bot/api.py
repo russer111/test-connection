@@ -9,6 +9,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import SQLAlchemyError
 
 from bot.providers.binance import BinanceMarketDataClient
 from bot.providers.thorchain import ThorchainClient
@@ -27,7 +28,10 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        await market_store.initialize()
+        if market_store.is_sqlite:
+            await market_store.initialize()
+        else:
+            await market_store.check_ready()
         yield
         await market_store.close()
 
@@ -48,7 +52,7 @@ def create_app(
             "application": "thorchain-btc-accumulator",
             "mode": "read_only_paper",
             "live_execution_enabled": False,
-            "storage": "configured",
+            "storage": storage_status,
             "providers": {
                 "thorchain": {"mode": "read_only", "health": "checked_on_request"},
                 "bitcoin": {"mode": "read_only", "source": "Binance public market data"},
