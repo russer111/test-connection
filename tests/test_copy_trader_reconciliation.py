@@ -15,6 +15,7 @@ from bot.providers.hyperliquid import (
     HyperliquidLedgerUpdate,
     HyperliquidPortfolioHistory,
     HyperliquidPortfolioPoint,
+    HyperliquidSubAccount,
 )
 
 
@@ -235,18 +236,25 @@ def test_reconciliation_report_withholds_totals_from_incomplete_histories():
 
 
 def _verified_family() -> HyperliquidAccountFamily:
+    raw_subaccount = {
+        "name": "sub", "subAccountUser": OTHER_ACCOUNT, "master": ACCOUNT,
+        "clearinghouseState": {}, "spotState": {},
+    }
     return HyperliquidAccountFamily(
         requested_account=ACCOUNT,
         role="user",
         master_account=ACCOUNT,
         members=(ACCOUNT, OTHER_ACCOUNT),
-        subaccounts=(),
+        subaccounts=(HyperliquidSubAccount(
+            address=OTHER_ACCOUNT, master=ACCOUNT, name="sub",
+            clearinghouse_state={}, spot_state={}, raw_payload=raw_subaccount,
+        ),),
         scope_verified=True,
         observed_at=NOW,
         source="userRole+subAccounts",
         completeness="master_and_all_reported_subaccounts_observed",
         raw_role_payload={"role": "user"},
-        raw_subaccounts_payload=(),
+        raw_subaccounts_payload=(raw_subaccount,),
     )
 
 
