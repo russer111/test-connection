@@ -2121,7 +2121,11 @@ class MarketStore:
             raise ValueError("collection cycle payload exceeds the 1 MB limit")
         async with self.sessions() as session:
             async with session.begin():
-                row = await session.get(HyperliquidCollectionCycle, normalized_cycle_id)
+                row = await session.scalar(
+                    select(HyperliquidCollectionCycle)
+                    .where(HyperliquidCollectionCycle.cycle_id == normalized_cycle_id)
+                    .with_for_update()
+                )
                 if row is None:
                     raise ValueError("Hyperliquid collection cycle does not exist")
                 if accounts and row.root_account not in seen_accounts:
