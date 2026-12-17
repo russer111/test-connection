@@ -82,3 +82,26 @@ async def test_service_heartbeat_tracks_startup_and_success():
     assert heartbeat.last_success_at is not None
     assert heartbeat.last_heartbeat_at >= heartbeat.started_at
     await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_news_items_upsert_and_filter_by_severity_and_tag():
+    from datetime import UTC, datetime
+    from bot.news import NewsSource, parse_feed
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    source = NewsSource("thor", "THORChain", "https://example.com/feed", "protocol_primary", "primary")
+    payload = b"""<rss><channel><item><title>THORChain critical vulnerability exploit</title>
+    <link>https://example.com/incident</link><pubDate>Wed, 17 Dec 2026 10:00:00 GMT</pubDate>
+    <description>Security breach</description></item></channel></rss>"""
+    items = parse_feed(payload, source, datetime(2026, 12, 17, tzinfo=UTC))
+    assert await store.save_news_items(list(items)) == 1
+    assert await store.save_news_items(list(items)) == 1
+    all_items = await store.get_news_items()
+    critical = await store.get_news_items(severity="critical_review")
+    tagged = await store.get_news_items(tag="THORCHAIN")
+    assert len(all_items) == len(critical) == len(tagged) == 1
+    assert all_items[0].trust_tier == "primary"
+    await store.close()
