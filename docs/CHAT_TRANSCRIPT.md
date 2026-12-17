@@ -618,3 +618,24 @@ This update supersedes the earlier note that runs 137–141 were still executing
 
 ### Remaining limitations
 News UI and final JavaScript syntax-check changes are newer than run 178 and are awaiting their own latest CI runs. Cross-publisher clustering, full source credibility calibration, historical event studies, AI-assisted fact-checking, Telegram high-severity news routing and automated protective proposals remain unfinished. The 54-test result applies to backend news ingestion before the final UI/Node-check commits.
+
+
+## 2026-12-17 — Grouped high-priority news alerts to Telegram
+
+### Implementation
+- Extracted reusable `src/bot/notifications.py` Telegram Bot API client. It validates Telegram's `ok` response, returns delivery success/failure, supports injected HTTP transport for tests, truncates oversized messages and never logs the bot-token URL.
+- Watchdog now reuses the shared notifier.
+- Added Alembic migration `0004_news_alert_delivery` and `news_articles.alerted_at`.
+- Storage selects unalerted `critical_review` and `high_review` articles fetched within the last 24 hours; successful delivery is marked only after Telegram returns `ok=true`. Failed deliveries remain pending and can retry on a later collection cycle.
+- Collector groups identical normalized headline fingerprints across sources and sends one message with publisher names and up to three original links. Message clearly says keyword score is not probability and alert is not a trading instruction.
+- Telegram credentials are passed to collector from environment in Compose; no credentials are committed. If credentials are absent, news ingestion and portal feed continue without Telegram alerts.
+- API exposes `alerted` state on news items.
+- Tests added for notifier success/rejection/no credentials, alert grouping, retry on delivery failure, and storage delivery persistence.
+
+### Boundaries
+- Telegram delivery has only mock-transport tests; no real bot/chat credentials were supplied, so end-to-end live Telegram delivery is not verified.
+- News severity remains deterministic keyword triage. No automatic order, position reduction, wallet signing or kill-switch change is triggered by news.
+- News alerts are limited to high/critical heuristic labels and a 24-hour fetch window. They are not a guarantee of detecting all incidents.
+
+### CI status
+The latest backend news run 50075359170 (run 178) passed with 54 tests, full backup/restore and Compose smoke. Migration 0004 and Telegram alert tests were added afterward; current CI runs 193–200 are pending or have failed on intermediate commits while the new changes are being integrated. Final green status for the Telegram alert milestone is not yet confirmed.
