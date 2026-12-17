@@ -135,7 +135,7 @@ async def test_alert_manager_retries_when_telegram_delivery_fails():
 
 
 @pytest.mark.asyncio
-async def test_alert_manager_does_not_spam_when_telegram_is_not_configured():
+async def test_alert_manager_defers_fault_until_telegram_is_configured():
     notifier = AsyncMock()
     notifier.enabled = False
     alerts = AlertManager(notifier)
@@ -143,4 +143,9 @@ async def test_alert_manager_does_not_spam_when_telegram_is_not_configured():
     await alerts.update(fault)
     await alerts.update(fault)
     notifier.send.assert_not_awaited()
+    assert alerts.active_signature == ()
+
+    notifier.enabled = True
+    await alerts.update(fault)
+    notifier.send.assert_awaited_once()
     assert alerts.active_signature == tuple(fault)
