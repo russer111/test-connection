@@ -2080,3 +2080,15 @@ Collector пока не включён в Railway и не получает ре�
 - Optional root-account filter and bounded result limit are validated.
 - Docker Compose passes the optional secret only to the API service. `.env.example` keeps it empty; no actual secret is created, committed or deployed. The endpoint is an admin diagnostics interface, not a public customer API.
 - No Railway deployment, paid services, signing, trading or capital movement.
+
+
+## 2026-12-18 — Protected Hyperliquid reconciliation report API (PR #18 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/18
+- CI run `50181951238` passed on exact head `51aff78a885e7e20949d2f3f108bdbed261f6d89`: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation, Docker build and smoke test.
+- Squash merge commit: `b7c70980a4555899b99204b942cb1b5e6ab7dd14`.
+- Adds `GET /v1/admin/hyperliquid/accounts/{account}/reconciliation-runs`, protected by the same `ADMIN_API_TOKEN` bearer guard (minimum 32 characters).
+- Returns persisted coverage reports, content hashes and exact six-source references for the validated account. Does not expose raw provider payloads. Response is private/no-store.
+- Verified-return and ranking flags are forced false at both envelope and nested report level.
+- This remains an operator diagnostics interface. Candidate flows and observed PnL components are not verified returns and cannot be used for rankings.
+- No token was created or provisioned. No deployment, signing, trading, capital movement or paid services.
