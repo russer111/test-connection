@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+import json
 from decimal import Decimal
 
 import httpx
@@ -14,7 +15,7 @@ ADDRESS = "0x" + "1" * 40
 async def test_hyperliquid_fills_are_normalized_and_sorted():
     async def handler(request):
         assert request.url.path == "/info"
-        assert request.json()["type"] == "userFills"
+        assert json.loads(request.content)["type"] == "userFills"
         return httpx.Response(200, json=[
             {"coin": "BTC", "side": "A", "dir": "Close Long", "sz": "0.2",
              "px": "60000", "time": 2000, "closedPnl": "12.5", "fee": "0.4",
