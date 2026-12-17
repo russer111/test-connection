@@ -1,0 +1,66 @@
+"""Public BTC market-data client using Binance's unauthenticated market-data API."""
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+import httpx
+
+
+class BinanceMarketDataClient:
+    """Read-only public klines client; no API key or trading permission is used."""
+
+    BASE_URL = "https://data-api.binance.vision/api/v3"
+    INTERVALS = {"1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"}
+
+    def __init__(
+        self,
+        base_url: str = BASE_URL,
+        timeout_seconds: float = 12.0,
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.timeout_seconds = timeout_seconds
+        self._client = client
+
+    async def get_klines(
+        self, symbol: str = "BTCUSDT", interval: str = "1d", limit: int = 365
+    ) -> list[dict[str, Any]]:
+        if interval not in self.INTERVALS:
+            raise ValueError(f"Unsupported Binance kline interval: {interval}")
+        if not symbol or len(symbol) > 20:
+            raise ValueError("Invalid market symbol")
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        params = {"symbol": symbol.upper(), "interval": interval, "limit": limit}
+        if self._client is not None:
+            response = await self._client.get(f"{self.base_url}/klines", params=params)
+            response.raise_for_status()
+            raw = response.json()
+        else:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                response = await client.get(f"{self.base_url}/klines", params=params)
+                response.raise_for_status()
+                raw = response.json()
+        if not isinstance(raw, list):
+            raise ValueError("Unexpected Binance klines response")
+        candles = []
+        for item in raw:
+            if not isinstance(item, list) or len(item) < 7:
+                raise ValueError("Malformed Binance kline row")
+            candles.append({
+                "symbol": symbol.upper(),
+                "interval": interval,
+                "open_time": datetime.fromtimestamp(int(item[0]) / 1000, tz=UTC),
+                "close_time": datetime.fromtimestamp(int(item[6]) / 1000, tz=UTC),
+                "open": Decimal(str(item[1])),
+                "high": Decimal(str(item[2])),
+                "low": Decimal(str(item[3])),
+                "close": Decimal(str(item[4])),
+                "volume": Decimal(str(item[5])),
+                "quote_volume": Decimal(str(item[7])) if len(item) > 7 else None,
+                "trades": int(item[8]) if len(item) > 8 else None,
+                "source": "binance_spot_public",
+            })
+        return candles
