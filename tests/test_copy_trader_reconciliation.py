@@ -169,8 +169,8 @@ def test_reconciliation_report_reports_coverage_not_verified_return():
     assert report.internal_transfer_events == 1
     assert report.unresolved_ledger_events == 1
     assert report.funding_net_usdc == Decimal("-5")
-    assert report.fills_closed_pnl_total == Decimal("2")
-    assert report.fills_fee_total == Decimal("0.1")
+    assert report.fills_closed_pnl_observed_sum == Decimal("2")
+    assert report.fills_fee_observed_sum == Decimal("0.1")
     assert report.fills_history_cap_may_apply is True
     assert report.verified_return_available is False
     assert report.ranking_eligible is False
