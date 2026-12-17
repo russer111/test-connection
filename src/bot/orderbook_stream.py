@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from datetime import UTC, datetime
 from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from typing import Any
@@ -121,7 +122,10 @@ class BinanceOrderBookStream:
                 except Exception as exc:
                     await queue.put(exc)
                 finally:
-                    await queue.put(None)
+                    try:
+                        queue.put_nowait(None)
+                    except asyncio.QueueFull:
+                        pass
 
             receiver = asyncio.create_task(receive())
             try:
@@ -164,9 +168,7 @@ class BinanceOrderBookStream:
                     if now - last_sample >= sample_interval_seconds:
                         payload = book.as_payload(last_event_time)
                         payload["symbol"] = symbol.upper()
-                        payload["sampled_at"] = __import__("datetime").datetime.now(
-                            __import__("datetime").UTC
-                        ).isoformat()
+                        payload["sampled_at"] = datetime.now(UTC).isoformat()
                         await on_sample(payload)
                         last_sample = now
             finally:
