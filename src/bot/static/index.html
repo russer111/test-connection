@@ -109,9 +109,11 @@
 
       <section class="lower-grid">
         <article class="panel small-panel" id="risk">
-          <div class="eyebrow">CAPITAL PROTECTION</div><h2>Состояние риска</h2>
-          <div class="coming-soon"><span class="status-dot amber"></span><strong>Модуль в разработке</strong></div>
-          <p>Пока нет подключённого портфельного мониторинга. Система не заявляет, что капитал защищён.</p>
+          <div class="eyebrow">CAPITAL PROTECTION</div><h2>Входные данные защиты</h2>
+          <div id="protection-state" class="provider-pill pending">ПРОВЕРЯЕМ ДАННЫЕ…</div>
+          <p id="protection-summary">Проверяем свежесть BTC/THORChain и полноту критических показателей. До полной интеграции новые риски не разрешаются.</p>
+          <ul id="protection-missing" class="risk-missing" aria-label="Недостающие показатели"></ul>
+          <p class="risk-footnote">Это контроль полноты данных, не гарантия защиты капитала и не торговый сигнал.</p>
         </article>
         <article class="panel small-panel">
           <div class="eyebrow">SYSTEM HEALTH</div><h2>Состояние источников</h2>
