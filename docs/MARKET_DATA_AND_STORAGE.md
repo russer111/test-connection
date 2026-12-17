@@ -1,0 +1,81 @@
+# Market Data Ingestion and Storage
+
+**Status:** Initial implementation  
+**Scope:** Read-only BTC candles and THORChain pool/depth observations
+
+## Sources
+
+### Bitcoin
+
+The initial BTC history adapter uses Binance Spot public market-data REST endpoints at `https://data-api.binance.vision/api/v3`. It requests `GET /klines` for BTCUSDT and does not require credentials or trading permissions. Supported intervals are deliberately allow-listed in the provider. The API caps each request at 1,000 candles; the current dashboard requests 90 daily candles.
+
+Official references:
+- https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md
+- https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#klinecandlestick-data
+
+### THORChain
+
+Midgard is used for consumer-facing pool information and historical pool depth/price buckets:
+- Current pools: `GET /v2/pools?status=available`
+- Historical depth/price: `GET /v2/history/depths/{pool}?interval=day&count=90`
+
+The provider supports intervals documented by Midgard and enforces a maximum 400 buckets per request. Historical bucket timestamps are normalized to UTC; both second and millisecond epoch values are accepted.
+
+Official references:
+- https://midgard.thorchain.network/v2/doc
+- https://dev.thorchain.org/concepts/connecting-to-thorchain.html
+
+## Storage
+
+SQLAlchemy async models:
+- `btc_candles`: symbol, interval, UTC open/close time, OHLC, base/quote volume, trade count and source.
+- `thorchain_pool_snapshots`: pool, UTC observation/bucket time, status, asset/RUNE depth, asset USD price, liquidity, 24h volume and source.
+
+Unique keys prevent duplicate candle buckets and duplicate pool/time observations. Re-fetching a candle updates its current values, which is important because the most recent 1-minute candle may still be forming.
+
+Database selection:
+- Local default: `sqlite+aiosqlite:///./portal.db`.
+- Server: `postgresql+asyncpg://...` via `DATABASE_URL`.
+- `portal.db`, SQLite files and `.env` are ignored by Git.
+
+The current prototype creates tables from SQLAlchemy metadata at startup. Before production schema evolution, add Alembic migrations, explicit backup/restore automation, retention policy and database health monitoring.
+
+## Collection and API
+
+The API currently exposes:
+- `GET /v1/market/btc/candles?interval=1d&limit=90`: fetches fresh BTC candles, persists them, and returns stored candles. If the provider is unavailable, it may return cached data with `stale_fallback=true`.
+- `GET /v1/thorchain/pools`: fetches available pools and persists a current snapshot.
+- `GET /v1/thorchain/pools/{pool}/history?interval=day&count=90`: fetches Midgard historical depth buckets and persists them; cached history is used if Midgard is unavailable.
+
+The background process `python -m bot.collector` polls the last three 1-minute BTC candles and current available THORChain pools. Default cadence is 60 seconds; configure `COLLECTOR_INTERVAL_SECONDS` (minimum 15 seconds). Provider failures are logged separately and do not stop the next polling cycle.
+
+## Run locally
+
+```bash
+pip install -e ".[api,dev]"
+uvicorn bot.api:app --host 0.0.0.0 --port 8000
+```
+
+The API and dashboard share the same local SQLite database. To run the continuous collector in another terminal:
+
+```bash
+python -m bot.collector
+```
+
+## Run with PostgreSQL
+
+1. Copy `.env.example` to `.env`.
+2. Set `POSTGRES_PASSWORD` to a long, URL-safe random value.
+3. Run `docker compose up --build -d`.
+4. Open port 8000 on the host (behind HTTPS/reverse proxy before public exposure).
+5. Inspect `docker compose logs -f api collector`.
+
+Compose runs PostgreSQL with a named persistent volume, the API, and a separate collector process. The database volume is not a backup; configure independent encrypted backups and test restores before production.
+
+## Known limitations
+
+- BTC history currently covers the latest 1,000 candles per request. Deep backfill/pagination is a separate task.
+- Dashboard BTC chart shows daily closing prices, not a live tick price.
+- THORChain historical pool series are provider buckets; local snapshots are collected only while the collector is running.
+- No alerting, source failover, data-quality scoring, schema migration workflow, or production backup job is implemented yet.
+- This module is read-only. It does not place orders, sign transactions, or guarantee protection from market losses.
