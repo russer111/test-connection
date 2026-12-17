@@ -2054,3 +2054,16 @@ Collector пока не включён в Railway и не получает ре�
 - Payload serialization preserves decimal precision as strings, timezone-aware timestamps, rejects non-finite numbers and enforces a 10 MB limit. Concurrent duplicate insertions re-read the winning content-addressed row.
 - Collector creates coverage audits when usable report inputs exist; no fabricated empty report when all portfolio/fill/funding/non-funding inputs fail.
 - Safety remains unchanged: coverage-only, verified returns/ranking disabled; no signing, trade execution, capital movement, Railway deployment or paid services.
+
+
+## 2026-12-18 — Hyperliquid collection-cycle manifests (PR #16 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/16
+- CI run `50180369356` passed on exact head `2eb2eff2413795e03fee068c4e015c3b867bd1bf`: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation, Docker build and smoke test.
+- Squash merge commit: `3384a8836a2b4c4e6efb2551d72c883c63ec2abe`.
+- Migration `0016_hl_collection_cycles` adds durable per-root `hyperliquid_collection_cycles` records. A row is created before upstream family discovery and finalized as `completed`, `partial` or `failed`; an interrupted process leaves a visible `running` record.
+- Each cycle manifest stores per-account exact six-source immutable snapshot IDs, source persistence states, matching reconciliation audit ID, coverage flags, scoped error codes and bounded counters.
+- Finalization validates root membership, account/source ownership, exact equality between cycle and audit source maps, audit/account ownership, all-six-source requirement for completed accounts, strict JSON and 1 MB payload cap. Finalization is idempotent for identical payloads and serialized with a database row lock.
+- The configured root is retained under family caps regardless of provider member order. Already-collected overlapping members are recorded as `skipped_duplicate` without creating orphan family snapshots.
+- Cycle `completed` means all bounded acquisition/persistence steps and audit storage succeeded; it does not mean complete historical coverage, verified returns or ranking eligibility.
+- Verified returns/ranking remain disabled. No signing, trading, capital movement, Railway deployment or paid services.
