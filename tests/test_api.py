@@ -1,9 +1,10 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
 
-from bot.api import create_app
+from bot.api import _btc_data_quality, create_app
 from bot.storage import MarketStore
 
 
@@ -112,3 +113,20 @@ def test_portal_homepage_is_served():
         assert "THORCHAIN BTC ACCUMULATOR" in response.text
         assets = client.get("/assets/styles.css")
         assert assets.status_code == 200
+
+
+def test_btc_data_quality_marks_old_observations_stale():
+    old = datetime.now(UTC) - timedelta(days=3)
+    candle = SimpleNamespace(open_time=old, close_time=old)
+    quality = _btc_data_quality([candle], "1d", stale_fallback=False)
+    assert quality["status"] == "stale"
+    assert quality["is_stale"] is True
+
+
+def test_btc_data_quality_detects_missing_candle_buckets():
+    now = datetime.now(UTC)
+    first = SimpleNamespace(open_time=now - timedelta(days=3), close_time=now - timedelta(days=2))
+    second = SimpleNamespace(open_time=now, close_time=now)
+    quality = _btc_data_quality([first, second], "1d", stale_fallback=False)
+    assert quality["gap_count"] == 1
+    assert quality["status"] == "gaps_detected"
