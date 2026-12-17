@@ -373,3 +373,37 @@ GitHub Actions run `50064091967` завершился со статусом **su
 6. Затем расширение аналитики, news и Capital Protection с fault-injection тестами.
 
 GitLab/off-site mirror пока не настроен: ожидается URL отдельного репозитория. До его предоставления GitHub остаётся единственной подключённой удалённой копией кода.
+
+## 2026-12-17 — Alembic, readiness checks and disaster-recovery scripts
+
+### Пользователь
+продолжай
+
+### Выполненная работа
+1. Добавлен Alembic async migration environment и initial migration для btc_candles и thorchain_pool_snapshots.
+2. Docker Compose теперь запускает одноразовый migrate service после healthcheck PostgreSQL. API и collector стартуют только после успешного завершения миграции.
+3. Убран production create_all на старте API/collector. SQLite create_all оставлен для локальных тестов; PostgreSQL schema changes идут через Alembic.
+4. Разделены /health (liveness) и /ready (проверяет SELECT 1 и наличие обязательных таблиц). /v1/system/status теперь возвращает storage ready/degraded по фактической проверке базы.
+5. PostgreSQL integration test выполняет alembic upgrade head перед проверкой persistence.
+6. Добавлены scripts/backup_postgres.sh и scripts/restore_postgres.sh, а также docs/DISASTER_RECOVERY_RUNBOOK.md. Backup требует age encryption и обязательную проверку удалённой копии через rclone; restore требует явного подтверждения целевой базы.
+7. CI проверяет синтаксис shell scripts.
+
+### Проверка
+GitHub Actions run 50067422019 завершился успешно: 15 passed, 1 warning; Ruff passed; Compose config validation passed; миграционный контейнер завершился; API и collector стартовали; /health и /ready вернули успех; /v1/system/status показал storage=ready.
+
+В процессе исправлены ошибки, найденные CI: неверное вычисление storage_status, PostgreSQL integration test использовал старый create_all path, а Dockerfile имел ошибочно записанный перенос строки. Финальный run 50067422019 прошёл после исправлений.
+
+### Ограничения
+Backup/restore scripts пока только добавлены и проверяются на синтаксис. Они ещё не выполнялись на настоящем облачном хранилище и не проходили изолированный restore drill. GitLab mirror, off-site remote, production host, external monitoring и измеренные RPO/RTO пока отсутствуют.
+
+### Коммиты
+- Alembic migration environment: 4ebc9acbff5eb5f456aa27fb21999ef210d5706f
+- Initial DB migration: 6faa15713ce41b6310776c444b4412c20cdf267b
+- Dockerfile correction: 19c842eaceb33176f42d1d7e079d18003ccbbf7c
+- Encrypted backup script: 3a6a6f9c5642f8a67167c2e8a1af398a60dd7dd1
+- Restore script: 520d80b6dfdb73e64805d0237bc446705b56869e
+- Disaster recovery runbook: 7f815bdc340c57c068ad12b5e3c56c1ba5a9d2c6
+- Master plan update: fb6cfd986b2393bf92ef93de25943c541f70f90e
+
+### Следующий этап
+Проверить синтаксис backup/restore scripts в CI, затем добавить контроль свежести и пропусков данных, heartbeat/watchdog сборщика и внешние аварийные уведомления. После настройки реального off-site remote выполнить backup и восстановление в изолированную PostgreSQL базу с фиксацией времени и целостности.
