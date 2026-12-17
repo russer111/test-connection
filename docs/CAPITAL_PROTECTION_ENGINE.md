@@ -123,3 +123,6 @@ Important limits:
 - DeFiLlama is one aggregated price source here, not an independent multi-oracle consensus.
 - A price near $1 is not proof of collateral quality, reserve sufficiency, legal claim, redemption liquidity or issuer solvency.
 - Stablecoin reserve/redemption attestation remains an explicit missing input and continues to block the complete Capital Protection snapshot.
+
+
+The system status endpoint also exposes the stablecoin monitor state. The independent watchdog treats missing, stale or `review_required` stablecoin observations as operational issues and routes them through the existing deduplicated Telegram alert path when credentials are configured. This alert does not itself execute a trade or change a wallet.
