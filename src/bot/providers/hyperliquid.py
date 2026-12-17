@@ -102,6 +102,35 @@ class HyperliquidFillHistory:
     stop_reason: str | None = None
 
 
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidPortfolioPoint:
+    window: str
+    metric: str
+    timestamp: datetime
+    value: Decimal
+    raw_payload: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidPortfolioWindow:
+    name: str
+    volume: Decimal | None
+    raw_payload: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidPortfolioHistory:
+    account: str
+    observed_at: datetime
+    points: tuple[HyperliquidPortfolioPoint, ...]
+    windows: tuple[HyperliquidPortfolioWindow, ...]
+    source: str
+    completeness: str
+    ranking_eligible: bool = False
+
+
 class HyperliquidPublicDataClient:
     """Fetch public account fills and portfolio observations; never signs or submits orders.
 
@@ -563,6 +592,102 @@ class HyperliquidPublicDataClient:
             end_time_ms=end_time_ms,
             max_pages=max_pages,
         )
+
+    def parse_user_portfolio_history(
+        self, portfolio: dict[str, Any]
+    ) -> HyperliquidPortfolioHistory:
+        if not isinstance(portfolio, dict) or portfolio.get("venue") != "hyperliquid":
+            raise ValueError("Malformed Hyperliquid portfolio envelope")
+        account = self.validate_address(str(portfolio.get("account", "")))
+        observed_at = portfolio.get("observed_at")
+        if not isinstance(observed_at, datetime) or observed_at.tzinfo is None or observed_at.utcoffset() is None:
+            raise ValueError("Hyperliquid portfolio observed_at must be timezone-aware")
+        source = str(portfolio.get("source", "") or "").strip()
+        windows_raw = portfolio.get("windows")
+        if not source or len(source) > 100 or not isinstance(windows_raw, dict):
+            raise ValueError("Hyperliquid portfolio source or windows are invalid")
+
+        points: list[HyperliquidPortfolioPoint] = []
+        windows: list[HyperliquidPortfolioWindow] = []
+        for name, values in windows_raw.items():
+            window_name = str(name).strip()
+            if not window_name or len(window_name) > 30 or not isinstance(values, dict):
+                raise ValueError("Hyperliquid portfolio window is malformed")
+            volume_raw = values.get("vlm")
+            volume: Decimal | None = None
+            if volume_raw is not None:
+                if isinstance(volume_raw, bool):
+                    raise ValueError("Hyperliquid portfolio volume is invalid")
+                try:
+                    volume = Decimal(str(volume_raw))
+                except (InvalidOperation, TypeError, ValueError) as exc:
+                    raise ValueError("Hyperliquid portfolio volume is invalid") from exc
+                if not volume.is_finite() or volume < 0:
+                    raise ValueError("Hyperliquid portfolio volume must be finite and non-negative")
+
+            for metric, field_name in (
+                ("account_value", "accountValueHistory"),
+                ("pnl", "pnlHistory"),
+            ):
+                rows = values.get(field_name, [])
+                if not isinstance(rows, list):
+                    raise ValueError(f"Hyperliquid {field_name} must be a list")
+                seen_timestamps: set[int] = set()
+                for row in rows:
+                    if not isinstance(row, (list, tuple)) or len(row) != 2:
+                        raise ValueError(f"Malformed Hyperliquid {field_name} point")
+                    raw_timestamp, raw_value = row
+                    if isinstance(raw_timestamp, bool):
+                        raise ValueError("Hyperliquid portfolio timestamp cannot be boolean")
+                    if isinstance(raw_timestamp, int):
+                        timestamp_ms = raw_timestamp
+                    elif isinstance(raw_timestamp, str) and raw_timestamp.isdecimal():
+                        timestamp_ms = int(raw_timestamp)
+                    else:
+                        raise ValueError("Hyperliquid portfolio timestamp must be integer milliseconds")
+                    if timestamp_ms <= 0 or timestamp_ms in seen_timestamps:
+                        raise ValueError("Hyperliquid portfolio timestamp is invalid or duplicated")
+                    seen_timestamps.add(timestamp_ms)
+                    if isinstance(raw_value, bool):
+                        raise ValueError("Hyperliquid portfolio value cannot be boolean")
+                    try:
+                        value = Decimal(str(raw_value))
+                    except (InvalidOperation, TypeError, ValueError) as exc:
+                        raise ValueError("Hyperliquid portfolio value is invalid") from exc
+                    if not value.is_finite() or (metric == "account_value" and value < 0):
+                        raise ValueError("Hyperliquid portfolio value is non-finite or out of range")
+                    try:
+                        timestamp = datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC)
+                    except (OverflowError, OSError, ValueError) as exc:
+                        raise ValueError("Hyperliquid portfolio timestamp is out of range") from exc
+                    points.append(HyperliquidPortfolioPoint(
+                        window=window_name,
+                        metric=metric,
+                        timestamp=timestamp,
+                        value=value,
+                        raw_payload={"timestamp_ms": raw_timestamp, "value": raw_value},
+                    ))
+            windows.append(HyperliquidPortfolioWindow(
+                name=window_name,
+                volume=volume,
+                raw_payload=dict(values),
+            ))
+
+        points.sort(key=lambda point: (point.window, point.metric, point.timestamp))
+        windows.sort(key=lambda window: window.name)
+        return HyperliquidPortfolioHistory(
+            account=account,
+            observed_at=observed_at.astimezone(UTC),
+            points=tuple(points),
+            windows=tuple(windows),
+            source=source,
+            completeness="partial_until_transfers_funding_fills_and_equity_are_reconciled",
+            ranking_eligible=False,
+        )
+
+    async def get_user_portfolio_history(self, address: str) -> HyperliquidPortfolioHistory:
+        portfolio = await self.get_user_portfolio(address)
+        return self.parse_user_portfolio_history(portfolio)
 
     async def get_user_portfolio(self, address: str) -> dict[str, Any]:
         account = self.validate_address(address)
