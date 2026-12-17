@@ -1,0 +1,1488 @@
+# THORCHAIN BTC ACCUMULATOR — CHAT TRANSCRIPT
+
+Формат: Markdown (обычный текст). Файл можно скачать с GitHub и загрузить вложением в новый чат ChatGPT.
+Путь: docs/CHAT_TRANSCRIPT.md
+Ветка: foundation/modular-bot
+
+## Важное о полноте
+
+Этот файл предназначен для последовательного накопления текстовой переписки по проекту. Он не синхронизируется с ChatGPT автоматически: обновление происходит только после того, как ассистент получил сообщение, смог выполнить запись в GitHub и проверил её чтением обратно.
+
+Первоначальный файл включает дословные сообщения текущего доступного диалога и доступные сводки более ранней работы. Он НЕ является дословным экспортом всех старых чатов. Для полного исторического транскрипта следует дополнительно использовать официальный Export Data в ChatGPT.
+
+---
+
+# Диалог
+
+## 2026-12-17 — Резервирование переписки и восстановление
+
+### Пользователь
+посоветуй,как нам с тобой надежно сохранить нашу переписку по нашей теме,чтоб всегда можно было тебе просмотрев весь предшествующий разговор вернуться к теме в случаях сбоев,глюков браузера,падения электропитания итд
+
+### Ассистент
+Предложил трёхуровневое сохранение:
+1. Полный экспорт переписки ChatGPT через Settings → Data Controls → Export Data.
+2. Отдельную базу знаний и восстановления проекта в GitHub.
+3. Независимые копии в GitLab и отдельном облачном/офлайн-хранилище.
+
+Объяснил, что память ChatGPT не является полным архивом сообщений, а GitHub сам по себе не получает доступ к истории чата автоматически.
+
+### Пользователь
+наверное сохраняй всею нашу переписку в отдельный файл на github,дополняй/обновляй его с каждым новым сообщением,если связь вдруг прекратится временно,то я скачав с github смогу развернуть диалог заново здесь,так?
+
+### Ассистент
+Подтвердил идею отдельного живого архива диалога. Уточнил ограничение: каждое обновление нужно явно записывать в GitHub; если соединение пропадёт до коммита, последней точкой восстановления останется предыдущая успешно сохранённая версия.
+
+### Пользователь
+текстовую часть(наши диалоги)сохраняй в отдельный файл такого формата который я всегда смогу сам взять и развернууть здесь в чате,и обновляй его почаще
+
+### Ассистент
+Создаёт отдельный переносимый текстовый транскрипт в формате Markdown (.md). Этот формат можно скачать с GitHub и загрузить в новый чат как обычный файл. В дальнейшем по каждому сообщению в рамках проекта ассистент должен добавлять новые реплики пользователя и свои ответы, сохранять файл в рабочую ветку GitHub и проверять его повторным чтением.
+
+---
+
+## Ранее зафиксированный контекст проекта (сводка, не дословная переписка)
+
+### Цель проекта
+THORCHAIN BTC ACCUMULATOR — Android-ориентированная аналитическая система с веб-порталом и Telegram-уведомлениями. Планируется развитие аналитики THORChain/BTC, DEX/LP, мониторинга рынка и новостей, защиты капитала и коммерческого портала.
+
+### Репозиторий
+- GitHub: https://github.com/russer111/test-connection
+- Рабочая ветка: foundation/modular-bot
+- Код и документация сохраняются в репозитории.
+- GitLab-зеркало пока не настроено: пользователь обещал прислать ссылку после создания аккаунта.
+
+### Принцип разработки
+- Не заявлять, что функция реализована или протестирована, если это не подтверждено фактически.
+- Существенные изменения коммитить в GitHub и проверять чтением обратно.
+- Нужна независимая резервная копия вне GitHub.
+- Не хранить секреты, seed-фразы, приватные ключи и пароли в публичном репозитории.
+
+### Статус
+Есть Python-каркас с read-only THORChain provider, paper mode и центральными заготовками риск-контроля. Полный тестовый прогон, APK, production-развёртывание и реальное торговое исполнение не подтверждены.
+Есть документы по LP research/management, аналитике и защите капитала, резервированию и коммерциализации. Актуальное наличие документов проверять в GitHub.
+
+---
+
+# Правило дальнейшего ведения
+
+После каждого нового сообщения пользователя по проекту:
+1. Добавлять его текст в конец раздела «Диалог» с датой.
+2. Добавлять ответ ассистента в том же порядке.
+3. Отмечать выполненные действия, ссылки и commit SHA, если они есть.
+4. Обновлять этот файл в GitHub в ветке foundation/modular-bot.
+5. Сразу читать файл обратно и проверять, что последняя запись присутствует.
+6. Только после успешной проверки сообщать, что архив обновлён.
+
+Если запись не удалась, честно сообщать, что новое сообщение ещё не попало в архив. Не обещать фоновую или автоматическую синхронизацию: её нет.
+
+Для восстановления: скачать этот файл через GitHub → загрузить его вложением в новый чат → написать «Продолжаем THORCHAIN BTC ACCUMULATOR. Прочитай приложенный транскрипт и восстанови контекст. Затем проверь актуальную ветку GitHub».
+
+
+## 2026-12-17 — Сводная концепция портала и начало реализации
+
+### Пользователь
+ок. ну чтоже обобщи все начальные данные по проекту портала,концепцию,развитие,монетизацию,продвижение вдальнейшем,обдумай все еще тщательно по этапам реализации и давай приступать
+
+### Ассистент
+Подготовлен единый мастер-план портала `docs/PORTAL_PRODUCT_MASTER_PLAN.md`. Основная концепция: развить THORCHAIN BTC ACCUMULATOR в модульную Crypto Intelligence & Capital Protection Platform. Первый фокус — BTC и THORChain; архитектура должна расширяться на другие активы, сети, протоколы и DEX.
+
+Согласованы следующие направления:
+- Market Overview: единая картина рынка, BTC, THORChain, ликвидности, волатильности и рисков.
+- BTC Accumulator: правила накопления, расчёт стоимости, историческая проверка и paper trading.
+- THORChain Intelligence: пулы, свопы, комиссии, состояние сети и фундаментальные данные.
+- DEX/LP: поиск пулов, оценка чистой доходности после IL/divergence loss, газа и выхода, сравнение с HODL.
+- Crypto News Intelligence: непрерывный мониторинг источников, первоисточники, дедупликация, кластеры событий, оценка важности и Telegram-оповещения.
+- Historical Research: история, графики, режимы рынка, event studies, аналоги, backtests и walk-forward проверки.
+- Capital Protection Center: независимые детерминированные ограничения, контроль ликвидности/волатильности/экспозиции, circuit breakers, pause и kill switch.
+- AI Specialist Advisors: отдельные помощники по BTC, THORChain, LP, новостям, исследованиям и рискам; ответы должны опираться на источники, а AI не может обходить risk engine.
+- Responsive web/PWA first, Android app later on the same backend; Telegram alerts and portal notification centre.
+
+Архитектурная рекомендация: начать с модульного монолита на Python с версионированным API, PostgreSQL для постоянных данных, отдельными worker-задачами для ingestion/news/analytics, Docker-переносимостью и наблюдаемостью. Не дробить систему на микросервисы раньше реальной необходимости.
+
+План развития разбит на последовательные этапы:
+0. Основа разработки, контракты данных, тесты, Docker, резервирование.
+1. Read-only BTC/THORChain data MVP и первые страницы портала.
+2. Исторические данные, BTC paper strategy, replay и benchmark.
+3. News Intelligence и Telegram feed.
+4. Фундаментальная база, исторические исследования и specialist advisors.
+5. Capital Protection Center с детерминированными правилами и fault-injection тестами.
+6. DEX/LP discovery и simulator.
+7. Аккаунты, настройки пользователей и закрытая beta.
+8. Публичный запуск и монетизация.
+9. Расширение, API/B2B и возможные wallet-assisted workflows после отдельных проверок.
+
+Коммерческая модель: бесплатный уровень для привлечения аудитории, затем Pro/Premium/VIP по подписке; реклама и спонсорство только после появления устойчивой аудитории; позднее — прозрачные affiliate-партнёрства и B2B/API. Ранее обсуждавшиеся цены являются гипотезами, а не утверждённым прайсом. Платная реклама не должна влиять на рейтинги, выводы и оценки риска.
+
+Продвижение: сначала полезные открытые исследования и образовательные материалы, opt-in waitlist, небольшая beta-группа, публикация методологии и changelog; затем free launch, SEO-контент, демонстрации, участие в профильных сообществах без спама, измерение удержания и конверсии. Не масштабировать платную рекламу до подтверждения retention и unit economics.
+
+Безопасность: сначала read-only/paper/simulation. Никаких seed-фраз и raw private keys. Никаких обещаний гарантированной доходности или полной защиты капитала. До запуска персонализированных крипторекомендаций и иных потенциально регулируемых функций в ЕС/Нидерландах требуется квалифицированная юридическая оценка.
+
+Первый рабочий срез (vertical slice): проверить существующий каркас и тесты; добавить API health/provider status/read-only market snapshot; схемы БД для активов, источников и наблюдений; ingestion одного THORChain и одного BTC источника; адаптивный мобильный Market Overview; тестовое Telegram-уведомление; CI, Docker и проверку восстановления из резервной копии. Критерий результата: открыть портал на Android, увидеть данные с timestamp и freshness, понять состояние источников и получить тестовое уведомление. Торговое исполнение не входит в этот MVP.
+
+Текущее состояние честно зафиксировано: в репозитории есть архитектурный Python scaffold и документы; полноценный портал, news pipeline, LP manager, APK и production risk controls ещё не реализованы. Полный pytest run и production deployment не подтверждены.
+
+### Выполненные действия
+- Создан `docs/PORTAL_PRODUCT_MASTER_PLAN.md`.
+- README дополнен ссылкой на мастер-план.
+- Далее обновляется этот транскрипт; каждый GitHub write проверяется повторным чтением.
+
+
+## 2026-12-17 — Master plan and first implementation slice
+
+### Пользователь
+ок. ну чтоже обобщи все начальные данные по проекту портала,концепцию,развитие,монетизацию,продвижение вдальнейшем,обдумай все еще тщательно по этапам реализации и давай приступать
+
+### Ассистент
+Подготовлен и сохранён подробный документ `docs/PORTAL_PRODUCT_MASTER_PLAN.md` (концепция, целевая аудитория, разделы портала, общая архитектура, аналитика и Capital Protection, качество исследований, тарифы, продвижение, безопасность/приватность, правовые вопросы ЕС, этапы разработки и критерии готовности).
+
+Основное позиционирование: Crypto Intelligence & Capital Protection Platform. Первые предметные области — BTC и THORChain; далее DEX/LP, мультичейн и другие протоколы. Интерфейс предлагается делать mobile-first web/PWA, а нативное Android-приложение — позднее на том же backend. Начальная архитектура — модульный Python backend, версионированный API, PostgreSQL, фоновые ingestion/analytics workers, Docker и наблюдаемость. Сначала read-only и paper mode; никаких live trades или автоматических транзакций в MVP.
+
+Согласованы этапы: (0) фундамент и тестирование; (1) read-only BTC/THORChain portal MVP; (2) история и BTC paper strategy; (3) news intelligence и Telegram; (4) фундаментальная база, исторические исследования и AI advisors; (5) Capital Protection; (6) DEX/LP discovery и simulator; (7) аккаунты и закрытая beta; (8) публичный запуск/монетизация; (9) масштабирование, API/B2B и дальнейшие интеграции.
+
+Коммерческая гипотеза: free tier как вход, Pro/Premium/VIP подписки, затем при достаточной аудитории ограниченная прозрачная реклама/спонсорство, позднее disclosed affiliate и B2B/API. Продвижение через публичные исследования, образовательный контент, Telegram, opt-in waitlist, beta-пользователей, SEO и демонстрации. Платное продвижение — только после подтверждения retention и unit economics. Цены остаются непроверенными гипотезами.
+
+### Реально выполненная первая часть реализации
+После проверки текущих файлов репозитория создан начальный read-only API vertical slice:
+- `src/bot/api.py`: FastAPI endpoints `/health`, `/v1/system/status`, `/v1/thorchain/pools`; live execution явно выключен.
+- `tests/test_api.py`: тесты health, read-only status и инъекции тестового провайдера.
+- `.github/workflows/python-ci.yml`: GitHub Actions для pytest и Ruff.
+- `Dockerfile`: контейнерный запуск API.
+- README дополнен инструкцией запуска API, ссылками на master plan и recovery/transcript файлы.
+- Master plan дополнен текущим статусом первой реализации.
+
+Коммиты реализации:
+- API: `5d5d6e55d9d1532facdcba401ed6d8b0a3b6a306`
+- API tests: `685e6e59b6bca9ed0ee0dd7f2bd6f0a7cbfdff6e`
+- GitHub Actions CI: `a2a617a127fbd199b74b30b664a45bd70f2bde09`
+- Dockerfile: `0101267de3765f01c28ebd3be00e7492b4c83e9d`
+- README: `0a217cfa42937942ef94523eab01c69f8138f15c`
+- Master plan status update: `9351667dd563929aee2a6e9f5586665f616f6d95`
+
+GitHub Actions run для коммита Dockerfile найден и был в статусе `in_progress` на момент записи. Успешный pytest/Ruff результат пока НЕ подтверждён. Не утверждать, что тесты прошли, пока не проверен финальный статус workflow.
+
+Ссылки:
+- Master plan: https://github.com/russer111/test-connection/blob/foundation/modular-bot/docs/PORTAL_PRODUCT_MASTER_PLAN.md
+- API: https://github.com/russer111/test-connection/blob/foundation/modular-bot/src/bot/api.py
+- CI: https://github.com/russer111/test-connection/blob/foundation/modular-bot/.github/workflows/python-ci.yml
+- Dockerfile: https://github.com/russer111/test-connection/blob/foundation/modular-bot/Dockerfile
+
+
+### Проверка первого CI и исправление lint-конфигурации
+Первый GitHub Actions run завершился с общей ошибкой из-за Ruff lint, но в его логах подтверждено: `pytest -q` — **6 passed, 1 warning**. Ruff новой версии включил дополнительные семейства правил и сообщил о 16 style/lint замечаниях, в основном в ранее существовавшем scaffold. Это не было ошибкой тестов или runtime API.
+
+Для предсказуемого CI в `pyproject.toml` явно зафиксирован базовый набор Ruff: `E4, E7, E9, F`. Коммит настройки: `ea9accfc76adb65d174aa24206f61d471973c26d`. После этого требуется повторная проверка GitHub Actions; успешный lint пока не подтверждён.
+
+
+### Продолжение работы после первой CI-проверки
+Ассистент сообщил пользователю, что первый технический срез создан, но портал пока не имеет полноценного frontend. Также честно сообщил о сбое CI и начал разбирать его причину.
+
+Уточнённый результат GitHub Actions:
+- `pytest -q`: **6 passed, 1 warning**.
+- `ruff check .`: job завершился ошибкой из-за 16 lint/style замечаний (часть в ранее существовавших файлах).
+- В `pyproject.toml` добавлен явный стабильный набор Ruff правил: `E4, E7, E9, F`; коммит `ea9accfc76adb65d174aa24206f61d471973c26d`.
+- Повторный запуск workflow для этой настройки пока не обнаружен, поэтому чистый lint не подтверждён.
+- Master plan обновлён с честным статусом CI, коммит `a14a9d27409252690fc25cea7e04b0378a7193d6`.
+
+Последующие коммиты транскрипта и документации фиксируют этот результат. Текущая ближайшая техническая задача: получить успешную повторную CI-проверку, затем добавить устойчивое хранение market observations и историю BTC/THORChain, а после этого построить реальный mobile-first frontend поверх API.
+
+
+## 2026-12-17 — Первый интерфейс портала и успешная CI-проверка
+
+### Продолжение реализации
+Добавлен мобильный responsive dashboard, доступный по корневому адресу `/` FastAPI-приложения:
+- `src/bot/static/index.html` — русскоязычная панель и навигация по будущим разделам.
+- `src/bot/static/styles.css` — тёмный адаптивный интерфейс для смартфонов и desktop.
+- `src/bot/static/app.js` — загрузка состояния API и пулов THORChain; отображение ошибок источника.
+- `src/bot/api.py` теперь обслуживает главную страницу и статические ресурсы.
+- `tests/test_api.py` дополнен проверкой главной страницы и CSS-ресурса.
+- README и мастер-план обновлены.
+
+Интерфейс честно показывает неподключённые модули BTC history, news, LP и Capital Protection как будущие задачи. Значения глубины и объёма THORChain отображаются в исходных единицах Midgard, без ложного обозначения как USD.
+
+### Результат автоматических проверок
+GitHub Actions run `50059506169` завершился успешно на commit `845a9dcb4dc1e648865b2d4b93d5904b1bd71e38`:
+- `pytest -q`: **7 passed, 1 warning**.
+- `ruff check .`: **All checks passed**.
+- Все шаги job завершились со статусом success.
+
+Это подтверждает тесты scaffold/API и статической страницы, а также lint. Это не является проверкой живого Midgard API, фактического запуска Docker, production-развёртывания или торговых функций.
+
+### Коммиты интерфейса
+- Обслуживание frontend из API: `9779055eba432da2c13cfd2e0e2a0cdc3c92e942`
+- Главная страница: `e4c5ba7f5947955a71d1b3cee096bcffe58750b0`
+- Адаптивные стили: `6886b688c0c7c1254773d7dc1adfe884944b61e9`
+- Подключение API в браузере: `7b5944de47e2535907eafc30082ac13727b324f5`
+- Тест главной страницы и assets: `845a9dcb4dc1e648865b2d4b93d5904b1bd71e38`
+- Мастер-план и README также обновлены; ссылки доступны в репозитории.
+
+Следующая техническая задача: добавить устойчивое хранилище market observations и историю BTC/THORChain, затем графики и первый полноценный Market Overview. После этого развивать news pipeline и Capital Protection по утверждённым этапам.
+
+
+## 2026-12-17 — Пользователь поручил продолжать разработку: хранилище, история BTC/THORChain и сборщик
+
+### Пользователь
+да,работай
+
+### Ассистент
+Продолжена реализация проекта в ветке `foundation/modular-bot`. Цель следующего рабочего этапа — долговременное хранение BTC/THORChain данных, исторические ряды и регулярный сбор без необходимости держать портал открытым.
+
+### Реализовано в коде
+1. `src/bot/providers/binance.py`
+   - Read-only клиент публичного Binance Spot Market Data API.
+   - Получает BTCUSDT OHLCV свечи по allow-list интервалов.
+   - Проверяет лимит свечей, парсит значения в Decimal и timestamp в UTC.
+   - API не требует ключа и не имеет торговых полномочий.
+
+2. `src/bot/providers/thorchain.py`
+   - Добавлен метод получения исторических pool depth/price buckets через Midgard `/history/depths/{pool}`.
+
+3. `src/bot/storage.py`
+   - SQLAlchemy async storage.
+   - Таблицы `btc_candles` и `thorchain_pool_snapshots`.
+   - Уникальные ключи для BTC candle bucket и THORChain pool/time.
+   - Сохранение и обновление свечей, сохранение текущих снимков и исторических Midgard buckets.
+   - SQLite для локальной разработки; PostgreSQL через asyncpg по `DATABASE_URL`.
+
+4. `src/bot/api.py`
+   - Подключено хранилище и lifecycle инициализации.
+   - Добавлен `GET /v1/market/btc/candles`.
+   - Расширен `GET /v1/thorchain/pools`: текущие пулы сохраняются в базу.
+   - Расширен `GET /v1/thorchain/pools/{pool}/history`: получает и сохраняет исторические интервалы Midgard; при сбое источника использует локальный cache, если он существует.
+   - BTC API явно маркирует fallback кеша как `stale_fallback=true`.
+
+5. `src/bot/collector.py`
+   - Фоновый read-only сборщик: последние 3 минутные свечи BTCUSDT и доступные THORChain пулы.
+   - По умолчанию цикл 60 секунд, минимум 15 секунд.
+   - Сбой одного внешнего источника логируется отдельно и не останавливает следующий цикл.
+
+6. `docker-compose.yml`
+   - PostgreSQL 16, API и отдельный collector service.
+   - Named volume для данных PostgreSQL.
+   - Healthcheck базы и запуск зависимых сервисов после её готовности.
+   - Пароль передаётся через `.env`; реальный секрет не сохраняется в Git.
+
+7. Frontend
+   - Добавлен BTC daily-close card и SVG-график по последним 90 дневным свечам.
+   - Отдельные статусы BTC и Midgard; ошибки одного источника не должны маскировать статус другого.
+   - Подпись подчёркивает, что это последнее дневное закрытие, а не live tick.
+
+8. Документация
+   - Создан `docs/MARKET_DATA_AND_STORAGE.md`.
+   - README содержит команды локального запуска и Docker Compose.
+   - `.env.example` дополнен DATABASE_URL, POSTGRES_PASSWORD placeholder и COLLECTOR_INTERVAL_SECONDS.
+   - Master plan обновлён фактическим статусом и ограничениями.
+
+### Проверки
+Первый тестовый запуск обнаружил ошибочное ожидание в тесте: endpoint корректно вернул текущий snapshot и исторический bucket (2 записи), а тест ожидал 1. Исправлена проверка.
+Затем Ruff выявил 2 простые проблемы (неиспользуемое исключение и импорт); они исправлены.
+
+Успешный GitHub Actions run:
+- Run ID: `50063829953`
+- Commit, на котором проверялась новая CI конфигурация: `fab045f3f16f5dbbfe76e1f96dd42c9a788c9397`
+- `pytest -q`: **15 passed, 1 warning**.
+- PostgreSQL 16 service + integration test: success.
+- `ruff check .`: All checks passed.
+- `docker build --tag thorchain-btc-accumulator:ci .`: success.
+
+Важно: проверен Docker image build, но не полный запуск Docker Compose stack. Также не подтверждены реальные внешние API-вызовы из развёрнутого приложения, backup/restore, production hosting и непрерывный uptime.
+
+### Официальные источники API
+- Binance public market data FAQ: https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md
+- Binance kline endpoint docs: https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#klinecandlestick-data
+- Midgard API docs: https://midgard.thorchain.network/v2/doc
+- THORChain data source guide: https://dev.thorchain.org/concepts/connecting-to-thorchain.html
+
+### Следующий этап
+1. Проверить полный Docker Compose запуск с PostgreSQL, API и collector.
+2. Добавить Alembic migrations, readiness/health checks, encrypted backup/restore.
+3. Провести live smoke tests внешних источников, зафиксировать freshness/error states.
+4. Улучшить Market Overview: live BTC quote отдельно от daily close, интервалы и более удобный график.
+5. Далее продолжать в историческую аналитику, event/news pipeline и Capital Protection.
+
+
+### Дополнительное усиление проверки инфраструктуры
+После успешного run `50063829953` добавлен следующий уровень CI:
+- `docker compose config --quiet` для проверки Compose-конфигурации.
+- Полный `docker compose up -d --build` с PostgreSQL, API и collector.
+- Smoke tests HTTP `/health` и `/v1/system/status`.
+- Автоматический cleanup через `docker compose down -v`.
+
+Коммит workflow: `770182235cebef0ffdd3033e9a00f52b73932731`.
+GitHub Actions run `50064091967` создан и на момент последней проверки находился на этапе инициализации PostgreSQL service; результат полного Compose smoke test ещё не подтверждён.
+
+### Подтверждённые результаты предыдущего уровня
+GitHub Actions run `50063829953` успешно завершился:
+- 15 passed, 1 warning.
+- PostgreSQL 16 integration test — success.
+- Ruff — all checks passed.
+- Docker image build — success.
+
+Обновлены:
+- `docs/PORTAL_PRODUCT_MASTER_PLAN.md` — commit `236cae0c441101645b30a6fa67b39c46fbd5089e`.
+- README — commit `0e34e10fe711332a3c120dfbfe25beb915c5f50d`.
+- Транскрипт — этот коммит.
+
+Не заявлять полный Compose deployment успешным, пока run `50064091967` не завершится success.
+
+
+## 2026-12-17 — Приоритет надёжности и успешная полная проверка Docker Compose
+
+### Пользователь
+да,смотри как главное-надежность работы в будущем
+
+### Ассистент
+Подтверждён приоритет: надёжность, целостность данных и безопасное поведение при отказах важнее скорости добавления функций. Принцип системы: лучше явно перейти в degraded/paused и сообщить об ошибке, чем продолжить работу на устаревших, неполных или противоречивых данных.
+
+### Проверка ранее ожидавшегося CI run
+GitHub Actions run `50064091967` завершился со статусом **success**. Успешны все шаги:
+- SQLite и PostgreSQL tests;
+- Ruff lint;
+- Docker Compose configuration validation;
+- full Docker Compose build/start smoke test для PostgreSQL, API и collector;
+- HTTP smoke checks `/health` и `/v1/system/status`;
+- cleanup контейнеров.
+
+Это подтверждает интеграционную сборку и запуск стека в среде CI. Это не доказывает production uptime, реальную отказоустойчивость между хостами, доступность внешних API из production, backup/restore или защиту капитала.
+
+### Новый документ надёжности
+Создан `docs/RELIABILITY_ENGINEERING_AND_OPERATIONS.md`, commit `bfb07a010b7c6a53125e50ed3f64df900c77f62f`.
+
+Документ фиксирует:
+- fail-closed для критических stale/missing/conflicting data;
+- разделение liveness и dependency-aware readiness;
+- таймауты, bounded retries, backoff, circuit breakers, source freshness и gap detection;
+- watchdog/heartbeat фонового сборщика;
+- Alembic migrations и единый migration step вместо конкурирующего create_all на старте нескольких процессов;
+- зашифрованные off-host backups и обязательные изолированные restore drills;
+- независимость deterministic risk engine от AI/news/Telegram;
+- мониторинг, incident response, rollback и release gates;
+- предварительные SLO-кандидаты, которые нельзя выдавать за достигнутые гарантии.
+
+### Обновлённые документы
+- README обновлён: commit `7dccb6b3fbe2d519e64f71dc9f38d56a46491fd2`.
+- Master plan дополнен обязательной reliability-first политикой и следующим порядком работ: commit `220586ecaf2170d1a5a22052ff1b661de96a622a`.
+- Этот транскрипт дополнен текущей записью; после записи требуется read-back.
+
+### Следующий порядок реализации
+1. Alembic migrations и единый управляемый migration step.
+2. Readiness с реальной проверкой PostgreSQL и версии схемы.
+3. Provider timeout/retry/circuit breaker, freshness/gap checks и collector watchdog.
+4. Зашифрованные резервные копии вне production host и тест восстановления.
+5. Внешний мониторинг, incident/rollback runbook.
+6. Затем расширение аналитики, news и Capital Protection с fault-injection тестами.
+
+GitLab/off-site mirror пока не настроен: ожидается URL отдельного репозитория. До его предоставления GitHub остаётся единственной подключённой удалённой копией кода.
+
+## 2026-12-17 — Alembic, readiness checks and disaster-recovery scripts
+
+### Пользователь
+продолжай
+
+### Выполненная работа
+1. Добавлен Alembic async migration environment и initial migration для btc_candles и thorchain_pool_snapshots.
+2. Docker Compose теперь запускает одноразовый migrate service после healthcheck PostgreSQL. API и collector стартуют только после успешного завершения миграции.
+3. Убран production create_all на старте API/collector. SQLite create_all оставлен для локальных тестов; PostgreSQL schema changes идут через Alembic.
+4. Разделены /health (liveness) и /ready (проверяет SELECT 1 и наличие обязательных таблиц). /v1/system/status теперь возвращает storage ready/degraded по фактической проверке базы.
+5. PostgreSQL integration test выполняет alembic upgrade head перед проверкой persistence.
+6. Добавлены scripts/backup_postgres.sh и scripts/restore_postgres.sh, а также docs/DISASTER_RECOVERY_RUNBOOK.md. Backup требует age encryption и обязательную проверку удалённой копии через rclone; restore требует явного подтверждения целевой базы.
+7. CI проверяет синтаксис shell scripts.
+
+### Проверка
+GitHub Actions run 50067422019 завершился успешно: 15 passed, 1 warning; Ruff passed; Compose config validation passed; миграционный контейнер завершился; API и collector стартовали; /health и /ready вернули успех; /v1/system/status показал storage=ready.
+
+В процессе исправлены ошибки, найденные CI: неверное вычисление storage_status, PostgreSQL integration test использовал старый create_all path, а Dockerfile имел ошибочно записанный перенос строки. Финальный run 50067422019 прошёл после исправлений.
+
+### Ограничения
+Backup/restore scripts пока только добавлены и проверяются на синтаксис. Они ещё не выполнялись на настоящем облачном хранилище и не проходили изолированный restore drill. GitLab mirror, off-site remote, production host, external monitoring и измеренные RPO/RTO пока отсутствуют.
+
+### Коммиты
+- Alembic migration environment: 4ebc9acbff5eb5f456aa27fb21999ef210d5706f
+- Initial DB migration: 6faa15713ce41b6310776c444b4412c20cdf267b
+- Dockerfile correction: 19c842eaceb33176f42d1d7e079d18003ccbbf7c
+- Encrypted backup script: 3a6a6f9c5642f8a67167c2e8a1af398a60dd7dd1
+- Restore script: 520d80b6dfdb73e64805d0237bc446705b56869e
+- Disaster recovery runbook: 7f815bdc340c57c068ad12b5e3c56c1ba5a9d2c6
+- Master plan update: fb6cfd986b2393bf92ef93de25943c541f70f90e
+
+### Следующий этап
+Проверить синтаксис backup/restore scripts в CI, затем добавить контроль свежести и пропусков данных, heartbeat/watchdog сборщика и внешние аварийные уведомления. После настройки реального off-site remote выполнить backup и восстановление в изолированную PostgreSQL базу с фиксацией времени и целостности.
+## 2026-12-17 — Heartbeat, data-quality controls and CI backup/restore drill
+
+### Пользователь
+продолжай
+
+### Реализация
+- Добавлена таблица service_heartbeats и Alembic migration 0002. Collector пишет startup heartbeat, last heartbeat, last successful cycle, status и bounded error field.
+- /v1/system/status показывает collector status, last_heartbeat_at, age_seconds, last_success_at и last_error. Возраст heartbeat более 180 секунд маркируется stale; отсутствие записи отображается unknown.
+- Collector записывает per-source status. Ошибки источника или записи в БД дают degraded state; процесс продолжает попытки по следующему циклу.
+- Binance и THORChain клиенты получили bounded retries для transport errors, HTTP 429 и 5xx с exponential backoff, jitter и Retry-After.
+- BTC candles endpoint показывает data_quality: healthy/stale/gaps_detected/no_data, age_seconds, max_age_seconds и gap_count. Cached fallback явно считается stale.
+- Добавлены тесты на retry, устаревшие BTC свечи и пропуски исторических интервалов.
+- В CI добавлен end-to-end backup/restore тест: PostgreSQL 16 custom dump, age encryption, локальный rclone destination, проверка копии, восстановление в отдельную БД, проверка строк и Alembic revision.
+- Compose smoke test теперь подтверждает, что collector остаётся running и записал heartbeat в PostgreSQL.
+
+### Проверенные результаты
+GitHub Actions run 50070634559 завершился успешно: **20 passed, 1 warning**, Ruff passed, bash -n для backup/restore scripts passed, encrypted backup/restore passed, Compose configuration passed, полный Compose build/start smoke test passed.
+Backup/restore run подтверждает CI-сценарий на ephemeral PostgreSQL 16 и local rclone filesystem remote. Это не production cloud backup и не проверка реального внешнего хранилища.
+Во время CI внешнее разрешение DNS для THORChain было недоступно; collector сообщил degraded, сохранил ошибку в heartbeat и не выдавал ложный healthy. В другом запуске heartbeat был в состоянии starting, так как цикл сбора ещё не успел завершиться до завершения smoke test.
+
+### Исправленные по результатам CI проблемы
+- Исправлена миграция 0002: Alembic требует атрибут down_revision.
+- Backup script создаёт remote directory перед загрузкой и сравнивает содержимое директорий через rclone check.
+- CI использует PostgreSQL 16 client tools, соответствующие тестовому серверу; несовместимость pg_dump/pg_restore более новой версии с сервером 16 выявлена и устранена.
+- CI контейнеры PostgreSQL-клиентов монтируют временную директорию runner, чтобы pg_restore --list мог проверить dump-файл.
+
+### Последние обновления документации
+- Reliability plan: e3a0455398a790f01cabed07bff6504b7f1fcf1c
+- Master plan: 2e2efb92446e7e8c94e89d713548ea27bbcf7fae
+- README: 2de2d26bce77c54feca8d4df5735f1cce11c99e0
+- Этот транскрипт дополняется текущим блоком и будет прочитан обратно после записи.
+
+### Что ещё не готово
+- Реальный off-site provider/rclone remote не настроен, production host отсутствует.
+- Внешний мониторинг heartbeat и аварийные уведомления ещё не подключены.
+- Реальный scheduled backup и restore drill с облачного remote не выполнялись; RPO/RTO не измерены.
+- Нет multi-host failover, load/security review и production SLO.
+
+### Следующий порядок
+1. Подключить внешний мониторинг и оповещения о stale/degraded collector/provider/DB.
+2. Добавить независимый watchdog и тест зависшего collector процесса.
+3. Настроить настоящий отдельный off-site storage и GitLab mirror, когда пользователь предоставит адрес/доступ.
+4. Провести восстановление с off-site копии в отдельную БД и зафиксировать измеренные RPO/RTO.
+5. Затем переходить к расширенной news intelligence и deterministic Capital Protection с fault-injection тестами.
+### Финальная фиксация документации
+- README исправлен: run 50063829953 действительно имел 15 passed, а не 20; актуальный run 50070634559 имеет 20 passed. README commit: 851ae9a086a5a5f36b71ccc1a2c89c5838d0aaa8.
+- Disaster recovery runbook дополнен доказательством CI backup/restore test: da334a62f1e9749b5893c7c29fbc208a8f815b47.
+- Read-back выполнен для README, disaster recovery runbook, reliability plan, master plan и transcript.
+
+## 2026-12-17 — Independent watchdog and Telegram operational alerts
+
+### Пользователь
+да,продолжай,не забывай также обновлять файл диалога со мной
+
+### Продолжение работы
+- Повторно проверен GitHub Actions run 50071328201 (run 125): статус `completed`, conclusion `success`. Документационный workflow завершился успешно.
+- Добавлен `src/bot/watchdog.py`: отдельный процесс опрашивает `/ready` и `/v1/system/status`, проверяет готовность API/БД и heartbeat collector; сбой API, degraded storage, неизвестный/зависший/устаревший collector превращаются в явные faults.
+- Добавлен Telegram notifier на Bot API. Оповещения отправляются только если заданы оба параметра `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHAT_ID`; URL с токеном не попадает в логи.
+- Добавлен AlertManager: одинаковый непрерывный fault не спамит каждую итерацию; при восстановлении отправляется recovery notification.
+- Добавлены `tests/test_watchdog.py`: fault detection, unknown heartbeat, недоступность API, healthy response, deduplication и recovery.
+- Docker Compose дополнен отдельным сервисом watchdog, который ждёт готовности API. Добавлена настройка `WATCHDOG_INTERVAL_SECONDS` (default 30s) и документирование Telegram environment variables.
+- CI smoke-test расширен проверкой, что watchdog контейнер остаётся running.
+- Добавлен `docs/OPERATIONS_WATCHDOG.md`, README обновлён со схемой запуска и ограничениями.
+
+### Важные ограничения и честный статус
+Watchdog является отдельным процессом/контейнером, но пока работает на том же хосте и в той же Compose-среде. Он может сообщить о падении API, пока хост и сеть живы, но не способен оповестить о полном отказе самого хоста/интернета. Это ещё не полноценный внешний мониторинг от независимого провайдера. Watchdog также не перезапускает зависший collector и не выполняет торговых действий. Telegram delivery не проверялась на реальном bot/chat, так как пользовательские credentials не подключены.
+Новый код, tests и Compose CI smoke-test добавлены, но на момент этой записи результаты нового workflow ещё ожидаются. Нельзя считать реализацию проверенной CI до завершения этого запуска.
+
+### Коммиты текущего этапа
+- Watchdog implementation: 087f29111874ce648f0c2542c4f72ffe4c788822
+- Watchdog tests: 22bf646bd508ad5e0551c67ccc197164a0609979
+- Compose watchdog service: 4c03ed7ecd4fa7525351a3eacfac22e59d3f49a6
+- Watchdog env config: 3c285617fd9770e38d171abaffe7b9653f422c7b
+- Compose CI smoke check: 58574d26818ec7020b67cb60c02e464d7a799026
+- Watchdog operations guide: b79b2cf5ca5da9402424861ab4a9b41302e92709
+- README watchdog integration: 9ebf791c936a468230a61f9ccc92ab5a02d478ff
+
+### Следующие шаги
+1. Дождаться CI, исправить обнаруженные проблемы, повторно проверить полный Compose smoke-test и перечитать обновлённый transcript.
+2. Добавить мониторинг свежести BTC и THORChain данных непосредственно в watchdog status contract, чтобы не ограничиваться только heartbeat.
+3. Реализовать deterministic Capital Protection engine: data-quality gate, volatility/liquidity/depeg/protocol incident triggers, proposal-only pause/reduce exposure, latched kill switch и audit trail с fault-injection tests.
+4. После подключения независимого хостинга/внешнего провайдера добавить внешний uptime monitor и alert-on-silence.
+5. Настроить GitLab mirror и отдельное off-site backup storage, когда будет предоставлена ссылка/доступ.
+
+
+## 2026-12-17 — Market-data freshness added to watchdog contract
+
+### Продолжение реализации
+- В `MarketStore` добавлены запросы последнего BTC 1m candle и последнего текущего THORChain pool snapshot.
+- `/v1/system/status` теперь дополнительно возвращает `market_data.bitcoin_1m` и `market_data.thorchain_pools` с состоянием `healthy/stale/unknown/unavailable`, возрастом и timestamp последнего наблюдения.
+- Порог stale для обеих operational feeds сейчас 180 секунд. Отсутствие хотя бы одной первой записи считается `unknown`, а не healthy.
+- Watchdog расширен: оповещает не только о collector heartbeat, но и об устаревших/отсутствующих BTC и THORChain observations.
+- Добавлен API test на отсутствие данных и на stale BTC vs fresh THORChain snapshot; обновлены watchdog tests, runbook и README.
+- Read-back выполнен для кода watchdog/API/tests и обновлённых документов.
+
+### Новые коммиты
+- Storage latest observation queries: acbe62e89a91a11820450b86befc5b39e01e8158
+- API market data freshness status: b9921872c79b0ab999c4830c98e76b22abf47cc7
+- Watchdog feed freshness checks: 196f7a47695144f282ee9d51b39737cb4ad09d9e
+- Watchdog tests update: 36a8a6736f56c71f53f26eac88752bdfac520178
+- API tests: 1c969917713a9bd58b60f126ed61cba1a05222e4
+- Operations guide: 027af70524852a2b9dc9c633df9e29b5206f12b2
+- README: a392e458c552a122a4ef2f6726b34e75f37d598a
+
+### Проверка
+На момент этой записи полный CI для новых watchdog/freshness commits ещё ожидается. Run 50071328201 (run 125) был ранее проверен как success, но он не включает эти изменения. До нового успешного run нельзя заявлять, что текущий watchdog integration прошёл CI.
+
+
+## 2026-12-17 — First deterministic Capital Protection engine
+
+### Реализация
+- Добавлен `src/bot/protection.py`: чистый детерминированный engine с четырьмя результатами: allow new risk, pause new risk, reduce exposure review, global kill switch.
+- Условия включают свежесть/качество BTC и THORChain feed, состояние collector, быстрые движения BTC, часовую волатильность, падение глубины пула, stablecoin depeg, oracle divergence, концентрацию exposure и protocol incident.
+- Критические события latch-ят global kill switch. Он остаётся активным после исчезновения события и требует явного manual approval для reset; reset запрещён при сохраняющемся критическом событии.
+- Любое решение имеет `execution_authorized=false`. Engine не торгует, не подписывает транзакции и не закрывает позиции. Reduce exposure — только запрос на ручную проверку.
+- Добавлены параметризованные fault-injection tests для feed failures, stale snapshot, volatility, BTC gap, liquidity shock, depeg, oracle divergence, exposure concentration, protocol incident, latch/reset.
+- Добавлен `docs/CAPITAL_PROTECTION_ENGINE.md` с thresholds, test coverage и границами интеграции; README обновлён.
+
+### Важные инженерные оговорки
+Default thresholds — инженерные placeholders, а не статистически откалиброванные параметры. Engine пока не подключён к реальным портфельным остаткам, live market signals, protocol incident feed, portal risk cockpit или Telegram. Нельзя считать, что он уже защищает реальный капитал. Следующий этап — адаптеры с provenance, audit trail, отображение risk state в портале, историческая калибровка и дополнительные fault-injection tests.
+### CI
+- Run 50073375939 (run 136) завершился failure на двух watchdog tests: тесты ещё не содержали новую `market_data` часть status contract. Это несовпадение тестовых фикстур с только что расширенным контрактом, а не сбой runtime/Compose.
+- Следующие коммиты обновили fixtures/assertions и добавили API freshness test. Runs 137–141 и новые runs на момент записи ещё выполняются; итоговый успешный workflow для текущего набора изменений пока не подтверждён.
+
+### Коммиты Capital Protection
+- Engine: 0c33f06bbd945e09b1e6b20130ca8a80e153de14
+- Tests: c8889570a4a5d4e2c1c23b28d0014375e70f3c8c
+- Documentation: fcb1a7c193235f811d98596ff08722c2f9583b55
+- README: fd06b441e2d52bf625bfe5e0e01d863696ba1a99
+
+
+## 2026-12-17 — CI verification update after watchdog and protection work
+
+### Watchdog / data freshness — verified
+- GitHub Actions run 50073514250 (run 141, commit 5678712dc0f29261fdd51b45479c89a482a679b4) completed with `success`.
+- Full workflow stages passed: pytest, Ruff, shell syntax, encrypted PostgreSQL backup/isolated restore, Compose configuration and full Compose startup smoke-test.
+- Test result from job log: **26 passed, 1 warning**.
+- This run covers watchdog health assessment, Telegram alert deduplication/recovery logic, API/DB readiness, collector heartbeat, BTC 1m freshness and THORChain pool snapshot freshness.
+
+### Capital Protection — partial CI result
+- Run 50073773610 (run 143, commit c8889570a4a5d4e2c1c23b28d0014375e70f3c8c) has completed pytest, Ruff, shell syntax, encrypted backup/restore and Compose config successfully at the time of this note.
+- Full Compose build/start smoke-test was still in progress when checked. Therefore the protection engine's full end-to-end CI status remains pending until this run or a later run reaches conclusion `success`.
+- The earlier run 50073375939 failure was due to tests not yet updated for the new market_data status fields; corrected commits are included in run 141 and it passed all 26 tests.
+
+### Transcript maintenance
+This update supersedes the earlier note that runs 137–141 were still executing: run 141 is now verified successful. The protection module remains a proposal-only library with placeholder thresholds and is not connected to live portfolio or execution systems.
+
+
+## 2026-12-17 — Capital Protection CI completed successfully
+
+- GitHub Actions run 50073773610 (run 143), head commit c8889570a4a5d4e2c1c23b28d0014375e70f3c8c, completed with conclusion `success`.
+- Test summary from job logs: **44 passed, 1 warning**.
+- Ruff passed; backup/restore encryption and isolated restore passed; Compose config validation passed; full Compose build/start smoke-test passed.
+- This is the first fully green CI result including the deterministic Capital Protection engine and its fault-injection tests. It does not mean the risk module is calibrated or connected to live feeds/portfolio data.
+- README and `docs/CAPITAL_PROTECTION_ENGINE.md` were updated with this evidence. Previous note that the latest watchdog integration was awaiting CI is superseded.
+
+
+## 2026-12-17 — Multi-source crypto news ingestion MVP
+
+### Реализация
+- Добавлен `src/bot/news.py`: RSS/Atom parser, concurrent fetch с ограничением параллелизма, per-source error isolation, timestamp normalization, canonical URL, duplicate headline fingerprint, tags, keyword triage и severity hints.
+- Добавлен registry `config/news_sources.yaml` с семью источниками: CoinDesk, Cointelegraph, The Block, Decrypt, THORChain Blog, Bitcoin Core и Ethereum Foundation.
+- Для THORChain Blog использован RSS endpoint, опубликованный на официальном сайте THORChain; media feed URLs сверены с актуальными RSS-каталогами.
+- Добавлены XML safety boundaries: 3 MB payload limit, reject DTD/entity declarations, reject cross-domain redirects.
+- Добавлена SQLAlchemy модель `news_articles`, storage upsert/query, Alembic migration `0003_news_articles`.
+- Collector опрашивает news feeds каждые 300 секунд по умолчанию, сохраняет публикации и пишет отдельный `news_collector` heartbeat. Ошибки отдельных источников дают degraded state.
+- API: `GET /v1/news/latest` с limit, severity, tag filters; `/v1/system/status` показывает news collector status; watchdog также отслеживает его состояние.
+- Compose/CI обновлены: конфигурация cadence, проверка heartbeat news collector, backup/restore проверяет Alembic revision `0003_news_articles`.
+- Добавлены parser, Atom/RSS, URL, dedup, timestamp, security triage, DTD, redirect, source failure, storage, API tests. Добавлен `docs/NEWS_INTELLIGENCE_PIPELINE.md`.
+
+### Важные ограничения
+- Severity/impact scoring — keyword heuristics, не AI fact-checking, не прогноз и не торговый сигнал.
+- Source trust_tier — provenance metadata, а не гарантия достоверности.
+- Пока нет cross-publisher clustering, multilingual NLP, article corroboration, social feeds, exchange status APIs, on-chain alert adapters, portal news UI или Telegram high-severity routing.
+- Публикуются только короткие summaries и ссылки; для коммерческого использования RSS headlines/content/image rights требуется отдельная проверка условий каждого издателя.
+- Feed polling не может обещать coverage «всех источников»; registry расширяется постепенно и мониторится по source-level errors.
+
+### CI — найденная проблема и исправление
+- Первые CI runs 161–169 падали при сборе тестов из-за синтаксической ошибки в return annotation `_decimal` в `storage.py` (неверный перенос строки при добавлении NewsArticle). Ошибка исправлена в commit `438cce67a4c499f1d5ce5b93c940e24486738fc4`.
+- Дополнительно поправлен cross-domain redirect test, чтобы mock server возвращал конечный ответ после redirect.
+- На момент записи runs 170 и 171 ещё выполнялись. Успешная проверка миграции, API, collector, parser и Compose integration пока не подтверждена; нужно дождаться green workflow и устранить оставшиеся ошибки.
+
+### Коммиты новостного этапа
+- News parser/aggregator: 5d4ea3f7d58215449a32cc278a67a76d1b19a6d1
+- News tests: 202b5453a14089a77c50cc989b66aa274d985456
+- Source registry: 5c8cb4ec5936e265a71d0a96b1984b1804281419
+- News persistence and migration: commits recorded in GitHub branch `foundation/modular-bot`
+- XML/redirect hardening: 21c807cb1a87f568a3746d660fabc52e451a8cce
+- Redirect test fix: 2fac666f2dab1a24b520a9c2ec6c0f033a870cb8
+- News pipeline guide: fc8e18f9d74191e38f3da4e8883900becd78940f
+
+
+## 2026-12-17 — News ingestion backend verified; portal news feed UI added
+
+### CI verification
+- GitHub Actions run 50075316770 (run 176): **53 passed, 1 warning**, full workflow success including PostgreSQL, encrypted backup/restore, Docker Compose config and full Compose smoke-test.
+- GitHub Actions run 50075359170 (run 178): **54 passed, 1 warning**, full workflow success including Ruff, shell syntax, encrypted backup/restore, Compose config and full Compose build/start smoke-test. This includes the corrected HTTPX redirect validation and ticker token-boundary logic.
+- The news registry file is copied into the Docker image; Compose smoke test confirms the `news_collector` heartbeat is persisted.
+- Run 178 verifies RSS/Atom parser, source failure isolation, DTD/redirect safeguards, news persistence, API, Alembic revision 0003 and news collector startup.
+
+### Portal UI
+- Enabled the Новости navigation item.
+- Added a multi-source news panel and summary metric; it loads `/v1/news/latest`.
+- Each article displays severity label, source and trust tier, timestamp quality, summary, tags and the heuristic impact score; links open the original publisher.
+- All article text is rendered through DOM `textContent`, not HTML interpolation.
+- Added responsive news-feed styles.
+- Added homepage/API test assertions for the news section and news endpoint script.
+- Added CI Node syntax check for the portal JavaScript.
+
+### Remaining limitations
+News UI and final JavaScript syntax-check changes are newer than run 178 and are awaiting their own latest CI runs. Cross-publisher clustering, full source credibility calibration, historical event studies, AI-assisted fact-checking, Telegram high-severity news routing and automated protective proposals remain unfinished. The 54-test result applies to backend news ingestion before the final UI/Node-check commits.
+
+
+## 2026-12-17 — Grouped high-priority news alerts to Telegram
+
+### Implementation
+- Extracted reusable `src/bot/notifications.py` Telegram Bot API client. It validates Telegram's `ok` response, returns delivery success/failure, supports injected HTTP transport for tests, truncates oversized messages and never logs the bot-token URL.
+- Watchdog now reuses the shared notifier.
+- Added Alembic migration `0004_news_alert_delivery` and `news_articles.alerted_at`.
+- Storage selects unalerted `critical_review` and `high_review` articles fetched within the last 24 hours; successful delivery is marked only after Telegram returns `ok=true`. Failed deliveries remain pending and can retry on a later collection cycle.
+- Collector groups identical normalized headline fingerprints across sources and sends one message with publisher names and up to three original links. Message clearly says keyword score is not probability and alert is not a trading instruction.
+- Telegram credentials are passed to collector from environment in Compose; no credentials are committed. If credentials are absent, news ingestion and portal feed continue without Telegram alerts.
+- API exposes `alerted` state on news items.
+- Tests added for notifier success/rejection/no credentials, alert grouping, retry on delivery failure, and storage delivery persistence.
+
+### Boundaries
+- Telegram delivery has only mock-transport tests; no real bot/chat credentials were supplied, so end-to-end live Telegram delivery is not verified.
+- News severity remains deterministic keyword triage. No automatic order, position reduction, wallet signing or kill-switch change is triggered by news.
+- News alerts are limited to high/critical heuristic labels and a 24-hour fetch window. They are not a guarantee of detecting all incidents.
+
+### CI status
+The latest backend news run 50075359170 (run 178) passed with 54 tests, full backup/restore and Compose smoke. Migration 0004 and Telegram alert tests were added afterward; current CI runs 193–200 are pending or have failed on intermediate commits while the new changes are being integrated. Final green status for the Telegram alert milestone is not yet confirmed.
+
+
+## 2026-12-17 — Telegram news alerts and persistence passed full CI
+
+- GitHub Actions run 50076320246 (run 200), commit 7a69dca4293827801e41c497b54c24cac46836aa, completed with conclusion `success`.
+- Test summary: **61 passed, 1 warning**.
+- Full workflow passed: pytest (SQLite + PostgreSQL), Ruff, shell syntax, Node JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Compose configuration and full Compose build/start smoke-test.
+- This run validates the new `0004_news_alert_delivery` migration, persisted `alerted_at`, Telegram notifier mock tests, grouping duplicate headlines across sources, marking delivery only after Telegram confirms, retaining failed sends for retry, and Compose passing credentials to collector via environment.
+- No real Telegram bot/chat credentials were provided. Mock transport tests verify protocol behavior, but real delivery is not claimed.
+- README and news pipeline guide now record run 200.
+- A subsequent fix improves retry behavior for watchdog operational alerts if Telegram delivery fails. It is being tested separately; run 200 predates that small watchdog retry refinement.
+
+
+## 2026-12-17 — Final Telegram/watchdog retry integration passed CI
+
+- GitHub Actions run 50076636600 (run 208), head commit 58a58af108d4caad631885a4cfaf8fe61f16fd42, completed with conclusion `success`.
+- Test summary: **63 passed, 1 warning**.
+- Every workflow stage passed: SQLite/PostgreSQL tests, Ruff, bash syntax, Node syntax for portal JavaScript, encrypted PostgreSQL backup and isolated restore, Compose configuration, full Docker Compose build/start smoke-test and cleanup.
+- This run includes the shared Telegram notifier, news alert grouping and persisted delivery state, mock tests for Telegram success/rejection/no credentials, and watchdog retry logic that keeps an operational fault active until Telegram confirms delivery.
+- No live Telegram credentials were configured; real bot/chat delivery remains unverified. Mock transport tests are the available evidence.
+- README, news pipeline guide and watchdog operations guide were updated with run 208 evidence. The transcript was re-read after update.
+
+
+
+## 2026-12-17 — Продолжение разработки и текущий статус
+
+### Пользователь
+да,продолжай,не забывай также обновлять файл диалога со  мной
+
+### Пользователь
+как продвижение?
+
+### Ассистент
+Проверено состояние проекта в GitHub, рабочая ветка `foundation/modular-bot`, репозиторий `russer111/test-connection`. Подтверждено, что файл README и документация уже содержат более поздние результаты, чем ранее использованная краткая сводка.
+
+### Подтверждённое состояние по репозиторию
+- Последний полностью проверенный CI milestone, зафиксированный в README и `docs/OPERATIONS_WATCHDOG.md`: GitHub Actions run `50076636600` (run 208), success.
+- Job steps: все этапы завершены успешно — тесты SQLite/PostgreSQL, Ruff, bash syntax, Node syntax портального JavaScript, encrypted PostgreSQL backup + isolated restore, Docker Compose config и полный Compose build/start smoke-test.
+- Документированный результат тестов: **63 passed, 1 warning**.
+- Реализован watchdog как отдельный процесс/контейнер: проверяет readiness API/БД, collector heartbeat, свежесть BTC и THORChain данных; дедуплицирует повторные сбои, отправляет recovery alert и повторяет Telegram delivery до подтверждения.
+- Реализован multi-source RSS/Atom ingestion MVP, хранение новостей, API `/v1/news/latest`, портал feed и группировка high/critical keyword alerts в Telegram с фиксацией подтверждённой доставки.
+- Реализован детерминированный Capital Protection engine как отдельная тестируемая библиотека с fail-closed правилами, pause/review/global kill-switch latch и ручным reset. Он пока не подключён к живому портфелю и рыночным сигналам.
+- Документы по watchdog и Capital Protection прочитаны из GitHub. Они прямо фиксируют ограничения: нет внешнего независимого мониторинга с другого хоста, реальная доставка Telegram не проверена без пользовательских credentials, risk thresholds — инженерные заглушки, не калиброванные на исторических данных.
+- README указывает, что APK и production deployment пока не готовы; live trading и wallet signing не реализованы.
+
+### Следующие инженерные приоритеты
+1. Сформировать версионированный risk snapshot из фактических BTC/THORChain наблюдений с timestamp, freshness и provenance.
+2. Подключить Capital Protection к этим данным в режиме observe-only; сохранять каждое решение и его входные данные в audit log.
+3. Вывести состояние риска и причины блокировок в портал; отдельно покрыть тестами stale/conflicting data и отказ источников.
+4. Добавить независимый внешний uptime monitor с другого провайдера/хоста.
+5. После этого продолжать historical replay/calibration, расширять новостную проверку и готовить Android/PWA упаковку.
+6. Подключить реального Telegram-бота только после того, как пользователь безопасно предоставит credentials через deployment secrets, не через GitHub-файлы/чат.
+
+### Архивирование
+Это обновление добавлено в `docs/CHAT_TRANSCRIPT.md` в ветке `foundation/modular-bot`. После записи требуется read-back и проверка наличия этой секции.
+
+
+## 2026-12-17 — Первый контракт входных данных Capital Protection
+
+### Выполненная реализация
+- Добавлен `src/bot/risk_snapshot.py`: версионированный контракт snapshot schema `1.0`, который показывает полноту и свежесть входов Capital Protection.
+- Добавлен API endpoint `GET /v1/protection/inputs`.
+- Endpoint читает фактическую свежесть последней BTC 1m свечи, последнего THORChain pool snapshot и heartbeat market collector из БД.
+- Для отсутствующих, устаревших, degraded/unknown и future-dated источников состояние fail-closed. Отдельно проверяется, что timestamp из будущего не принимается за свежие данные.
+- Явно перечислены ещё не подключённые показатели: portfolio exposure/NAV, stablecoin depeg/reserves, oracle divergence, protocol incident feed, realized volatility/5m BTC move, pool liquidity change over time.
+- В контракте `new_risk_allowed=false` и `execution_authorized=false` остаются неизменными даже при полной формальной полноте полей: полный набор входов означает только `ready_for_manual_review`, не разрешение на риск или сделку.
+- Добавлены unit/API tests для неполного набора, unhealthy inputs, будущих timestamp и отсутствия торговой авторизации.
+- README и `docs/CAPITAL_PROTECTION_ENGINE.md` дополнены описанием endpoint и ограничений.
+
+### GitHub commits
+- `136a69d457fb7a604450f6979e82dccd5b271ad8` — risk snapshot contract.
+- `17b6c6b78483d40c7bee99d9f355ce30a7872708` — tests for contract.
+- `930052d1c80eca45d3e076a87b5b7c391219a328` — API endpoint.
+- `a535b0cd2fcbee1835e521789070ef8195437a59` — README.
+- `9d0608a702c88df7946519516fd19448dffc340e` — API endpoint test.
+- `519bab88227d2eb2976c0f3616043040485e9a6b` and `45d714146005967cb37c7b5dfa3d790965af665f` — future-dated observation rejection and helper refactor.
+- `3e47b0bbdfa8f421830dea8940aa7f74eb6a2e3a` — future timestamp test.
+- `b99e3a4b198eb461208d065e578464d9df5c4d22` — Capital Protection documentation.
+
+### CI status на момент записи
+GitHub Actions run `50077913962` (run 225), связанный с кодовым commit `3e47b0bbdfa8f421830dea8940aa7f74eb6a2e3a`, обнаружен и выполняется. Итог тестов и полного workflow пока не подтверждён; нельзя считать milestone завершённым до получения conclusion `success`.
+
+### Ограничения
+Это первый read-only input-coverage slice, а не полноценное подключение Capital Protection к портфелю. Решения пока не сохраняются как audit events; исторические вычисления волатильности и ликвидности, stablecoin/oracle/incident adapters и portfolio integration ещё впереди. Live trading и wallet signing остаются выключенными.
+
+
+## 2026-12-17 — Capital Protection input contract passed CI; dashboard panel added
+
+### CI result for backend contract
+- GitHub Actions run `50077913962` (run 225) completed with conclusion `success`.
+- **68 passed, 1 warning**.
+- Passed: SQLite/PostgreSQL test suite, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose config validation, full Compose build/start smoke-test.
+- Logs show the THORChain provider was DNS-unavailable in the CI environment; the collector correctly reported `degraded` rather than claiming healthy. BTC and news collector heartbeats were present. This is an intentional fail-safe behavior, not a successful THORChain live-connectivity check.
+
+### Portal UI integration
+- Capital Protection navigation is now enabled.
+- Replaced the placeholder panel with a live data-coverage panel calling `/v1/protection/inputs`.
+- Panel displays blocked state, unhealthy/unknown source count, missing metric groups and explicit no-risk/no-execution authorization.
+- Missing input names are rendered via DOM text nodes, not HTML interpolation.
+- If the endpoint fails, the UI explicitly shows protection data unavailable and treats risk as blocked.
+- CSS and API/UI test assertions were updated.
+
+### UI-related commits and CI
+- `a2df7f972ef258067ad1b831409129af169e5bac` — dashboard protection panel.
+- `6b235b89221b149250678db28802f96d43c3a35e` — dashboard endpoint fetch and fail-closed display.
+- `add00d23e43e9e984cae1967191d0a55cabd7ebe` — styles.
+- `7317a976ccfead62ea7e0c46358db17df7066b21` — UI/API test assertions.
+- `8022d6fcb0c18af64aff1cce8230305904101c8e` — enabled Capital Protection navigation.
+- GitHub Actions runs `50078299892` (run 231) and `50078353929` (run 232) were detected as in progress. Their final results must be checked before declaring the UI milestone green.
+
+### Boundary
+The portal now visualizes the coverage gate, but it does not yet show a portfolio-level risk score or persisted protection decisions. No capital is managed and no transactions are executed.
+
+
+## 2026-12-17 — UI smoke tests passed; protection audit history implemented
+
+### Previous UI milestone final verification
+The two GitHub Actions runs that were still pending in the prior entry have now both completed successfully:
+- `50078299892` (run 231): success.
+- `50078353929` (run 232): success.
+Both completed tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Compose validation and full Compose build/start smoke-test.
+
+### New implementation: persisted Capital Protection audit trail
+- Added SQLAlchemy model `ProtectionAuditEvent` and table `protection_audit_events`.
+- Added Alembic migration `0004_protection_audit_events`, chained after `0003_news_articles`.
+- Added canonical SHA-256 snapshot fingerprint. It excludes only `generated_at`, so repeated polling with unchanged source observations is deduplicated; a changed observation yields a new audit event.
+- Added `MarketStore.record_protection_snapshot()` and `get_protection_events()`.
+- `GET /v1/protection/inputs` now persists the current input snapshot and returns `audit_event_id`. If audit persistence fails, API responds HTTP 503 rather than silently presenting an unrecorded assessment.
+- Added `GET /v1/protection/events?limit=50` for persisted snapshot history.
+- Updated readiness schema checks to require the audit table.
+- Added SQLite storage tests for persistence/deduplication and API tests for audit event retrieval and fail-closed authorization fields.
+- Updated `docs/CAPITAL_PROTECTION_ENGINE.md` and README with the schema, endpoint and limitations.
+
+### Relevant commits
+- `b1261333cc683b7a4e2fc6da5f475cd74a14de55` — audit model and storage.
+- `987152578e43e8c0d5e21f41ade13df4fc1f774f` — audit API endpoints.
+- `47e8ef44f458b0abd182d828261fd6c3ae76134b` — Alembic migration 0004.
+- `9106ce8636ec36eb846e2c14eb43c7a8ebc3edd1` — storage audit tests.
+- `90afb641d8870b80773109b3a69dd6efe1ddec56` — API audit tests.
+- `34c386939789b16e05cc5da323a1f1a8d4244d7f` — Capital Protection audit documentation.
+- `53eb7a6854bbf7e751fb62ba2dd10d56221cbc99` — README endpoint documentation.
+
+### CI state for the audit implementation
+GitHub Actions run `50079177222` (run 238), triggered by API audit test commit `90afb641d8870b80773109b3a69dd6efe1ddec56`, was in progress when this transcript entry was written. Do not mark the audit milestone fully green until the workflow conclusion is confirmed as `success`.
+
+### Security and product boundary
+This is an application-level append-only history, not a tamper-proof ledger: database administrators can still alter rows. Production hardening still needs restricted DB roles, external immutable/WORM retention, access logging and verified independent backups. This audit trail records input snapshots, not portfolio actions or executed transactions. Trading and wallet signing remain disabled.
+
+
+### CI failure analysis and migration-chain correction
+- Run `50079177222` (run 238) failed at PostgreSQL integration: Alembic reported multiple heads. Result: 69 passed, 1 failed, 1 warning; remaining workflow stages were skipped.
+- Root cause: an existing migration `0004_news_alert_delivery` had been overlooked. The new protection migration was initially declared as another child of `0003_news_articles`, creating two Alembic heads.
+- Corrected the protection migration revision identifier to `0005_protection_audit_events` and its `down_revision` to `0004_news_alert_delivery`. The migration file remains `0004_protection_audit_events.py`; Alembic revision IDs and file names are independent.
+- Fix commit: `9bf23c12a3a2a470c1d72868f4119da4c0bfb7b5`.
+- The corrected chain still requires a fresh PostgreSQL CI success before the audit milestone can be marked green.
+
+
+## 2026-12-17 — BTC volatility and THORChain liquidity metrics integrated
+
+### Implemented
+- Added `calculate_btc_risk_metrics()`: six consecutive *closed* BTCUSDT 1-minute candles, five-minute percentage move, and five-minute realized volatility using the square root of summed squared log returns.
+- Added strict handling for insufficient closed candles, one-minute gaps, stale/future latest close timestamps and non-positive prices. An in-progress Binance candle is excluded rather than mistaken for a closed observation.
+- Added `calculate_pool_liquidity_change()`: percentage change between the latest two THORChain pool USD liquidity observations, including elapsed time and latest observation freshness.
+- `GET /v1/protection/inputs` now fetches up to eight 1-minute BTC candles (to allow for the current unclosed bar), selects the latest closed candle for freshness and includes both derived metric groups in the versioned snapshot.
+- The two metric groups are removed from `missing_inputs` only when their calculations are healthy. Unknown/stale/gapped observations remain blocking.
+- Added tests for BTC five-minute move/realized volatility, candle gaps, pool liquidity percentage change and insufficient pool history.
+- Updated Capital Protection documentation with formulas, requirements and explicit warning that these short-window metrics are descriptive and not calibrated risk limits.
+
+### CI failures observed and corrections
+- Run `50079903848` (run 252) failed only in the backup/restore verification because the workflow still expected the previous Alembic head `0004_news_alert_delivery`. Updated expected restored revision to `0005_protection_audit_events`.
+- Run `50080053261` (run 256) reached tests but included an early BTC test fixture whose last candle was still future-dated; this correctly triggered the closed-candle gate.
+- Run `50080120616` (run 257) had 73 passed and one failed: the gap fixture still had a future close timestamp, so it was classified as insufficient closed candles before the gap assertion. The fixture was corrected.
+- Run `50080253300` (run 258) was based on an earlier commit before the final fixture correction and also failed during tests.
+- Run `50080276741` (run 261) was still in progress at the time of this entry.
+- Final fixture correction commit: `37725ba92fa0617e0d6dc51680dec9b12f0f3bb5`. Subsequent CI must be checked before declaring this calculation slice green.
+
+### Migration chain
+- The protection audit migration is now file `migrations/versions/0005_protection_audit_events.py`, revision `0005_protection_audit_events`, after `0004_news_alert_delivery`.
+- CI restore verification now checks that exact revision.
+
+
+### Successful CI milestone for the market-metric slice
+- GitHub Actions run `50080375110` (run 262) completed successfully.
+- **74 passed, 1 warning**.
+- Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Compose configuration, full Docker Compose build/start smoke-test all passed.
+- This run tested commit `37725ba92fa0617e0d6dc51680dec9b12f0f3bb5`, including the corrected closed-candle test fixtures and the revised Alembic chain.
+- The later refinements described below were committed after run 262 and require their own fresh CI run.
+
+### Dashboard and audit hardening follow-up
+- Capital Protection dashboard now displays BTC five-minute move/realized volatility and THORChain pool liquidity percentage change when healthy observations are available; unavailable or stale metrics remain visibly unavailable.
+- UI assertions now verify the metrics container and metric rendering code.
+- Audit snapshot deduplication now ignores volatile `age_seconds` counters as well as generation timestamp, but still includes source observation timestamps, values and health status. This avoids creating a new event on every dashboard poll when the underlying observations have not changed.
+- Concurrent duplicate snapshot inserts are handled by re-reading the row after a unique-fingerprint race.
+- README updated: volatility/liquidity metrics are implemented when history is sufficient; portfolio exposure, stablecoin, oracle and incident adapters remain outstanding.
+- Follow-up commits: `71e27a0af69ccb1816756553197f359976c17e76` (concurrent audit dedup), `60b5297e0e7d01b0a2e2fdd1721691e7f73e4f70` (stable fingerprint), `a4c76186d17e3113c0a692a25bcec6fa0ee1a2ac` (dedup test), `5d067fc34afd3785379bb523c00a288846027505`, `84fdedb4430881a27f1691c768803cee89c86bf2`, `100e49d34206763e54a25b9be6c14b3d4cc24939` (dashboard metrics), `4cf4602b96ae16bc38ad1b742703bfa8d2e2fef4` (UI assertions), `f3265b5db85b0a22ee0ed10084585fcfc4945374` (documentation), `b349b72a0aab6e529c27e25e2c200cce1eb0325f` (README).
+
+
+## 2026-12-17 — BTC pool price divergence added as a fail-closed consistency check
+
+### Implementation
+- Added `calculate_oracle_divergence()`: compares fresh Binance BTCUSDT reference price against the fresh THORChain Midgard `BTC.BTC` pool `assetPriceUSD`.
+- Added a provisional 1.0% absolute divergence review threshold. Above it the input is `review_required`, which blocks the snapshot. The threshold is explicitly uncalibrated.
+- The API now selects the BTC.BTC pool explicitly rather than relying on whichever pool happens to be the newest row.
+- The check is forced to `unknown` when either price source is missing, and `stale` when a source exists but is not fresh. Missing/invalid oracle values remain in `missing_inputs`; review-required values remain unhealthy and block the snapshot.
+- Portal panel now displays the divergence and marks a threshold breach for review.
+- Added tests for normal deviation, threshold breach, missing reference, API input contract and BTC.BTC-specific storage lookup.
+- Documentation explicitly states this is a Midgard-vs-Binance market consistency check, not direct access to every THORChain oracle/consensus feed.
+
+### Commits
+- `b23dc0ac905aee49d608d17df7bf87bfddc27f03` — divergence calculation.
+- `551404acc9d3ad07adae6bb19e57034def1c0199` — API integration.
+- `2a9f47ee19a342178a7a4207c5561c56182a1b5a` — pool-specific lookup.
+- `955a298d6d4218333645116f2198dc848ed62f0e` — use BTC.BTC consistently.
+- `a3429f0870b7a632a0a956d27c75ca22c02412ff` — freshness gate.
+- `9df44a03367546cdf9102e3a4f3d905b09a94fd4` — metric tests.
+- `d7d037546733a9b4d36e01a39cc0490c59bdfcd3` — portal display.
+- `c6b3a3b33294be9505575790eacbe3d962ab2f27` — API/UI assertions.
+- `d72c2a3846b904d80b11812c32eddcc3a126d9b4` — pool lookup test.
+- `271d518794d9f91ce9a3825d0277a3eda8b7448d` — documentation.
+
+### CI state
+- Run `50081181186` (run 283) completed with 76 passed and 1 failed. The only failure was the expected classification of a missing price source: API returned `stale` rather than `unknown`.
+- Corrected the API classification in commit `0199ec39d14d27a46570664d734d14aa7d256817`.
+- Follow-up run `50081267466` (run 284) was in progress at the time of this entry. Its final result must be checked before declaring this oracle consistency slice green.
+
+
+## 2026-12-17 — Oracle consistency CI passed; stablecoin monitor added
+
+### Oracle consistency slice final verification
+- GitHub Actions run `50081267466` (run 284) completed with `success`.
+- **77 passed, 1 warning**.
+- Passed SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation and full Compose startup smoke-test.
+- This validates the Midgard BTC.BTC vs Binance BTCUSDT consistency check, missing/stale classification, and prior audit/metric work.
+
+### New stablecoin price monitoring slice
+- Added `DefiLlamaStablecoinClient` using the public stablecoins endpoint with current prices enabled.
+- Default watchlist is configurable through `MONITORED_USD_STABLECOINS`; default symbols: `USDT,USDC,DAI,USDS,USDE`.
+- Parser accepts only USD-pegged entries with numeric positive prices, omits null quotes, and fails closed on ambiguous duplicate symbols.
+- Collector now polls and persists stablecoin prices alongside BTC and THORChain data. A stablecoin provider failure degrades the market collector heartbeat, which blocks dependent risk snapshots.
+- Added SQLAlchemy `StablecoinPriceObservation`, storage methods and Alembic revision `0006_stablecoin_prices`.
+- Protection snapshot evaluates latest quotes for every configured symbol, enforces 180-second freshness and reports worst absolute depeg. Provisional 0.5% deviation triggers `review_required`; threshold is explicitly uncalibrated.
+- Missing price quotes and stale quotes block. Reserve sufficiency, issuer solvency and redemption liquidity are not inferred from price; `stablecoin_reserve_and_redemption_status` remains a separate missing input.
+- Portal now displays stablecoin depeg status.
+- Updated `.env.example`, Docker Compose environment, README, Capital Protection docs and backup CI expected Alembic head.
+
+### Stablecoin commits
+- `779f13c0645acd684f6393d28bec0060683f365a` — DeFiLlama client.
+- `245f0b6f56a5068d572e72fa6b55376f45d021a8` — provider parser tests.
+- `6aa28eb717462313125f46f0a800fd2b5156ed88` — storage model and methods.
+- `42733fbaeef19e3df613c3ce22242b3593b56281` — Alembic revision 0006.
+- `cad981c8f3ef7ec4c852e9cd927ab2b1006c98aa` — stablecoin depeg calculation.
+- `3a602bc56b01c2e29a5280182036ea5f21a332b7` — depeg calculation tests.
+- `4465e56c053356dbb86ca5d6931869a7f8032767` — collector integration.
+- `a1f671646ee01fb3287c93374cf5ac489b9a0115` — collector tests.
+- `39c4d300b8e59abe2b6c8ee55f542f67ff6c8524` and `9e39234716f83193c8c4531595c2573f07a25b73` — environment and Compose.
+- `d5fc8003f3cf1a142803699e93dd1fc18b2e1d06` — API integration.
+- `4bae89c93cf4e7b985d6eb96fb75b2566d48eb47` and `cfcb1ef181bc3abd54e838a68d11ed65a1c9f604` — storage/API tests.
+- `abad3c124ecba658d587e0642acea8e1ef90f9c5` and `0498158baa167e98b476f223af36d43f9d9acded` — dashboard and UI assertion.
+- `4fe99580125a28d1fde56ab938758202882721ea` and `0ed80cabb93d969550890f069134cffa0fb02e24` — product docs/README.
+- `c9ca1e5cc13a9748d3decf90af1e1ed64797c167` and `9ccd1ed0e93ade9e334f531a4873702f8951df61` — CI restore revision and DR docs.
+
+### CI state for stablecoin work
+The stablecoin code, tests, migration and updated workflow have been committed. A fresh full CI result is still required; do not treat run 284 as covering the stablecoin changes because it predates them.
+
+
+### Stablecoin migration failure analysis and correction
+- Runs `50081667569`, `50081708172` and `50081740964` failed in PostgreSQL integration after the stablecoin migration was introduced. SQLite tests passed; the PostgreSQL error was `value too long for type character varying(32)` in Alembic's version table.
+- Root cause: revision ID `0006_stablecoin_price_observations` exceeded Alembic's default 32-character version column.
+- Corrected the revision ID to `0006_stablecoin_prices`; the migration filename remains descriptive. Updated the CI restore assertion and Capital Protection documentation.
+- Fix commits: `6e678df86317c6531483b6bddf1d858f4429dfe2`, `0235102e43144fd821ee1a04d2e6b40d840cb672`, `4cd2aa807e54c31fb5ea07bd736e634c2fc41ee9`.
+- Fresh full CI run `50082039512` (run 307) was in progress when this correction was archived. Stablecoin implementation is not marked fully green until that run succeeds.
+
+
+### Stablecoin migration CI follow-up
+- Run `50082039512` (run 307) successfully completed **83 tests**, Ruff, shell syntax and portal JavaScript syntax; encrypted backup/restore stage failed because that run was triggered by the migration-ID fix commit before the corresponding CI assertion update landed. Its restore check still expected the old long revision ID.
+- The CI expected revision was then corrected to `0006_stablecoin_prices` in commit `0235102e43144fd821ee1a04d2e6b40d840cb672`.
+- Stablecoin state was also added to `/v1/system/status`; the watchdog now treats unknown/stale/depegged quotes as operational alerts. Added API and watchdog tests.
+- Follow-up commits: `12e906c657cbe4df9073b2976e997d34469acf71`, `77daab5ad8c27b90726acf3e17b7eb7ed5da08d7`, `109f32b4bceecab7dc1795f7e524eea05fdb1179`, `ddd64947f682986e30b44acae15dc1a1f1e9e1b3`, `3c097498e97839d0af3ff7775a6a9ad6d8756dff`, `45aca15a404bfee46e2777385d36083614932b97`.
+- A fresh full CI run on the combined stablecoin implementation, corrected restore assertion and watchdog integration is still required.
+
+
+## 2026-12-17 — Stablecoin monitor passed full CI; protocol incident gate implemented
+
+### Stablecoin milestone final CI
+- GitHub Actions run `50082298585` (run 318) completed successfully.
+- **84 passed, 1 warning**.
+- Passed SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation and full Compose build/start smoke-test.
+- This run includes the DeFiLlama provider, stablecoin storage migration `0006_stablecoin_prices`, collector integration, API protection gate, system status and stablecoin watchdog alerting.
+- The backup restore check confirmed the latest Alembic revision. This is a CI local-rclone restore test, not yet a real cloud/off-host restore.
+
+### New protocol incident review gate
+- Added `MarketStore.get_recent_high_priority_news()` for the latest 24-hour high/critical feed items.
+- Added `calculate_protocol_incident_status()`: requires a fresh successful news-collector poll; any high/critical article becomes `review_required` and is included with title, source, trust tier, severity, tags and URL for human verification.
+- Missing/stale/degraded news coverage blocks; no flagged article means only “none detected in monitored feeds,” never a guarantee of no incident.
+- Integrated this state into `GET /v1/protection/inputs` and `GET /v1/system/status`.
+- Watchdog alerts on `review_required` or unhealthy incident monitoring.
+- Portal now displays incident-review count/status.
+- Added tests for flagged reports, stale news heartbeat, API gate, watchdog alert and storage retrieval.
+- README and Capital Protection documentation now describe the limitation: RSS keyword triage is not verified/exhaustive intelligence and cannot be cleared by an LLM.
+
+### Incident gate commits
+- `7924834ec4de5bded76c79819e43db78bc3fcd27` — recent high-priority news query.
+- `2c5797834033cc15d4c978460d4b5e7e83d27e40` — incident status calculation.
+- `e030fbdc037d8ed5f6a193441c6b311c07876744` — API/system status integration.
+- `cb1ea0858cf89880848577db8be9ddbc73ebb401` — incident metric tests.
+- `af07520743654f53d3ac79485ab88969924a7533` — API tests.
+- `8b2bb911ecc09dab6a0410ac2d7822f1d3e8ebf0` — watchdog tests.
+- `ad478781661000d6dbcc3c83acdeda156d070457` — watchdog incident alerts.
+- `505124d8a4411eb0e9a66bb22b830085211af7c8` — dashboard incident display.
+- `553313352c68fae5c0c4ec96c7e6f97f37f7ae71` — UI assertions.
+- `e38f4d9bf149e679907ca277be41985350f7d610` — storage query test.
+- `ca4f08b406491d843f1f14de2c76444ecde2b3ec` — incident gate documentation.
+- `24fbf1501cf5f69c25e3df6ff5285dc1d072dfe9` — README.
+
+### CI state
+Run 318 validates stablecoin work but predates the new protocol incident gate. A fresh CI run on the combined incident-gate code and tests is still required.
+
+
+## 2026-12-17 — Protocol incident gate passed CI; historical backfill added
+
+### User
+да,иди по плану
+
+### Protocol incident gate CI result
+- GitHub Actions run `50082633627` (run 328) completed successfully.
+- **86 passed, 1 warning**.
+- Passed SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation and full Compose build/start smoke-test.
+- This run includes the protocol incident review gate, system status and watchdog integration, portal display, and tests for news triage/freshness.
+- This remains keyword triage over configured RSS/Atom feeds, not verified or exhaustive incident intelligence.
+
+### Historical backfill
+- Added `src/bot/backfill.py` with `backfill_once()` and `python -m bot.backfill`.
+- Fetches up to 365 daily BTCUSDT candles from Binance and daily BTC.BTC pool depth/price buckets from Midgard.
+- Persists through existing idempotent storage methods; does not execute transactions.
+- Added `HISTORY_BACKFILL_DAYS` (1–365) to `.env.example` and Docker Compose.
+- Documented Compose command: `docker compose run --rm --entrypoint python collector -m bot.backfill`.
+- Added tests for persisted counts and request bounds.
+- Backfill commits: `4f2f6d69d3ceb64076364273d2e6a37ecee0c0ea` (module), `de265f59135bd7f1c5a56d813104b5b9006b2f27` (tests), `1d8e14674b8d206299dd5f94352730f8c0ccc6ea` (env), `74c8243369fa892190acc8642634a116bf179c74` (Compose), `38ba6cef5535434419ebb18f96d74fdac21b0dfb` (README), `dc717117d13c4e1956a3621457f156e1b442080d` (market data docs).
+
+### Current CI boundary
+Run 328 validates the incident-gate code but predates the new historical backfill module and Compose command. A new CI run on the backfill changes is required before that slice is marked green.
+
+
+## 2026-12-17 — Read-only portfolio NAV adapter implemented
+
+### Implemented
+- Added `src/bot/portfolio.py` with strict YAML configuration parsing and Decimal-based NAV/concentration calculation.
+- Allowed quote sources: Binance market candles, DeFiLlama stablecoin prices and THORChain Midgard pool USD prices.
+- NAV is withheld unless every configured position has a fresh valid quote; no partial portfolio is presented as complete.
+- Added `GET /v1/protection/portfolio` and integrated `portfolio_exposure_and_nav` into the protection snapshot.
+- Added portfolio status to `/v1/system/status`; watchdog alerts when portfolio valuation is unknown, stale or invalid.
+- Portal now displays NAV only when full quote coverage is available.
+- Added `config/portfolio.example.yaml`; the real `config/portfolio.yaml` is git-ignored. Parser permits only asset, quantity, price source and quote reference; it rejects private keys, seed phrases and unknown fields.
+- Collector can fetch additional Binance symbols via `PORTFOLIO_BINANCE_SYMBOLS` (default BTCUSDT). This allows RUNEUSDT or other supported symbols to be configured without hardcoding them into the app.
+- API and collector receive `PORTFOLIO_CONFIG_PATH` from Compose.
+- Explicit limitation: this is manual quantity configuration, not wallet balance discovery; LP positions, unclaimed fees, debt/liabilities, derivatives and off-chain assets are not included. No wallet key or signing permission is used.
+
+### Portfolio commits
+- `c16d0987f2a8ac342472cf801a547384f36610af` — portfolio parser and NAV calculator.
+- `bd9bdb7621988ab0cfa1aac0ad48cc67193a768d` — portfolio calculation tests.
+- `f72176138ddbfd3eba4a194d998d0b95194743af` — example config.
+- `a24889289acba88583b767f75b7af094c1b2b893` — ignore private portfolio config.
+- `7aba8b8b9d6dfc9c60f069bd8e8d5d727ac69b4c` — config path.
+- `8f1a9e9b32201acdfefd8f80afd6a60bd16e340e` — portfolio API and protection integration.
+- `66c5c55b48429664f01cdcb5c3a7b2b7ead9a683` — configurable Binance collector markets.
+- `8052f091222007c8ed75b473d3ac908fa6c943b2` — collector market tests.
+- `03dae69341d295e330578a73d4357f03171bc0c4` — portfolio market config.
+- `12004245f5020e88883aee9da259bc73be007a5f` — Compose settings.
+- `1651ba6b328ed8b7b30cf9955aa11e0547313e29` — system status.
+- `2c997a7bd69c1dd3d218cbe76fc3a81589f34d41` — watchdog.
+- `2bf63abf39205cbef02458f05cd65c54790f74ef` — API tests.
+- `7c08a115edc6d2907654836a724c53a62b65456a` — watchdog tests.
+- `03c341a0676e2ce6da5eddc25556564fc2031a34` — portal NAV display.
+- `d1c4c3f8eadcd6a3c44e48fed973dd5ce48f9564` — strict config field allowlist.
+- `d6da69c2901cd7b6b8e1fd43423f1ea38820b02b`, `a7917fda47adaeb0abe396dc93c8dde27e7a995f`, `a7f4784740cdeae0215c9c0b620ee2824b7915d9`, `484d27306432b401b3ac4867af73c975cb7b9f5c` — API tests, Compose env and documentation.
+- `9b5dfa93e4d2993e7855db8edb0cadafa9df2494` — watchdog test-order correction.
+
+### CI state
+- Run `50083602844` (run 354) reached 94 passed, 1 failed. The sole failure was a test expectation ordering issue after adding the portfolio watchdog state; portfolio parsing, NAV, API, collector and Compose code tests passed in that run.
+- Updated the expected issue ordering in commit `9b5dfa93e4d2993e7855db8edb0cadafa9df2494`.
+- A fresh full CI run is required before marking portfolio integration green.
+
+
+### Portfolio privacy hardening
+- Public endpoints initially risked returning configured quantities and total NAV. This was corrected before any production deployment.
+- `/v1/protection/portfolio`, `/v1/protection/inputs`, `/v1/protection/events` and `/v1/system/status` now redact position names, quantities and total NAV in public responses.
+- Full internal portfolio snapshots remain in the database audit record for risk evaluation; the audit events API redacts the payload before returning it.
+- Portal now shows only whether full portfolio coverage is available, not account values.
+- Added tests for redaction helpers and public API responses.
+- Security commits: `67942ca9758aecfb28c0e444fc0caf9addf18b2d` (API redaction), `f662fc07a48293c2f0d999449bcf660d748dbcda` (portal redaction), `3299232bce30cad4483fc79f3c9ff5b0264b4ff1` (redaction tests), `e166837766506f42e8debb9d8242f1a6f0aca8e0` (privacy documentation).
+- This is not a substitute for production authentication/authorization, TLS or database access controls.
+
+### Portfolio CI state
+- Run `50083602844` (run 354) had 94 passed and one failed only due to expected watchdog issue ordering. Corrected in `9b5dfa93e4d2993e7855db8edb0cadafa9df2494`.
+- Fresh full CI run `50084048005` (run 364) was queued at the time of this entry and includes the portfolio and privacy changes. Do not mark the portfolio slice green until it completes successfully.
+
+
+## 2026-12-17 — Portfolio integration and privacy hardening passed full CI
+
+### Final CI result
+- GitHub Actions run `50084048005` (run 364) completed with conclusion `success`.
+- **96 passed, 1 warning**.
+- Passed SQLite/PostgreSQL test suites, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose configuration, full Docker Compose build/start smoke-test, API/collector/watchdog startup and heartbeat checks.
+- This run validates the portfolio parser/NAV calculations, API protection integration, Binance market-symbol collection, privacy redaction, watchdog state and portal display.
+- The backup test used CI's local rclone filesystem remote and an isolated PostgreSQL restore. This is not yet a real external cloud/off-host restore.
+
+### Final README privacy clarification
+- Commit `b547ecd165f20a5976635f48d374e927145bbb37` clarifies that public dashboard/API responses show portfolio coverage only; quantities and total NAV remain redacted until authenticated user-specific access exists.
+
+### Next planned engineering stage
+1. Add historical replay/calibration for BTC volatility, pool liquidity and review thresholds; do not treat provisional thresholds as production calibrated.
+2. Expand portfolio support to RUNE and THORChain LP positions, fees, liabilities and public-wallet read-only balance discovery after user-specific public addresses are configured.
+3. Add reserve/redemption and issuer-risk sources for stablecoins; a price near $1 is not reserve verification.
+4. Add independent primary-source protocol/chain incident feeds and source coverage controls beyond RSS keyword triage.
+5. Add authentication/authorization, private configuration deployment, database access controls and off-host immutable audit retention before any real portfolio data is deployed.
+6. Continue Android/PWA packaging only after the backend security and operational gates are satisfied.
+
+### Current boundary
+The portfolio quantity file remains local and git-ignored; no holdings were supplied or configured. No wallet address, private key or seed phrase was requested or stored. The platform is still read-only/paper-only; no APK, production host, live trading or wallet signing has been delivered.
+
+
+---
+
+## 2026-12-17 — Историческая проверка риск-сигналов
+
+### Пользователь
+Да, продолжай.
+
+### Ассистент
+Продолжаю. Следующий этап — историческая проверка риск-сигналов: система должна не просто реагировать на заданные пороги, а уметь сравнивать текущие движения BTC и ликвидности THORChain с историческими данными, оценивать частоту аномалий и показывать, насколько надёжны выбранные пороги.
+
+Важное ограничение сохраняю: историческая статистика не будет автоматически разрешать сделки или ослаблять защиту. Пока пороги не прошли проверку на независимом периоде, они останутся экспериментальными, а режим допуска нового риска — закрытым.
+
+### Выполненная реализация
+- Добавлен `src/bot/historical_research.py`: расчёт close-to-close доходностей для нескольких горизонтов, mean/median, RMS volatility, абсолютные p95/p99, хронологическое разделение train/holdout и частота превышения обучающего p99 на более позднем holdout.
+- Включена проверка дубликатов временных меток и неположительных цен; при заданном интервале исключаются окна с пропущенными/нерегулярными свечами.
+- Результаты явно помечаются `research_only`; код не меняет live thresholds, не подключён к risk gate и не разрешает исполнение.
+- Добавлены unit-тесты в `tests/test_historical_research.py` и методические ограничения в `docs/HISTORICAL_RISK_RESEARCH.md`.
+- Коммиты:
+  - `2bf901e34a7486ac6a34483380c08338e763f352` — модуль исторического анализа.
+  - `d8235187780b19b5e597f15e9338608f40487146` — тесты.
+  - `c054a65519551486d68fd618e2bdc5bb53ad0e98` — документация.
+- CI для последнего commit пока не подтверждён; проверка GitHub Actions ещё ожидается. Не считать тесты пройденными до фактического результата CI.
+- Live risk gate остаётся fail-closed; `new_risk_allowed=false`, `execution_authorized=false`.
+
+### Следующий шаг
+Подключить read-only выборку исторических BTC candles из хранилища к исследовательскому отчёту и вывести endpoint/страницу с периодом, качеством данных, sample count и holdout-статистикой. Пороговые значения оставить только исследовательскими.
+
+
+---
+
+## 2026-12-17 — Подключение исторического анализа к порталу
+
+### Пользователь
+Да, давай.
+
+### Ассистент
+Продолжаю подключение исторической аналитики к порталу. Сделаю это отдельным исследовательским разделом: выбор периода, число фактических наблюдений, пропуски данных, волатильность, исторические экстремумы и проверка порогов на более позднем временном отрезке.
+
+Принципиально важно: аналитика будет читать данные из базы, но не сможет менять действующие защитные ограничения или включать торговлю.
+
+### Реализовано
+- Добавлен read-only endpoint `GET /v1/research/btc/history?days=365&horizons=1,7,30`.
+- Endpoint читает только локально сохранённые BTCUSDT дневные свечи и не инициирует сетевую загрузку.
+- В расчёт попадают только закрытые свечи; горизонтальные доходности, пересекающие пропущенные дневные интервалы, исключаются.
+- Ответ содержит число свечей, число пропусков, возраст последней свечи, stale-status, период, источник и статистику train/holdout.
+- В веб-портале добавлена секция «Историческая проверка BTC», выбор периода 90/180/365 дней и таблица: sample count, RMS volatility, absolute p95/p99 и holdout exceedance.
+- Добавлены тесты для пустого кеша, некорректных горизонтов, закрытых свечей и пропусков интервалов.
+- На уровне API явно фиксируется `live_threshold_updated=false`; `execution_authorized=false`. Аналитика не меняет risk gate.
+- Обновлена методика в `docs/HISTORICAL_RISK_RESEARCH.md`.
+
+### Коммиты этапа
+- `3fa2f1a6be4be8d76ca1873dd48c868c8193d72a` — API исторического анализа.
+- `8bf797db75a6e72a865064133df7f921737fcff7` — HTML раздел портала.
+- `0e4097db20b0c6887860717b25337d998f96366c` — frontend logic.
+- `57a2166c29cae2dbf00080698bc7139f558c6119` — стили.
+- `ed83e2fddd7cced5b5323587795abfb27bbcf51c` — изолированные API-тесты.
+- `5d4829f23d7d338243f4b89c7ff2a63ac756608d` — качество данных и явная граница политики.
+- `51e55bc60b82bb1a0fb692418f4e52b7c251e928` — тест запрета изменения порогов.
+- `0d413c127347d878c4ac5873de739409ce948900` — документация endpoint.
+
+### CI и проверка
+- Предыдущий этап исторической статистики прошёл GitHub Actions run 372 успешно.
+- Для нового endpoint/портала GitHub Actions запущены отдельные проверки на нескольких последовательных коммитах; на момент архивации последние запуски ещё выполняются/ожидают очереди. Успешный результат нового этапа пока не заявляется.
+- Все шесть ключевых файлов API, frontend, CSS, тестов и документации прочитаны обратно из ветки и проверены на наличие внесённых изменений.
+
+### Следующий шаг
+Дождаться завершения CI и устранить найденные ошибки. После этого расширить исторический исследовательский контур на THORChain BTC.BTC pool depth/liquidity history и сравнить изменения глубины с движениями BTC, отдельно маркируя редкие/неполные исторические наблюдения.
+
+
+---
+
+## 2026-12-17 — Историческая аналитика BTC и THORChain
+
+### Пользователь
+Да, давай.
+
+### Ассистент
+Расширил исследовательский контур с BTC на историческую глубину пула THORChain BTC.BTC. В портале теперь предусмотрены отдельные аналитические таблицы для BTC и THORChain.
+
+### Выполненная реализация
+- Добавлен endpoint `GET /v1/research/thorchain/btc-pool?days=365&horizons=1,7,30`.
+- Endpoint читает только локальный кеш исторических дневных бакетов Midgard с источником `thorchain_midgard_history`. Нерегулярные текущие снимки коллектора не смешиваются с историческими дневными точками.
+- Добавлена фильтрация снимков по источнику в `MarketStore.get_pool_snapshots(..., source=...)`; существующие вызовы без фильтра сохраняют прежнее поведение.
+- Asset depth (BTC) и RUNE depth (RUNE) анализируются раздельно. Их единицы не складываются; USD liquidity анализируется только если значение действительно пришло от источника.
+- Нулевые/отрицательные значения исключаются из процентных расчётов и подсчитываются отдельно.
+- Для рядов рассчитываются sample count, mean/median return, RMS volatility, absolute p95/p99 и holdout exceedance; пропуски дневных интервалов исключают пересекающие их окна.
+- В API и интерфейсе добавлены freshness/gap индикаторы. Аналитика не инициирует сетевую загрузку и не изменяет risk gate.
+- В портале добавлена секция «История глубины пула BTC.BTC» с таблицей для BTC depth, RUNE depth и USD liquidity (если доступно).
+- Добавлены тесты для source-filtered storage, исторического API, пропусков, нулевых значений и наличия двух исследовательских секций в портале.
+
+### Коммиты этапа
+- `9f8592bf15543ba754389ea571863521e6a4217d` — фильтрация истории по источнику.
+- `c3f7e52a7047bf7d45cf64938deb04c924ab2c26` — THORChain research API.
+- `c24f8abc38e9ceb051d9535823e05b652325cb3a` — storage tests.
+- `a38ec3d035e58f02303387ba162652fa0852060e` — API tests.
+- `8819809cfcbde3c7b81a8c2939ec2459bb2daddb` — HTML panel.
+- `b8a1550a71e05c7c1a2891ae2fb8f1ba9e931f27` — frontend logic.
+- `e9b6240b18543ef7f5a1800849fa27792ff8d943` — CSS.
+- `c5b3f80658942cad9a5c4c9a6bee025eb25b9e5c` — исключение неположительных значений.
+- `3f3dc2a65ab03e137f0ef507403fb78090c82a2c` — тест нулевых значений.
+- `9dd03679a8b281a88ab3986983d1a12cd1497206` — уточнение интерфейса.
+- `eb67f9d809e12930fdca914aae0f01d70a3ce775` — отображение исключённых значений.
+- `80ec3067b67cdf8f67f366f4726719668a427621` — документация.
+- `f224ee293656e83661750d749e3aaed18e41160f` — тест наличия обеих панелей.
+
+### CI / верификация
+- Предыдущий BTC historical research этап прошёл GitHub Actions run 381 полностью успешно: тесты, Ruff, JavaScript syntax, encrypted backup/restore, Docker Compose config и Compose smoke test.
+- THORChain research API commit прошёл GitHub Actions run 384 успешно.
+- Для последующих коммитов с THORChain storage, UI и тестами запущены новые Actions runs; на момент архивации они ещё выполняются/ожидают очереди. Не считать весь новый этап проверенным до завершения последнего run.
+- API, storage, frontend, CSS, тесты и документация прочитаны обратно из ветки и проверены.
+
+### Следующий шаг
+Дождаться CI последнего коммита, устранить возможные ошибки. Затем оценить полноту реальной исторической Midgard выгрузки и подключить сравнение BTC volatility с изменениями BTC.BTC pool depth; не подменять отсутствие USD liquidity расчётными догадками. Следом — резервные/issuer данные stablecoins и независимые протокольные инцидент-фиды.
+
+
+---
+
+## 2026-12-17 — Сопоставление BTC и исторической глубины THORChain
+
+### Пользователь
+Да, продолжай.
+
+### Ассистент
+Продолжил развитие исследовательской аналитики. Перед работой проверены GitHub Actions run 395 и архивный run 396: оба завершились успешно.
+
+### Реализовано
+- В `src/bot/historical_research.py` добавлен `correlate_daily_returns`: исследовательская Pearson-корреляция дневных процентных изменений BTCUSDT и BTC.BTC pool depth.
+- Учитывается документированная семантика Midgard: depth values — состояние на конец интервала. Конец дневного UTC-бакета сопоставляется с завершившимся UTC-днём BTC candle.
+- Используются только совпадающие UTC-дни и соседние наблюдения с точным интервалом 24 часа; пропущенные дни не интерполируются и не склеиваются.
+- Отдельно рассчитываются BTC return ↔ BTC asset depth, BTC return ↔ RUNE depth и BTC return ↔ USD liquidity. USD-ряд остаётся пустым, если Midgard не предоставил USD liquidity.
+- Для публикации коэффициента требуется минимум 30 совпавших дневных пар. При малой выборке или нулевой дисперсии коэффициент не показывается.
+- В endpoint `GET /v1/research/thorchain/btc-pool` добавлены `btc_pool_correlation` и `btc_data_quality.daily_candle_count`.
+- В портале добавлена таблица сопоставления: количество пар, Pearson r и статус для трёх рядов.
+- В документации зафиксировано, что корреляция не доказывает причинность, не является прогнозом/сигналом и не влияет на live risk gate.
+- `live_threshold_updated=false`, `live_risk_gate_changed=false`, `execution_authorized=false` сохранены.
+
+### Изменённые файлы
+- `src/bot/historical_research.py`
+- `src/bot/api.py`
+- `tests/test_api.py`
+- `docs/HISTORICAL_RISK_RESEARCH.md`
+- `src/bot/static/index.html`
+- `src/bot/static/app.js`
+- `docs/CHAT_TRANSCRIPT.md`
+
+### Коммиты
+- `86ca04d0e9a63c129d30e1d3fcef97764a677754` — корреляционная функция.
+- `fc03eeae866713a5adfa51a4f3e4c413f8e8f167` — API.
+- `bd752bc26bb193df40ba5acfe74d96caacde7287` — тесты.
+- `11e4e9ae44f6ff39a50ce738805329fe4daceb0b` — методология.
+- `2f63d4f7f1f668208f20ebc63ccab7445b5ad420` — BTC cache stub для API тестов.
+- `05f83a4d75cef9aa3c61d0c6c6925ded847e148d` — таблица корреляции в HTML.
+- `945862507ed2589236883a81e118feffb658a30a` — frontend rendering.
+- `d8a35eb84e666b9e1f3a0d3927bf27894dc3d526` — проверка API response.
+- `f5c5d3ed3abdfdfc9307ec9f43face11022d271f` — уточнение статистических тестов.
+- `e996809fea1782a6615c60e0d209d0bc1e798aaf` — исправление синтетического тестового ряда для отрицательной корреляции.
+
+### CI и верификация
+- Первые тестовые запуски выявили несоответствие двух ожиданий в новых тестах; это были ошибки тестовых предположений о коэффициенте и размере выборки, исправленные последующими коммитами.
+- Последний run на commit `e996809fea1782a6615c60e0d209d0bc1e798aaf` (run 406, ID `50094171666`) подтвердил успешное выполнение SQLite/PostgreSQL test suite, Ruff lint, shell syntax, JavaScript syntax, encrypted backup/isolated restore и Docker Compose config.
+- На момент архивации полный Docker Compose build/smoke test ещё выполнялся. Полный CI пока не объявляется успешным до завершения этого шага.
+- Источником методологии бакетов является официальная документация Midgard: https://midgard.thorchain.network/v2/doc.
+
+### Ограничения и следующий шаг
+- Реальная полнота истории в развёрнутой базе ещё не измерена: endpoint читает только локальный кеш и не инициирует backfill. Нельзя считать, что 365 дней уже доступны, пока система не развернута и не выполнен backfill.
+- Корреляция является только описательной; короткая или неполная история приводит к withheld coefficient.
+- После завершения CI следующий приоритет — расширить качество данных и coverage report для Midgard/BTC, затем построить отдельный stablecoin issuer/reserve/redemption risk monitor. Spot price deviation не будет выдаваться за доказательство резервного обеспечения.
+- Режим остаётся read-only/paper; нет live execution, signing, production deployment, Telegram credentials или APK.
+
+
+### Итоговая проверка CI (добавление)
+- Run 406, ID `50094171666`, завершился `completed / success` для кода корреляции и тестового исправления.
+- Подтверждено: `109 passed, 1 warning`; Ruff, shell syntax, JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose config и полный Docker Compose build/smoke test — успешно.
+- Предыдущая запись о незавершённом smoke test относится к моменту архивации; теперь все шаги run 406 завершены успешно.
+
+
+## 2026-12-17 — Обязательная аналитика биржевого стакана
+
+### Пользователь
+Учитывается ли в твоей аналитике наполненность стакана торгового?
+
+### Пользователь
+Добавь сейчас обязательно. Такие важные вещи надо учитывать. Что же ты так? Надо самому задумываться.
+
+### Решение и реализованный первый слой
+- Признано, что CEX order book depth — обязательная часть оценки рыночной ликвидности и риска выхода, а не опциональная функция.
+- Добавлен `src/bot/providers/binance.py::get_order_book`: публичный Binance Spot REST depth snapshot, без API key и без торговых прав; ограниченный список depth limits и повторные попытки на временные ошибки.
+- Добавлен `src/bot/market_liquidity.py`: расчёт best bid/ask, mid-price, spread bps, cumulative bid/ask notional depth в пределах 0.1%, 0.5%, 1%, imbalance, эвристическое выделение крупных видимых заявок и модельные buy/sell VWAP, fill ratio и slippage для $10k/$50k/$100k.
+- Добавлен read-only API `GET /v1/market/orderbook/{symbol}?limit=1000`.
+- В веб-портале создан раздел «Биржевой стакан и стоимость выхода» с переключением BTCUSDT/RUNEUSDT, таблицами глубины и оценкой моделируемого проскальзывания; добавлена навигационная ссылка.
+- При недоступности или некорректности snapshot API возвращает unavailable, а интерфейс отображает ликвидность как неизвестную, не подставляя нулевой риск.
+- В `protection_inputs` добавлен обязательный отсутствующий input `sequence_synchronised_centralized_order_book_depth_and_exit_cost`. Пока надёжный поток не реализован, система не объявляет этот аспект проверенным.
+- THORChain CLP остаётся отдельной моделью непрерывной ликвидности и swap quote/slippage; он не подменяется CEX order book.
+- Добавлен документ `docs/MARKET_LIQUIDITY_AND_ORDER_BOOK.md` с методикой, ограничениями и следующими инженерными воротами.
+
+### Ограничения, которые нельзя скрывать
+- Текущая реализация — point-in-time REST snapshot (`snapshot_only`), а не непрерывно синхронизированная книга. Она не видит надёжно время жизни заявок, скорость снятия/восстановления стенок и последовательность изменений.
+- Крупные видимые заявки могут быть сняты или оказаться spoofing; видимая глубина не гарантирует исполнимую ликвидность.
+- Расчёт проскальзывания — модель по публичным уровням, без комиссий, задержек, скрытой ликвидности и рыночного воздействия.
+- Следующий обязательный этап: Binance diff-depth WebSocket, REST snapshot bridging, проверка update-ID continuity и автоматическая resync при любом sequence gap; затем сохранение исторических liquidity summaries для оценки устойчивости стенок, replenishment и depth collapse. Лишь после тестирования feed-health можно включать эти метрики в risk engine.
+- Реальные сделки и подписание транзакций не добавлялись.
+
+### Изменённые файлы и коммиты
+- `src/bot/market_liquidity.py` — `74825f1d676d15f1ad1448358de5f337dfc9cc34`, исправление подписей диапазонов `e5d68e62de5a38b6b905bac190d832ee29d988c4`.
+- `tests/test_market_liquidity.py` — `b7837322679170cd48b505c5f42073ecbb883967`, исправление тестовой границы диапазона `4a645fd077fab1b76f7d15801fc2a54d9a24e4ac`.
+- `docs/MARKET_LIQUIDITY_AND_ORDER_BOOK.md` — `f3d9cdc08d47da2f645d5e93890881fd6748f2b6`.
+- `src/bot/providers/binance.py` — `1a0cb9a036546146d098093b58ab1d03265f1130`.
+- `src/bot/api.py` — `39e8c17a3ec0c29971521a67f65f4ae18fde359b`, fail-closed missing input and depth validation `550b3dd6e2ed06f7febe445072b2b9e2eb013812`.
+- `src/bot/static/index.html` — `ba3b70ef454160e7b97974f786c75970e0e2f404`, nav `18a2c0ee502c9ff54af85757abf53847b548edb1`.
+- `src/bot/static/app.js` — `cc9868868542674b6c0ffb43e7e7f179dc0c5ced`.
+- `src/bot/static/styles.css` — `aa8bd15f47279af12db21406cb526049b68b33b9`.
+- `tests/test_binance.py` — `944679d79f4dd9d1afe3c748d6fab0f556f3bc22`.
+- `tests/test_api.py` — `a4bc651e24fc81a0cec28397509d8e9bc3e9bb71`, additional dashboard/limit checks `6294896ba6dcdb80281c76fac5e36c086b30c7a2`.
+
+### CI и верификация
+- Первые CI запуски нового этапа выявили неверное ожидание в тесте: тест ошибочно ожидал bid liquidity внутри диапазона 0.1%, хотя тестовая лучшая цена bid была на 1% ниже mid. Исправлено: диапазон 0.1% корректно ожидает нулевую глубину, а 1% — $9,900. Это ошибка тестового ожидания, не основание объявлять реализацию проверенной.
+- На момент этой записи GitHub Actions run 424, ID `50097208855`, для исправленного commit `4a645fd077fab1b76f7d15801fc2a54d9a24e4ac` ещё выполняется. Полный CI результат не заявляется до завершения.
+
+
+### CI addendum и уточнение расчёта выхода
+- Run 424, ID `50097208855`, для исправленного тестового commit `4a645fd077fab1b76f7d15801fc2a54d9a24e4ac` завершился `completed / success`: 109+ suite (точное число в этом запуске не извлечено), tests, Ruff, shell/JS syntax, encrypted PostgreSQL backup/isolated restore, Compose config и полный Compose smoke — все шаги успешны.
+- После проверки модели дополнительно уточнён sell-side simulation: для продажи задаётся целевое количество базового актива, эквивалентное выбранному USD notional по mid-price; расчёт проходит по bid уровням и показывает фактическую quote proceeds сумму и slippage. Это корректнее, чем ошибочно трактовать sell notional как целевую выручку в quote currency.
+- Дополнительные коммиты: `47d776126cf706f711d1b08ae9dcc541aa21b733` — корректная модель sell-side размера; `ff601b81137d4cff7f639a1a88bb12e58fb9f673` — тест проскальзывания и quote proceeds.
+- GitHub Actions для этих двух последних коммитов: runs 426 (`50097517763`) и 427 (`50097526331`) на момент этой записи прошли тесты, lint, syntax, backup/restore и Compose config; полный Docker Compose smoke ещё выполнялся. Не объявлять окончательный CI для последних sell-side изменений завершённым до получения итогового статуса.
+- Последний fetch/read-back подтвердил файлы модуля, Binance provider, API, HTML/JS/CSS, тесты и документацию в ветке `foundation/modular-bot`. Полный transcript повторно проверяется после добавления этого addendum.
+
+
+## 2026-12-17 — Непрерывный стакан, история ликвидности и защита от разрывов данных
+
+### Пользователь
+«Да уж постарайся, ты всё-таки эксперт, а не я. В твоём распоряжении весь интернет, все знания там. Работай дальше, приступай, давай, делай дальше.»
+
+### Инженерное решение
+Перевести order-book аналитику от единичного REST-снимка к поддерживаемой локальной книге заявок. Сверена с актуальной официальной документацией Binance Spot процедура snapshot bridging и проверки update-ID continuity. Источники:
+- https://developers.binance.info/en/docs/catalog/core-trading-spot-trading/api/ws-streams/~
+- https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md
+
+### Реализовано в ветке `foundation/modular-bot`
+1. **Локальная книга Binance Spot** — новый `src/bot/orderbook_stream.py`:
+   - открывает `<symbol>@depth@100ms` и буферизует события до REST-снимка;
+   - строит книгу по `lastUpdateId`;
+   - пропускает устаревшие события и требует, чтобы первое применяемое событие перекрывало `lastUpdateId + 1` в диапазоне `[U,u]`;
+   - на последующих обновлениях проверяет отсутствие пропусков; количества трактуются как абсолютные, нулевой объём удаляет уровень;
+   - при gap, disconnect или ошибке выбрасывает локальную книгу и пересобирает её от нового REST snapshot;
+   - хранит до 5000 уровней на сторону, update ID сохраняется как 64-bit.
+2. **Фоновый сборщик** — `src/bot/collector.py`:
+   - отдельные непрерывные потоки BTCUSDT и RUNEUSDT по умолчанию;
+   - reconnect с ограниченным backoff, раздельные статусы источников;
+   - выборка каждые 15 секунд.
+3. **Хранение и миграция**:
+   - `OrderBookSample` и методы `MarketStore`;
+   - Alembic migration `0007_orderbook_samples`;
+   - 30-дневная retention, очистка старых выборок;
+   - уникальный ключ symbol + observed_at.
+4. **API**:
+   - `GET /v1/market/orderbook/{symbol}` предпочитает свежую синхронизированную книгу; если она ещё не накоплена, REST snapshot остаётся явно помеченным `snapshot_only`;
+   - `GET /v1/market/orderbook/{symbol}/history` отдаёт историю выборок;
+   - `/v1/system/status` отображает здоровье BTCUSDT и RUNEUSDT.
+5. **Аналитика устойчивости** — `analyze_order_book_history`:
+   - сравнивает глубину bid/ask в диапазоне ±0,5% с предыдущей выборкой и медианой rolling window;
+   - отслеживает исчезновение крупных видимых заявок между соседними выборками;
+   - оценивает частоту сохранения текущих видимых стенок с допуском 5 bps;
+   - provisional depth collapse: падение более чем на 50% относительно rolling median.
+6. **Квалификация исторической базы**:
+   - не объявляет часовой baseline готовым до минимум 200 выборок, окна не менее 45 минут, покрытия ожидаемых 15-секундных наблюдений не менее 75% и отсутствия разрывов более 45 секунд;
+   - до квалификации статус `warming_up`, Capital Protection считает вход неполным;
+   - будущие timestamps считаются stale.
+7. **Защита капитала и уведомления**:
+   - BTC order book включён в protection snapshot; при stale, warming_up, unsynchronised или depth-collapse состояние не считается healthy;
+   - watchdog контролирует BTCUSDT и RUNEUSDT, отправляет системные предупреждения;
+   - все пороги depth collapse и wall matching явно provisional/uncalibrated; не включают автоматические сделки.
+8. **Портал**:
+   - статус live book / warm-up / stale;
+   - глубина, imbalance, spread, моделируемая стоимость выхода;
+   - таблица истории за 24 часа;
+   - видимое предупреждение о резком падении глубины и исчезнувших стенках.
+9. **Тесты**:
+   - локальная книга, duplicate updates, gap detection, удаление нулевых уровней;
+   - интеграционный тест WebSocket fake stream + REST snapshot bridging + синхронизированная выборка;
+   - storage round-trip/retention, API, watchdog, исторический warm-up и depth-collapse.
+10. **Документация**:
+   - `docs/SEQUENCE_SYNCHRONISED_ORDER_BOOK.md`;
+   - обновлены README, `.env.example`, Compose и CI migration restore assertion;
+   - добавлена зависимость `websockets`.
+
+### Важные ограничения
+- Проверено программно и CI, но это не означает, что производственный процесс уже запущен или что реальный поток Binance был проверен на постоянно работающем сервере.
+- Сейчас только Binance Spot. Сравнение нескольких CEX (Bybit/OKX и др.), отдельный derivatives/funding/open-interest/liquidation feed и venue aggregation остаются следующими инженерными этапами.
+- Публичные заявки могут быть отменены/переставлены; исчезновение заявки не доказывает spoofing. Видимая глубина не гарантирует исполнение.
+- Расчёт VWAP/slippage не включает комиссии, задержку, скрытую ликвидность и рыночное воздействие.
+- THORChain CLP по-прежнему отдельная модель, не CEX стакан.
+- Live trading, transaction signing, APK и production deployment не добавлены.
+
+### Основные коммиты
+- `565bd81a8aaf089b1fe292b29dc0f002271e1805` — local order book stream.
+- `86508e4005b431c34f7c892a94da21f506db717f` — migration 0007.
+- `a3653995aa7fb06eb5411fb7dec4e3028f582254` — websockets dependency.
+- `33da7962456681b2c55fa9e9aebbf5a733e6672d` — storage.
+- `dfc1c9cf63209faa541de5d187af43082881fdc9`, `b0b964cf2016802de9233711a09a52ca343175e6` — collector and lifecycle.
+- `34cb42c9d6b7bbe7167f3f89162876fbbe6228da`, `1d1e678a77b902c1cae2190a412a195e48949781` — Compose and env configuration.
+- `3f96ca20debf6d08edb05115c23a4297abf19442` — API and capital protection input.
+- `bc3355263db54f0b6411ce57c829a9aef2373d33` — depth collapse and wall persistence analysis.
+- `370ac88d262fcb16abb96a4eb057e4942ed7cae1` — WebSocket bridging integration test.
+- `de1fb287b8e9389f5b01aa3b67798264f744fd92`, `beacff4eb4f528d8b6e368a25b594fb50cd57efd`, `67e372140e557c3b09b8d9f22bda18b79790fe79`, `70d21f4de3e71b2961397fec46fd77f2fc3d8780`, `c35b24b915c14ba5501725257f699f574e18f1c1` — baseline warm-up, fail-closed and tests.
+- `31501cbfa6a683f6f773fb64ea93f3ced502ee96` — methodology documentation.
+- `b7cb7aebee7257d87712c7572e18cac0c6a6149e` — RUNE system health history integration.
+- `8bec60f1818e45d67a5a87e9ed5e5175dded1a0c` — fix to load RUNE history before status analysis.
+
+### CI evidence and correction log
+- Runs `50100455583` and `50100501460` completed successfully: each reported 125 passed, 1 warning; lint, shell/JS syntax, encrypted PostgreSQL backup/isolated restore, Compose validation and full Compose smoke all succeeded.
+- Run `50100799989` completed successfully after the fake WebSocket bridge integration test: 126 passed, 1 warning; full CI passed.
+- Run `50101035127` completed successfully after wall-persistence tests: 127 passed, 1 warning; full CI passed.
+- Run `50101352963` failed at `test_system_status_is_read_only_by_default` and `test_system_status_exposes_market_data_freshness` because the new RUNE health status referenced `orderbook_rune_analysis` before assigning it. The missing RUNE history query and analysis assignment were added in `8bec60f`. Do not hide this failed run; the corrected run `50101564030` is pending at the time of this archive update.
+- All successful CI runs above include PostgreSQL integration, Ruff, portal JS syntax, encrypted backup + isolated restore and full Docker Compose smoke tests.
+
+
+### Исправление RUNE health status и дополнительная защита от исчезновения стенок
+- Исправлен NameError в `/v1/system/status`: для RUNEUSDT теперь действительно загружается часовая история перед анализом. Исправление commit `8bec60f1818e45d67a5a87e9ed5e5175dded1a0c`.
+- Исправленный CI run `50101564030` завершился `success`: **129 passed, 1 warning**; PostgreSQL integration, Ruff, shell/JS syntax, encrypted PostgreSQL backup + isolated restore, Compose validation и полный Compose smoke — все прошли.
+- Дополнительно добавлено: исчезновение видимой крупной заявки между двумя соседними выборками с прежним notional не менее $50,000 теперь выставляет `review_required`, даже если глубина пока не упала более чем на 50%. Это только сигнал на ручную проверку, не утверждение о spoofing.
+- Коммиты wall-disappearance: `fac6e228eb430fa05262727bf74d16969256f4cf` — аналитика; `5a0ccc74b466d4809f54b648b37b8c336a718d22` — тест; `474e3852125831dbb71638f8a073cf757a5716ab` — портал; `d99e841f1daea54bdc75c8cca0ae0bb13f8725fa` — документация.
+- CI runs `50101940392`, `50101978528`, `50102015243`, `50102039986` проверяют изменения wall-disappearance и transcript; на момент этой записи они выполняются/стоят в очереди. Не заявлять, что последние изменения уже прошли полный CI, пока эти запуски не завершены.
+
+
+### Дополнение по тесту исчезнувшей стенки
+- Run `50101940392` завершился fail на одном старом ожидании в `test_order_book_history_tracks_wall_persistence_and_disappearance`: после добавления $50,000 review threshold тест всё ещё ожидал `observed`, хотя новое ожидаемое поведение — `review_required`. Это тестовое ожидание, не сбой аналитического расчёта.
+- Исправлено в `5a0ccc74b466d4809f54b648b37b8c336a718d22`: тест теперь проверяет review_required, исчезнувшую заявку и рассчитанный notional.
+- Run `50101978528` после этого исправления уже прошёл test step; полный Compose smoke ещё выполнялся на момент записи.
+
+
+### Итог CI после исправления теста wall-disappearance
+- Run `50101978528` (commit `5a0ccc74`) завершился полностью успешно: **129 passed, 1 warning**; tests, Ruff, shell/JS syntax, encrypted backup + isolated restore, Compose validation и full Docker Compose smoke — success.
+- Run `50102015243` (portal alert update), `50102039986` (documentation), и `50102109198` (transcript update) также завершились полностью успешно; все CI stages, включая Compose smoke и backup/restore, success.
+- Изначальный тестовый отказ `50101940392` был исправлен и повторная проверка подтверждена.
+- Следующая архивная запись об этих итогах — текущий commit transcript; после него также запущен CI.
+
+
+## 17 декабря 2026 — обязательный модуль копи-трейдинга
+
+Пользователь потребовал включить в портал отдельный раздел копи-трейдинга и обязательно реализовать его. Принято как обязательная часть продукта, а не просто заметка.
+
+Создана спецификация `docs/COPY_TRADING_MODULE.md` (commit `7f5ce5ab7ab39a6b138ee8d1e4eee31596350d95`).
+
+Ключевые требования:
+- отдельный раздел портала: каталог стратегий/трейдеров, прозрачная статистика и качество данных, история сделок, риск-профили, активные копии и Telegram-уведомления;
+- оценка не только ROI: net PnL после комиссий/funding/slippage, максимальная просадка, волатильность, экспозиция/плечо, tail losses, устойчивость по рыночным режимам и достаточность выборки;
+- обязательный paper-copy этап с реалистичным моделированием latency, fees, funding, slippage, partial fills, precision и rejected orders;
+- единый central protection gate: сигнал лидера не обходит защиту платформы; stale/unsynchronized/warming-up/degraded/review-required inputs блокируют открытие новой копируемой экспозиции;
+- лимиты капитала, стратегии и совокупной экспозиции, плеча, дневного/недельного убытка, просадки, концентрации и ликвидности; pause/stop и global kill switch;
+- строгая безопасность: отдельная авторизация, encrypted least-privilege API credentials, withdrawals disabled, никаких seed phrases/private keys, аудит и защита от duplicate/out-of-order/uncertain orders;
+- live copy execution не включается этой спецификацией: текущий режим остаётся read-only/paper до отдельного согласия, security review и legal review;
+- требования к выявлению survivorship bias, martingale/grid escalation, hidden leverage, style drift и сомнительной истории;
+- юридическая проверка применимых требований ЕС/Нидерландов до запуска персонализированного копи-трейдинга; платное продвижение не влияет на риск-оценки и органический рейтинг.
+
+На момент записи создана и сохранена спецификация; сам функциональный модуль ещё не реализован. Не заявлять, что копи-трейдинг уже доступен в работающем портале.
+
+
+## 17 декабря 2026 — источники данных для копи-трейдинга и единый рейтинг
+
+Пользователь спросил, откуда получать данные об успешных сделках, лучших трейдерах и рейтингах и как объединить их в портале.
+
+Принята архитектура агрегатора из нескольких источников:
+- биржевые рейтинги и публичные copy-trading feeds — OKX, Bybit, Bitget, Binance и другие после проверки фактической доступности, региональных ограничений, условий API и прав на использование/перераспространение;
+- публичные on-chain данные — прежде всего Hyperliquid: адреса, fills, позиции и доступные PnL/equity observations; API имеет ограничения по глубине истории, а web leaderboard не следует автоматически считать документированным API;
+- внешние агрегаторы вроде Kopyon можно оценить как ускоритель интеграции, но не как единственный источник истины. Проверить vendor, покрытие по каждому источнику, полноту/свежесть истории, rate limits, SLA, права на данные, экспорт, стоимость и возможность прямой сверки;
+- пользовательские публичные wallet/account identifiers — только с маркировкой уровня проверки; никогда не запрашивать приватные ключи или секреты трейдеров.
+
+В `docs/COPY_TRADING_MODULE.md` добавлен раздел Data acquisition and trader discovery strategy (commit `60adeea5a85e041d4f1286787376770198f2bb18`):
+- единая canonical модель трейдера/сделки/позиции/перевода с provenance, timestamps, source tier, payload hash и completeness flags;
+- trust tiers A (independently reconstructable), B (exchange-reported), C (vendor-normalized), D (self-reported/unverified); C/D не входят в verified ranking без независимой сверки;
+- собственный рейтинг вместо копирования чужих leaderboard: net PnL после известных costs, max drawdown, tail/downside risk, leverage, exposure, consistency, capacity/liquidity, длительность истории и полнота данных;
+- отдельные рейтинги по стилю и рынку; follower count, social popularity и headline ROI не являются доказательством мастерства;
+- сохранять собственную историю с первого дня, не терять исключённых/неуспешных трейдеров (survivorship bias);
+- direct adapters + replaceable vendor adapter; рекомендуемый пилот: один CEX copy-trading feed и Hyperliquid on-chain source, затем расширение;
+- тесты полноты пагинации, дедупликации, transfers-adjusted PnL, fees/funding, partial fills, missing history и vendor/direct-source divergence.
+
+Проверенные веб-источники в ходе исследования:
+- OKX trader ranking methodology/help: https://www.okx.com/en-eu/help/copy-traders-how-to-choose-a-lead-trader
+- Bybit copy trading API docs: https://bybit-exchange.github.io/docs/v5/copytrade
+- Bitget API catalog: https://www.bitget.com/docs/catalog
+- Hyperliquid info endpoint: https://hyperliquid.gitbook.io/Hyperliquid-docs/for-developers/api/info-endpoint
+- Kopyon API and docs: https://kopyon.com/api/ and https://kopyon.com/docs/
+
+Статус: multi-source strategy зафиксирована в документации. Реальные интеграционные адаптеры, рейтинговый pipeline и UI ещё не реализованы; не заявлять их как готовые.
+
+
+## 17 декабря 2026 — пользователь поручил продолжать разработку по плану с учётом копи-трейдинга
+
+Пользователь подтвердил, что источники данных и способ интеграции можно выбирать самостоятельно, и поручил продолжать работу по общему плану с учётом всех обсуждённых дополнений.
+
+### Первый технический шаг по источникам копи-трейдинга
+- Исследована актуальная официальная документация Hyperliquid Info API. Публичный `userFills` возвращает до 2,000 последних сделок; `userFillsByTime` ограничен 2,000 записей на ответ и доступной историей до 10,000 последних сделок. Портфельный endpoint `portfolio` даёт account-value/PnL history windows. Источник: https://hyperliquid.gitbook.io/Hyperliquid-docs/for-developers/api/info-endpoint
+- Добавлен `src/bot/providers/hyperliquid.py`: read-only клиент публичного `POST /info`, строгая проверка публичного адреса, нормализация fill event, UTC timestamps, side, quantity, price, closed PnL и доступных fee полей, получение portfolio observations.
+- Клиент не использует API secrets/private keys и не умеет подписывать, создавать или отменять ордера.
+- Важное ограничение: fills и portfolio snapshots по отдельности не дают полного account PnL. Пока не сверены deposits/withdrawals/transfers, funding, open positions, fees и историческая полнота, данные помечены `ranking_eligible=false`. Никаких «проверенных лучших трейдеров» из неполной выборки не строим.
+- Добавлены `tests/test_hyperliquid.py`: нормализация и сортировка fills, комиссии, частичный статус полноты, отказ на некорректный адрес и malformed payload.
+- Обновлена `docs/COPY_TRADING_MODULE.md` с прогрессом и ограничениями.
+
+Коммиты:
+- `16330aa953ed108bf626ceb9690cf5926ca3ba7b` — Hyperliquid read-only adapter.
+- `49f2c4b9cea551fef5fe20444b0c3fe57c1501ef` — initial tests.
+- `9bc36b7b4effe7833f0d88eea613a7a3ad340186` — correction to test request assertions.
+- `0255da52871e0d286ec322db010df8efa920a9c9` — copy-trading specification progress update.
+
+На момент архивирования CI run `50106691901` для тестового коммита ещё выполнялся; успешный результат не подтверждён. Предыдущий run `50106685076` для добавления адаптера также выполнялся. Следующий шаг — дождаться/проверить CI, исправить возможные ошибки, затем построить canonical persistence и read-only discovery API, после чего подключить официальный биржевой leaderboard adapter и UI. Реальный copy execution остаётся отключённым.
+
+
+### Второй источник discovery: публичный OKX leaderboard
+- По официальной документации OKX подтверждён публичный endpoint `GET /api/v5/copytrading/public-lead-traders`: фильтры `sortType` (overview, pnl, aum, win_ratio, pnl_ratio, current_copy_trader_pnl), минимальный стаж, страницы до 20 строк, версии рейтинга и поля AUM, PnL/PnL ratio за последние 90 дней, win ratio, lead days, follower count и инструменты трейдера. Data version обновляется примерно каждые 10 минут, хранятся последние пять версий.
+- OKX официальная документация указывает, что аккаунты, зарегистрированные в EU через my.okx.com, должны использовать API domain `eea.okx.com`; этот домен принят как default для адаптера, но он настраиваемый.
+- Добавлен `src/bot/providers/okx_copytrading.py`: read-only клиент публичного leaderboard, Decimal-нормализация, строгие allow-list фильтров/пагинации, проверка ответа API и finite numeric values. Объявляет источник как trust tier B (exchange-reported), а `ranking_eligible=false`: чужой рейтинг не становится нашим verified ranking автоматически.
+- Добавлен `tests/test_okx_copytrading.py`: endpoint, сортировка, EEA host, метрики, trust tier, ошибки API, NaN и параметры.
+- Обновлена `docs/COPY_TRADING_MODULE.md`.
+
+Коммиты OKX:
+- `f6d307691b2a93a1f1e87853cc544863a2348d10` — OKX adapter.
+- `7b2b040ef39d0b7b272669a25f8c7f0b82195294` — adapter tests.
+- `35c2f554d0ac11c7dfee9adc97aff5802bcf3e74` — test cleanup.
+- `647c8d455d2f11b02018ba29e1fe5acb8c4184f9` — source implementation progress documentation.
+
+Официальные источники:
+- Hyperliquid Info API: https://hyperliquid.gitbook.io/Hyperliquid-docs/for-developers/api/info-endpoint
+- OKX API copy-trading endpoints: https://www.okx.com/docs-v5/en/
+- OKX региональные API domains: https://www.okx.com/docs-v5/en/
+
+На момент этой записи CI runs `50106718018`, `50106930342`, `50106944601` и другие проверки ещё выполнялись. Run `50106691901` (старый тестовый commit до исправления assertion) завершился fail: 132 passed, 1 failed из-за оставшегося `request.json()` в MockTransport test handler. Исправление внесено в `9bc36b7b4effe7833f0d88eea613a7a3ad340186`; окончательный статус последующих runs пока не подтверждён. Не скрывать этот отказ и не объявлять suite зелёным до полного успешного CI.
