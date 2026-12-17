@@ -83,8 +83,7 @@ class NewsArticle(Base):
     impact_score: Mapped[int] = mapped_column(Integer)
 
 
-def _decimal(value: Any)
- -> Decimal | None:
+def _decimal(value: Any) -> Decimal | None:
     if value in (None, ""):
         return None
     try:
