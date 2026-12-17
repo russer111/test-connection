@@ -166,7 +166,7 @@ def _entry_link(entry: ET.Element) -> str:
 
 def _matches_term(text: str, term: str) -> bool:
     if len(term) <= 4:
-        return re.search(rf"(?<!\\w){re.escape(term)}(?!\\w)", text) is not None
+        return re.search(rf"(?<!\w){re.escape(term)}(?!\w)", text) is not None
     return term in text
 
 
