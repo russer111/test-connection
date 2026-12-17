@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Integer, Numeric, String, Text, UniqueConstraint, func, inspect, select, text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Integer, Numeric, String, Text, UniqueConstraint, and_, func, inspect, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -103,6 +103,36 @@ class ProtectionAuditEvent(Base):
     snapshot_hash: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
+
+
+class WatchdogAlertState(Base):
+    __tablename__ = "watchdog_alert_state"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    active_signature: Mapped[list[str]] = mapped_column(JSON)
+    generation: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class NotificationOutbox(Base):
+    __tablename__ = "notification_outbox"
+    __table_args__ = (
+        UniqueConstraint("event_key", name="uq_notification_outbox_event_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_key: Mapped[str] = mapped_column(String(64))
+    channel: Mapped[str] = mapped_column(String(20), index=True)
+    event_type: Mapped[str] = mapped_column(String(20), index=True)
+    signature: Mapped[list[str]] = mapped_column(JSON)
+    message: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    attempts: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 
 class OrderBookSample(Base):
@@ -488,7 +518,18 @@ class MarketStore:
             tables = await connection.run_sync(
                 lambda sync_connection: set(inspect(sync_connection).get_table_names())
             )
-        required = {"btc_candles", "thorchain_pool_snapshots", "service_heartbeats", "news_articles", "protection_audit_events", "stablecoin_price_observations", "order_book_samples", "copy_trader_snapshots", "hyperliquid_ledger_events", "hyperliquid_ledger_ingestions", "hyperliquid_fill_events", "hyperliquid_fill_ingestions", "hyperliquid_portfolio_observations", "hyperliquid_portfolio_ingestions", "hyperliquid_account_family_snapshots", "hyperliquid_user_vault_equity_snapshots", "hyperliquid_vault_details_snapshots", "hyperliquid_vault_discovery_ingestions"}
+        required = {
+            "btc_candles", "thorchain_pool_snapshots", "service_heartbeats",
+            "news_articles", "protection_audit_events", "stablecoin_price_observations",
+            "order_book_samples", "copy_trader_snapshots", "hyperliquid_ledger_events",
+            "hyperliquid_ledger_ingestions", "hyperliquid_fill_events",
+            "hyperliquid_fill_ingestions", "hyperliquid_portfolio_observations",
+            "hyperliquid_portfolio_ingestions", "hyperliquid_account_family_snapshots",
+            "hyperliquid_user_vault_equity_snapshots", "hyperliquid_vault_details_snapshots",
+            "hyperliquid_vault_discovery_ingestions", "hyperliquid_reconciliation_runs",
+            "hyperliquid_collection_source_snapshots", "hyperliquid_collection_cycles",
+            "watchdog_alert_state", "notification_outbox",
+        }
         missing = required - tables
         if missing:
             raise RuntimeError(f"Database schema is incomplete; missing tables: {sorted(missing)}")
@@ -634,6 +675,167 @@ class MarketStore:
             result = await session.scalars(
                 select(ProtectionAuditEvent)
                 .order_by(ProtectionAuditEvent.generated_at.desc(), ProtectionAuditEvent.id.desc())
+                .limit(limit)
+            )
+            return list(result.all())
+
+    async def record_watchdog_alert_transition(
+        self,
+        signature: list[str] | tuple[str, ...],
+        *,
+        fault_message: str,
+        recovery_message: str,
+        now: datetime | None = None,
+    ) -> int | None:
+        """Persist a fault/recovery transition once and enqueue its Telegram delivery."""
+        now = now or datetime.now(UTC)
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("watchdog alert timestamp must be timezone-aware")
+        if any(not isinstance(item, str) for item in signature):
+            raise ValueError("watchdog alert signature must contain strings")
+        normalized = sorted(set(signature))
+        if len(normalized) > 100 or any(
+            not item.strip() or len(item) > 500 for item in normalized
+        ):
+            raise ValueError("watchdog alert signature is invalid")
+        if not isinstance(fault_message, str) or not fault_message.strip():
+            raise ValueError("fault_message is required")
+        if not isinstance(recovery_message, str) or not recovery_message.strip():
+            raise ValueError("recovery_message is required")
+        if len(fault_message) > 4000 or len(recovery_message) > 4000:
+            raise ValueError("watchdog Telegram messages must not exceed 4000 characters")
+        now = _utc(now)
+        async with self.sessions() as session:
+            async with session.begin():
+                state = await session.scalar(
+                    select(WatchdogAlertState)
+                    .where(WatchdogAlertState.id == 1)
+                    .with_for_update()
+                )
+                if state is None:
+                    state = WatchdogAlertState(
+                        id=1, active_signature=[], generation=0, updated_at=now
+                    )
+                    session.add(state)
+                    await session.flush()
+                previous = list(state.active_signature or [])
+                if previous == normalized:
+                    return None
+                event_type = "fault" if normalized else "recovery"
+                event_signature = normalized if normalized else previous
+                state.generation += 1
+                state.active_signature = normalized
+                state.updated_at = now
+                event_key = hashlib.sha256(json.dumps(
+                    {
+                        "generation": state.generation,
+                        "event_type": event_type,
+                        "signature": event_signature,
+                    },
+                    sort_keys=True, separators=(",", ":"),
+                ).encode("utf-8")).hexdigest()
+                row = NotificationOutbox(
+                    event_key=event_key,
+                    channel="telegram",
+                    event_type=event_type,
+                    signature=event_signature,
+                    message=fault_message if normalized else recovery_message,
+                    status="pending",
+                    attempts=0,
+                    created_at=now,
+                    next_attempt_at=now,
+                    lease_until=None,
+                    sent_at=None,
+                    last_error_code=None,
+                )
+                session.add(row)
+                await session.flush()
+                return int(row.id)
+
+    async def claim_notification_outbox_event(
+        self, *, now: datetime | None = None, lease_seconds: int = 60
+    ) -> dict[str, Any] | None:
+        now = now or datetime.now(UTC)
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("notification claim timestamp must be timezone-aware")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 10 <= lease_seconds <= 300:
+            raise ValueError("notification lease_seconds must be between 10 and 300")
+        now = _utc(now)
+        async with self.sessions() as session:
+            async with session.begin():
+                row = await session.scalar(
+                    select(NotificationOutbox)
+                    .where(or_(
+                        and_(
+                            NotificationOutbox.status == "pending",
+                            NotificationOutbox.next_attempt_at <= now,
+                        ),
+                        and_(
+                            NotificationOutbox.status == "sending",
+                            NotificationOutbox.lease_until <= now,
+                        ),
+                    ))
+                    .order_by(NotificationOutbox.created_at, NotificationOutbox.id)
+                    .with_for_update(skip_locked=True)
+                    .limit(1)
+                )
+                if row is None:
+                    return None
+                row.status = "sending"
+                row.attempts += 1
+                row.lease_until = now + timedelta(seconds=lease_seconds)
+                return {
+                    "id": int(row.id),
+                    "event_key": row.event_key,
+                    "event_type": row.event_type,
+                    "message": row.message,
+                    "attempts": row.attempts,
+                }
+
+    async def complete_notification_outbox_event(
+        self, event_id: int, *, delivered: bool, now: datetime | None = None
+    ) -> int:
+        now = now or datetime.now(UTC)
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("notification completion timestamp must be timezone-aware")
+        if not isinstance(delivered, bool):
+            raise ValueError("delivered must be a boolean")
+        now = _utc(now)
+        async with self.sessions() as session:
+            async with session.begin():
+                row = await session.scalar(
+                    select(NotificationOutbox)
+                    .where(NotificationOutbox.id == event_id)
+                    .with_for_update()
+                )
+                if row is None:
+                    raise ValueError("notification outbox event does not exist")
+                if row.status == "sent" and delivered:
+                    return int(row.id)
+                if row.status != "sending":
+                    raise ValueError("notification outbox event is not claimed")
+                row.lease_until = None
+                if delivered:
+                    row.status = "sent"
+                    row.sent_at = now
+                    row.last_error_code = None
+                else:
+                    row.status = "pending"
+                    retry_power = min(max(row.attempts - 1, 0), 5)
+                    retry_seconds = min(30 * (2 ** retry_power), 900)
+                    row.next_attempt_at = now + timedelta(seconds=retry_seconds)
+                    row.last_error_code = "telegram_delivery_failed"
+                return int(row.id)
+
+    async def get_notification_outbox_events(
+        self, *, limit: int = 100
+    ) -> list[NotificationOutbox]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("notification outbox limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(NotificationOutbox)
+                .order_by(NotificationOutbox.created_at, NotificationOutbox.id)
                 .limit(limit)
             )
             return list(result.all())
