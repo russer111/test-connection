@@ -535,7 +535,17 @@ def build_hyperliquid_vault_reconciliation_coverage(
             equity_total += position.equity
         details = tuple(vault_discovery.details)
         details_count = len(details)
-        details_complete = bool(vault_discovery.details_complete)
+        if not isinstance(vault_discovery.details_complete, bool):
+            raise ValueError("Hyperliquid vault details_complete must be boolean")
+        details_complete = vault_discovery.details_complete
+        if details_complete and (
+            vault_discovery.stop_reason is not None or details_count != position_count
+        ):
+            raise ValueError("Complete Hyperliquid vault details have inconsistent coverage")
+        if not details_complete and (
+            not vault_discovery.stop_reason or details_count >= position_count
+        ):
+            raise ValueError("Incomplete Hyperliquid vault details lack a valid stop reason")
         detail_addresses: set[str] = set()
         for detail in details:
             vault_address = str(detail.vault_address).lower()
