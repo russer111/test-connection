@@ -42,5 +42,22 @@ jobs:
         run: pytest -q
       - name: Lint
         run: ruff check .
-      - name: Build Docker image
-        run: docker build --tag thorchain-btc-accumulator:ci .
+      - name: Validate Docker Compose configuration
+        env:
+          POSTGRES_PASSWORD: ci-url-safe-password
+        run: docker compose config --quiet
+      - name: Build and smoke-test Docker Compose stack
+        env:
+          POSTGRES_PASSWORD: ci-url-safe-password
+        run: |
+          set -euo pipefail
+          trap 'docker compose down -v' EXIT
+          docker compose up -d --build
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8000/health; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health
+          curl --fail --silent http://127.0.0.1:8000/v1/system/status
