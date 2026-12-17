@@ -1,43 +1,98 @@
+from datetime import UTC, datetime
+from decimal import Decimal
+
 from fastapi.testclient import TestClient
 
 from bot.api import create_app
+from bot.storage import MarketStore
 
 
 class FakeThorchainClient:
     async def get_pools(self, status: str = "available") -> list[dict[str, str]]:
-        return [{"asset": "BTC.BTC", "status": status}]
+        return [{
+            "asset": "BTC.BTC",
+            "status": status,
+            "assetDepth": "123456",
+            "runeDepth": "789012",
+            "assetPriceUSD": "65000",
+            "liquidityInUSD": "1000000",
+            "volume24h": "250000",
+        }]
+
+
+class FakeBTCClient:
+    async def get_klines(self, symbol: str = "BTCUSDT", interval: str = "1d", limit: int = 365):
+        return [{
+            "symbol": symbol,
+            "interval": interval,
+            "open_time": datetime(2026, 12, 16, tzinfo=UTC),
+            "close_time": datetime(2026, 12, 16, 23, 59, tzinfo=UTC),
+            "open": Decimal("64000"),
+            "high": Decimal("66000"),
+            "low": Decimal("63500"),
+            "close": Decimal("65000"),
+            "volume": Decimal("123.45"),
+            "quote_volume": Decimal("8000000"),
+            "trades": 1234,
+            "source": "binance_spot_public",
+        }]
+
+
+def make_client():
+    app = create_app(
+        FakeThorchainClient(),
+        FakeBTCClient(),
+        MarketStore("sqlite+aiosqlite:///:memory:"),
+    )
+    return TestClient(app)
 
 
 def test_health_endpoint():
-    client = TestClient(create_app(FakeThorchainClient()))
-    response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    with make_client() as client:
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
 
 
 def test_system_status_is_read_only_by_default():
-    client = TestClient(create_app(FakeThorchainClient()))
-    response = client.get("/v1/system/status")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["mode"] == "read_only_paper"
-    assert body["live_execution_enabled"] is False
+    with make_client() as client:
+        response = client.get("/v1/system/status")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["mode"] == "read_only_paper"
+        assert body["live_execution_enabled"] is False
+        assert body["storage"] == "configured"
 
 
-def test_thorchain_pools_endpoint_uses_injected_provider():
-    client = TestClient(create_app(FakeThorchainClient()))
-    response = client.get("/v1/thorchain/pools?status=available")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["source"] == "THORChain Midgard"
-    assert body["count"] == 1
-    assert body["data"][0]["asset"] == "BTC.BTC"
+def test_thorchain_pools_are_persisted_and_history_is_available():
+    with make_client() as client:
+        response = client.get("/v1/thorchain/pools?status=available")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["source"] == "THORChain Midgard"
+        assert body["count"] == 1
+        assert body["persisted"] is True
+        history = client.get("/v1/thorchain/pools/BTC.BTC/history")
+        assert history.status_code == 200
+        assert history.json()["count"] == 1
+        assert history.json()["data"][0]["asset_depth"] == "123456.0000000000"
+
+
+def test_btc_candles_are_fetched_and_persisted():
+    with make_client() as client:
+        response = client.get("/v1/market/btc/candles?interval=1d&limit=10")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["source"] == "Binance Spot public market data"
+        assert body["count"] == 1
+        assert body["stale_fallback"] is False
+        assert body["data"][0]["close"] == "65000.0000000000"
 
 
 def test_portal_homepage_is_served():
-    client = TestClient(create_app(FakeThorchainClient()))
-    response = client.get("/")
-    assert response.status_code == 200
-    assert "THORCHAIN BTC ACCUMULATOR" in response.text
-    assets = client.get("/assets/styles.css")
-    assert assets.status_code == 200
+    with make_client() as client:
+        response = client.get("/")
+        assert response.status_code == 200
+        assert "THORCHAIN BTC ACCUMULATOR" in response.text
+        assets = client.get("/assets/styles.css")
+        assert assets.status_code == 200
