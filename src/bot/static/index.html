@@ -85,7 +85,7 @@
 
       <section id="orderbook" class="panel">
         <div class="panel-heading">
-          <div><div class="eyebrow">MARKET LIQUIDITY INTELLIGENCE</div><h2>Биржевой стакан и стоимость выхода</h2><p>Публичный снимок Binance Spot · отображаемая ликвидность не гарантирует исполнение</p></div>
+          <div><div class="eyebrow">MARKET LIQUIDITY INTELLIGENCE</div><h2>Биржевой стакан и стоимость выхода</h2><p>Поток Binance Spot с контролем последовательности · видимая ликвидность не гарантирует исполнение</p></div>
           <label class="research-period">Рынок
             <select id="orderbook-symbol" aria-label="Рынок стакана">
               <option value="BTCUSDT">BTC / USDT</option>
@@ -113,6 +113,13 @@
         </div>
         <p id="orderbook-walls" class="table-note">Крупные видимые заявки: —</p>
         <p id="orderbook-quality" class="table-note">Состояние и ограничения источника появятся после загрузки.</p>
+        <h3 class="subsection-title">История глубины и спреда · последние 24 часа</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ВРЕМЯ UTC</th><th>SPREAD, BPS</th><th>BID DEPTH ±0,5%</th><th>ASK DEPTH ±0,5%</th><th>UPDATE ID</th></tr></thead>
+            <tbody id="orderbook-history"><tr><td colspan="5" class="empty-state">История ещё не накоплена.</td></tr></tbody>
+          </table>
+        </div>
       </section>
 
       <section id="historical-research" class="panel">
