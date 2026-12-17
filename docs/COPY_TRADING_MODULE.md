@@ -339,7 +339,9 @@ The read-only ledger adapter now has paginated history methods for funding and n
 - A temporary HTTP error returns the successfully collected partial events with complete=false and stop_reason=upstream_error. Malformed payloads and invalid event timestamps still raise rather than being silently accepted.
 - The aggregate history object matches the storage page contract and can be persisted through save_hyperliquid_ledger_page; complete can be true only when the paginated request actually exhausted the range.
 
-The 20-page hard cap is a per-invocation budget, not a distributed IP limiter. Hyperliquid documents a 1,200-weight-per-minute REST budget per IP and additional weight for several history endpoints; a future shared collector must serialize/budget requests across workers and users before parallel production ingestion.\n\nThis does not remove Hyperliquid's lifetime history limits. User fills by time remain capped at 2,000 records per response and the 10,000 most recent fills; a separate bounded fills-history adapter and reconciliation are still required. No leaderboard ranking is enabled by this work.
+The 20-page hard cap is a per-invocation budget, not a distributed IP limiter. Hyperliquid documents a 1,200-weight-per-minute REST budget per IP and additional weight for several history endpoints; a future shared collector must serialize/budget requests across workers and users before parallel production ingestion.
+
+This does not remove Hyperliquid's lifetime history limits. User fills by time remain capped at 2,000 records per response and the 10,000 most recent fills; a separate bounded fills-history adapter and reconciliation are still required. No leaderboard ranking is enabled by this work.
 
 
 ## Implementation progress — Hyperliquid fills-by-time history
