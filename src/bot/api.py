@@ -287,6 +287,7 @@ def create_app(
                     "status": "unknown" if orderbook_latest is None else (
                         "stale" if orderbook_raw_age is None or orderbook_raw_age < -1 or orderbook_raw_age > 30
                         else "review_required" if orderbook_history_analysis.get("status") == "review_required"
+                        else "warming_up" if orderbook_history_analysis.get("status") == "warming_up"
                         else "healthy" if orderbook_latest.data_status == "sequence_synchronised"
                         else "degraded"
                     ),
@@ -536,6 +537,8 @@ def create_app(
                     }
                     if orderbook_history_analysis.get("status") == "review_required":
                         orderbook_metrics["status"] = "review_required"
+                    elif orderbook_history_analysis.get("status") == "warming_up":
+                        orderbook_metrics["status"] = "warming_up"
             portfolio_metrics = await build_portfolio_snapshot(now=now)
             if btc_state["status"] != "healthy" or pool_state["status"] != "healthy":
                 source_statuses = {btc_state["status"], pool_state["status"]}
