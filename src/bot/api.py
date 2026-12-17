@@ -145,14 +145,27 @@ def create_app(
     profile_cache_lock = asyncio.Lock()
 
     async def cached_copy_source_value(cache, lock, key, ttl_seconds, loader):
+        """Coalesce identical requests and serve explicitly marked stale data on source outages."""
         async with lock:
             now = time.monotonic()
             cached = cache.get(key)
-            if cached is not None and cached[0] > now:
-                return cached[1]
-            value = await loader()
-            cache[key] = (time.monotonic() + ttl_seconds, value)
-            return value
+            if cached is not None and cached[1] > now:
+                return cached[2], {
+                    "status": "cached",
+                    "age_seconds": max(0, int(now - cached[0])),
+                }
+            try:
+                value = await loader()
+            except (httpx.HTTPError, ValueError):
+                if cached is None:
+                    raise
+                return cached[2], {
+                    "status": "stale",
+                    "age_seconds": max(0, int(now - cached[0])),
+                }
+            fetched_at = time.monotonic()
+            cache[key] = (fetched_at, fetched_at + ttl_seconds, value)
+            return value, {"status": "fresh", "age_seconds": 0}
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -995,7 +1008,7 @@ def create_app(
         """Exchange-reported discovery feed; never represented as verified performance."""
         try:
             cache_key = (inst_type, sort_type, page, limit, min_lead_days)
-            result = await cached_copy_source_value(
+            result, cache_info = await cached_copy_source_value(
                 leaderboard_cache,
                 leaderboard_cache_lock,
                 cache_key,
@@ -1018,6 +1031,7 @@ def create_app(
             "trust_tier": "B",
             "ranking_eligible": False,
             "data_version": result.data_version,
+            "cache": cache_info,
             "page": result.page,
             "total_pages": result.total_pages,
             "traders": [
@@ -1059,7 +1073,7 @@ def create_app(
         """Public exchange-reported trader profile; never marked independently verified."""
         try:
             cache_key = (unique_code, inst_type, last_days, position_limit)
-            profile = await cached_copy_source_value(
+            profile, cache_info = await cached_copy_source_value(
                 profile_cache,
                 profile_cache_lock,
                 cache_key,
@@ -1077,7 +1091,7 @@ def create_app(
                 detail="OKX public trader profile is unavailable or returned invalid data.",
             ) from exc
         await market_store.save_copy_trader_snapshot(profile)
-        return profile
+        return {**profile, "cache": cache_info}
 
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir():
