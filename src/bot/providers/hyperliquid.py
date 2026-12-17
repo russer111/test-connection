@@ -176,7 +176,10 @@ class HyperliquidPublicDataClient:
             if not isinstance(item, dict) or not isinstance(item.get("delta"), dict):
                 raise ValueError("Malformed Hyperliquid ledger update")
             try:
-                timestamp_ms = int(item["time"])
+                raw_timestamp = item["time"]
+                if isinstance(raw_timestamp, bool):
+                    raise ValueError("boolean timestamp is invalid")
+                timestamp_ms = int(raw_timestamp)
             except (KeyError, TypeError, ValueError) as exc:
                 raise ValueError("Hyperliquid ledger update has invalid timestamp") from exc
             if timestamp_ms < start or timestamp_ms > end:
@@ -193,11 +196,10 @@ class HyperliquidPublicDataClient:
                 if not amount.is_finite():
                     raise ValueError("Non-finite Hyperliquid funding amount")
             tx_hash = str(item["hash"]) if item.get("hash") else None
-            if tx_hash:
-                event_id = tx_hash
-            else:
-                canonical = json.dumps(item, sort_keys=True, separators=(",", ":"), default=str)
-                event_id = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            # A transaction hash may contain more than one ledger delta.
+            # Hash the complete event payload so distinct events in one tx do not collide.
+            canonical = json.dumps(item, sort_keys=True, separators=(",", ":"), default=str)
+            event_id = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
             events.append(HyperliquidLedgerUpdate(
                 venue="hyperliquid",
                 account=account,

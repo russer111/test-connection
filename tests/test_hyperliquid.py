@@ -89,7 +89,10 @@ async def test_hyperliquid_funding_history_is_bounded_and_normalized():
         page = await HyperliquidPublicDataClient(client=client).get_user_funding_history(
             ADDRESS, start_time_ms=1000, end_time_ms=3000
         )
-    assert [event.event_id for event in page.events] == ["0xfund1", "0xfund2"]
+    assert len({event.event_id for event in page.events}) == 2
+    assert all(len(event.event_id) == 64 for event in page.events)
+    assert page.events[0].transaction_hash == "0xfund1"
+    assert page.events[1].transaction_hash == "0xfund2"
     assert page.events[1].delta["usdc"] == "-1.25"
     assert page.events[1].trust_tier == "A"
     assert page.events[1].ranking_eligible is False
@@ -169,3 +172,50 @@ def test_hyperliquid_ledger_rejects_invalid_time_range():
         client._validate_time_range(0, 1000)
     with pytest.raises(ValueError):
         client._validate_time_range(2000, 1000)
+
+
+
+def test_hyperliquid_ledger_time_range_rejects_boolean_and_non_integer_values():
+    client = HyperliquidPublicDataClient()
+    with pytest.raises(ValueError):
+        client._validate_time_range(True, 1000)
+    with pytest.raises(ValueError):
+        client._validate_time_range(1000, True)
+    with pytest.raises(ValueError):
+        client._validate_time_range("1000", 2000)
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_events_in_one_transaction_get_distinct_ids():
+    async def handler(request):
+        return httpx.Response(200, json=[
+            {"time": 2000, "hash": "0xshared", "delta": {
+                "type": "funding", "coin": "BTC", "usdc": "1",
+            }},
+            {"time": 2000, "hash": "0xshared", "delta": {
+                "type": "funding", "coin": "ETH", "usdc": "-1",
+            }},
+        ])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await HyperliquidPublicDataClient(client=client).get_user_funding_history(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert len(page.events) == 2
+    assert page.events[0].transaction_hash == page.events[1].transaction_hash == "0xshared"
+    assert page.events[0].event_id != page.events[1].event_id
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_rejects_boolean_timestamp():
+    async def handler(request):
+        return httpx.Response(200, json=[{
+            "time": True, "hash": "0x1",
+            "delta": {"type": "funding", "usdc": "1"},
+        }])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValueError, match="invalid timestamp"):
+            await HyperliquidPublicDataClient(client=client).get_user_funding_history(
+                ADDRESS, start_time_ms=1, end_time_ms=3000
+            )
