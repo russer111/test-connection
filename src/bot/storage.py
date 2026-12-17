@@ -775,6 +775,8 @@ class MarketStore:
             char not in "0123456789abcdef" for char in account[2:]
         ):
             raise ValueError("A normalized Hyperliquid account address is required")
+        if not isinstance(complete, bool):
+            raise ValueError("complete must be a boolean")
         if bool(getattr(page, "possible_truncation", False)) and complete:
             raise ValueError("A possibly truncated Hyperliquid page cannot be marked complete")
         start = getattr(page, "start_time_ms", None)
@@ -803,6 +805,9 @@ class MarketStore:
                 raise ValueError("Hyperliquid ledger event_id must be a SHA-256 hex digest")
             if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
                 raise ValueError("Hyperliquid ledger event timestamp must be timezone-aware")
+            event_time_ms = int(timestamp.timestamp() * 1000)
+            if event_time_ms < start or event_time_ms > end:
+                raise ValueError("Hyperliquid ledger event timestamp falls outside page range")
             if not isinstance(delta, dict) or not isinstance(raw_payload, dict):
                 raise ValueError("Hyperliquid ledger event must preserve delta and raw payload objects")
             if not event_source or len(event_source) > 100 or not event_type or len(event_type) > 80:
