@@ -2,7 +2,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from bot.copy_trading_collector import collect_copy_traders_once
+from bot.copy_trading_collector import (
+    collect_copy_traders_once,
+    get_refresh_interval_seconds,
+)
 from bot.providers.okx_copytrading import OKXLeadTrader, OKXLeaderboardPage
 from bot.storage import MarketStore
 
@@ -65,3 +68,15 @@ async def test_copy_trading_discovery_validates_bounds():
     with pytest.raises(ValueError):
         await collect_copy_traders_once(store, FakeCopyTradingClient(), per_market=21)
     await store.close()
+
+
+def test_copy_trading_refresh_interval_defaults_to_six_hours():
+    assert get_refresh_interval_seconds(None) == 21600
+    assert get_refresh_interval_seconds("900") == 900
+    assert get_refresh_interval_seconds("86400") == 86400
+
+
+@pytest.mark.parametrize("value", ["0", "899", "86401", "invalid"])
+def test_copy_trading_refresh_interval_rejects_unsafe_values(value):
+    with pytest.raises(ValueError):
+        get_refresh_interval_seconds(value)
