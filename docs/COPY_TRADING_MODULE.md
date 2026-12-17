@@ -284,3 +284,12 @@ The API copy-trading cache now distinguishes three states in each response:
 - `stale`: the upstream request failed after the TTL expired, so the last successful response is served with its age in seconds.
 
 Stale data is never presented as current: consumers must display the cache status and age. If no successful response exists, the API continues to return an upstream-unavailable error. Errors are not cached as successful responses. This behavior reduces short upstream outages and avoids making the portal disappear during a transient exchange API failure; it does not make old data suitable for a new trading decision. The central protection gate remains fail-closed and must not treat a stale copy-trading profile as permission to add exposure.
+
+
+## Reconstructed trader equity metrics — first implementation
+
+A standalone conservative metrics engine is now available in `src/bot/copy_trader_metrics.py`. It accepts positive, timezone-aware account-equity observations and calculates cumulative return, maximum drawdown, annualized volatility and a Sharpe-style ratio. It deliberately does not convert headline ROI, closed PnL or OKX cumulative PnL-ratio observations into an equity curve.
+
+A profile can become a ranking candidate only when all gates pass: tier-A source provenance, at least 180 calendar days and 120 return observations, no observation gap above 36 hours, reconciled transfers, and reconciled fees/funding. Tier-B exchange-reported profiles remain research-only even when the arithmetic is available. Insufficient or malformed data is rejected or explicitly labelled; missing observations are not treated as zero.
+
+This is a pure calculation component with unit tests, not yet wired to live ingestion or the portal. Existing OKX and Hyperliquid profiles remain ranking-ineligible until a trustworthy equity reconstruction pipeline supplies the required inputs. A ranking-candidate result is not a recommendation to copy a trader.
