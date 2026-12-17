@@ -31,7 +31,7 @@ def test_metrics_calculate_drawdown_and_returns_without_claiming_unreconciled_da
     assert result.cumulative_return == pytest.approx(0.1)
     assert result.max_drawdown == pytest.approx(0.25)
     assert result.ranking_eligible is False
-    assert result.data_quality == "research_only_source_tier"
+    assert result.data_quality == "incomplete_reconciliation_or_gaps"
 
 
 def test_only_complete_tier_a_long_history_can_become_ranking_candidate():
@@ -60,7 +60,7 @@ def test_missing_reconciliation_blocks_ranking():
 
 def test_long_data_gap_blocks_ranking():
     rows = curve()
-    rows[90] = EquityObservation(rows[90].observed_at + timedelta(days=3), rows[90].equity)
+    rows.pop(90)
     result = calculate_trader_metrics(
         rows,
         source_tier="A",
@@ -69,6 +69,17 @@ def test_long_data_gap_blocks_ranking():
     )
     assert result.max_gap_hours > 36
     assert result.ranking_eligible is False
+
+
+def test_single_valid_observation_is_insufficient_for_ranking():
+    result = calculate_trader_metrics(
+        [EquityObservation(datetime(2026, 1, 1, tzinfo=UTC), 100)],
+        source_tier="A",
+        transfers_reconciled=True,
+        fees_and_funding_reconciled=True,
+    )
+    assert result.ranking_eligible is False
+    assert result.data_quality == "insufficient_history"
 
 
 @pytest.mark.parametrize(
@@ -85,16 +96,11 @@ def test_long_data_gap_blocks_ranking():
         ],
     ],
 )
-def test_invalid_or_insufficient_equity_data_never_qualifies(rows):
-    if len(rows) == 1:
-        result = calculate_trader_metrics(
-            rows, source_tier="A", transfers_reconciled=True,
+def test_malformed_equity_data_is_rejected(rows):
+    with pytest.raises(ValueError):
+        calculate_trader_metrics(
+            rows,
+            source_tier="A",
+            transfers_reconciled=True,
             fees_and_funding_reconciled=True,
         )
-        assert result.ranking_eligible is False
-    else:
-        with pytest.raises(ValueError):
-            calculate_trader_metrics(
-                rows, source_tier="A", transfers_reconciled=True,
-                fees_and_funding_reconciled=True,
-            )
