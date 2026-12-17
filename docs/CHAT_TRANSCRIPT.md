@@ -694,3 +694,32 @@ The latest backend news run 50075359170 (run 178) passed with 54 tests, full bac
 
 ### Архивирование
 Это обновление добавлено в `docs/CHAT_TRANSCRIPT.md` в ветке `foundation/modular-bot`. После записи требуется read-back и проверка наличия этой секции.
+
+
+## 2026-12-17 — Первый контракт входных данных Capital Protection
+
+### Выполненная реализация
+- Добавлен `src/bot/risk_snapshot.py`: версионированный контракт snapshot schema `1.0`, который показывает полноту и свежесть входов Capital Protection.
+- Добавлен API endpoint `GET /v1/protection/inputs`.
+- Endpoint читает фактическую свежесть последней BTC 1m свечи, последнего THORChain pool snapshot и heartbeat market collector из БД.
+- Для отсутствующих, устаревших, degraded/unknown и future-dated источников состояние fail-closed. Отдельно проверяется, что timestamp из будущего не принимается за свежие данные.
+- Явно перечислены ещё не подключённые показатели: portfolio exposure/NAV, stablecoin depeg/reserves, oracle divergence, protocol incident feed, realized volatility/5m BTC move, pool liquidity change over time.
+- В контракте `new_risk_allowed=false` и `execution_authorized=false` остаются неизменными даже при полной формальной полноте полей: полный набор входов означает только `ready_for_manual_review`, не разрешение на риск или сделку.
+- Добавлены unit/API tests для неполного набора, unhealthy inputs, будущих timestamp и отсутствия торговой авторизации.
+- README и `docs/CAPITAL_PROTECTION_ENGINE.md` дополнены описанием endpoint и ограничений.
+
+### GitHub commits
+- `136a69d457fb7a604450f6979e82dccd5b271ad8` — risk snapshot contract.
+- `17b6c6b78483d40c7bee99d9f355ce30a7872708` — tests for contract.
+- `930052d1c80eca45d3e076a87b5b7c391219a328` — API endpoint.
+- `a535b0cd2fcbee1835e521789070ef8195437a59` — README.
+- `9d0608a702c88df7946519516fd19448dffc340e` — API endpoint test.
+- `519bab88227d2eb2976c0f3616043040485e9a6b` and `45d714146005967cb37c7b5dfa3d790965af665f` — future-dated observation rejection and helper refactor.
+- `3e47b0bbdfa8f421830dea8940aa7f74eb6a2e3a` — future timestamp test.
+- `b99e3a4b198eb461208d065e578464d9df5c4d22` — Capital Protection documentation.
+
+### CI status на момент записи
+GitHub Actions run `50077913962` (run 225), связанный с кодовым commit `3e47b0bbdfa8f421830dea8940aa7f74eb6a2e3a`, обнаружен и выполняется. Итог тестов и полного workflow пока не подтверждён; нельзя считать milestone завершённым до получения conclusion `success`.
+
+### Ограничения
+Это первый read-only input-coverage slice, а не полноценное подключение Capital Protection к портфелю. Решения пока не сохраняются как audit events; исторические вычисления волатильности и ликвидности, stablecoin/oracle/incident adapters и portfolio integration ещё впереди. Live trading и wallet signing остаются выключенными.
