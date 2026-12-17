@@ -475,3 +475,15 @@ Implemented and CI-verified:
 GitHub Actions run 50067422019 completed successfully: 15 tests passed (1 warning), Ruff passed, Compose configuration validated, migration service completed, API /health and /ready returned success, system status reported storage ready, and the full API/collector/PostgreSQL stack smoke test passed.
 
 Next reliability tasks: prove encrypted off-site backup and isolated restore, add source freshness/gap checks and collector heartbeat/watchdog, add external monitoring/alert routing, and fault-inject DB/provider interruptions. No production deployment or measured SLO is claimed.
+### Reliability and recovery milestone update (2026-12-17)
+
+Further implemented and verified:
+- Collector heartbeat table and recurring state updates; API status exposes heartbeat age, last success and error. Stale after 180 seconds; absent heartbeat remains unknown.
+- Per-source collector outcomes and degraded state on failures.
+- Bounded retries with exponential backoff/jitter and Retry-After handling for Binance and THORChain transient network, rate-limit and server failures.
+- BTC candle freshness age and missing-bucket detection exposed in API responses.
+- Encrypted PostgreSQL backup and guarded restore tested end-to-end in CI using age, PostgreSQL 16 tools, local rclone destination, a separate restore database and restored row/schema checks.
+
+GitHub Actions run 50070634559 passed: 20 tests (1 warning), Ruff, shell syntax, encrypted backup/restore, Compose config, and full Compose stack smoke test including collector process and heartbeat. Run 50070504852 also passed the backup/restore and stack integration checks before the final two data-quality tests were added.
+
+Production boundary: the backup test uses an ephemeral database and local rclone filesystem, not an actual cloud account. No independent off-site remote, production host, external heartbeat alerting, measured RPO/RTO, or production SLO is in place. The collector heartbeat is recorded, but a separate external watchdog/alerting service is still required.
