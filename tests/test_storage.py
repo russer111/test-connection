@@ -49,3 +49,22 @@ async def test_thorchain_pool_snapshot_round_trip():
     assert len(rows) == 1
     assert rows[0].asset_depth == Decimal("123456.0000000000")
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_midgard_historical_depth_buckets_are_persisted_idempotently():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    interval = {
+        "startTime": "1797379200000",
+        "endTime": "1797465600000",
+        "assetDepth": "123456",
+        "runeDepth": "789012",
+        "assetPriceUSD": "65000",
+    }
+    await store.save_pool_history("BTC.BTC", [interval])
+    await store.save_pool_history("BTC.BTC", [interval])
+    rows = await store.get_pool_snapshots("BTC.BTC")
+    assert len(rows) == 1
+    assert rows[0].asset_price_usd == Decimal("65000.0000000000")
+    await store.close()
