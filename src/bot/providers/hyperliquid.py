@@ -248,7 +248,7 @@ class HyperliquidPublicDataClient:
             start_time_ms=start,
             end_time_ms=end,
             possible_truncation=(
-                len(raw) == self.MAX_FILLS
+                len(raw) >= 500
                 or len({int(fill.timestamp.timestamp() * 1000) for fill in fills}) >= 500
             ),
             source="userFillsByTime",
