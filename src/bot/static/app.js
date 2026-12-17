@@ -497,7 +497,8 @@ async function loadOrderBook() {
   const resilience = book.liquidity_history_analysis;
   if (resilience?.status === "review_required") {
     byId("orderbook-liquidity-alerts").textContent =
-      "ВНИМАНИЕ: глубина одной или обеих сторон упала более чем на 50% относительно медианы последнего часа. Исчезнувших видимых крупных заявок: "
+      "ВНИМАНИЕ: резкое сокращение глубины и/или исчезновение крупной видимой заявки. Глубина ниже часовой медианы более чем на 50%: "
+      + String(Boolean(resilience.depth_collapse_detected)) + ". Исчезнувших видимых крупных заявок: "
       + String((resilience.previous_sample_walls_disappeared || []).length)
       + ". Порог предварительный, не откалиброван; требуется проверка.";
   } else if (resilience?.status === "observed") {
