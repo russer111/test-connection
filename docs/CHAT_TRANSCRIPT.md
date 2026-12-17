@@ -2092,3 +2092,16 @@ Collector пока не включён в Railway и не получает ре�
 - Verified-return and ranking flags are forced false at both envelope and nested report level.
 - This remains an operator diagnostics interface. Candidate flows and observed PnL components are not verified returns and cannot be used for rankings.
 - No token was created or provisioned. No deployment, signing, trading, capital movement or paid services.
+
+
+## 2026-12-18 — Hyperliquid accounting semantics and double-counting safeguards (PR #19 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/19
+- CI run `50182938486` passed on exact head `c458c7ed89bce4c4b4c4badf970e396a388647a8`: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation, Docker build and smoke test.
+- Squash merge commit: `13a1c35d4c5b7992bf656c58371f131be83472de`.
+- Every Hyperliquid reconciliation audit now carries structured `accounting_semantics` plus four official documentation URLs.
+- The report records that portfolio PnL is account value plus deposits minus withdrawals; account value includes unrealized PnL and vault balances; portfolio graphs are sampled on deposits/withdrawals and every 15 minutes and are not recommended for precise accounting.
+- It records that funding posts to account balance and Hyperliquid's `closedPnl` includes fees on closing fills (opening fills are fee-only). Explicit safeguards prohibit adding funding or fill fees again to account-value change/closed PnL.
+- Additional report flags expose these precision and double-counting hazards. No return calculation was introduced.
+- Verified returns and ranking remain hard-disabled.
+- Official sources are listed in `docs/COPY_TRADING_MODULE.md` and embedded as provenance in the audit payload.
