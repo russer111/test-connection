@@ -245,6 +245,8 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
         wall for wall in previous_walls
         if not any(same_wall(wall, candidate) for candidate in current_walls)
     ]
+    vanished_notional = sum(float(wall.get("notional_usd", 0)) for wall in vanished)
+    wall_disappearance_review = vanished_notional >= 50000
     persistence = []
     for wall in current_walls[:20]:
         occurrences = sum(
@@ -258,12 +260,15 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
             "persistence_pct": round(occurrences / len(selected) * 100, 2),
         })
     return {
-        "status": "review_required" if collapse and history_qualified else "observed" if history_qualified else "warming_up",
+        "status": "review_required" if (collapse or wall_disappearance_review) and history_qualified else "observed" if history_qualified else "warming_up",
         "sample_count": len(selected),
         "window_samples": len(selected),
         "depth_0_5pct": sides,
         "depth_collapse_detected": collapse,
         "previous_sample_walls_disappeared": vanished[:20],
+        "vanished_wall_notional_usd": vanished_notional,
+        "wall_disappearance_review": wall_disappearance_review,
+        "wall_disappearance_review_threshold_usd": 50000,
         "current_wall_persistence": persistence,
         "wall_match_tolerance_bps": 5,
         "depth_collapse_threshold_vs_rolling_median_pct": -50,
