@@ -433,3 +433,12 @@ Important distinction: userVaultEquities is a point-in-time user holding, not a 
 Added build_hyperliquid_vault_reconciliation_coverage as a separate read-only report. It reports current user vault position count and total current vault equity, the number of vaultDetails records with follower-state evidence, ledger vault-event counts by type, and whether an event's vault address appears in the current equity snapshot.
 
 A current-address match is explicitly not treated as proof of the user's position at the historical event time. The report does not net vaultDeposit/vaultWithdraw/vaultDistribution/vaultLeaderCommission amounts against current equity, and vault_events_reconciled, verified_return_available and ranking_eligible remain false. Missing/incomplete ledger or vault discovery sources are surfaced as flags. This prevents vault aggregate portfolio performance from being confused with the user's follower return.
+
+
+## Implementation progress — copy-trader metric sampling and input validation
+
+The standalone equity-curve metrics now reject boolean/non-numeric/non-finite equity values, non-boolean reconciliation flags, invalid threshold types and non-EquityObservation inputs. Timezone-aware timestamps are sorted and duplicate instants are rejected even when represented with different UTC offsets.
+
+Annualized volatility and Sharpe-style ratio are published only when observations are approximately daily and sufficiently regular. The annualization factor is derived from the observed mean sampling interval (365*24 / mean gap hours), rather than assuming every interval is exactly 24 hours. Irregular or intraday samples do not receive daily annualized metrics and cannot qualify for ranking. Zero-volatility series return no Sharpe ratio rather than infinity.
+
+These are still research metrics over an externally reconstructed equity curve. They do not reconstruct equity from exchange headline ROI, vault aggregate returns, or unreconciled cash flows. A ranking candidate is not automatically a published ranking.
