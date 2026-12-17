@@ -106,3 +106,12 @@ async def test_aggregator_rejects_cross_domain_redirects():
         result = await aggregator.fetch_all(client)
     assert result.items == ()
     assert result.errors == ("redirect: ValueError",)
+
+
+
+def test_short_ticker_tags_use_word_boundaries():
+    from bot.news import _triage
+
+    tags, severity, _ = _triage("The author published an article", "")
+    assert "THORCHAIN" not in tags
+    assert severity == "routine"
