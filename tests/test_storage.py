@@ -311,3 +311,29 @@ async def test_copy_trader_snapshot_normalizes_identity_and_utc_timestamp():
     assert rows[0].observed_at.replace(tzinfo=UTC) == datetime(2026, 12, 17, tzinfo=UTC)
     assert rows[0].payload["observed_at"] == "2026-12-17T00:00:00+00:00"
     await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_copy_trader_snapshot_deduplicates_equivalent_timezone_offsets():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    base = {
+        "venue": "okx",
+        "unique_code": "ABCDEF0123456789",
+        "inst_type": "SWAP",
+        "source": "okx_public_copytrading_profile",
+    }
+    first = {
+        **base,
+        "observed_at": "2026-12-17T00:00:00+00:00",
+    }
+    same_instant_different_offset = {
+        **base,
+        "observed_at": "2026-12-17T02:00:00+02:00",
+    }
+    assert await store.save_copy_trader_snapshot(first) is True
+    assert await store.save_copy_trader_snapshot(same_instant_different_offset) is False
+    rows = await store.get_copy_trader_snapshots("okx", "ABCDEF0123456789")
+    assert len(rows) == 1
+    await store.close()
