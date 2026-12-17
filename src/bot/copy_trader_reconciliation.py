@@ -94,6 +94,24 @@ class HyperliquidVaultReconciliationCoverage:
     flags: tuple[str, ...]
 
 
+def hyperliquid_accounting_semantics() -> dict[str, Any]:
+    """Return conservative accounting constraints from official Hyperliquid documentation."""
+    return {
+        "portfolio_pnl_definition": "account_value + deposits - withdrawals",
+        "portfolio_graph_sampling": "every_15_minutes_and_on_deposits_withdrawals",
+        "portfolio_graph_precise_accounting": False,
+        "account_value_includes_unrealized_pnl": True,
+        "account_value_includes_vault_balances": True,
+        "funding_payments_post_to_account_balance": True,
+        "closing_fill_closed_pnl_includes_fee": True,
+        "opening_fill_closed_pnl_is_fee_only": True,
+        "add_funding_separately_to_account_value_change": False,
+        "add_fill_fees_separately_to_closed_pnl_or_account_value_change": False,
+        "verified_return_available": False,
+        "ranking_eligible": False,
+    }
+
+
 def _decimal_field(delta: dict[str, Any], name: str, issues: list[str], *, required: bool) -> Decimal | None:
     if name not in delta or delta[name] is None:
         if required:
@@ -304,6 +322,11 @@ def build_hyperliquid_reconciliation_report(
         "external_flows_not_verified",
         "account_value_change_is_not_return",
         "unrealized_pnl_and_position_mark_changes_not_reconciled",
+        "portfolio_graph_sampling_is_not_precise_accounting",
+        "account_value_includes_unrealized_pnl_and_vault_balances",
+        "funding_and_trading_fees_already_affect_account_balance",
+        "closed_pnl_may_already_include_closing_fill_fee",
+        "avoid_double_counting_funding_or_fees",
         "ranking_disabled_until_full_reconciliation",
     ]
     if account_family is not None and not account_family_scope_verified:
@@ -665,6 +688,7 @@ def build_hyperliquid_reconciliation_audit_payload(
         "fills_count": report.fills_count,
         "fills_closed_pnl_observed_sum": decimal_text(report.fills_closed_pnl_observed_sum),
         "fills_fee_observed_sum": decimal_text(report.fills_fee_observed_sum),
+        "accounting_semantics": hyperliquid_accounting_semantics(),
         "non_funding_history_complete": report.non_funding_history_complete,
         "funding_history_complete": report.funding_history_complete,
         "fills_pagination_complete": report.fills_pagination_complete,
