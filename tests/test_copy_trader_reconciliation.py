@@ -195,3 +195,31 @@ def test_reconciliation_report_rejects_mixed_account_histories():
             funding_history=None,
             fills_history=fills,
         )
+
+
+def test_reconciliation_report_withholds_totals_from_incomplete_histories():
+    non_funding = HyperliquidLedgerHistory(
+        events=(_update("deposit", {"type": "deposit", "usdc": "100"}),),
+        start_time_ms=1, end_time_ms=1797465600000, pages_fetched=1,
+        complete=False, possible_truncation=True,
+        source="userNonFundingLedgerUpdates", stop_reason="max_pages", account=ACCOUNT,
+    )
+    funding = HyperliquidLedgerHistory(
+        events=(_update("funding", {"type": "funding", "usdc": "-5"}, "funding"),),
+        start_time_ms=1, end_time_ms=1797465600000, pages_fetched=1,
+        complete=False, possible_truncation=True,
+        source="userFunding", stop_reason="max_pages", account=ACCOUNT,
+    )
+    report = build_hyperliquid_reconciliation_report(
+        portfolio_history=_portfolio(),
+        non_funding_history=non_funding,
+        funding_history=funding,
+        fills_history=None,
+    )
+    assert report.candidate_external_inflow_usdc == Decimal("100")
+    assert report.candidate_net_external_flow_usdc is None
+    assert report.funding_net_usdc is None
+    assert report.non_funding_history_complete is False
+    assert report.funding_history_complete is False
+    assert "non_funding_ledger_history_incomplete" in report.flags
+    assert "funding_history_incomplete" in report.flags
