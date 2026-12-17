@@ -125,3 +125,30 @@ def test_irregular_sampling_does_not_publish_daily_annualized_metrics():
     assert result.sharpe_ratio is None
     assert result.ranking_eligible is False
     assert result.data_quality == "incomplete_reconciliation_or_gaps_or_sampling"
+
+def test_mixed_naive_and_aware_timestamps_fail_with_validation_error():
+    rows = [
+        EquityObservation(datetime(2026, 1, 1, tzinfo=UTC), 100),
+        EquityObservation(datetime(2026, 1, 2), 101),
+    ]
+    with pytest.raises(ValueError, match="timezone-aware"):
+        calculate_trader_metrics(
+            rows,
+            source_tier="A",
+            transfers_reconciled=True,
+            fees_and_funding_reconciled=True,
+        )
+
+
+def test_finite_equity_values_that_overflow_return_are_rejected():
+    rows = [
+        EquityObservation(datetime(2026, 1, 1, tzinfo=UTC), 1e-308),
+        EquityObservation(datetime(2026, 1, 2, tzinfo=UTC), 1e308),
+    ]
+    with pytest.raises(ValueError, match="non-finite return"):
+        calculate_trader_metrics(
+            rows,
+            source_tier="A",
+            transfers_reconciled=True,
+            fees_and_funding_reconciled=True,
+        )
