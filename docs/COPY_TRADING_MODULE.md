@@ -426,3 +426,10 @@ The public Info API exposes userVaultEquities (current equity held by a user in 
 Migration 0013 adds append-only user-vault equity snapshots, vault-details snapshots and discovery-ingestion metadata. Raw responses are preserved. SQLite and PostgreSQL tests cover exact Decimal values, follower parsing, invalid data, bounded discovery and snapshot persistence.
 
 Important distinction: userVaultEquities is a point-in-time user holding, not a historical user-return series. vaultDetails.portfolio is the vault's aggregate performance, not the user's follower equity curve. These datasets are stored separately and must not be added together or treated as user profit without a validated accounting model. Vault deposits/withdrawals remain unresolved until they can be matched to the user's vault-equity movements.
+
+
+## Implementation progress — vault reconciliation coverage
+
+Added build_hyperliquid_vault_reconciliation_coverage as a separate read-only report. It reports current user vault position count and total current vault equity, the number of vaultDetails records with follower-state evidence, ledger vault-event counts by type, and whether an event's vault address appears in the current equity snapshot.
+
+A current-address match is explicitly not treated as proof of the user's position at the historical event time. The report does not net vaultDeposit/vaultWithdraw/vaultDistribution/vaultLeaderCommission amounts against current equity, and vault_events_reconciled, verified_return_available and ranking_eligible remain false. Missing/incomplete ledger or vault discovery sources are surfaced as flags. This prevents vault aggregate portfolio performance from being confused with the user's follower return.

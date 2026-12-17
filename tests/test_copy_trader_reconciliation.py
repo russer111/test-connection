@@ -5,6 +5,7 @@ import pytest
 
 from bot.copy_trader_reconciliation import (
     build_hyperliquid_reconciliation_report,
+    build_hyperliquid_vault_reconciliation_coverage,
     classify_hyperliquid_ledger_update,
 )
 from bot.providers.hyperliquid import (
@@ -16,6 +17,10 @@ from bot.providers.hyperliquid import (
     HyperliquidPortfolioHistory,
     HyperliquidPortfolioPoint,
     HyperliquidSubAccount,
+    HyperliquidUserVaultEquities,
+    HyperliquidUserVaultPosition,
+    HyperliquidVaultDetails,
+    HyperliquidVaultDiscovery,
 )
 
 
@@ -303,3 +308,97 @@ def test_reconciliation_can_exclude_verified_internal_transfers_from_candidate_e
     assert report.candidate_net_external_flow_usdc == Decimal("80")
     assert report.verified_return_available is False
     assert "internal_transfer_scope_not_verified" not in report.flags
+
+
+def _vault_discovery() -> HyperliquidVaultDiscovery:
+    vault = "0x" + "3" * 40
+    observed_at = NOW
+    position = HyperliquidUserVaultPosition(
+        account=ACCOUNT, vault_address=vault, equity=Decimal("123.45"),
+        observed_at=observed_at,
+        raw_payload={"vaultAddress": vault, "equity": "123.45"},
+    )
+    equities = HyperliquidUserVaultEquities(
+        account=ACCOUNT, positions=(position,), observed_at=observed_at,
+        source="hyperliquid_info_user_vault_equities",
+        completeness="point_in_time_equity_snapshot_not_historical_return",
+    )
+    detail = HyperliquidVaultDetails(
+        vault_address=vault, leader=OTHER_ACCOUNT, name="Vault",
+        description="", user=ACCOUNT, apr=Decimal("0.1"),
+        leader_fraction=Decimal("0.05"), leader_commission=Decimal("0.1"),
+        max_distributable=Decimal("100"), max_withdrawable=Decimal("90"),
+        is_closed=False, allow_deposits=True, always_close_on_withdraw=False,
+        follower_state={"vaultEquity": "123.45"}, relationship=None,
+        portfolio=(), followers=(), observed_at=observed_at,
+        raw_payload={"vaultAddress": vault, "leader": OTHER_ACCOUNT, "name": "Vault"},
+    )
+    return HyperliquidVaultDiscovery(
+        account=ACCOUNT, equities=equities, details=(detail,),
+        details_complete=True, stop_reason=None, observed_at=observed_at,
+    )
+
+
+def test_vault_reconciliation_coverage_separates_current_equity_from_ledger_events():
+    vault = "0x" + "3" * 40
+    other_vault = "0x" + "5" * 40
+    history = HyperliquidLedgerHistory(
+        events=(
+            _update("vault-deposit", {"type": "vaultDeposit", "vault": vault, "usdc": "100"}),
+            _update("vault-withdraw", {
+                "type": "vaultWithdraw", "vault": other_vault, "user": ACCOUNT,
+                "requestedUsd": "50", "commission": "1", "closingCost": "0.1",
+                "basis": "40", "netWithdrawnUsd": "48.9",
+            }),
+            _update("vault-commission", {
+                "type": "vaultLeaderCommission", "user": ACCOUNT, "usdc": "2",
+            }),
+        ),
+        start_time_ms=1, end_time_ms=1797465600000, pages_fetched=1,
+        complete=True, possible_truncation=False,
+        source="userNonFundingLedgerUpdates", account=ACCOUNT,
+    )
+    coverage = build_hyperliquid_vault_reconciliation_coverage(
+        non_funding_history=history,
+        vault_discovery=_vault_discovery(),
+    )
+    assert coverage.current_vault_position_count == 1
+    assert coverage.current_vault_equity_total == Decimal("123.45")
+    assert coverage.vault_details_count == 1
+    assert coverage.vault_details_user_match_count == 1
+    assert coverage.vault_details_complete is True
+    assert coverage.vault_event_count == 3
+    assert coverage.vault_events_with_current_position == 1
+    assert coverage.vault_events_without_current_position == 2
+    assert coverage.vault_event_type_counts == {
+        "vaultDeposit": 1, "vaultWithdraw": 1, "vaultLeaderCommission": 1,
+    }
+    assert coverage.vault_events_reconciled is False
+    assert coverage.verified_return_available is False
+    assert coverage.ranking_eligible is False
+    assert "current_position_match_is_not_historical_proof" in coverage.flags
+    assert "vault_event_amounts_not_reconciled_to_equity_movements" in coverage.flags
+
+
+def test_vault_reconciliation_coverage_requires_matching_account_and_sources():
+    with pytest.raises(ValueError, match="exactly one Hyperliquid account"):
+        build_hyperliquid_vault_reconciliation_coverage(
+            non_funding_history=None, vault_discovery=None,
+        )
+
+    with pytest.raises(ValueError, match="different|exactly one"):
+        build_hyperliquid_vault_reconciliation_coverage(
+            non_funding_history=HyperliquidLedgerHistory(
+                events=(), start_time_ms=1, end_time_ms=2, pages_fetched=0,
+                complete=False, possible_truncation=True,
+                source="userNonFundingLedgerUpdates", account=OTHER_ACCOUNT,
+            ),
+            vault_discovery=_vault_discovery(),
+        )
+
+    coverage = build_hyperliquid_vault_reconciliation_coverage(
+        non_funding_history=None, vault_discovery=_vault_discovery(),
+    )
+    assert coverage.non_funding_history_complete is False
+    assert "missing_non_funding_ledger_history" in coverage.flags
+    assert coverage.verified_return_available is False
