@@ -66,9 +66,13 @@ class FakeOKXCopyTradingClient:
     def __init__(self):
         self.profile_calls = 0
         self.leaderboard_calls = 0
+        self.fail_profiles = False
+        self.fail_leaderboard = False
 
     async def get_trader_profile(self, unique_code, **kwargs):
         self.profile_calls += 1
+        if self.fail_profiles:
+            raise ValueError("simulated upstream outage")
         return {
             "venue": "okx",
             "unique_code": unique_code,
@@ -85,6 +89,8 @@ class FakeOKXCopyTradingClient:
 
     async def get_leaderboard(self, **kwargs):
         self.leaderboard_calls += 1
+        if self.fail_leaderboard:
+            raise ValueError("simulated upstream outage")
         return OKXLeaderboardPage(
             traders=(OKXLeadTrader(
                 venue="okx",
@@ -600,3 +606,43 @@ def test_copy_trading_profile_uses_shared_ttl_cache():
         second = client.get(path)
         assert first.status_code == second.status_code == 200
         assert source.profile_calls == 1
+
+
+
+def test_copy_trading_leaderboard_serves_marked_stale_cache_on_upstream_failure(monkeypatch):
+    from bot import api as api_module
+
+    clock = [100.0]
+    monkeypatch.setattr(api_module.time, "monotonic", lambda: clock[0])
+    source = FakeOKXCopyTradingClient()
+    with make_client(source) as client:
+        first = client.get("/v1/copy-trading/leaderboard")
+        assert first.status_code == 200
+        assert first.json()["cache"]["status"] == "fresh"
+        clock[0] += 601
+        source.fail_leaderboard = True
+        stale = client.get("/v1/copy-trading/leaderboard")
+        assert stale.status_code == 200
+        assert stale.json()["cache"]["status"] == "stale"
+        assert stale.json()["cache"]["age_seconds"] == 601
+        assert source.leaderboard_calls == 2
+
+
+def test_copy_trading_profile_serves_marked_stale_cache_on_upstream_failure(monkeypatch):
+    from bot import api as api_module
+
+    clock = [200.0]
+    monkeypatch.setattr(api_module.time, "monotonic", lambda: clock[0])
+    source = FakeOKXCopyTradingClient()
+    with make_client(source) as client:
+        path = "/v1/copy-trading/traders/ABCDEF0123456789?last_days=3"
+        first = client.get(path)
+        assert first.status_code == 200
+        assert first.json()["cache"]["status"] == "fresh"
+        clock[0] += 1801
+        source.fail_profiles = True
+        stale = client.get(path)
+        assert stale.status_code == 200
+        assert stale.json()["cache"]["status"] == "stale"
+        assert stale.json()["cache"]["age_seconds"] == 1801
+        assert source.profile_calls == 2
