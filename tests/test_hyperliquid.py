@@ -213,3 +213,37 @@ async def test_hyperliquid_ledger_page_exposes_full_raw_payload():
         )
     assert page.events[0].raw_payload["extra"] == "preserve-me"
     assert page.events[0].raw_payload["delta"] == page.events[0].delta
+
+
+    async def handler(request):
+        return httpx.Response(200, json=[
+            {"time": 2000, "hash": "0xshared", "delta": {
+                "type": "funding", "coin": "BTC", "usdc": "1",
+            }},
+            {"time": 2000, "hash": "0xshared", "delta": {
+                "type": "funding", "coin": "ETH", "usdc": "-1",
+            }},
+        ])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await HyperliquidPublicDataClient(client=client).get_user_funding_history(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert len(page.events) == 2
+    assert page.events[0].transaction_hash == page.events[1].transaction_hash == "0xshared"
+    assert page.events[0].event_id != page.events[1].event_id
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_rejects_boolean_timestamp():
+    async def handler(request):
+        return httpx.Response(200, json=[{
+            "time": True, "hash": "0x1",
+            "delta": {"type": "funding", "usdc": "1"},
+        }])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValueError, match="invalid timestamp"):
+            await HyperliquidPublicDataClient(client=client).get_user_funding_history(
+                ADDRESS, start_time_ms=1, end_time_ms=3000
+            )
