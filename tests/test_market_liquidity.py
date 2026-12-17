@@ -14,7 +14,8 @@ def test_order_book_reports_spread_depth_imbalance_and_exit_simulation():
     result = analyze_order_book(sample_book(), symbol="BTCUSDT", observed_at="2026-12-17T10:00:00Z")
     assert result["mid_price"] == 100
     assert result["spread_bps"] == 200
-    assert result["depth_usd"]["0.1"]["bid_usd"] == 9900
+    assert result["depth_usd"]["0.1"]["bid_usd"] == 0
+    assert result["depth_usd"]["1"]["bid_usd"] == 9900
     assert -1 <= result["depth_usd"]["1"]["imbalance"] <= 1
     assert "10000" in result["simulated_execution"]
     assert result["simulated_execution"]["10000"]["sell"]["fully_filled"] is True
