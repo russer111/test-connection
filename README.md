@@ -27,6 +27,8 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Mandatory change preservation and backup policy](docs/BACKUP_AND_CHANGE_POLICY.md)
 - [Commercialisation and monetisation strategy](docs/COMMERCIALISATION_STRATEGY.md)
 - [Portal product master plan: concept, modules, architecture, phases, monetisation and promotion](docs/PORTAL_PRODUCT_MASTER_PLAN.md)
+- [Portable chat transcript](docs/CHAT_TRANSCRIPT.md)
+- [Chat archive and recovery guide](docs/CHAT_ARCHIVE_AND_RECOVERY.md)
 
 ## Quick start
 Python 3.11+.
@@ -39,7 +41,7 @@ cp .env.example .env
 python -m bot
 ```
 
-The starter validates configuration and starts a safe paper-mode process. Market adapters, intelligence services and strategy implementations are added incrementally.
+The starter validates configuration and starts a safe paper-mode process. The read-only portal API can be started with `pip install -e ".[api]"` followed by `uvicorn bot.api:app --host 0.0.0.0 --port 8000`. It exposes `/health`, `/v1/system/status`, and `/v1/thorchain/pools`. A Dockerfile is provided for the API foundation. Market adapters, intelligence services and strategy implementations are added incrementally.
 
 ## Status
-Architecture scaffold and design specifications only. The intelligence/news pipeline, LP manager, portal and production risk controls are not yet implemented. This is not a profitable strategy or a production trading system. Never add wallet seed phrases or withdrawal-enabled API keys.
+Architecture scaffold plus an initial read-only FastAPI portal surface (health, system status and THORChain pools), Dockerfile and GitHub Actions test/lint workflow. The full frontend, production database/history pipeline, intelligence/news pipeline, LP manager and production risk controls are not yet implemented. CI results must be checked before claiming tests pass. This is not a profitable strategy or a production trading system. Never add wallet seed phrases or withdrawal-enabled API keys.
