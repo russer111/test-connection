@@ -695,7 +695,7 @@ async def test_hyperliquid_portfolio_history_parses_account_value_and_pnl_window
         if point.window == "allTime" and point.metric == "pnl"
     ]
     assert pnl[0].value == Decimal("-0.5")
-    assert history.windows[1].raw_payload["vlm"] == "9000.0"
+    assert next(window for window in history.windows if window.name == "allTime").raw_payload["vlm"] == "9000.0"
 
 
 def test_hyperliquid_portfolio_parser_rejects_boolean_timestamp_and_non_finite_values():
