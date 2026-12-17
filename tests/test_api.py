@@ -180,6 +180,9 @@ def test_protection_inputs_endpoint_fails_closed_when_required_metrics_are_missi
         assert body["execution_authorized"] is False
         assert "portfolio_exposure_and_nav" in body["missing_inputs"]
         assert body["inputs"]["btc_pool_price_divergence"]["status"] == "unknown"
+        assert body["inputs"]["stablecoin_depeg"]["status"] == "unknown"
+        assert "stablecoin_depeg_status" in body["missing_inputs"]
+        assert "stablecoin_reserve_and_redemption_status" in body["missing_inputs"]
         assert body["inputs"]["bitcoin_1m"]["status"] == "unknown"
         assert body["inputs"]["thorchain_pool"]["status"] == "unknown"
 
