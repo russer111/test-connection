@@ -118,11 +118,31 @@ def create_app(
     @app.get("/v1/thorchain/pools/{pool}/history", tags=["thorchain"])
     async def thorchain_pool_history(
         pool: str,
-        limit: int = Query(default=365, ge=1, le=1000),
+        interval: str = Query(default="day", min_length=3, max_length=7),
+        count: int = Query(default=90, ge=1, le=400),
     ) -> dict[str, Any]:
-        snapshots = await market_store.get_pool_snapshots(pool=pool, limit=limit)
+        try:
+            history = await thorchain.get_pool_depth_history(
+                pool=pool, interval=interval, count=count
+            )
+            await market_store.save_pool_history(pool, history.get("intervals", []))
+            source = "THORChain Midgard historical API"
+            stale = False
+        except (httpx.HTTPError, ValueError) as exc:
+            history = None
+            source = "Local historical cache"
+            stale = True
+        snapshots = await market_store.get_pool_snapshots(pool=pool, limit=count)
+        if not snapshots and history is None:
+            raise HTTPException(
+                status_code=503,
+                detail="THORChain history is unavailable and no cached observations exist.",
+            ) from exc
         return {
             "pool": pool,
+            "interval": interval,
+            "source": source,
+            "stale_fallback": stale,
             "count": len(snapshots),
             "data": [
                 {
