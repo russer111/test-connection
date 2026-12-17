@@ -447,12 +447,12 @@ async function loadOrderBook() {
   if (!response.ok) throw new Error("Order-book endpoint returned HTTP " + response.status);
   const book = await response.json();
   const synchronized = book.data_status === "sequence_synchronised" && !book.stale;
+  const staleBook = book.data_status === "stale" || book.stale;
   const liquidityReview = book.liquidity_history_analysis?.status === "review_required";
-  byId("orderbook-status").className = "provider-pill " + (liquidityReview ? "error" : synchronized ? "ok" : "pending");
-  byId("orderbook-status").textContent = liquidityReview ? "РЕЗКОЕ СОКРАЩЕНИЕ ГЛУБИНЫ · ПРОВЕРИТЬ"
-    : book.data_status === "stale" ? "ПОТОК УСТАРЕЛ · ЛИКВИДНОСТЬ НЕИЗВЕСТНА"
+  byId("orderbook-status").className = "provider-pill " + (staleBook || liquidityReview ? "error" : synchronized ? "ok" : "pending");
+  byId("orderbook-status").textContent = staleBook ? "ПОТОК УСТАРЕЛ · ЛИКВИДНОСТЬ НЕИЗВЕСТНА"
+    : liquidityReview ? "РЕЗКОЕ СОКРАЩЕНИЕ ГЛУБИНЫ · ПРОВЕРИТЬ"
     : synchronized ? "LIVE BOOK · СИНХРОНИЗИРОВАН" : "REST SNAPSHOT / НЕПРОВЕРЕННЫЙ ПОТОК";
-  if (book.data_status === "stale") byId("orderbook-status").className = "provider-pill error";
   byId("orderbook-spread").textContent = "Спред: " + book.spread_bps.toFixed(2) + " bps";
   byId("orderbook-mid").textContent = "Mid: " + formatRaw(book.mid_price);
   const depthHost = byId("orderbook-depth");
