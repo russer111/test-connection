@@ -8,6 +8,7 @@ from bot.risk_snapshot import (
     calculate_pool_liquidity_change,
     calculate_oracle_divergence,
     calculate_stablecoin_depeg,
+    calculate_protocol_incident_status,
 )
 
 
@@ -162,3 +163,34 @@ def test_stablecoin_depeg_fails_closed_for_missing_or_stale_quotes():
     )
     assert missing["status"] == "unknown"
     assert stale["status"] == "stale"
+
+
+def test_protocol_incident_triage_blocks_on_high_priority_news():
+    now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+    heartbeat = SimpleNamespace(
+        last_success_at=now - timedelta(seconds=30),
+        status="healthy",
+    )
+    article = SimpleNamespace(
+        title="THORChain security breach reported",
+        source_name="Protocol feed",
+        trust_tier="primary",
+        severity="critical_review",
+        tags="|THORCHAIN|SECURITY|",
+        url="https://example.com/incident",
+        fetched_at=now - timedelta(seconds=20),
+    )
+    result = calculate_protocol_incident_status([article], heartbeat, now=now)
+    assert result["status"] == "review_required"
+    assert result["incident_count"] == 1
+    assert result["incidents"][0]["trust_tier"] == "primary"
+
+
+def test_protocol_incident_triage_requires_fresh_news_collection():
+    now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+    heartbeat = SimpleNamespace(
+        last_success_at=now - timedelta(minutes=20),
+        status="healthy",
+    )
+    result = calculate_protocol_incident_status([], heartbeat, now=now)
+    assert result["status"] == "stale"
