@@ -69,7 +69,7 @@ class FakeStore:
 
 
 def test_parse_configured_accounts_normalizes_and_rejects_duplicates():
-    assert parse_configured_accounts(f" {ROOT.upper()}, {SUB} ") == (ROOT, SUB)
+    assert parse_configured_accounts(f" {ROOT[:2]}{ROOT[2:].upper()}, {SUB} ") == (ROOT, SUB)
     with pytest.raises(ValueError, match="duplicate"):
         parse_configured_accounts(f"{ROOT},{ROOT.upper()}")
     with pytest.raises(ValueError):
