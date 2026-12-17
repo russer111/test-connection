@@ -777,3 +777,110 @@ async def test_hyperliquid_account_family_storage_rejects_unverified_membership_
     with pytest.raises(ValueError, match="cannot claim master or additional members"):
         await store.save_hyperliquid_account_family(family)
     await store.close()
+
+@pytest.mark.asyncio
+async def test_hyperliquid_vault_discovery_storage_preserves_equity_and_details_snapshots():
+    from bot.providers.hyperliquid import (
+        HyperliquidUserVaultEquities,
+        HyperliquidUserVaultPosition,
+        HyperliquidVaultDetails,
+        HyperliquidVaultDiscovery,
+        HyperliquidVaultFollower,
+    )
+
+    account = "0x" + "1" * 40
+    vault = "0x" + "3" * 40
+    leader = "0x" + "4" * 40
+    observed_at = datetime.now(UTC)
+    position_raw = {"vaultAddress": vault, "equity": "123.456"}
+    position = HyperliquidUserVaultPosition(
+        account=account, vault_address=vault, equity=Decimal("123.456"),
+        observed_at=observed_at, raw_payload=position_raw,
+    )
+    equities = HyperliquidUserVaultEquities(
+        account=account, positions=(position,), observed_at=observed_at,
+        source="hyperliquid_info_user_vault_equities",
+        completeness="point_in_time_equity_snapshot_not_historical_return",
+    )
+    follower_raw = {
+        "user": account, "vaultEquity": "123.456", "pnl": "3.25",
+        "allTimePnl": "23.5", "daysFollowing": 30,
+        "vaultEntryTime": 1000, "lockupUntil": 2000,
+    }
+    details_raw = {
+        "name": "Strategy Vault", "vaultAddress": vault, "leader": leader,
+        "description": "test", "followers": [follower_raw],
+    }
+    details = HyperliquidVaultDetails(
+        vault_address=vault, leader=leader, name="Strategy Vault",
+        description="test", user=account, apr=Decimal("0.12"),
+        leader_fraction=Decimal("0.05"), leader_commission=Decimal("0.1"),
+        max_distributable=Decimal("100"), max_withdrawable=Decimal("90"),
+        is_closed=False, allow_deposits=True, always_close_on_withdraw=False,
+        follower_state={"vaultEquity": "123.456"},
+        relationship={"type": "parent"}, portfolio=(),
+        followers=(HyperliquidVaultFollower(
+            user=account, vault_equity=Decimal("123.456"), pnl=Decimal("3.25"),
+            all_time_pnl=Decimal("23.5"), days_following=30,
+            vault_entry_time_ms=1000, lockup_until_ms=2000, raw_payload=follower_raw,
+        ),),
+        observed_at=observed_at, raw_payload=details_raw,
+    )
+    discovery = HyperliquidVaultDiscovery(
+        account=account, equities=equities, details=(details,),
+        details_complete=True, stop_reason=None, observed_at=observed_at,
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    result = await store.save_hyperliquid_vault_discovery(discovery)
+    assert result["equity_snapshots"] == 1
+    assert result["vault_detail_snapshots"] == 1
+    equity_rows = await store.get_hyperliquid_user_vault_equity_snapshots(account)
+    assert len(equity_rows) == 1
+    assert equity_rows[0].equity == "123.456"
+    detail_rows = await store.get_hyperliquid_vault_details_snapshots(vault, user=account)
+    assert len(detail_rows) == 1
+    assert detail_rows[0].leader == leader
+    assert detail_rows[0].apr == "0.12"
+    ingestion_rows = await store.get_hyperliquid_vault_discovery_ingestions(account)
+    assert len(ingestion_rows) == 1
+    assert ingestion_rows[0].details_complete is True
+    assert ingestion_rows[0].vault_addresses == [vault]
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_vault_discovery_storage_rejects_unlinked_details():
+    from bot.providers.hyperliquid import (
+        HyperliquidUserVaultEquities,
+        HyperliquidVaultDiscovery,
+        HyperliquidVaultDetails,
+    )
+
+    account = "0x" + "1" * 40
+    vault = "0x" + "3" * 40
+    other_vault = "0x" + "5" * 40
+    observed_at = datetime.now(UTC)
+    equities = HyperliquidUserVaultEquities(
+        account=account, positions=(), observed_at=observed_at,
+        source="hyperliquid_info_user_vault_equities",
+        completeness="point_in_time_equity_snapshot_not_historical_return",
+    )
+    detail = HyperliquidVaultDetails(
+        vault_address=other_vault, leader="0x" + "4" * 40,
+        name="Unlinked", description="", user=account,
+        apr=None, leader_fraction=None, leader_commission=None,
+        max_distributable=None, max_withdrawable=None,
+        is_closed=None, allow_deposits=None, always_close_on_withdraw=None,
+        follower_state=None, relationship=None, portfolio=(), followers=(),
+        observed_at=observed_at, raw_payload={"vaultAddress": other_vault},
+    )
+    discovery = HyperliquidVaultDiscovery(
+        account=account, equities=equities, details=(detail,),
+        details_complete=True, stop_reason=None, observed_at=observed_at,
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    with pytest.raises(ValueError, match="not linked"):
+        await store.save_hyperliquid_vault_discovery(discovery)
+    await store.close()
