@@ -1,6 +1,7 @@
-"""Minimal read-only FastAPI surface for the portal foundation."""
+"""Read-only FastAPI portal with persistent BTC and THORChain market history."""
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -9,16 +10,32 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from bot.providers.binance import BinanceMarketDataClient
 from bot.providers.thorchain import ThorchainClient
+from bot.storage import MarketStore
 
 
-def create_app(thorchain_client: ThorchainClient | None = None) -> FastAPI:
-    """Create the API app; inject a client in tests to avoid network access."""
-    client = thorchain_client or ThorchainClient()
+def create_app(
+    thorchain_client: ThorchainClient | None = None,
+    btc_client: BinanceMarketDataClient | None = None,
+    store: MarketStore | None = None,
+) -> FastAPI:
+    """Create the API; clients and storage can be injected for deterministic tests."""
+    thorchain = thorchain_client or ThorchainClient()
+    bitcoin = btc_client or BinanceMarketDataClient()
+    market_store = store or MarketStore()
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        await market_store.initialize()
+        yield
+        await market_store.close()
+
     app = FastAPI(
         title="THORCHAIN BTC ACCUMULATOR API",
-        version="0.1.0",
-        description="Read-only market data API. Live execution is not implemented.",
+        version="0.2.0",
+        description="Read-only market data API with persistent historical observations.",
+        lifespan=lifespan,
     )
 
     @app.get("/health", tags=["system"])
@@ -31,12 +48,10 @@ def create_app(thorchain_client: ThorchainClient | None = None) -> FastAPI:
             "application": "thorchain-btc-accumulator",
             "mode": "read_only_paper",
             "live_execution_enabled": False,
+            "storage": "configured",
             "providers": {
-                "thorchain": {
-                    "mode": "read_only",
-                    "health": "not_checked",
-                    "note": "Provider health is checked when a data endpoint is requested.",
-                }
+                "thorchain": {"mode": "read_only", "health": "checked_on_request"},
+                "bitcoin": {"mode": "read_only", "source": "Binance public market data"},
             },
         }
 
@@ -45,7 +60,8 @@ def create_app(thorchain_client: ThorchainClient | None = None) -> FastAPI:
         status: str = Query(default="available", min_length=1, max_length=32),
     ) -> dict[str, Any]:
         try:
-            pools = await client.get_pools(status=status)
+            pools = await thorchain.get_pools(status=status)
+            await market_store.save_pool_snapshots(pools)
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(
                 status_code=503,
@@ -56,6 +72,70 @@ def create_app(thorchain_client: ThorchainClient | None = None) -> FastAPI:
             "status_filter": status,
             "count": len(pools),
             "data": pools,
+            "persisted": True,
+        }
+
+    @app.get("/v1/market/btc/candles", tags=["market-data"])
+    async def btc_candles(
+        interval: str = Query(default="1d", min_length=2, max_length=2),
+        limit: int = Query(default=365, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        try:
+            fresh = await bitcoin.get_klines(interval=interval, limit=limit)
+            await market_store.save_btc_candles(fresh)
+            candles = await market_store.get_btc_candles(interval=interval, limit=limit)
+            stale = False
+        except (httpx.HTTPError, ValueError) as exc:
+            candles = await market_store.get_btc_candles(interval=interval, limit=limit)
+            if not candles:
+                raise HTTPException(
+                    status_code=503,
+                    detail="BTC market-data provider is unavailable and no cached candles exist.",
+                ) from exc
+            stale = True
+        return {
+            "source": "Binance Spot public market data",
+            "symbol": "BTCUSDT",
+            "interval": interval,
+            "count": len(candles),
+            "stale_fallback": stale,
+            "data": [
+                {
+                    "open_time": item.open_time.isoformat(),
+                    "close_time": item.close_time.isoformat(),
+                    "open": str(item.open),
+                    "high": str(item.high),
+                    "low": str(item.low),
+                    "close": str(item.close),
+                    "volume": str(item.volume),
+                    "quote_volume": str(item.quote_volume) if item.quote_volume is not None else None,
+                    "trades": item.trades,
+                }
+                for item in candles
+            ],
+        }
+
+    @app.get("/v1/thorchain/pools/{pool}/history", tags=["thorchain"])
+    async def thorchain_pool_history(
+        pool: str,
+        limit: int = Query(default=365, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        snapshots = await market_store.get_pool_snapshots(pool=pool, limit=limit)
+        return {
+            "pool": pool,
+            "count": len(snapshots),
+            "data": [
+                {
+                    "observed_at": item.observed_at.isoformat(),
+                    "status": item.status,
+                    "asset_depth": str(item.asset_depth) if item.asset_depth is not None else None,
+                    "rune_depth": str(item.rune_depth) if item.rune_depth is not None else None,
+                    "asset_price_usd": str(item.asset_price_usd) if item.asset_price_usd is not None else None,
+                    "liquidity_usd": str(item.liquidity_usd) if item.liquidity_usd is not None else None,
+                    "volume_24h": str(item.volume_24h) if item.volume_24h is not None else None,
+                }
+                for item in snapshots
+            ],
         }
 
     static_dir = Path(__file__).parent / "static"
