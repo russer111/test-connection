@@ -650,3 +650,13 @@ The latest backend news run 50075359170 (run 178) passed with 54 tests, full bac
 - No real Telegram bot/chat credentials were provided. Mock transport tests verify protocol behavior, but real delivery is not claimed.
 - README and news pipeline guide now record run 200.
 - A subsequent fix improves retry behavior for watchdog operational alerts if Telegram delivery fails. It is being tested separately; run 200 predates that small watchdog retry refinement.
+
+
+## 2026-12-17 — Final Telegram/watchdog retry integration passed CI
+
+- GitHub Actions run 50076636600 (run 208), head commit 58a58af108d4caad631885a4cfaf8fe61f16fd42, completed with conclusion `success`.
+- Test summary: **63 passed, 1 warning**.
+- Every workflow stage passed: SQLite/PostgreSQL tests, Ruff, bash syntax, Node syntax for portal JavaScript, encrypted PostgreSQL backup and isolated restore, Compose configuration, full Docker Compose build/start smoke-test and cleanup.
+- This run includes the shared Telegram notifier, news alert grouping and persisted delivery state, mock tests for Telegram success/rejection/no credentials, and watchdog retry logic that keeps an operational fault active until Telegram confirms delivery.
+- No live Telegram credentials were configured; real bot/chat delivery remains unverified. Mock transport tests are the available evidence.
+- README, news pipeline guide and watchdog operations guide were updated with run 208 evidence. The transcript was re-read after update.
