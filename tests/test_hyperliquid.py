@@ -64,3 +64,108 @@ async def test_hyperliquid_rejects_malformed_fill():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(ValueError, match="Malformed numeric"):
             await HyperliquidPublicDataClient(client=client).get_user_fills(ADDRESS)
+
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_funding_history_is_bounded_and_normalized():
+    async def handler(request):
+        payload = json.loads(request.content)
+        assert payload["type"] == "userFunding"
+        assert payload["startTime"] == 1000
+        assert payload["endTime"] == 3000
+        return httpx.Response(200, json=[
+            {"time": 2000, "hash": "0xfund2", "delta": {
+                "type": "funding", "coin": "BTC", "usdc": "-1.25",
+                "szi": "0.1", "fundingRate": "0.0001",
+            }},
+            {"time": 1500, "hash": "0xfund1", "delta": {
+                "type": "funding", "coin": "ETH", "usdc": "0.25",
+                "szi": "1", "fundingRate": "-0.0001",
+            }},
+        ])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await HyperliquidPublicDataClient(client=client).get_user_funding_history(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert [event.event_id for event in page.events] == ["0xfund1", "0xfund2"]
+    assert page.events[1].delta["usdc"] == "-1.25"
+    assert page.events[1].trust_tier == "A"
+    assert page.events[1].ranking_eligible is False
+    assert page.possible_truncation is False
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_non_funding_ledger_preserves_cash_flow_event_payload():
+    async def handler(request):
+        payload = json.loads(request.content)
+        assert payload["type"] == "userNonFundingLedgerUpdates"
+        return httpx.Response(200, json=[{
+            "time": 2500,
+            "delta": {"type": "deposit", "usdc": "1000", "source": "0xabc"},
+        }])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await HyperliquidPublicDataClient(client=client).get_user_non_funding_ledger_updates(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    event = page.events[0]
+    assert event.event_type == "deposit"
+    assert event.delta["usdc"] == "1000"
+    assert event.transaction_hash is None
+    assert len(event.event_id) == 64
+    assert event.source == "hyperliquid_info_user_non_funding_ledger_updates"
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_marks_full_page_as_possibly_truncated():
+    async def handler(request):
+        return httpx.Response(200, json=[
+            {"time": 1000 + index, "hash": f"0x{index}", "delta": {
+                "type": "funding", "usdc": "0.01",
+            }}
+            for index in range(500)
+        ])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await HyperliquidPublicDataClient(client=client).get_user_funding_history(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert len(page.events) == 500
+    assert page.possible_truncation is True
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_ledger_rejects_out_of_range_and_malformed_funding():
+    async def out_of_range(request):
+        return httpx.Response(200, json=[{
+            "time": 4000, "hash": "0x1",
+            "delta": {"type": "funding", "usdc": "1"},
+        }])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(out_of_range)) as client:
+        with pytest.raises(ValueError, match="outside requested"):
+            await HyperliquidPublicDataClient(client=client).get_user_funding_history(
+                ADDRESS, start_time_ms=1000, end_time_ms=3000
+            )
+
+    async def bad_amount(request):
+        return httpx.Response(200, json=[{
+            "time": 2000, "hash": "0x1",
+            "delta": {"type": "funding", "usdc": "NaN"},
+        }])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(bad_amount)) as client:
+        with pytest.raises(ValueError, match="Non-finite"):
+            await HyperliquidPublicDataClient(client=client).get_user_funding_history(
+                ADDRESS, start_time_ms=1000, end_time_ms=3000
+            )
+
+
+def test_hyperliquid_ledger_rejects_invalid_time_range():
+    client = HyperliquidPublicDataClient()
+    with pytest.raises(ValueError):
+        client._validate_time_range(0, 1000)
+    with pytest.raises(ValueError):
+        client._validate_time_range(2000, 1000)
