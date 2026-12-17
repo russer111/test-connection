@@ -7,11 +7,45 @@ import os
 import time
 
 from bot.news import NewsAggregator, load_news_sources
+from bot.notifications import TelegramNotifier
 from bot.providers.binance import BinanceMarketDataClient
 from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
 
 logger = logging.getLogger("bot.collector")
+
+
+async def send_news_alerts(store: MarketStore, notifier: TelegramNotifier) -> int:
+    """Send grouped high-priority stories; persist delivery only after Telegram confirms."""
+    if not notifier.enabled:
+        return 0
+    items = await store.get_unalerted_news_items(limit=30)
+    groups: dict[str, list[object]] = {}
+    for item in items:
+        groups.setdefault(item.fingerprint, []).append(item)
+
+    sent = 0
+    for group in groups.values():
+        first = group[0]
+        severity = "CRITICAL REVIEW" if first.severity == "critical_review" else "HIGH PRIORITY REVIEW"
+        sources = list(dict.fromkeys(item.source_name for item in group))
+        links = list(dict.fromkeys(item.url for item in group))[:3]
+        published = first.published_at.isoformat() if first.published_at else "publisher timestamp unavailable"
+        message = "\\n".join([
+            f"🚨 CRYPTO NEWS — {severity}",
+            first.title,
+            "Sources: " + ", ".join(sources),
+            "Published: " + published,
+            "Keyword triage score: " + str(first.impact_score) + "/100 (not a probability)",
+            first.summary[:500],
+            *links,
+            "Verify the original sources. This alert is not a trading instruction.",
+        ])
+        if await notifier.send(message):
+            for item in group:
+                await store.mark_news_item_alerted(item.id)
+            sent += 1
+    return sent
 
 
 async def collect_once(
@@ -60,6 +94,7 @@ async def run_collector() -> None:
     news_interval = max(60, int(os.getenv("NEWS_COLLECTION_INTERVAL_SECONDS", "300")))
     news_sources_path = os.getenv("NEWS_SOURCES_PATH", "config/news_sources.yaml")
     news = NewsAggregator(load_news_sources(news_sources_path))
+    telegram = TelegramNotifier()
     await store.update_service_heartbeat("news_collector", "starting", started=True)
     last_news_poll = 0.0
     logger.info(
@@ -84,6 +119,7 @@ async def run_collector() -> None:
                     try:
                         news_result = await news.fetch_all()
                         await store.save_news_items(list(news_result.items))
+                        alerts_sent = await send_news_alerts(store, telegram)
                         news_status = "healthy" if not news_result.errors else "degraded"
                         await store.update_service_heartbeat(
                             "news_collector",
@@ -96,6 +132,8 @@ async def run_collector() -> None:
                             len(news_result.items),
                             len(news_result.errors),
                         )
+                        if alerts_sent:
+                            logger.info("Delivered %d grouped high-priority news alert(s)", alerts_sent)
                     except Exception as exc:
                         await store.update_service_heartbeat(
                             "news_collector",
