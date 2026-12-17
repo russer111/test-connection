@@ -2067,3 +2067,16 @@ Collector пока не включён в Railway и не получает ре�
 - The configured root is retained under family caps regardless of provider member order. Already-collected overlapping members are recorded as `skipped_duplicate` without creating orphan family snapshots.
 - Cycle `completed` means all bounded acquisition/persistence steps and audit storage succeeded; it does not mean complete historical coverage, verified returns or ranking eligibility.
 - Verified returns/ranking remain disabled. No signing, trading, capital movement, Railway deployment or paid services.
+
+
+## 2026-12-18 — Protected Hyperliquid collection-cycle observability API (PR #17 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/17
+- CI run `50181307565` passed on exact head `6f384e2149f509552afd8fa76b328146432bd044`: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation, Docker build and smoke test.
+- Squash merge commit: `171941bc1a16f26f562188913be9ae9b24759901`.
+- Adds `GET /v1/admin/hyperliquid/collection-cycles`, protected by `Authorization: Bearer` using `ADMIN_API_TOKEN`.
+- Endpoint remains disabled with HTTP 503 unless a secret of at least 32 characters is configured. Invalid/missing credentials receive HTTP 401. Comparison uses constant-time comparison of fixed-length SHA-256 digests.
+- Response is marked `Cache-Control: no-store, private` and `Pragma: no-cache`; it returns only cycle/account provenance metadata, source IDs/statuses, audit IDs, bounded counters, scoped error codes and coverage flags. Raw provider payloads are not exposed.
+- Optional root-account filter and bounded result limit are validated.
+- Docker Compose passes the optional secret only to the API service. `.env.example` keeps it empty; no actual secret is created, committed or deployed. The endpoint is an admin diagnostics interface, not a public customer API.
+- No Railway deployment, paid services, signing, trading or capital movement.
