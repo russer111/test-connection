@@ -473,3 +473,12 @@ The final cycle payload records each selected account, the exact six-key immutab
 The configured root is always retained inside the account-family cap even if the provider returns it later in its member list. Duplicate members already collected through an earlier overlapping root are recorded as `skipped_duplicate` rather than silently omitted. Reaching the family cap marks the root cycle partial and records the truncation.
 
 A cycle's `completed` state means all bounded collection sources were persisted and the coverage audit was stored; it does not mean source history is complete or that returns are verified. Pagination limits, history caps and reconciliation uncertainty remain in the report's coverage flags. Verified return and ranking remain disabled.
+
+
+### Administrative collection-cycle API
+
+`GET /v1/admin/hyperliquid/collection-cycles` exposes cycle status and provenance for operational diagnostics only. It requires `Authorization: Bearer <ADMIN_API_TOKEN>`. If `ADMIN_API_TOKEN` is absent or empty, the endpoint returns HTTP 503 and remains disabled; missing or invalid bearer credentials return HTTP 401. Token comparison uses constant-time comparison.
+
+Optional query parameters: `root_account` (validated EVM address) and `limit` (1–100). The response contains cycle status, timestamps, bounded counters, scoped error codes, per-account source snapshot IDs/statuses, audit IDs and coverage flags. It deliberately omits raw provider source payloads. Verified return and ranking flags are always false.
+
+Provision a strong random token only through the hosting provider's secret manager when administrative access is actually needed. Never commit a real token or place it in frontend JavaScript, query strings, logs or source control. The endpoint is not a public customer API and must remain disabled until secret provisioning and deployment access controls are reviewed.
