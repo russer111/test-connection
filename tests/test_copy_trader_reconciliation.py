@@ -48,7 +48,7 @@ def _update(event_id: str, delta: dict, event_type: str | None = None) -> Hyperl
         ),
         (
             {"type": "subAccountTransfer", "usdc": "15", "user": ACCOUNT, "destination": OTHER_ACCOUNT},
-            "internal_transfer_candidate", "internal",
+            "transfer_scope_unresolved", "unresolved",
         ),
         (
             {"type": "spotTransfer", "amount": "2", "usdcValue": "10", "fee": "0.01", "user": ACCOUNT, "destination": OTHER_ACCOUNT},
