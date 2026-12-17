@@ -43,26 +43,48 @@ def calculate_trader_metrics(
 ) -> TraderMetrics:
     """Calculate risk metrics only from a validated equity curve.
 
-    Ranking eligibility requires tier-A provenance, reconciled transfers and costs,
-    at least 180 calendar days, at least 120 return observations, and no observation
-    gap above 36 hours. These defaults are intentionally conservative.
+    Annualized metrics are emitted only for approximately regular observations.
+    The annualization frequency is derived from the observed mean interval rather
+    than assuming every return interval is exactly one calendar day.
+    Ranking additionally requires tier-A provenance, reconciled cash flows/costs,
+    at least 180 days, at least 120 returns, and no gap above 36 hours.
     """
-    if source_tier not in {"A", "B", "C", "D"}:
+    if not isinstance(source_tier, str) or source_tier not in {"A", "B", "C", "D"}:
         raise ValueError("source_tier must be A, B, C, or D")
-    if minimum_history_days < 1 or minimum_returns < 2:
+    if not isinstance(transfers_reconciled, bool) or not isinstance(
+        fees_and_funding_reconciled, bool
+    ):
+        raise ValueError("reconciliation flags must be boolean")
+    if (
+        isinstance(minimum_history_days, bool)
+        or not isinstance(minimum_history_days, int)
+        or isinstance(minimum_returns, bool)
+        or not isinstance(minimum_returns, int)
+        or minimum_history_days < 1
+        or minimum_returns < 2
+    ):
         raise ValueError("minimum history and return thresholds are invalid")
 
     rows = list(observations)
     for row in rows:
+        if not isinstance(row, EquityObservation):
+            raise ValueError("observations must contain EquityObservation values")
         if (
             not isinstance(row.observed_at, datetime)
             or row.observed_at.tzinfo is None
             or row.observed_at.utcoffset() is None
         ):
             raise ValueError("equity observation timestamps must be timezone-aware")
+        if isinstance(row.equity, bool) or not isinstance(row.equity, (int, float)):
+            raise ValueError("equity values must be numeric and not boolean")
+        try:
+            numeric_equity = float(row.equity)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("equity values must be finite and greater than zero") from exc
+        if not math.isfinite(numeric_equity) or numeric_equity <= 0:
+            raise ValueError("equity values must be finite and greater than zero")
+
     rows.sort(key=lambda row: row.observed_at)
-    if any(not math.isfinite(row.equity) or row.equity <= 0 for row in rows):
-        raise ValueError("equity values must be finite and greater than zero")
     if any(a.observed_at == b.observed_at for a, b in zip(rows, rows[1:])):
         raise ValueError("duplicate equity observation timestamps are not allowed")
 
@@ -72,43 +94,51 @@ def calculate_trader_metrics(
             "insufficient_history", False,
         )
 
+    equity_values = [float(row.equity) for row in rows]
     gaps = [
         (b.observed_at - a.observed_at).total_seconds() / 3600
         for a, b in zip(rows, rows[1:])
     ]
+    if any(not math.isfinite(gap) or gap <= 0 for gap in gaps):
+        raise ValueError("equity observation intervals must be finite and positive")
     max_gap = max(gaps)
     history_days = max(0, (rows[-1].observed_at - rows[0].observed_at).days)
     returns = [
-        (current.equity / previous.equity) - 1.0
-        for previous, current in zip(rows, rows[1:])
+        (current / previous) - 1.0
+        for previous, current in zip(equity_values, equity_values[1:])
     ]
     if any(not math.isfinite(value) for value in returns):
         raise ValueError("equity observations produce a non-finite return")
 
-    peak = rows[0].equity
+    peak = equity_values[0]
     max_drawdown = 0.0
-    for row in rows:
-        peak = max(peak, row.equity)
-        max_drawdown = max(max_drawdown, (peak - row.equity) / peak)
+    for equity in equity_values:
+        peak = max(peak, equity)
+        max_drawdown = max(max_drawdown, (peak - equity) / peak)
 
-    cumulative_return = rows[-1].equity / rows[0].equity - 1.0
-    # sqrt(365) annualization is valid only for approximately daily samples.
-    # Never silently treat intraday, irregular, or multi-day returns as daily.
-    daily_sampling = all(20 <= gap <= 28 for gap in gaps)
+    cumulative_return = equity_values[-1] / equity_values[0] - 1.0
+    mean_gap_hours = mean(gaps)
+    sampling_tolerance_hours = max(2.0, mean_gap_hours * 0.10)
+    regular_sampling = all(
+        abs(gap - mean_gap_hours) <= sampling_tolerance_hours for gap in gaps
+    )
+    approximately_daily = 20 <= mean_gap_hours <= 28 and regular_sampling
+    periods_per_year = (365.0 * 24.0) / mean_gap_hours
     volatility = (
-        stdev(returns) * math.sqrt(365)
-        if len(returns) >= 2 and daily_sampling
+        stdev(returns) * math.sqrt(periods_per_year)
+        if len(returns) >= 2 and approximately_daily
         else None
     )
     sharpe = None
-    if volatility is not None and volatility > 0:
-        daily_std = stdev(returns)
-        sharpe = (mean(returns) / daily_std) * math.sqrt(365)
+    if volatility is not None:
+        period_std = stdev(returns)
+        if period_std > 0:
+            sharpe = (mean(returns) / period_std) * math.sqrt(periods_per_year)
 
     enough_history = history_days >= minimum_history_days and len(returns) >= minimum_returns
     complete = (
         max_gap <= 36
-        and daily_sampling
+        and approximately_daily
         and transfers_reconciled
         and fees_and_funding_reconciled
     )
