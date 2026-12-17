@@ -73,7 +73,8 @@ def test_system_status_is_read_only_by_default():
         body = response.json()
         assert body["mode"] == "read_only_paper"
         assert body["live_execution_enabled"] is False
-        assert body["storage"] == "ready"\n        assert body["collector"]["status"] == "unknown"
+        assert body["storage"] == "ready"
+        assert body["collector"]["status"] == "unknown"
 
 
 def test_thorchain_pools_are_persisted_and_history_is_available():
@@ -98,7 +99,9 @@ def test_btc_candles_are_fetched_and_persisted():
         body = response.json()
         assert body["source"] == "Binance Spot public market data"
         assert body["count"] == 1
-        assert body["stale_fallback"] is False\n        assert body["data_quality"]["is_stale"] is False\n        assert body["data_quality"]["gap_count"] == 0
+        assert body["stale_fallback"] is False
+        assert body["data_quality"]["is_stale"] is False
+        assert body["data_quality"]["gap_count"] == 0
         assert body["data"][0]["close"] == "65000.0000000000"
 
 
