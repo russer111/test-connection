@@ -1846,3 +1846,29 @@ Fills теперь можно сохранять в БД, но постоянн�
 
 ### Следующий этап
 Получить и хранить accountValueHistory, затем построить reconciliation ledger + fills + funding + fees + account-value observations. External deposits/withdrawals должны быть отделены от internal transfers; неизвестные события исключать из verified return calculations. До завершения reconciliation ranking remains disabled.
+
+
+## 17 декабря 2026 — Hyperliquid accountValueHistory / pnlHistory storage
+
+### Реализация
+- Добавлены parser/get_user_portfolio_history для публичного Hyperliquid portfolio endpoint.
+- Раздельно сохраняются windows day/week/month/allTime и perp-specific variants; accountValueHistory и pnlHistory остаются отдельными метриками, окна не смешиваются.
+- Timestamp проверяется на boolean/non-integer/duplicate/out-of-range; values and volume должны быть finite Decimal; отрицательный account value отвергается.
+- Сохраняются raw payload каждого окна и raw point, а нормализованные значения записываются точными Decimal strings.
+- Добавлены таблицы hyperliquid_portfolio_observations и hyperliquid_portfolio_ingestions.
+- Наблюдения upsert по venue/account/window/metric/timestamp; каждый fetch сохраняется как ingestion snapshot с окнами, counts и completeness label.
+- ranking_eligible всегда false; completeness = partial_until_transfers_funding_fills_and_equity_are_reconciled. Return/PnL не вычисляются.
+- Migration file: 0011_hyperliquid_portfolio_history.py; Alembic revision id сокращён до 0011_hl_portfolio (лимит Alembic version_num — 32 символа).
+- Readiness checks and CI migration-head assertion обновлены.
+
+### Проверка
+- PR #7 успешно объединён squash в foundation/modular-bot.
+- Последний CI run для точного head commit PR: 50150869657, conclusion success. Полностью прошли SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation и Docker build/smoke test.
+- Merge commit: 47603516ecbcdad617627514159c81b5316eec1c.
+- PR: https://github.com/russer111/test-connection/pull/7
+
+### Ограничения
+Portfolio windows сохраняются отдельно и являются исходными наблюдениями, а не проверенной доходностью. Не установлено, что history windows покрывают весь срок жизни аккаунта. Депозиты, выводы, internal transfers, funding, fees и fills ещё не сверены с изменением account value. Ranking remains disabled; collector and live trading are not enabled.
+
+### Следующий этап
+Сделать reconciliation layer, который классифицирует ledger events (external cashflow / internal transfer / trading income / unresolved), сопоставляет funding, fees, fills и accountValueHistory и формирует отчёт покрытия/остаточных расхождений. Не выдавать verified return или рейтинг, пока все источники и scope аккаунта не согласованы.
