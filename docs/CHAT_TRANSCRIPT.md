@@ -1034,3 +1034,27 @@ Run 328 validates the incident-gate code but predates the new historical backfil
 ### Portfolio CI state
 - Run `50083602844` (run 354) had 94 passed and one failed only due to expected watchdog issue ordering. Corrected in `9b5dfa93e4d2993e7855db8edb0cadafa9df2494`.
 - Fresh full CI run `50084048005` (run 364) was queued at the time of this entry and includes the portfolio and privacy changes. Do not mark the portfolio slice green until it completes successfully.
+
+
+## 2026-12-17 — Portfolio integration and privacy hardening passed full CI
+
+### Final CI result
+- GitHub Actions run `50084048005` (run 364) completed with conclusion `success`.
+- **96 passed, 1 warning**.
+- Passed SQLite/PostgreSQL test suites, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose configuration, full Docker Compose build/start smoke-test, API/collector/watchdog startup and heartbeat checks.
+- This run validates the portfolio parser/NAV calculations, API protection integration, Binance market-symbol collection, privacy redaction, watchdog state and portal display.
+- The backup test used CI's local rclone filesystem remote and an isolated PostgreSQL restore. This is not yet a real external cloud/off-host restore.
+
+### Final README privacy clarification
+- Commit `b547ecd165f20a5976635f48d374e927145bbb37` clarifies that public dashboard/API responses show portfolio coverage only; quantities and total NAV remain redacted until authenticated user-specific access exists.
+
+### Next planned engineering stage
+1. Add historical replay/calibration for BTC volatility, pool liquidity and review thresholds; do not treat provisional thresholds as production calibrated.
+2. Expand portfolio support to RUNE and THORChain LP positions, fees, liabilities and public-wallet read-only balance discovery after user-specific public addresses are configured.
+3. Add reserve/redemption and issuer-risk sources for stablecoins; a price near $1 is not reserve verification.
+4. Add independent primary-source protocol/chain incident feeds and source coverage controls beyond RSS keyword triage.
+5. Add authentication/authorization, private configuration deployment, database access controls and off-host immutable audit retention before any real portfolio data is deployed.
+6. Continue Android/PWA packaging only after the backend security and operational gates are satisfied.
+
+### Current boundary
+The portfolio quantity file remains local and git-ignored; no holdings were supplied or configured. No wallet address, private key or seed phrase was requested or stored. The platform is still read-only/paper-only; no APK, production host, live trading or wallet signing has been delivered.
