@@ -32,3 +32,12 @@ def test_thorchain_pools_endpoint_uses_injected_provider():
     assert body["source"] == "THORChain Midgard"
     assert body["count"] == 1
     assert body["data"][0]["asset"] == "BTC.BTC"
+
+
+def test_portal_homepage_is_served():
+    client = TestClient(create_app(FakeThorchainClient()))
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "THORCHAIN BTC ACCUMULATOR" in response.text
+    assets = client.get("/assets/styles.css")
+    assert assets.status_code == 200
