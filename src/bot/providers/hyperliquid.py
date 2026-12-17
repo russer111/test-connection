@@ -247,7 +247,10 @@ class HyperliquidPublicDataClient:
             fills=fills,
             start_time_ms=start,
             end_time_ms=end,
-            possible_truncation=len(raw) == self.MAX_FILLS,
+            possible_truncation=(
+                len(raw) == self.MAX_FILLS
+                or len({int(fill.timestamp.timestamp() * 1000) for fill in fills}) >= 500
+            ),
             source="userFillsByTime",
         )
 
@@ -269,13 +272,13 @@ class HyperliquidPublicDataClient:
         *,
         start_time_ms: int,
         end_time_ms: int | None = None,
-        max_pages: int = 5,
+        max_pages: int = 20,
     ) -> HyperliquidFillHistory:
         """Fetch at most the API's 10,000 most recent fills; never claim lifetime completeness."""
         account = self.validate_address(address)
         start, end = self._validate_time_range(start_time_ms, end_time_ms)
-        if isinstance(max_pages, bool) or not isinstance(max_pages, int) or not 1 <= max_pages <= 5:
-            raise ValueError("max_pages must be an integer between 1 and 5")
+        if isinstance(max_pages, bool) or not isinstance(max_pages, int) or not 1 <= max_pages <= 20:
+            raise ValueError("max_pages must be an integer between 1 and 20")
 
         cursor = start
         seen: dict[str, HyperliquidFill] = {}
@@ -297,6 +300,9 @@ class HyperliquidPublicDataClient:
                     seen[fill.event_id] = fill
                     new_fills += 1
 
+            if len(seen) >= 10000:
+                stop_reason = "api_history_cap"
+                break
             if not page.possible_truncation:
                 pagination_complete = True
                 stop_reason = None
@@ -309,7 +315,7 @@ class HyperliquidPublicDataClient:
             if last_timestamp_ms > cursor:
                 cursor = last_timestamp_ms
         else:
-            stop_reason = "api_history_cap" if max_pages == 5 else "max_pages"
+            stop_reason = "max_pages"
 
         fills = tuple(sorted(seen.values(), key=lambda fill: (fill.timestamp, fill.event_id)))
         history_cap_reached = stop_reason == "api_history_cap"
