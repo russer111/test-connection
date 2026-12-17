@@ -117,7 +117,7 @@ This is an external-market-vs-pool price consistency check, not a direct read of
 
 A read-only DeFiLlama adapter polls the public stablecoins endpoint with current prices enabled. The default configurable watchlist is `USDT,USDC,DAI,USDS,USDE`; only USD-pegged entries with a numeric quote are persisted. Missing quotes are not converted to zero, duplicate symbols are treated as ambiguous provider data, and stale observations block the input.
 
-The collector persists observations in `stablecoin_price_observations` (Alembic revision `0006_stablecoin_price_observations`). The API evaluates the latest quote for every configured symbol and reports per-asset prices/deviations plus the worst absolute deviation. The provisional review threshold is 0.5%; a breach becomes `review_required` and blocks the snapshot. The threshold is uncalibrated and should be validated against historical data, provider methodology and market conditions.
+The collector persists observations in `stablecoin_price_observations` (Alembic revision `0006_stablecoin_prices`). The API evaluates the latest quote for every configured symbol and reports per-asset prices/deviations plus the worst absolute deviation. The provisional review threshold is 0.5%; a breach becomes `review_required` and blocks the snapshot. The threshold is uncalibrated and should be validated against historical data, provider methodology and market conditions.
 
 Important limits:
 - DeFiLlama is one aggregated price source here, not an independent multi-oracle consensus.
