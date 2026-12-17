@@ -121,6 +121,8 @@ def test_portal_homepage_is_served():
         script = client.get("/assets/app.js")
         assert script.status_code == 200
         assert "/v1/news/latest" in script.text
+        assert "/v1/protection/inputs" in script.text
+        assert 'id="protection-state"' in response.text
 
 
 def test_btc_data_quality_marks_old_observations_stale():
