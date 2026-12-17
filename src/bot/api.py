@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -214,8 +214,12 @@ def create_app(
         now = datetime.now(UTC)
         try:
             await market_store.check_ready()
-            btc = await market_store.get_latest_btc_candle(interval="1m")
-            btc_history = await market_store.get_btc_candles(interval="1m", limit=6)
+            btc_history = await market_store.get_btc_candles(interval="1m", limit=8)
+            btc_closed = [
+                candle for candle in btc_history
+                if (candle.close_time.replace(tzinfo=UTC) if candle.close_time.tzinfo is None else candle.close_time) <= now + timedelta(seconds=1)
+            ]
+            btc = btc_closed[-1] if btc_closed else None
             pool = await market_store.get_latest_pool_snapshot()
             pool_history = await market_store.get_pool_snapshots(pool.pool, limit=2) if pool else []
             collector = await market_store.get_service_heartbeat("market_collector")
