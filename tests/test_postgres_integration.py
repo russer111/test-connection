@@ -1,4 +1,5 @@
 import os
+import subprocess
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -12,8 +13,15 @@ async def test_postgres_market_store_integration():
     database_url = os.getenv("TEST_DATABASE_URL")
     if not database_url:
         pytest.skip("TEST_DATABASE_URL is not configured")
+
+    # Exercise the same explicit migration path used by the Compose deployment.
+    subprocess.run(
+        ["alembic", "upgrade", "head"],
+        check=True,
+        env={**os.environ, "DATABASE_URL": database_url},
+    )
     store = MarketStore(database_url)
-    await store.initialize()
+    await store.check_ready()
     candle = {
         "symbol": "BTCUSDT",
         "interval": "1d",
