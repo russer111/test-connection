@@ -25,6 +25,30 @@ async function loadStatus() {
   byId("news-card-status").textContent = "Сборщик: " + newsState;
 }
 
+
+async function loadProtection() {
+  const response = await fetch("/v1/protection/inputs", { cache: "no-store" });
+  if (!response.ok) throw new Error("Protection input endpoint returned " + response.status);
+  const data = await response.json();
+  const state = byId("protection-state");
+  const summary = byId("protection-summary");
+  const missing = byId("protection-missing");
+  const unhealthyCount = (data.unhealthy_inputs || []).length;
+  state.className = "provider-pill " + (data.state === "ready_for_manual_review" ? "pending" : "error");
+  state.textContent = data.state === "ready_for_manual_review"
+    ? "ВХОДЫ ГОТОВЫ · НУЖНА ПРОВЕРКА"
+    : "БЛОКИРОВКА · " + String(data.state).replaceAll("_", " ").toUpperCase();
+  summary.textContent = "Неисправных/неизвестных источников: " + unhealthyCount
+    + ". Недостающих групп показателей: " + (data.missing_inputs || []).length
+    + ". Новые риски разрешены: нет. Исполнение: запрещено.";
+  missing.replaceChildren();
+  for (const item of (data.missing_inputs || [])) {
+    const row = document.createElement("li");
+    row.textContent = item.replaceAll("_", " ");
+    missing.appendChild(row);
+  }
+}
+
 async function loadBTC() {
   const response = await fetch("/v1/market/btc/candles?interval=1d&limit=90", { cache: "no-store" });
   if (!response.ok) throw new Error("BTC market-data endpoint returned " + response.status);
@@ -193,7 +217,7 @@ async function refreshDashboard() {
   error.hidden = true;
   try {
     await loadStatus();
-    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews()]);
+    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews(), loadProtection()]);
     const failures = [];
     if (results[0].status === "rejected") {
       byId("btc-source-status").className = "provider-pill error";
@@ -208,6 +232,12 @@ async function refreshDashboard() {
       byId("news-error").textContent = "Новости: " + String(results[2].reason);
       byId("news-error").hidden = false;
       failures.push("Новости: " + String(results[2].reason));
+    }
+    if (results[3].status === "rejected") {
+      byId("protection-state").className = "provider-pill error";
+      byId("protection-state").textContent = "ЗАЩИТА: ДАННЫЕ НЕДОСТУПНЫ";
+      byId("protection-summary").textContent = "Не удалось проверить входные данные. Считайте состояние риска заблокированным.";
+      failures.push("Capital Protection: " + String(results[3].reason));
     }
     if (failures.length) {
       error.textContent = failures.join(" · ");
