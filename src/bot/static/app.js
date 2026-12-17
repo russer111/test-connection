@@ -18,6 +18,11 @@ async function loadStatus() {
   if (!response.ok) throw new Error("System status endpoint returned " + response.status);
   const data = await response.json();
   byId("system-mode").textContent = data.live_execution_enabled ? "LIVE" : "READ-ONLY";
+  const newsState = data.news_collector?.status || "unknown";
+  const newsPill = byId("news-panel-status");
+  newsPill.className = "provider-pill " + (newsState === "healthy" ? "ok" : "pending");
+  newsPill.textContent = "СБОРЩИК: " + newsState.toUpperCase();
+  byId("news-card-status").textContent = "Сборщик: " + newsState;
 }
 
 async function loadBTC() {
@@ -36,6 +41,79 @@ async function loadBTC() {
   status.className = "provider-pill " + (result.stale_fallback ? "pending" : "ok");
   status.textContent = result.stale_fallback ? "CACHED DATA" : "BINANCE: UPDATED";
   drawBTCChart(candles);
+}
+
+function formatNewsTimestamp(item) {
+  const value = item.published_at || item.fetched_at;
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return "Дата публикации неизвестна";
+  const formatted = date.toLocaleString();
+  return item.timestamp_quality === "publisher_timestamp"
+    ? formatted
+    : "Публикация без даты · получено " + formatted;
+}
+
+async function loadNews() {
+  const response = await fetch("/v1/news/latest?limit=40", { cache: "no-store" });
+  if (!response.ok) throw new Error("News endpoint returned HTTP " + response.status);
+  const result = await response.json();
+  const host = byId("news-list");
+  const error = byId("news-error");
+  error.hidden = true;
+  host.replaceChildren();
+  byId("news-count").textContent = formatRaw(result.count);
+
+  if (!result.data.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Публикаций пока нет. Сборщик сохраняет новости после первого успешного цикла.";
+    host.append(empty);
+    return;
+  }
+
+  const severityLabels = {
+    critical_review: "КРИТИЧЕСКИЙ ПРИОРИТЕТ · ПРОВЕРИТЬ",
+    high_review: "ВЫСОКИЙ ПРИОРИТЕТ · ПРОВЕРИТЬ",
+    monitor: "МОНИТОРИНГ",
+    routine: "ОБЫЧНАЯ ПУБЛИКАЦИЯ"
+  };
+
+  for (const item of result.data) {
+    const article = document.createElement("article");
+    article.className = "news-item";
+    const meta = document.createElement("div");
+    meta.className = "news-meta";
+    const severity = document.createElement("span");
+    severity.className = "news-severity " + String(item.severity || "routine").replace(/[^a-z_]/g, "");
+    severity.textContent = severityLabels[item.severity] || "НЕОЦЕНЕНО";
+    const source = document.createElement("span");
+    source.textContent = item.source_name + " · " + (item.trust_tier === "primary" ? "первичный источник" : "редакционное СМИ");
+    const timestamp = document.createElement("span");
+    timestamp.textContent = formatNewsTimestamp(item);
+    meta.append(severity, source, timestamp);
+
+    const title = document.createElement("a");
+    title.className = "news-title";
+    title.href = item.url;
+    title.target = "_blank";
+    title.rel = "noopener noreferrer";
+    title.textContent = item.title;
+
+    const summary = document.createElement("p");
+    summary.className = "news-summary";
+    summary.textContent = item.summary || "Краткое описание в RSS не предоставлено.";
+
+    const footer = document.createElement("div");
+    footer.className = "news-footer";
+    const tags = document.createElement("span");
+    tags.textContent = (item.tags || []).join(" · ");
+    const score = document.createElement("span");
+    score.textContent = "Эвристический балл: " + item.impact_score + "/100";
+    footer.append(tags, score);
+
+    article.append(meta, title, summary, footer);
+    host.append(article);
+  }
 }
 
 function drawBTCChart(candles) {
@@ -115,7 +193,7 @@ async function refreshDashboard() {
   error.hidden = true;
   try {
     await loadStatus();
-    const results = await Promise.allSettled([loadBTC(), loadPools()]);
+    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews()]);
     const failures = [];
     if (results[0].status === "rejected") {
       byId("btc-source-status").className = "provider-pill error";
@@ -125,6 +203,11 @@ async function refreshDashboard() {
     if (results[1].status === "rejected") {
       setProviderState("error", "MIDGARD: НЕДОСТУПЕН");
       failures.push("THORChain: " + String(results[1].reason));
+    }
+    if (results[2].status === "rejected") {
+      byId("news-error").textContent = "Новости: " + String(results[2].reason);
+      byId("news-error").hidden = false;
+      failures.push("Новости: " + String(results[2].reason));
     }
     if (failures.length) {
       error.textContent = failures.join(" · ");
