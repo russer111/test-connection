@@ -186,3 +186,16 @@ async def test_alert_manager_persists_pending_telegram_delivery_until_credential
     assert [row.event_type for row in rows] == ["fault", "recovery"]
     assert all(row.status == "sent" for row in rows)
     await store.close()
+
+
+def test_watchdog_uses_shared_postgres_without_waiting_for_api_or_database_startup():
+    from pathlib import Path
+    import yaml
+
+    compose = yaml.safe_load(Path("docker-compose.yml").read_text())
+    watchdog = compose["services"]["watchdog"]
+    assert watchdog["environment"]["DATABASE_URL"] == (
+        "postgresql+asyncpg://portal:${POSTGRES_PASSWORD}@db:5432/portal"
+    )
+    # It must start independently to report API/database startup failures.
+    assert "depends_on" not in watchdog
