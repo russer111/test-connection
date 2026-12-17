@@ -1075,11 +1075,6 @@ async def test_hyperliquid_collection_cycle_lifecycle_and_reference_validation()
         account: str
         payload: dict
 
-    @dataclass(frozen=True)
-    class Family:
-        requested_account: str
-        members: tuple[str, ...]
-
     account = "0x" + "1" * 40
     foreign_account = "0x" + "2" * 40
     store = MarketStore("sqlite+aiosqlite:///:memory:")
