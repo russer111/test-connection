@@ -29,6 +29,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Portal product master plan: concept, modules, architecture, phases, monetisation and promotion](docs/PORTAL_PRODUCT_MASTER_PLAN.md)
 - [Market data ingestion and storage](docs/MARKET_DATA_AND_STORAGE.md)
 - [Reliability engineering and operations gates](docs/RELIABILITY_ENGINEERING_AND_OPERATIONS.md)
+- [Disaster recovery and encrypted database backups](docs/DISASTER_RECOVERY_RUNBOOK.md)
 - [Portable chat transcript](docs/CHAT_TRANSCRIPT.md)
 - [Chat archive and recovery guide](docs/CHAT_ARCHIVE_AND_RECOVERY.md)
 
@@ -54,4 +55,4 @@ Verified GitHub Actions:
 - Run `50063829953`: 15 tests passed (1 warning), PostgreSQL 16 persistence integration passed, Ruff passed, Docker image built.
 - Run `50064091967`: SQLite/PostgreSQL tests passed, Ruff passed, Docker Compose configuration validation passed, and full Compose build/start smoke test passed, including HTTP `/health` and `/v1/system/status`.
 
-This is CI evidence, not proof of production availability. Alembic migrations, dependency-aware readiness, encrypted off-host backup/restore, external monitoring, provider failover, real deployed-provider connectivity, the news pipeline, LP analytics and deterministic production risk controls remain unfinished. No APK or production deployment is claimed. This is not a profitable strategy or a production trading system. Never add wallet seed phrases or withdrawal-enabled API keys.
+This is CI evidence, not proof of production availability. Alembic migrations and database-aware readiness are now integrated and exercised in CI. Encrypted backup/restore scripts and a runbook are versioned but have not yet been executed against a real off-site target. External monitoring, provider failover, real deployed-provider connectivity, the news pipeline, LP analytics and deterministic production risk controls remain unfinished. No APK or production deployment is claimed. This is not a profitable strategy or a production trading system. Never add wallet seed phrases or withdrawal-enabled API keys.
