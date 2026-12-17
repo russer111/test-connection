@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -237,7 +237,7 @@ def test_equivalent_instants_with_different_timezones_are_duplicate_observations
     rows = [
         EquityObservation(datetime(2026, 1, 1, tzinfo=UTC), 100),
         EquityObservation(
-            datetime(2026, 1, 1, 2, tzinfo=__import__("datetime").timezone(timedelta(hours=2))),
+            datetime(2026, 1, 1, 2, tzinfo=timezone(timedelta(hours=2))),
             101,
         ),
     ]
