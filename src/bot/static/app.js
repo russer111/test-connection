@@ -47,6 +47,7 @@ async function loadProtection() {
   const pool = data.inputs?.pool_liquidity_change;
   const oracle = data.inputs?.btc_pool_price_divergence;
   const stablecoins = data.inputs?.stablecoin_depeg;
+  const incidents = data.inputs?.protocol_incidents;
   const metricLines = [];
   if (btc?.status === "healthy") {
     metricLines.push(
@@ -82,6 +83,15 @@ async function loadProtection() {
     );
   } else {
     metricLines.push("Стейблкоины · нет полного свежего набора котировок");
+  }
+  if (incidents?.status === "review_required") {
+    metricLines.push(
+      "Инциденты · требуют проверки: " + incidents.incident_count
+    );
+  } else if (incidents?.status === "healthy") {
+    metricLines.push("Инциденты · высокоприоритетных сообщений не найдено в отслеживаемых лентах");
+  } else {
+    metricLines.push("Инциденты · мониторинг новостей недоступен или устарел");
   }
   for (const line of metricLines) {
     const row = document.createElement("p");
