@@ -132,6 +132,10 @@ def test_portal_homepage_is_served():
         assert script.status_code == 200
         assert "/v1/news/latest" in script.text
         assert "/v1/protection/inputs" in script.text
+        assert "/v1/research/btc/history" in script.text
+        assert "/v1/research/thorchain/btc-pool" in script.text
+        assert 'id="historical-research"' in response.text
+        assert 'id="thorchain-historical-research"' in response.text
         assert 'id="protection-state"' in response.text
         assert 'id="protection-metrics"' in response.text
         assert "realized_volatility_5m_pct" in script.text
