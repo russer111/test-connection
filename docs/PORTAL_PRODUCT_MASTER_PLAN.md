@@ -395,9 +395,9 @@ Do not attempt to build every module simultaneously. Start with a thin, end-to-e
 
 ## 14. Current verified baseline and limitations
 
-As of this document date, repository documentation describes a Python 3.11+ scaffold with read-only THORChain provider, paper-mode defaults, central risk abstractions and a planned module layout.
+As of the initial master-plan commit, the repository had a Python 3.11+ scaffold with a read-only THORChain provider, paper-mode defaults and central risk abstractions. The first implementation slice has since added a minimal read-only FastAPI surface: `/health`, `/v1/system/status` and `/v1/thorchain/pools`, plus a Dockerfile, API tests and a GitHub Actions Python CI workflow. The README documents how to start the API.
 
-The repository README explicitly describes the portal, intelligence/news pipeline, LP manager and production risk controls as not yet implemented. There is no verified full pytest run, Android APK, production deployment, complete news pipeline, or live execution system. These are future implementation tasks, not completed features.
+The full responsive frontend, durable production database/history pipeline, intelligence/news pipeline, LP manager and production risk controls remain unimplemented. At the time of this update, the new GitHub Actions run was still in progress; therefore no successful test/lint result is claimed. There is no verified Android APK or production deployment, and no live execution system.
 
 Existing documents to maintain alongside this plan:
 - `docs/ARCHITECTURE.md`
