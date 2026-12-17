@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import DateTime, Integer, Numeric, String, UniqueConstraint, inspect, select, text
+from sqlalchemy import DateTime, Integer, Numeric, String, Text, UniqueConstraint, func, inspect, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -62,7 +62,29 @@ class ServiceHeartbeat(Base):
     last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
 
-def _decimal(value: Any) -> Decimal | None:
+class NewsArticle(Base):
+    __tablename__ = "news_articles"
+    __table_args__ = (UniqueConstraint("source_id", "fingerprint"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    source_id: Mapped[str] = mapped_column(String(80), index=True)
+    source_name: Mapped[str] = mapped_column(String(120))
+    source_type: Mapped[str] = mapped_column(String(40))
+    trust_tier: Mapped[str] = mapped_column(String(30))
+    title: Mapped[str] = mapped_column(String(300))
+    url: Mapped[str] = mapped_column(String(2048))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    timestamp_quality: Mapped[str] = mapped_column(String(30))
+    tags: Mapped[str] = mapped_column(String(240), default="||")
+    severity: Mapped[str] = mapped_column(String(30), index=True)
+    impact_score: Mapped[int] = mapped_column(Integer)
+
+
+def _decimal(value: Any)
+ -> Decimal | None:
     if value in (None, ""):
         return None
     try:
@@ -175,6 +197,59 @@ class MarketStore:
                         for name, value in values.items():
                             setattr(existing, name, value)
             return len(candles)
+
+    async def save_news_items(self, items: list[Any]) -> int:
+        """Upsert feed items by source and stable headline fingerprint."""
+        saved = 0
+        async with self.sessions() as session:
+            async with session.begin():
+                for item in items:
+                    existing = await session.scalar(
+                        select(NewsArticle).where(
+                            NewsArticle.source_id == item.source_id,
+                            NewsArticle.fingerprint == item.fingerprint,
+                        )
+                    )
+                    values = {
+                        "source_name": item.source_name,
+                        "source_type": item.source_type,
+                        "trust_tier": item.trust_tier,
+                        "title": item.title[:300],
+                        "url": item.url[:2048],
+                        "summary": item.summary,
+                        "published_at": _utc(item.published_at) if item.published_at else None,
+                        "fetched_at": _utc(item.fetched_at),
+                        "timestamp_quality": item.timestamp_quality,
+                        "tags": "|" + "|".join(item.tags) + "|",
+                        "severity": item.severity,
+                        "impact_score": item.impact_score,
+                    }
+                    if existing is None:
+                        session.add(NewsArticle(
+                            fingerprint=item.fingerprint,
+                            source_id=item.source_id,
+                            **values,
+                        ))
+                    else:
+                        for name, value in values.items():
+                            setattr(existing, name, value)
+                    saved += 1
+        return saved
+
+    async def get_news_items(
+        self, limit: int = 100, severity: str | None = None, tag: str | None = None
+    ) -> list[NewsArticle]:
+        async with self.sessions() as session:
+            statement = select(NewsArticle)
+            if severity:
+                statement = statement.where(NewsArticle.severity == severity)
+            if tag:
+                statement = statement.where(NewsArticle.tags.contains(f"|{tag.upper()}|"))
+            statement = statement.order_by(
+                func.coalesce(NewsArticle.published_at, NewsArticle.fetched_at).desc()
+            ).limit(limit)
+            result = await session.scalars(statement)
+            return list(result.all())
 
     async def get_latest_btc_candle(
         self, symbol: str = "BTCUSDT", interval: str = "1m"
