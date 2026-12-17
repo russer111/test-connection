@@ -830,6 +830,32 @@ class MarketStore:
                     row.last_error_code = "telegram_delivery_failed"
                 return int(row.id)
 
+    async def get_notification_outbox_status(self) -> dict[str, Any]:
+        async with self.sessions() as session:
+            result = await session.execute(
+                select(NotificationOutbox.status, func.count(NotificationOutbox.id))
+                .group_by(NotificationOutbox.status)
+            )
+            counts = {str(status): int(count) for status, count in result.all()}
+            oldest_pending = await session.scalar(
+                select(func.min(NotificationOutbox.created_at)).where(
+                    NotificationOutbox.status == "pending"
+                )
+            )
+            oldest_sending = await session.scalar(
+                select(func.min(NotificationOutbox.created_at)).where(
+                    NotificationOutbox.status == "sending"
+                )
+            )
+            return {
+                "total": sum(counts.values()),
+                "pending": counts.get("pending", 0),
+                "sending": counts.get("sending", 0),
+                "sent": counts.get("sent", 0),
+                "oldest_pending_at": oldest_pending,
+                "oldest_sending_at": oldest_sending,
+            }
+
     async def get_notification_outbox_events(
         self, *, limit: int = 100
     ) -> list[NotificationOutbox]:
