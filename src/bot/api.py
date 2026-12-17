@@ -1,10 +1,13 @@
 """Minimal read-only FastAPI surface for the portal foundation."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from bot.providers.thorchain import ThorchainClient
 
@@ -54,6 +57,14 @@ def create_app(thorchain_client: ThorchainClient | None = None) -> FastAPI:
             "count": len(pools),
             "data": pools,
         }
+
+    static_dir = Path(__file__).parent / "static"
+    if static_dir.is_dir():
+        @app.get("/", include_in_schema=False)
+        async def portal_home() -> FileResponse:
+            return FileResponse(static_dir / "index.html")
+
+        app.mount("/assets", StaticFiles(directory=static_dir), name="portal-assets")
 
     return app
 
