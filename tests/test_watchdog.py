@@ -10,6 +10,7 @@ def healthy_status():
     return {
         "storage": "ready",
         "collector": {"status": "healthy", "age_seconds": 12},
+        "news_collector": {"status": "healthy", "age_seconds": 30},
         "market_data": {
             "bitcoin_1m": {"status": "healthy", "age_seconds": 10},
             "thorchain_pools": {"status": "healthy", "age_seconds": 20},
@@ -21,6 +22,7 @@ def test_assess_health_detects_api_database_and_collector_faults():
     issues = assess_health(503, {
         "storage": "degraded",
         "collector": {"status": "stale", "age_seconds": 240},
+        "news_collector": {"status": "degraded", "age_seconds": 40},
         "market_data": {
             "bitcoin_1m": {"status": "stale"},
             "thorchain_pools": {"status": "unknown"},
@@ -29,6 +31,7 @@ def test_assess_health_detects_api_database_and_collector_faults():
     assert "API/database readiness check failed" in issues
     assert "Database storage state: degraded" in issues
     assert "Market collector state: stale" in issues
+    assert "News collector state: degraded" in issues
     assert "Market data bitcoin_1m state: stale" in issues
     assert "Market data thorchain_pools state: unknown" in issues
 
@@ -37,6 +40,7 @@ def test_assess_health_requires_a_real_collector_heartbeat():
     issues = assess_health(200, {
         "storage": "ready",
         "collector": {"status": "unknown", "age_seconds": None},
+        "news_collector": {"status": "unknown", "age_seconds": None},
         "market_data": {
             "bitcoin_1m": {"status": "unknown"},
             "thorchain_pools": {"status": "unknown"},
@@ -44,6 +48,7 @@ def test_assess_health_requires_a_real_collector_heartbeat():
     })
     assert issues == [
         "Market collector state: unknown",
+        "News collector state: unknown",
         "Market data bitcoin_1m state: unknown",
         "Market data thorchain_pools state: unknown",
     ]
