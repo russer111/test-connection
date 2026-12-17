@@ -1,6 +1,6 @@
 import pytest
 
-from bot.market_liquidity import analyze_order_book
+from bot.market_liquidity import analyze_order_book, analyze_order_book_history
 
 
 def sample_book():
@@ -32,3 +32,37 @@ def test_order_book_reports_spread_depth_imbalance_and_exit_simulation():
 def test_order_book_rejects_empty_crossed_or_invalid_books(payload):
     with pytest.raises(ValueError):
         analyze_order_book(payload, symbol="BTCUSDT", observed_at="now")
+
+
+def test_order_book_history_flags_depth_collapse_against_rolling_median():
+    samples = []
+    for index, bid_depth in enumerate([100000, 100000, 100000, 40000]):
+        samples.append({
+            "payload": {
+                "depth_usd": {"0.5": {"bid_usd": bid_depth, "ask_usd": 100000}},
+                "visible_large_orders": [],
+            }
+        })
+    report = analyze_order_book_history(samples)
+    assert report["status"] == "review_required"
+    assert report["depth_collapse_detected"] is True
+    assert report["depth_0_5pct"]["bid"]["depth_collapse_review"] is True
+    assert report["depth_0_5pct"]["ask"]["depth_collapse_review"] is False
+    assert report["thresholds_calibrated"] is False
+
+
+def test_order_book_history_tracks_wall_persistence_and_disappearance():
+    wall = {"side": "bid", "price": 100.0, "notional_usd": 50000.0}
+    samples = [
+        {"payload": {"depth_usd": {"0.5": {"bid_usd": 100, "ask_usd": 100}}, "visible_large_orders": [wall]}}
+        for _ in range(3)
+    ]
+    samples.append({
+        "payload": {
+            "depth_usd": {"0.5": {"bid_usd": 100, "ask_usd": 100}},
+            "visible_large_orders": [],
+        }
+    })
+    report = analyze_order_book_history(samples)
+    assert report["status"] == "observed"
+    assert report["previous_sample_walls_disappeared"] == [wall]
