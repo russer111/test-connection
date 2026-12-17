@@ -952,6 +952,17 @@ async def test_hyperliquid_reconciliation_runs_are_content_addressed_and_fail_cl
             **payload, "source_snapshot_refs": swapped_refs,
         })
 
+    other_account = "0x" + "2" * 40
+    foreign_fill_id = await store.save_hyperliquid_collection_source_snapshot(
+        other_account, "fills", Source(account=other_account)
+    )
+    foreign_refs = dict(source_refs)
+    foreign_refs["fills"] = foreign_fill_id
+    with pytest.raises(ValueError, match="fills snapshot"):
+        await store.save_hyperliquid_reconciliation_run({
+            **payload, "source_snapshot_refs": foreign_refs,
+        })
+
     invalid = {**payload, "ranking_eligible": True}
     with pytest.raises(ValueError, match="cannot enable"):
         await store.save_hyperliquid_reconciliation_run(invalid)
