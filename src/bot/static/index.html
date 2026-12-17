@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10151f">
+  <meta name="description" content="THORCHAIN BTC ACCUMULATOR — crypto market intelligence portal">
+  <title>THORCHAIN BTC ACCUMULATOR</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/">
+        <span class="brand-mark">T</span>
+        <span><strong>THORCHAIN</strong><small>BTC ACCUMULATOR</small></span>
+      </a>
+      <div class="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+      <nav aria-label="Основная навигация">
+        <a class="nav-item active" href="#overview"><span>◫</span> Обзор рынка</a>
+        <a class="nav-item" href="#thorchain"><span>⌘</span> THORChain</a>
+        <a class="nav-item disabled" href="#btc"><span>₿</span> BTC Accumulator <em>скоро</em></a>
+        <a class="nav-item disabled" href="#news"><span>▤</span> Новости <em>скоро</em></a>
+        <a class="nav-item disabled" href="#research"><span>⌁</span> Исследования <em>скоро</em></a>
+        <a class="nav-item disabled" href="#lp"><span>◈</span> DEX / LP <em>скоро</em></a>
+        <a class="nav-item disabled" href="#risk"><span>⬡</span> Защита капитала <em>скоро</em></a>
+      </nav>
+      <div class="sidebar-bottom">
+        <span class="status-dot"></span>
+        <span>Режим: только чтение</span>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow">CRYPTO INTELLIGENCE PLATFORM</div>
+          <h1>Обзор рынка</h1>
+          <p class="subtitle">Единый центр рыночных данных и состояния системы</p>
+        </div>
+        <div class="top-actions">
+          <span class="mode-pill"><span class="status-dot"></span> READ-ONLY / PAPER</span>
+          <button id="refresh-button" class="refresh-button" type="button">↻ <span>Обновить</span></button>
+        </div>
+      </header>
+
+      <section class="notice" aria-label="Статус версии">
+        <span class="notice-icon">i</span>
+        <div><strong>Ранняя рабочая версия</strong><p>Подключён read-only источник THORChain. BTC-история, новости, LP-аналитика и риск-модуль будут добавляться поэтапно. Реальные сделки отключены.</p></div>
+      </section>
+
+      <section id="overview" class="metric-grid" aria-label="Состояние системы">
+        <article class="metric-card">
+          <div class="metric-label">РЕЖИМ СИСТЕМЫ</div>
+          <div id="system-mode" class="metric-value">Проверка…</div>
+          <div class="metric-foot">Реальное исполнение отключено</div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-label">THORCHAIN POOLS</div>
+          <div id="pool-count" class="metric-value">—</div>
+          <div id="pool-updated" class="metric-foot">Ожидание данных</div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-label">BTC MARKET DATA</div>
+          <div class="metric-value muted-value">Не подключено</div>
+          <div class="metric-foot">Следующая задача разработки</div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-label">NEWS INTELLIGENCE</div>
+          <div class="metric-value muted-value">Не подключено</div>
+          <div class="metric-foot">Мониторинг будет добавлен отдельно</div>
+        </article>
+      </section>
+
+      <section id="thorchain" class="panel">
+        <div class="panel-heading">
+          <div><div class="eyebrow">ON-CHAIN DATA</div><h2>Пулы THORChain</h2><p>Данные публичного Midgard API</p></div>
+          <span id="provider-status" class="provider-pill pending">ПРОВЕРКА ИСТОЧНИКА</span>
+        </div>
+        <div id="pool-error" class="error-box" hidden></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>АКТИВ</th><th>СТАТУС</th><th>ГЛУБИНА АКТИВА*</th><th>ГЛУБИНА RUNE*</th><th>ОБЪЁМ 24Ч*</th></tr></thead>
+            <tbody id="pool-table"><tr><td colspan="5" class="empty-state">Загружаем данные THORChain…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="table-note">* Значения отображаются в исходных единицах, возвращаемых Midgard. Это не нормализованные USD-оценки.</div>
+      </section>
+
+      <section class="lower-grid">
+        <article class="panel small-panel" id="risk">
+          <div class="eyebrow">CAPITAL PROTECTION</div><h2>Состояние риска</h2>
+          <div class="coming-soon"><span class="status-dot amber"></span><strong>Модуль в разработке</strong></div>
+          <p>Пока нет подключённого портфельного мониторинга. Система не заявляет, что капитал защищён.</p>
+        </article>
+        <article class="panel small-panel">
+          <div class="eyebrow">SYSTEM HEALTH</div><h2>Состояние источников</h2>
+          <div id="health-line" class="health-line"><span class="status-dot amber"></span><span>Проверяем соединение…</span></div>
+          <p id="last-refresh">Последнее обновление: —</p>
+        </article>
+      </section>
+
+      <footer>THORCHAIN BTC ACCUMULATOR <span>•</span> Prototype 0.1.0 <span>•</span> Read-only data</footer>
+    </main>
+  </div>
+</body>
+</html>
