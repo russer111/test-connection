@@ -27,3 +27,10 @@ A percentile estimated from a historical sample is not a production risk limit. 
 6. Versioned approval records and rollback capability.
 
 No historical result guarantees future protection. Missing, stale or contradictory live inputs continue to fail closed. The existing live gate remains unchanged and new risk remains disabled.
+
+
+## Read-only portal endpoint
+
+The portal exposes `GET /v1/research/btc/history?days=365&horizons=1,7,30`. It reads only cached, fully closed BTCUSDT daily candles and does not trigger a provider fetch. The period is bounded to 30–365 days and horizons to 1–90 observations. The response includes source, candle count, missing daily buckets, observation age, stale status and the research report. Data gaps are excluded from return windows when the expected daily interval is configured.
+
+The dashboard displays sample counts, RMS volatility, absolute-move p95/p99 and later holdout exceedance rate. Insufficient samples are shown as unavailable rather than extrapolated. The endpoint explicitly reports `live_threshold_updated=false`; the report is informational and does not change the live protection gate.
