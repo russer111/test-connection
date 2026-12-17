@@ -926,3 +926,54 @@ async def test_hyperliquid_reconciliation_runs_are_content_addressed_and_fail_cl
     with pytest.raises(ValueError, match="cannot enable"):
         await store.save_hyperliquid_reconciliation_run(invalid)
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_collection_source_snapshots_are_immutable_and_content_addressed():
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class PortfolioSource:
+        account: str
+        observed_at: datetime
+        equity: Decimal
+        raw_payload: dict
+
+    account = "0x" + "1" * 40
+    observed_at = datetime(2026, 12, 18, tzinfo=UTC)
+    source = PortfolioSource(
+        account=account, observed_at=observed_at,
+        equity=Decimal("123.4500"), raw_payload={"equity": "123.4500"},
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+
+    first_id = await store.save_hyperliquid_collection_source_snapshot(
+        account, "portfolio", source
+    )
+    duplicate_id = await store.save_hyperliquid_collection_source_snapshot(
+        account, "portfolio", source
+    )
+    assert first_id == duplicate_id
+
+    revised = PortfolioSource(
+        account=account, observed_at=observed_at,
+        equity=Decimal("124.00"), raw_payload={"equity": "124.00"},
+    )
+    revised_id = await store.save_hyperliquid_collection_source_snapshot(
+        account, "portfolio", revised
+    )
+    assert revised_id != first_id
+
+    rows = await store.get_hyperliquid_collection_source_snapshots(
+        account, source_key="portfolio"
+    )
+    assert {row.id for row in rows} == {first_id, revised_id}
+    original = next(row for row in rows if row.id == first_id)
+    assert original.source_payload["equity"] == "123.4500"
+    assert original.source_payload["observed_at"] == observed_at.isoformat()
+    with pytest.raises(ValueError, match="account mismatch"):
+        await store.save_hyperliquid_collection_source_snapshot(
+            "0x" + "2" * 40, "portfolio", source
+        )
+    await store.close()
