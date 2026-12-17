@@ -95,6 +95,8 @@ class HyperliquidFillHistory:
     possible_truncation: bool
     api_history_limit: int
     history_cap_may_apply: bool
+    estimated_request_weight: int
+    request_weight_budget: int
     history_cap_reached: bool
     source: str
     stop_reason: str | None = None
@@ -284,8 +286,15 @@ class HyperliquidPublicDataClient:
         seen: dict[str, HyperliquidFill] = {}
         pages_fetched = 0
         pagination_complete = False
+        request_weight = 0
+        request_weight_budget = 1000
         stop_reason: str | None = "max_pages"
         for _ in range(max_pages):
+            # Reserve the maximum documented per-page weight (20 base plus
+            # 100 for 2,000 returned fills) before making another request.
+            if request_weight + 120 > request_weight_budget:
+                stop_reason = "request_weight_budget"
+                break
             try:
                 page = await self._get_user_fills_by_time(
                     account, start_time_ms=cursor, end_time_ms=end
@@ -294,6 +303,7 @@ class HyperliquidPublicDataClient:
                 stop_reason = "upstream_error"
                 break
             pages_fetched += 1
+            request_weight += 20 + (len(page.fills) + 19) // 20
             new_fills = 0
             for fill in page.fills:
                 if fill.event_id not in seen:
@@ -329,6 +339,8 @@ class HyperliquidPublicDataClient:
             api_history_limit=10000,
             history_cap_may_apply=True,
             history_cap_reached=history_cap_reached,
+            estimated_request_weight=request_weight,
+            request_weight_budget=request_weight_budget,
             source="userFillsByTime",
             stop_reason=stop_reason,
         )
