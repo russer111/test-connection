@@ -105,6 +105,23 @@
         <p class="risk-footnote">Эмпирические процентили — исследовательская статистика, не торговые сигналы и не гарантированные пределы риска. При недостатке данных калибровка не выполняется.</p>
       </section>
 
+      <section id="thorchain-historical-research" class="panel">
+        <div class="panel-heading">
+          <div><div class="eyebrow">ON-CHAIN QUANTITATIVE RESEARCH</div><h2>История глубины пула BTC.BTC</h2><p>Дневные исторические точки Midgard · asset depth и RUNE depth анализируются отдельно</p></div>
+          <span class="provider-pill pending" id="thorchain-research-status">ОЖИДАНИЕ</span>
+        </div>
+        <div id="thorchain-research-error" class="error-box" hidden></div>
+        <p id="thorchain-research-summary" class="research-summary">Загружаем историю пула…</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>РЯД</th><th>ГОРИЗОНТ</th><th>НАБЛЮДЕНИЯ</th><th>RMS VOLATILITY</th><th>ABS MOVE P95</th><th>ABS MOVE P99</th><th>HOLDOUT EXCEEDANCE</th></tr></thead>
+            <tbody id="thorchain-research-table"><tr><td colspan="7" class="empty-state">Ожидание данных…</td></tr></tbody>
+          </table>
+        </div>
+        <p id="thorchain-research-quality" class="table-note">Качество исторических данных появится после загрузки.</p>
+        <p class="risk-footnote">Asset depth измеряется в единицах BTC, RUNE depth — в RUNE. Они не складываются и не подменяют USD liquidity. USD-ряд показывается только при наличии значения от источника.</p>
+      </section>
+
       <section id="thorchain" class="panel">
         <div class="panel-heading">
           <div><div class="eyebrow">ON-CHAIN DATA</div><h2>Пулы THORChain</h2><p>Данные публичного Midgard API</p></div>
