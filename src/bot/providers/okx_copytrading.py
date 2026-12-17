@@ -1,6 +1,8 @@
 """Read-only OKX public copy-trading leaderboard adapter."""
 from __future__ import annotations
 
+import asyncio
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
@@ -60,6 +62,8 @@ class OKXCopyTradingPublicClient:
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self._client = client
+        self._rate_lock = asyncio.Lock()
+        self._last_request_monotonic = 0.0
 
     @staticmethod
     def _decimal(value: Any) -> Decimal | None:
@@ -99,24 +103,9 @@ class OKXCopyTradingPublicClient:
         }
         if min_lead_days is not None:
             params["minLeadDays"] = min_lead_days
-        if self._client is not None:
-            response = await self._client.get(
-                f"{self.base_url}/api/v5/copytrading/public-lead-traders", params=params
-            )
-            response.raise_for_status()
-            raw = response.json()
-        else:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                response = await client.get(
-                    f"{self.base_url}/api/v5/copytrading/public-lead-traders", params=params
-                )
-                response.raise_for_status()
-                raw = response.json()
-        if not isinstance(raw, dict) or raw.get("code") != "0":
-            raise ValueError("OKX public leaderboard returned an unsuccessful response")
-        data = raw.get("data")
-        if not isinstance(data, list) or not data or not isinstance(data[0], dict):
-            raise ValueError("Unexpected OKX public leaderboard response")
+        data = await self._get_public_data("public-lead-traders", params)
+        if not data:
+            raise ValueError("OKX public leaderboard returned no data")
         container = data[0]
         ranks = container.get("ranks", [])
         if not isinstance(ranks, list):
@@ -164,6 +153,11 @@ class OKXCopyTradingPublicClient:
 
     async def _get_public_data(self, endpoint: str, params: dict[str, str]) -> list[dict[str, Any]]:
         url = f"{self.base_url}/api/v5/copytrading/{endpoint}"
+        async with self._rate_lock:
+            delay = 0.4 - (time.monotonic() - self._last_request_monotonic)
+            if delay > 0:
+                await asyncio.sleep(delay)
+            self._last_request_monotonic = time.monotonic()
         if self._client is not None:
             response = await self._client.get(url, params=params)
             response.raise_for_status()
@@ -194,8 +188,6 @@ class OKXCopyTradingPublicClient:
         returns. The raw series is returned without mislabelling it as daily return.
         Closed position history is limited by OKX to the most recent three months.
         """
-        import asyncio
-
         code = self.validate_unique_code(unique_code)
         inst_type = inst_type.upper()
         if inst_type not in self.INSTRUMENT_TYPES:
