@@ -20,6 +20,7 @@ from bot.risk_snapshot import (
     calculate_pool_liquidity_change,
     calculate_oracle_divergence,
     calculate_stablecoin_depeg,
+    calculate_protocol_incident_status,
 )
 from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
@@ -140,12 +141,17 @@ def create_app(
     async def system_status() -> dict[str, Any]:
         collector_status: dict[str, Any] = {"status": "unknown", "last_heartbeat_at": None, "age_seconds": None}
         stablecoin_status: dict[str, Any] = {"status": "unknown", "age_seconds": None}
+        protocol_incident_status: dict[str, Any] = {"status": "unknown"}
         try:
             await market_store.check_ready()
             storage_status = "ready"
             heartbeat = await market_store.get_service_heartbeat("market_collector")
             news_heartbeat = await market_store.get_service_heartbeat("news_collector")
             now = datetime.now(UTC)
+            recent_incidents = await market_store.get_recent_high_priority_news(hours=24, limit=30)
+            protocol_incident_status = calculate_protocol_incident_status(
+                recent_incidents, news_heartbeat, now=now
+            )
             monitored_symbols = [
                 symbol.strip().upper()
                 for symbol in os.getenv(
@@ -214,6 +220,7 @@ def create_app(
             "collector": collector_status,
             "news_collector": news_status if storage_status == "ready" else {"status": "unavailable", "age_seconds": None},
             "stablecoins": stablecoin_status if storage_status == "ready" else {"status": "unavailable", "age_seconds": None},
+            "protocol_incidents": protocol_incident_status if storage_status == "ready" else {"status": "unavailable"},
             "market_data": market_data_status if storage_status == "ready" else {
                 "bitcoin_1m": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
                 "thorchain_pools": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
@@ -244,6 +251,11 @@ def create_app(
             pool = await market_store.get_latest_pool_snapshot(pool="BTC.BTC")
             pool_history = await market_store.get_pool_snapshots("BTC.BTC", limit=2) if pool else []
             collector = await market_store.get_service_heartbeat("market_collector")
+            news_heartbeat = await market_store.get_service_heartbeat("news_collector")
+            recent_incidents = await market_store.get_recent_high_priority_news(hours=24, limit=30)
+            incident_metrics = calculate_protocol_incident_status(
+                recent_incidents, news_heartbeat, now=now
+            )
             expected_stablecoins = [
                 symbol.strip().upper()
                 for symbol in os.getenv(
@@ -296,6 +308,7 @@ def create_app(
                     "source": "Midgard BTC.BTC pool vs Binance BTCUSDT",
                 },
                 "stablecoin_depeg": stablecoin_metrics,
+                "protocol_incidents": incident_metrics,
             }
         except (SQLAlchemyError, RuntimeError, OSError) as exc:
             raise HTTPException(status_code=503, detail="Protection input storage is unavailable.") from exc
@@ -303,7 +316,6 @@ def create_app(
         missing = [
             "portfolio_exposure_and_nav",
             "stablecoin_reserve_and_redemption_status",
-            "protocol_incident_status",
         ]
         if inputs["btc_realized_volatility_and_5m_move"]["status"] != "healthy":
             missing.append("realized_volatility_and_5m_btc_move")
@@ -313,6 +325,8 @@ def create_app(
             missing.append("oracle_divergence")
         if inputs["stablecoin_depeg"]["status"] in {"unknown", "invalid"}:
             missing.append("stablecoin_depeg_status")
+        if inputs["protocol_incidents"]["status"] in {"unknown", "stale", "degraded"}:
+            missing.append("protocol_incident_status")
         snapshot = build_risk_snapshot(inputs=inputs, missing_inputs=missing, generated_at=now)
         try:
             event_id = await market_store.record_protection_snapshot(snapshot)
