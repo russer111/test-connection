@@ -45,11 +45,19 @@ def calculate_btc_risk_metrics(
         opens.append(opened)
         close_times.append(closed)
         closes.append(float(candle.close))
-    if any((opens[index] - opens[index - 1]).total_seconds() != expected_interval_seconds for index in range(1, 6)):
+    has_gap = any(
+        (opens[index] - opens[index - 1]).total_seconds() != expected_interval_seconds
+        for index in range(1, 6)
+    )
+    if has_gap:
         return {"status": "unknown", "reason": "one_minute_candle_gap"}
     age = (timestamp - close_times[-1]).total_seconds()
     if age < -1 or age > max_age_seconds:
-        return {"status": "stale", "reason": "latest_candle_not_fresh", "age_seconds": max(0, int(age))}
+        return {
+            "status": "stale",
+            "reason": "latest_candle_not_fresh",
+            "age_seconds": max(0, int(age)),
+        }
     if any(value <= 0 for value in closes):
         return {"status": "invalid", "reason": "non_positive_close"}
     returns = [log(closes[index] / closes[index - 1]) for index in range(1, 6)]
@@ -86,7 +94,11 @@ def calculate_pool_liquidity_change(
         observed = observed.replace(tzinfo=UTC)
     age = (timestamp - observed).total_seconds()
     if age < -1 or age > max_age_seconds:
-        return {"status": "stale", "reason": "latest_pool_observation_not_fresh", "age_seconds": max(0, int(age))}
+        return {
+            "status": "stale",
+            "reason": "latest_pool_observation_not_fresh",
+            "age_seconds": max(0, int(age)),
+        }
     if previous.liquidity_usd is None or latest.liquidity_usd is None:
         return {"status": "unknown", "reason": "liquidity_value_missing"}
     previous_value = float(previous.liquidity_usd)
