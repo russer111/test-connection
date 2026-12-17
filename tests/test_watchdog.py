@@ -93,3 +93,29 @@ async def test_check_once_accepts_healthy_system():
         issues = await check_once(client, alerts)
     assert issues == []
     notifier.send.assert_not_awaited()
+
+
+
+@pytest.mark.asyncio
+async def test_alert_manager_retries_when_telegram_delivery_fails():
+    notifier = AsyncMock()
+    notifier.send.side_effect = [False, True]
+    alerts = AlertManager(notifier)
+    fault = ["Market collector state: stale"]
+    await alerts.update(fault)
+    assert alerts.active_signature == ()
+    await alerts.update(fault)
+    assert alerts.active_signature == tuple(fault)
+    assert notifier.send.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_alert_manager_does_not_spam_when_telegram_is_not_configured():
+    notifier = AsyncMock()
+    notifier.enabled = False
+    alerts = AlertManager(notifier)
+    fault = ["Market collector state: stale"]
+    await alerts.update(fault)
+    await alerts.update(fault)
+    notifier.send.assert_not_awaited()
+    assert alerts.active_signature == tuple(fault)
