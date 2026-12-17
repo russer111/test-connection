@@ -153,3 +153,110 @@ class OKXCopyTradingPublicClient:
             total_pages=int(container.get("totalPage", "1")),
             data_version=data_version,
         )
+
+    @staticmethod
+    def validate_unique_code(unique_code: str) -> str:
+        if not isinstance(unique_code, str) or not (
+            len(unique_code) in {16, 18} and unique_code.isalnum()
+        ):
+            raise ValueError("OKX uniqueCode must be 16 or 18 alphanumeric characters")
+        return unique_code
+
+    async def _get_public_data(self, endpoint: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        url = f"{self.base_url}/api/v5/copytrading/{endpoint}"
+        if self._client is not None:
+            response = await self._client.get(url, params=params)
+            response.raise_for_status()
+            raw = response.json()
+        else:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                response = await client.get(url, params=params)
+                response.raise_for_status()
+                raw = response.json()
+        if not isinstance(raw, dict) or raw.get("code") != "0":
+            raise ValueError(f"OKX {endpoint} returned an unsuccessful response")
+        data = raw.get("data")
+        if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+            raise ValueError(f"Malformed OKX {endpoint} response")
+        return data
+
+    async def get_trader_profile(
+        self,
+        unique_code: str,
+        *,
+        inst_type: str = "SWAP",
+        last_days: str = "4",
+        position_limit: int = 100,
+    ) -> dict[str, Any]:
+        """Collect public stats, daily PnL and position snapshots for one lead trader.
+
+        OKX daily PnL ratios are cumulative observations, not independent daily
+        returns. The raw series is returned without mislabelling it as daily return.
+        Closed position history is limited by OKX to the most recent three months.
+        """
+        import asyncio
+
+        code = self.validate_unique_code(unique_code)
+        inst_type = inst_type.upper()
+        if inst_type not in self.INSTRUMENT_TYPES:
+            raise ValueError("inst_type must be SWAP or SPOT")
+        if last_days not in {"1", "2", "3", "4"}:
+            raise ValueError("last_days must be one of 1, 2, 3, or 4")
+        if not 1 <= position_limit <= 100:
+            raise ValueError("position_limit must be between 1 and 100")
+        base = {"instType": inst_type, "uniqueCode": code}
+        stats_rows, pnl_rows, current_rows, history_rows, preferences = await asyncio.gather(
+            self._get_public_data("public-stats", {**base, "lastDays": last_days}),
+            self._get_public_data("public-pnl", {**base, "lastDays": last_days}),
+            self._get_public_data("public-current-subpositions", {**base, "limit": str(position_limit)}),
+            self._get_public_data("public-subpositions-history", {**base, "limit": str(position_limit)}),
+            self._get_public_data("public-preference-currency", base),
+        )
+        stats = stats_rows[0] if stats_rows else {}
+        daily_pnl = []
+        for row in pnl_rows:
+            try:
+                begin_ts = int(row["beginTs"])
+                pnl = self._decimal(row.get("pnl"))
+                pnl_ratio = self._decimal(row.get("pnlRatio"))
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("Malformed OKX public PnL observation") from exc
+            daily_pnl.append({
+                "begin_ts": begin_ts,
+                "pnl": str(pnl) if pnl is not None else None,
+                "cumulative_pnl_ratio": str(pnl_ratio) if pnl_ratio is not None else None,
+            })
+        def decimal_text(key: str) -> str | None:
+            value = self._decimal(stats.get(key))
+            return str(value) if value is not None else None
+        return {
+            "venue": "okx",
+            "unique_code": code,
+            "inst_type": inst_type,
+            "stats_period": {"last_days": last_days, "meaning": {"1": "7d", "2": "30d", "3": "90d", "4": "365d"}[last_days]},
+            "stats": {
+                "win_ratio": decimal_text("winRatio"),
+                "profit_days": int(stats["profitDays"]) if stats.get("profitDays") not in (None, "") else None,
+                "loss_days": int(stats["lossDays"]) if stats.get("lossDays") not in (None, "") else None,
+                "copy_trader_pnl": decimal_text("curCopyTraderPnl"),
+                "average_position_notional": decimal_text("avgSubPosNotional"),
+                "investment_amount": decimal_text("investAmt"),
+                "currency": str(stats["ccy"]) if stats.get("ccy") else None,
+            },
+            "daily_pnl_observations": daily_pnl,
+            "current_positions": current_rows,
+            "closed_positions_last_three_months": history_rows,
+            "currency_preferences": preferences,
+            "source": "okx_public_copytrading_profile",
+            "trust_tier": "B",
+            "ranking_eligible": False,
+            "coverage": {
+                "daily_pnl": "exchange_reported_cumulative_observations",
+                "closed_positions": "maximum_recent_three_months_and_one_page",
+                "transfers_and_external_cash_flows": "not_independently_reconciled",
+                "fees_and_funding": "not_fully_reconciled_from_public_profile",
+                "complete_lifetime_equity_curve": False,
+            },
+            "observed_at": datetime.now(UTC).isoformat(),
+        }
+
