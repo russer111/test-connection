@@ -105,3 +105,26 @@ async def test_news_items_upsert_and_filter_by_severity_and_tag():
     assert len(all_items) == len(critical) == len(tagged) == 1
     assert all_items[0].trust_tier == "primary"
     await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_high_priority_news_alert_is_only_claimed_after_delivery():
+    from datetime import UTC, datetime
+    from bot.news import NewsSource, parse_feed
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    source = NewsSource("thor", "THORChain", "https://example.com/feed", "protocol_primary", "primary")
+    payload = b"""<rss><channel><item><title>THORChain exploit and security breach</title>
+    <link>https://example.com/alert</link><pubDate>Wed, 17 Dec 2026 10:00:00 GMT</pubDate>
+    <description>Critical exploit incident.</description></item></channel></rss>"""
+    items = parse_feed(payload, source, datetime.now(UTC))
+    await store.save_news_items(list(items))
+    pending = await store.get_unalerted_news_items()
+    assert len(pending) == 1
+    await store.mark_news_item_alerted(pending[0].id)
+    assert await store.get_unalerted_news_items() == []
+    stored = await store.get_news_items()
+    assert stored[0].alerted_at is not None
+    await store.close()
