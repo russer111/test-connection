@@ -50,3 +50,47 @@ Clearly disclose fees, performance-fee calculation, conflicts of interest, refer
 - Uncertain execution state never triggers blind duplicate orders.
 - User-specific credentials and positions are never exposed in public endpoints or logs.
 - Live execution remains disabled until separate explicit approval and security/legal gates.
+
+
+## Data acquisition and trader discovery strategy
+
+### Source hierarchy
+
+Use a multi-source model; do not make a single leaderboard vendor the system of record.
+
+1. **Exchange-native public leaderboards and copy-trading feeds** — first-party sources for eligible lead traders, published performance windows, follower metrics and any public trade/position history. Initial adapters to evaluate: OKX, Bybit, Bitget, Binance and other venues only after verifying public access, regional availability, terms and data completeness. Exchange leaderboards are discovery inputs, not trusted final rankings.
+2. **Public on-chain account activity** — Hyperliquid and other address-transparent venues. Discover candidate addresses from public rankings/events, then independently reconstruct fills, positions, funding, transfers and account equity where data supports it. Record API history caps and missing-event risks; distinguish documented API from undocumented web-app feeds.
+3. **Independent data aggregators** — evaluate providers such as Kopyon as optional ingestion accelerators for multi-venue leaderboards, position history and event streams. Before production use, verify vendor identity, contract and redistribution rights, per-source coverage, freshness, historical depth, rate limits, uptime, data provenance, correction policy, exportability and total cost. Maintain our own canonical schema and direct-source reconciliation; provider must be replaceable.
+4. **User-submitted trader/account identifiers** — allow a user to add a public wallet or trader profile for monitoring, but mark it unverified until activity and identity mapping are validated. Never request a trader's private API key or wallet secret.
+
+### Canonical trader and event model
+
+Normalize all sources into a common record with: venue/source, account or lead-trader identifier, instrument, market type, event/fill id, timestamp, side, quantity, price, fee, funding, realized PnL, position state, leverage/margin where available, equity/account-value observations, transfers, source timestamp, ingestion timestamp, raw-payload hash, provenance and completeness flags. Preserve raw immutable source payloads for audit and reprocessing, subject to licensing and retention constraints.
+
+Deduplicate by source-native event identifiers; where unavailable, use carefully scoped composite keys and flag ambiguous duplicates. Handle pagination, rate limits, clock skew, corrections, deleted profiles, missing fills and API outages. Do not silently interpret absent data as zero.
+
+### Trust tiers and ranking eligibility
+
+- **A — independently reconstructable:** public on-chain or sufficiently complete source events; PnL/equity can be recomputed with stated limitations.
+- **B — exchange-reported:** first-party exchange performance data with documented windows and methodology, but incomplete raw fills or account flows.
+- **C — vendor-normalized:** aggregator-provided data not yet independently reconciled.
+- **D — self-reported/unverified:** profile or manually supplied figures only.
+
+Show source tier, last update, history length and coverage beside every trader. Do not mix tiers without disclosure. C/D profiles are not eligible for the main verified ranking.
+
+### Our own ranking, not a copied leaderboard
+
+Build separate rankings by strategy type and market (spot, perps, discretionary, systematic, low-frequency, etc.). Apply minimum observation windows and trade/sample counts. Use net-of-known-cost performance, maximum drawdown, downside/tail risk, volatility, leverage, exposure concentration, consistency across regimes, capacity/liquidity and data completeness. Penalize short histories, missing data and unstable behavior. Show multiple views (conservative, balanced, high-risk) rather than one opaque "best trader" score. Avoid survivorship bias by retaining delisted/failed profiles in historical datasets.
+
+Follower count, social popularity, headline ROI and exchange promotional rank are context only, never proof of skill. Detect transfers that distort PnL, unrealized-only gains, martingale/grid escalation, hidden leverage, strategy drift and suspicious performance jumps.
+
+### Rollout order
+
+1. Build direct read-only adapters for one exchange-native source and one on-chain source; proposed pilot: OKX/Bybit/Bitget copy-trading public data plus Hyperliquid public account data, subject to endpoint and licensing verification.
+2. Add a vendor adapter behind the same interface only if it materially improves breadth or history and passes due diligence.
+3. Persist daily account/equity snapshots and event history ourselves from day one, so future rankings are based on our own longitudinal record rather than a vendor's current leaderboard.
+4. Launch trader catalogue as discovery/research only; then paper-copy replay; only later consider separately authorized live copying.
+
+### Required data-quality tests
+
+Test source freshness, pagination completeness, event deduplication, timestamp ordering, transfer-adjusted PnL, fees/funding accounting, partial fills, open-position valuation, missing-history warnings, vendor/direct-source divergence and profile delisting. Expose data-quality status in API and UI.
