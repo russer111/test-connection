@@ -31,7 +31,7 @@ async def send_news_alerts(store: MarketStore, notifier: TelegramNotifier) -> in
         sources = list(dict.fromkeys(item.source_name for item in group))
         links = list(dict.fromkeys(item.url for item in group))[:3]
         published = first.published_at.isoformat() if first.published_at else "publisher timestamp unavailable"
-        message = "\\n".join([
+        message = "\n".join([
             f"🚨 CRYPTO NEWS — {severity}",
             first.title,
             "Sources: " + ", ".join(sources),
