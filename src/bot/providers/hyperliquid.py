@@ -696,10 +696,13 @@ class HyperliquidPublicDataClient:
             raise ValueError("Unexpected Hyperliquid portfolio response")
         windows: dict[str, Any] = {}
         for row in raw:
-            if not isinstance(row, list) or len(row) != 2 or not isinstance(row[1], dict):
-                continue
+            if not isinstance(row, list) or len(row) != 2 or not isinstance(row[0], str) or not isinstance(row[1], dict):
+                raise ValueError("Malformed Hyperliquid portfolio window")
             name, values = row
-            windows[str(name)] = values
+            name = name.strip()
+            if not name or name in windows:
+                raise ValueError("Hyperliquid portfolio contains an empty or duplicate window")
+            windows[name] = values
         return {
             "venue": "hyperliquid",
             "account": account,
