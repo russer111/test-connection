@@ -706,6 +706,8 @@ def test_hyperliquid_collection_cycle_admin_endpoint_requires_bearer_token(monke
             headers={"Authorization": "Bearer test-admin-token-0123456789-abcdef012345"},
         )
         assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store, private"
+        assert response.headers["pragma"] == "no-cache"
         body = response.json()
         assert body["count"] == 1
         cycle = body["cycles"][0]
@@ -732,10 +734,16 @@ def test_hyperliquid_collection_cycle_admin_endpoint_is_disabled_without_token(m
         async def get_hyperliquid_collection_cycles(self, root_account=None, *, limit=100):
             return []
 
-    monkeypatch.delenv("ADMIN_API_TOKEN", raising=False)
     with make_client(store=EmptyCycleStore()) as client:
+        monkeypatch.delenv("ADMIN_API_TOKEN", raising=False)
         response = client.get(
             "/v1/admin/hyperliquid/collection-cycles",
             headers={"Authorization": "Bearer any-token"},
         )
         assert response.status_code == 503
+        monkeypatch.setenv("ADMIN_API_TOKEN", "too-short")
+        weak_secret = client.get(
+            "/v1/admin/hyperliquid/collection-cycles",
+            headers={"Authorization": "Bearer too-short"},
+        )
+        assert weak_secret.status_code == 503
