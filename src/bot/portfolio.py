@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+import re
 from typing import Any
 
 import yaml
@@ -20,20 +21,29 @@ class PortfolioPosition:
 
 def load_portfolio_positions(path: str | Path) -> tuple[PortfolioPosition, ...]:
     """Load public holdings quantities only; private keys and credentials are forbidden."""
-    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    try:
+        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as exc:
+        raise ValueError("Portfolio config is not valid YAML") from exc
+    if not isinstance(raw, dict) or set(raw) - {"portfolio"}:
+        raise ValueError("Portfolio config may contain only a portfolio mapping")
     portfolio = raw.get("portfolio")
     if not isinstance(portfolio, dict):
         raise ValueError("Portfolio config must contain a portfolio mapping")
+    if set(portfolio) - {"base_currency", "positions"}:
+        raise ValueError("Unsupported portfolio-level fields")
     if portfolio.get("base_currency", "USD") != "USD":
         raise ValueError("Only USD base currency is currently supported")
     raw_positions = portfolio.get("positions", [])
-    if not isinstance(raw_positions, list):
-        raise ValueError("portfolio.positions must be a list")
+    if not isinstance(raw_positions, list) or len(raw_positions) > 100:
+        raise ValueError("portfolio.positions must be a list of at most 100 positions")
     positions: list[PortfolioPosition] = []
     seen: set[str] = set()
     for item in raw_positions:
         if not isinstance(item, dict):
             raise ValueError("Each portfolio position must be a mapping")
+        if not all(isinstance(key, str) for key in item):
+            raise ValueError("Portfolio position keys must be strings")
         if any(key.lower() in {"private_key", "seed", "mnemonic", "password", "secret"} for key in item):
             raise ValueError("Portfolio config must not contain secrets or signing material")
         allowed_fields = {"asset", "quantity", "price_source", "reference"}
@@ -48,6 +58,12 @@ def load_portfolio_positions(path: str | Path) -> tuple[PortfolioPosition, ...]:
             raise ValueError(f"Unsupported portfolio price source for {asset}")
         if not reference or len(reference) > 100:
             raise ValueError(f"Missing or invalid price reference for {asset}")
+        if source == "binance" and not re.fullmatch(r"[A-Z0-9]{2,20}", reference):
+            raise ValueError(f"Invalid Binance market symbol for {asset}")
+        if source == "stablecoin" and not re.fullmatch(r"[A-Z0-9]{2,20}", reference):
+            raise ValueError(f"Invalid stablecoin symbol for {asset}")
+        if source == "thorchain_pool" and not re.fullmatch(r"[A-Z0-9.]{3,100}", reference):
+            raise ValueError(f"Invalid THORChain pool identifier for {asset}")
         try:
             quantity = Decimal(str(item.get("quantity")))
         except (InvalidOperation, TypeError, ValueError) as exc:
