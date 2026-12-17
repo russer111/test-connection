@@ -63,8 +63,8 @@ class AlertManager:
             return
         if signature:
             delivered = await self.notifier.send(
-                "🚨 THORCHAIN BTC ACCUMULATOR — SYSTEM ALERT\\n"
-                + "\\n".join(f"• {problem}" for problem in signature)
+                "🚨 THORCHAIN BTC ACCUMULATOR — SYSTEM ALERT\n"
+                + "\n".join(f"• {problem}" for problem in signature)
             )
             if delivered:
                 self.active_signature = signature
