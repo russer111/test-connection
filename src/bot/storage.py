@@ -140,6 +140,51 @@ class MarketStore:
                     session.add(snapshot)
             return len(pools)
 
+    async def save_pool_history(self, pool: str, intervals: list[dict[str, Any]]) -> int:
+        """Persist historical Midgard depth buckets using their bucket end timestamps."""
+        saved = 0
+        async with self.sessions() as session:
+            async with session.begin():
+                for item in intervals:
+                    raw_time = item.get("endTime") or item.get("startTime")
+                    if raw_time in (None, ""):
+                        continue
+                    try:
+                        if isinstance(raw_time, str) and not raw_time.isdigit():
+                            observed_at = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+                        else:
+                            stamp = int(raw_time)
+                            if stamp > 10**12:
+                                stamp /= 1000
+                            observed_at = datetime.fromtimestamp(stamp, tz=UTC)
+                        observed_at = _utc(observed_at)
+                    except (ValueError, TypeError, OverflowError):
+                        continue
+                    existing = await session.scalar(
+                        select(ThorchainPoolSnapshot).where(
+                            ThorchainPoolSnapshot.pool == pool,
+                            ThorchainPoolSnapshot.observed_at == observed_at,
+                        )
+                    )
+                    values = {
+                        "status": None,
+                        "asset_depth": _decimal(item.get("assetDepth")),
+                        "rune_depth": _decimal(item.get("runeDepth")),
+                        "asset_price_usd": _decimal(item.get("assetPriceUSD")),
+                        "liquidity_usd": _decimal(item.get("liquidityUSD")),
+                        "volume_24h": None,
+                        "source": "thorchain_midgard_history",
+                    }
+                    if existing is None:
+                        session.add(ThorchainPoolSnapshot(
+                            pool=pool, observed_at=observed_at, **values
+                        ))
+                    else:
+                        for name, value in values.items():
+                            setattr(existing, name, value)
+                    saved += 1
+        return saved
+
     async def get_pool_snapshots(self, pool: str, limit: int = 365) -> list[ThorchainPoolSnapshot]:
         async with self.sessions() as session:
             result = await session.scalars(
