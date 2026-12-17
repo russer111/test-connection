@@ -742,3 +742,12 @@ def test_hyperliquid_portfolio_parser_rejects_duplicate_timestamps_and_negative_
     base["windows"]["allTime"]["accountValueHistory"] = [[1000, "-1"]]
     with pytest.raises(ValueError, match="out of range"):
         provider.parse_user_portfolio_history(base)
+
+@pytest.mark.asyncio
+async def test_hyperliquid_portfolio_endpoint_rejects_malformed_window_rows():
+    async def handler(request):
+        return httpx.Response(200, json=[["allTime", {}], ["bad-row"]])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValueError, match="Malformed Hyperliquid portfolio window"):
+            await HyperliquidPublicDataClient(client=client).get_user_portfolio_history(ADDRESS)
