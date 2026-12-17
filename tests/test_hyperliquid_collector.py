@@ -56,7 +56,11 @@ class FakeStore:
         return {
             "account_family": 1, "fills": 2, "funding": 3,
             "non_funding_ledger": 4, "portfolio": 5, "vault_discovery": 6,
-        }[source_key]
+        }[source_key] + (0 if account == ROOT else 10)
+
+    async def save_hyperliquid_reconciliation_run(self, payload):
+        self.calls.append(("audit", payload))
+        return len([call for call in self.calls if call[0] == "audit"])
 
     async def save_hyperliquid_fill_history(self, account, history, *, return_ingestion_id=False):
         self.calls.append(("fills", account, history, return_ingestion_id))
@@ -193,3 +197,46 @@ async def test_collector_isolates_source_failure_and_continues_other_sources():
     assert result["fill_ingestions_saved"] == 2
     assert result["portfolio_ingestions_saved"] == 1
     assert result["vault_ingestions_saved"] == 2
+
+
+@pytest.mark.asyncio
+async def test_collector_audit_references_exact_immutable_source_snapshot_ids(monkeypatch):
+    import bot.copy_trader_reconciliation as reconciliation
+
+    expected_report = object()
+
+    def build_report(**kwargs):
+        assert kwargs["account_family"] is not None
+        return expected_report
+
+    def build_payload(report, *, source_snapshot_refs, generated_at):
+        assert report is expected_report
+        assert generated_at.tzinfo is not None
+        assert set(source_snapshot_refs) == {
+            "account_family", "fills", "funding", "non_funding_ledger",
+            "portfolio", "vault_discovery",
+        }
+        assert all(isinstance(value, int) and value > 0 for value in source_snapshot_refs.values())
+        return {"source_snapshot_refs": dict(source_snapshot_refs)}
+
+    monkeypatch.setattr(
+        reconciliation, "build_hyperliquid_reconciliation_report", build_report
+    )
+    monkeypatch.setattr(
+        reconciliation, "build_hyperliquid_reconciliation_audit_payload", build_payload
+    )
+
+    client, store = FakeClient(), FakeStore()
+    result = await collect_hyperliquid_once(store, client, accounts=(ROOT,))
+    assert result["audit_runs_saved"] == 2
+    assert result["audit_failures"] == 0
+    audits = [call[1] for call in store.calls if call[0] == "audit"]
+    assert len(audits) == 2
+    assert audits[0]["source_snapshot_refs"] == {
+        "account_family": 1, "fills": 2, "funding": 3,
+        "non_funding_ledger": 4, "portfolio": 5, "vault_discovery": 6,
+    }
+    assert audits[1]["source_snapshot_refs"] == {
+        "account_family": 1, "fills": 12, "funding": 13,
+        "non_funding_ledger": 14, "portfolio": 15, "vault_discovery": 16,
+    }
