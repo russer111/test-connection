@@ -848,7 +848,7 @@ def test_admin_notification_outbox_endpoint_exposes_status_but_not_message_conte
                 "oldest_sending_at": None,
             }
 
-        async def get_notification_outbox_events(self, *, limit=100):
+        async def get_recent_notification_outbox_events(self, *, limit=100):
             return [
                 SimpleNamespace(
                     id=1, channel="telegram", event_type="fault", status="pending",
