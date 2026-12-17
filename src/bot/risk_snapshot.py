@@ -1,7 +1,7 @@
 """Versioned, fail-closed snapshot of capital-protection input coverage."""
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from math import log, sqrt
 from typing import Any
 
@@ -18,9 +18,16 @@ def calculate_btc_risk_metrics(
     timestamp = now or datetime.now(UTC)
     if timestamp.tzinfo is None:
         timestamp = timestamp.replace(tzinfo=UTC)
-    if len(candles) < 6:
-        return {"status": "unknown", "reason": "need_six_one_minute_candles"}
-    window = candles[-6:]
+    closed_candles = []
+    for candle in candles:
+        close_time = candle.close_time
+        if close_time.tzinfo is None:
+            close_time = close_time.replace(tzinfo=UTC)
+        if close_time <= timestamp.replace(tzinfo=UTC) + timedelta(seconds=1):
+            closed_candles.append(candle)
+    if len(closed_candles) < 6:
+        return {"status": "unknown", "reason": "need_six_closed_one_minute_candles"}
+    window = closed_candles[-6:]
     opens = []
     close_times = []
     closes = []
