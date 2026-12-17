@@ -1002,6 +1002,27 @@ async def test_hyperliquid_collection_source_snapshots_are_immutable_and_content
     original = next(row for row in rows if row.id == first_id)
     assert original.source_payload["equity"] == "123.4500"
     assert original.source_payload["observed_at"] == observed_at.isoformat()
+
+    @dataclass(frozen=True)
+    class AccountFamilySource:
+        requested_account: str
+        members: tuple[str, ...]
+
+    subaccount = "0x" + "2" * 40
+    family = AccountFamilySource(
+        requested_account=account, members=(account, subaccount)
+    )
+    family_snapshot_id = await store.save_hyperliquid_collection_source_snapshot(
+        subaccount, "account_family", family
+    )
+    family_rows = await store.get_hyperliquid_collection_source_snapshots(
+        subaccount, source_key="account_family"
+    )
+    assert [row.id for row in family_rows] == [family_snapshot_id]
+    with pytest.raises(ValueError, match="does not include"):
+        await store.save_hyperliquid_collection_source_snapshot(
+            "0x" + "3" * 40, "account_family", family
+        )
     with pytest.raises(ValueError, match="account mismatch"):
         await store.save_hyperliquid_collection_source_snapshot(
             "0x" + "2" * 40, "portfolio", source
