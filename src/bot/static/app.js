@@ -385,6 +385,34 @@ async function loadThorchainResearch() {
   const state = byId("thorchain-research-status");
   state.className = "provider-pill " + (quality.status === "checked" ? "ok" : "pending");
   state.textContent = "ИСТОРИЯ: " + String(quality.status || "unknown").toUpperCase();
+  const correlationHost = byId("btc-pool-correlation");
+  correlationHost.replaceChildren();
+  const correlationLabels = {
+    asset_depth: "BTC return ↔ BTC pool depth",
+    rune_depth: "BTC return ↔ RUNE pool depth",
+    liquidity_usd: "BTC return ↔ USD liquidity"
+  };
+  const correlationMetrics = report.btc_pool_correlation?.metrics || {};
+  for (const [field, label] of Object.entries(correlationLabels)) {
+    const metric = correlationMetrics[field] || {};
+    const row = document.createElement("tr");
+    for (const value of [
+      label,
+      String(metric.paired_sample_count ?? 0),
+      metric.pearson_r == null ? "—" : metric.pearson_r.toFixed(4),
+      metric.status || "unknown"
+    ]) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    correlationHost.append(row);
+  }
+  byId("btc-pool-correlation-note").textContent =
+    "Метод: совпадающие UTC-дни · Pearson r · минимум " +
+    String(correlationMetrics.asset_depth?.min_required_samples ?? 30) +
+    " пар. BTC candles: " + String(report.btc_data_quality?.daily_candle_count ?? 0) +
+    ". Это описательная связь, не причинность и не сигнал.";
   byId("thorchain-research-error").hidden = true;
 }
 
