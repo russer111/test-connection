@@ -104,3 +104,10 @@ Pool metric:
 - Requires two time-ordered observations with valid positive prior liquidity and a fresh latest observation.
 
 These are descriptive short-window metrics, not calibrated risk limits or predictive signals. They do not yet establish a portfolio risk score. Portfolio NAV/exposure, stablecoin reserve/depeg, oracle divergence and protocol incident inputs remain missing; the engine continues to prohibit new risk and execution.
+
+
+## BTC pool price divergence check
+
+The input snapshot compares the latest fresh BTCUSDT close from Binance with the latest fresh `BTC.BTC` Midgard pool `assetPriceUSD`. It reports percentage divergence and a provisional 1.0% review threshold. A larger absolute deviation changes the input state to `review_required`, which blocks the snapshot. If either source is stale or unavailable, the metric is stale/unknown and also blocks.
+
+This is an external-market-vs-pool price consistency check, not a direct read of every THORChain oracle or consensus feed. The 1.0% threshold is explicitly uncalibrated and must be validated against historical data, normal spreads, latency and market conditions before production use.
