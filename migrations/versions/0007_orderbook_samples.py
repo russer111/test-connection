@@ -14,7 +14,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("symbol", sa.String(length=20), nullable=False),
         sa.Column("observed_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("last_update_id", sa.Integer(), nullable=False),
+        sa.Column("last_update_id", sa.BigInteger(), nullable=False),
         sa.Column("data_status", sa.String(length=40), nullable=False),
         sa.Column("payload", sa.JSON(), nullable=False),
     )
