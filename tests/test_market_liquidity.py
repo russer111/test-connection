@@ -64,8 +64,10 @@ def test_order_book_history_tracks_wall_persistence_and_disappearance():
         }
     })
     report = analyze_order_book_history(samples)
-    assert report["status"] == "observed"
+    assert report["status"] == "review_required"
     assert report["previous_sample_walls_disappeared"] == [wall]
+    assert report["wall_disappearance_review"] is True
+    assert report["vanished_wall_notional_usd"] == 50000
 
 
 def test_order_book_history_measures_wall_persistence_across_samples():
