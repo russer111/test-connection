@@ -448,7 +448,9 @@ async function loadOrderBook() {
   const liquidityReview = book.liquidity_history_analysis?.status === "review_required";
   byId("orderbook-status").className = "provider-pill " + (liquidityReview ? "error" : synchronized ? "ok" : "pending");
   byId("orderbook-status").textContent = liquidityReview ? "РЕЗКОЕ СОКРАЩЕНИЕ ГЛУБИНЫ · ПРОВЕРИТЬ"
+    : book.data_status === "stale" ? "ПОТОК УСТАРЕЛ · ЛИКВИДНОСТЬ НЕИЗВЕСТНА"
     : synchronized ? "LIVE BOOK · СИНХРОНИЗИРОВАН" : "REST SNAPSHOT / НЕПРОВЕРЕННЫЙ ПОТОК";
+  if (book.data_status === "stale") byId("orderbook-status").className = "provider-pill error";
   byId("orderbook-spread").textContent = "Спред: " + book.spread_bps.toFixed(2) + " bps";
   byId("orderbook-mid").textContent = "Mid: " + formatRaw(book.mid_price);
   const depthHost = byId("orderbook-depth");
@@ -512,7 +514,7 @@ async function loadOrderBook() {
         const row = document.createElement("tr");
         const half = sample.depth_usd?.["0.5"] || {};
         for (const value of [
-          new Date(sample.observed_at).toLocaleTimeString(),
+          new Date(sample.observed_at).toLocaleTimeString("en-GB", { timeZone: "UTC" }),
           Number(sample.spread_bps).toFixed(2),
           formatRaw(half.bid_usd),
           formatRaw(half.ask_usd),
