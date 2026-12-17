@@ -566,13 +566,27 @@ def create_app(
                 - (previous.open_time.replace(tzinfo=UTC) if previous.open_time.tzinfo is None else previous.open_time)
             ).total_seconds() != 86400
         )
+        last_close = selected[-1].close_time if selected else None
+        if last_close is not None and last_close.tzinfo is None:
+            last_close = last_close.replace(tzinfo=UTC)
+        age_seconds = max(0, int((now - last_close).total_seconds())) if last_close else None
+        stale = age_seconds is not None and age_seconds > 216000
+        quality_status = (
+            "no_data" if not selected else
+            "stale" if stale else
+            "gaps_detected" if gap_count else
+            "checked"
+        )
         report["requested_days"] = days
         report["source"] = "Binance Spot public market data · local database cache"
         report["interval"] = "1d"
+        report["live_threshold_updated"] = False
         report["data_quality"] = {
-            "status": "no_data" if not selected else ("gaps_detected" if gap_count else "checked"),
+            "status": quality_status,
             "candle_count": len(selected),
             "gap_count": gap_count,
+            "stale": stale,
+            "age_seconds": age_seconds,
             "first_candle_at": selected[0].open_time.isoformat() if selected else None,
             "last_candle_at": selected[-1].close_time.isoformat() if selected else None,
             "only_closed_candles": True,
