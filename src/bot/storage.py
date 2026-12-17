@@ -1810,7 +1810,7 @@ class MarketStore:
             "account_family", "fills", "funding", "non_funding_ledger",
             "portfolio", "vault_discovery",
         }
-        if source_key not in allowed_sources:
+        if not isinstance(source_key, str) or source_key not in allowed_sources:
             raise ValueError("Unsupported Hyperliquid collection source key")
         source_account = getattr(source, "account", None)
         if source_key == "account_family":
@@ -1826,8 +1826,30 @@ class MarketStore:
         if len(canonical.encode("utf-8")) > 10_000_000:
             raise ValueError("Hyperliquid source snapshot exceeds the 10 MB limit")
         payload_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-        async with self.sessions() as session:
-            async with session.begin():
+        try:
+            async with self.sessions() as session:
+                async with session.begin():
+                    existing = await session.scalar(
+                        select(HyperliquidCollectionSourceSnapshot).where(
+                            HyperliquidCollectionSourceSnapshot.venue == "hyperliquid",
+                            HyperliquidCollectionSourceSnapshot.account == account,
+                            HyperliquidCollectionSourceSnapshot.source_key == source_key,
+                            HyperliquidCollectionSourceSnapshot.payload_hash == payload_hash,
+                        )
+                    )
+                    if existing is not None:
+                        return int(existing.id)
+                    row = HyperliquidCollectionSourceSnapshot(
+                        venue="hyperliquid", account=account, source_key=source_key,
+                        captured_at=datetime.now(UTC), payload_hash=payload_hash,
+                        source_payload=payload,
+                    )
+                    session.add(row)
+                    await session.flush()
+                    return int(row.id)
+        except IntegrityError:
+            # Another collector may have inserted the identical content first.
+            async with self.sessions() as session:
                 existing = await session.scalar(
                     select(HyperliquidCollectionSourceSnapshot).where(
                         HyperliquidCollectionSourceSnapshot.venue == "hyperliquid",
@@ -1838,14 +1860,7 @@ class MarketStore:
                 )
                 if existing is not None:
                     return int(existing.id)
-                row = HyperliquidCollectionSourceSnapshot(
-                    venue="hyperliquid", account=account, source_key=source_key,
-                    captured_at=datetime.now(UTC), payload_hash=payload_hash,
-                    source_payload=payload,
-                )
-                session.add(row)
-                await session.flush()
-                return int(row.id)
+            raise
 
     async def get_hyperliquid_collection_source_snapshots(
         self, account: str, *, source_key: str | None = None, limit: int = 100
