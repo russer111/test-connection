@@ -94,3 +94,21 @@ Follower count, social popularity, headline ROI and exchange promotional rank ar
 ### Required data-quality tests
 
 Test source freshness, pagination completeness, event deduplication, timestamp ordering, transfer-adjusted PnL, fees/funding accounting, partial fills, open-position valuation, missing-history warnings, vendor/direct-source divergence and profile delisting. Expose data-quality status in API and UI.
+
+
+## Implementation progress — first public source adapter
+
+The first read-only Hyperliquid account-history adapter has been added:
+- `src/bot/providers/hyperliquid.py` calls the documented public `POST /info` endpoint for `userFills` and `portfolio` observations.
+- It validates public account addresses, normalizes fill timestamps, side, quantity, price, closed PnL and available fee fields, and retains source/event identifiers.
+- The adapter does not authenticate, sign, submit, or cancel orders. It accepts no private key or API secret.
+- The upstream fill-history limits are explicitly acknowledged: at most 2,000 fills per response and a limited recent history (the documented time-range endpoint caps available history at 10,000 fills). The adapter does not claim lifetime completeness.
+- Portfolio and fill observations are marked not eligible for the verified ranking until transfers, funding, open positions, fees and historical coverage are reconciled. This avoids treating partial fills as a complete account return series.
+- Tests cover normalization/order, fee fields, partial completeness, invalid addresses and malformed source payloads.
+
+Commits:
+- `16330aa953ed108bf626ceb9690cf5926ca3ba7b` — public Hyperliquid adapter.
+- `49f2c4b9cea551fef5fe20444b0c3fe57c1501ef` — initial adapter tests.
+- `9bc36b7b4effe7833f0d88eea613a7a3ad340186` — test request assertion correction.
+
+Status at this documentation update: adapter and tests are committed; the GitHub Actions workflow for the test commit is still running. No production feed, trader leaderboard, verified ranking, database persistence, copy-trading UI, or paper-copy execution has been completed yet.
