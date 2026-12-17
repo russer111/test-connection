@@ -268,6 +268,11 @@ def build_hyperliquid_reconciliation_report(
         or len(set(account_family.members)) != len(account_family.members)
     ):
         raise ValueError("Hyperliquid account-family verification metadata is inconsistent")
+    if account_family is not None and not account_family.scope_verified and (
+        account_family.master_account is not None
+        or tuple(account_family.members) != (account_family.requested_account,)
+    ):
+        raise ValueError("Unverified Hyperliquid account family cannot claim additional members")
     account_family_scope_verified = bool(
         account_family is not None and account_family.scope_verified
     )
