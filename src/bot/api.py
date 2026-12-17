@@ -1230,7 +1230,11 @@ def create_app(
                         "classification", "coverage_only_unverified"
                     ),
                     "source_snapshot_refs": run.source_snapshot_refs,
-                    "report": run.report_payload.get("report", {}),
+                    "report": {
+                        **run.report_payload.get("report", {}),
+                        "verified_return_available": False,
+                        "ranking_eligible": False,
+                    },
                     "verified_return_available": False,
                     "ranking_eligible": False,
                 }
