@@ -25,6 +25,7 @@ from bot.risk_snapshot import (
 from bot.providers.thorchain import ThorchainClient
 from bot.portfolio import calculate_portfolio_nav, load_portfolio_positions
 from bot.historical_research import analyze_price_history, correlate_daily_returns
+from bot.market_liquidity import analyze_order_book
 from bot.storage import MarketStore
 
 
@@ -322,6 +323,25 @@ def create_app(
                 "bitcoin": {"mode": "read_only", "source": "Binance public market data"},
             },
         }
+
+    @app.get("/v1/market/orderbook/{symbol}", tags=["market-liquidity"])
+    async def market_orderbook(symbol: str, limit: int = Query(default=1000, ge=5, le=5000)) -> dict[str, Any]:
+        """Return point-in-time public order-book depth analytics; no execution is performed."""
+        normalized = symbol.upper()
+        if not normalized.isalnum() or len(normalized) > 20:
+            raise HTTPException(status_code=400, detail="Invalid market symbol.")
+        try:
+            snapshot = await bitcoin.get_order_book(normalized, limit=limit)
+            return analyze_order_book(
+                snapshot,
+                symbol=normalized,
+                observed_at=datetime.now(UTC).isoformat(),
+            )
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Order-book snapshot is unavailable or invalid; liquidity status is unknown.",
+            ) from exc
 
     @app.get("/v1/protection/portfolio", tags=["capital-protection"])
     async def protection_portfolio() -> dict[str, Any]:
