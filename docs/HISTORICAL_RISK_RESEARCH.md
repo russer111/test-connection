@@ -41,3 +41,10 @@ The dashboard displays sample counts, RMS volatility, absolute-move p95/p99 and 
 The read-only endpoint `GET /v1/research/thorchain/btc-pool?days=365&horizons=1,7,30` reads only cached rows whose source is `thorchain_midgard_history`. Live snapshots are excluded so irregular collector cadence is not mixed with daily historical buckets. Asset depth (BTC units) and RUNE depth (RUNE units) are analyzed as separate positive-valued series; they are never added together. USD liquidity is analyzed only if Midgard supplied that field. Zero/negative values are excluded from percentage-return calculations and counted in `excluded_nonpositive_observations`.
 
 The endpoint reports missing daily intervals, observation age and stale status. It does not fetch external data, infer missing USD liquidity, alter protection thresholds, or authorize execution.
+
+
+## Same-day BTC / THORChain pool correlation
+
+The BTC.BTC research endpoint additionally aligns cached BTCUSDT daily candles with Midgard BTC.BTC depth history. Midgard documents that depth values are the state at the end of each interval; daily end timestamps are therefore mapped to the UTC day just completed before matching BTC daily candles. Returns are calculated only across exactly adjacent 24-hour observations, and only common UTC-day returns are paired. Pearson correlation is calculated separately for BTC asset depth (BTC units), RUNE depth (RUNE units), and USD liquidity only where the source supplied USD liquidity. At least 30 paired observations are required; otherwise the coefficient is withheld. Zero-variance series also return no coefficient.
+
+This is descriptive same-day co-movement, not causation, prediction, or a trading signal. It does not account for confounders, intraday ordering, fees, slippage, pool composition changes, or selection effects. The correlation report is read-only and explicitly leaves live thresholds, the risk gate, and execution authorization unchanged. The official Midgard API documentation states that depth values represent the end-of-interval state and documents daily bucket intervals: https://midgard.thorchain.network/v2/doc.
