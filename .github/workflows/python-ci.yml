@@ -42,6 +42,8 @@ jobs:
         run: pytest -q
       - name: Lint
         run: ruff check .
+      - name: Check operational shell script syntax
+        run: bash -n scripts/backup_postgres.sh scripts/restore_postgres.sh
       - name: Validate Docker Compose configuration
         env:
           POSTGRES_PASSWORD: ci-url-safe-password
