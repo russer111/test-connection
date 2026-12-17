@@ -824,3 +824,144 @@ async def test_hyperliquid_subaccounts_reject_wrong_master_and_duplicate_address
     async with httpx.AsyncClient(transport=httpx.MockTransport(duplicate_handler)) as client:
         with pytest.raises(ValueError, match="master or identity mismatch"):
             await HyperliquidPublicDataClient(client=client).get_user_subaccounts(ADDRESS)
+
+@pytest.mark.asyncio
+async def test_hyperliquid_vault_discovery_parses_user_equity_and_vault_details():
+    vault = "0x" + "3" * 40
+    leader = "0x" + "4" * 40
+    calls = []
+
+    async def handler(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        if body["type"] == "userVaultEquities":
+            assert body["user"] == ADDRESS.lower()
+            return httpx.Response(200, json=[{
+                "vaultAddress": vault, "equity": "123.4567890123456789",
+            }])
+        if body["type"] == "vaultDetails":
+            assert body["vaultAddress"] == vault
+            assert body["user"] == ADDRESS.lower()
+            return httpx.Response(200, json={
+                "name": "Strategy Vault",
+                "vaultAddress": vault,
+                "leader": leader,
+                "description": "Public vault description",
+                "portfolio": [["allTime", {
+                    "accountValueHistory": [[1000, "1000"]],
+                    "pnlHistory": [[1000, "10"]],
+                    "vlm": "5000",
+                }]],
+                "apr": 0.12,
+                "leaderFraction": 0.05,
+                "leaderCommission": 0.1,
+                "followers": [{
+                    "user": ADDRESS.lower(),
+                    "vaultEquity": "123.456",
+                    "pnl": "3.25",
+                    "allTimePnl": "23.5",
+                    "daysFollowing": 30,
+                    "vaultEntryTime": 1000,
+                    "lockupUntil": 2000,
+                }],
+                "maxDistributable": 100,
+                "maxWithdrawable": 90,
+                "isClosed": False,
+                "relationship": {"type": "parent", "data": {"childAddresses": []}},
+                "allowDeposits": True,
+                "alwaysCloseOnWithdraw": False,
+                "followerState": {"vaultEquity": "123.456"},
+            })
+        raise AssertionError("unexpected vault info request")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        discovery = await HyperliquidPublicDataClient(client=client).get_user_vault_discovery(ADDRESS)
+    assert [call["type"] for call in calls] == ["userVaultEquities", "vaultDetails"]
+    assert discovery.account == ADDRESS.lower()
+    assert discovery.details_complete is True
+    assert discovery.equities.positions[0].equity == Decimal("123.4567890123456789")
+    details = discovery.details[0]
+    assert details.vault_address == vault
+    assert details.leader == leader
+    assert details.apr == Decimal("0.12")
+    assert details.followers[0].vault_equity == Decimal("123.456")
+    assert details.followers[0].all_time_pnl == Decimal("23.5")
+    assert details.portfolio[0]["window"] == "allTime"
+    assert details.follower_state == {"vaultEquity": "123.456"}
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_user_vault_equities_reject_invalid_and_duplicate_positions():
+    vault = "0x" + "3" * 40
+
+    async def invalid_handler(request):
+        return httpx.Response(200, json=[{"vaultAddress": vault, "equity": "NaN"}])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(invalid_handler)) as client:
+        with pytest.raises(ValueError, match="non-finite or out of range"):
+            await HyperliquidPublicDataClient(client=client).get_user_vault_equities(ADDRESS)
+
+    row = {"vaultAddress": vault, "equity": "1"}
+
+    async def duplicate_handler(request):
+        return httpx.Response(200, json=[row, row])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(duplicate_handler)) as client:
+        with pytest.raises(ValueError, match="Duplicate Hyperliquid user vault"):
+            await HyperliquidPublicDataClient(client=client).get_user_vault_equities(ADDRESS)
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_vault_discovery_is_bounded_and_reports_truncation():
+    vaults = [
+        {"vaultAddress": "0x" + "3" * 40, "equity": "1"},
+        {"vaultAddress": "0x" + "4" * 40, "equity": "2"},
+    ]
+
+    async def handler(request):
+        body = json.loads(request.content)
+        if body["type"] == "userVaultEquities":
+            return httpx.Response(200, json=vaults)
+        if body["type"] == "vaultDetails":
+            assert body["vaultAddress"] == vaults[0]["vaultAddress"]
+            return httpx.Response(200, json={
+                "name": "Limited vault",
+                "vaultAddress": vaults[0]["vaultAddress"],
+                "leader": ADDRESS.lower(),
+                "description": "",
+                "portfolio": [],
+                "followers": [],
+            })
+        raise AssertionError("unexpected vault info request")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        discovery = await HyperliquidPublicDataClient(client=client).get_user_vault_discovery(
+            ADDRESS, max_vault_details=1
+        )
+    assert len(discovery.equities.positions) == 2
+    assert len(discovery.details) == 1
+    assert discovery.details_complete is False
+    assert discovery.stop_reason == "max_vault_details"
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_vault_details_reject_non_finite_follower_fields():
+    vault = "0x" + "3" * 40
+
+    async def handler(request):
+        return httpx.Response(200, json={
+            "name": "Invalid vault",
+            "vaultAddress": vault,
+            "leader": ADDRESS.lower(),
+            "description": "",
+            "portfolio": [],
+            "followers": [{
+                "user": ADDRESS.lower(), "vaultEquity": "10", "pnl": "NaN",
+                "allTimePnl": "1", "daysFollowing": 1,
+                "vaultEntryTime": 1000, "lockupUntil": 2000,
+            }],
+        })
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValueError, match="non-finite or out of range"):
+            await HyperliquidPublicDataClient(client=client).get_vault_details(vault)
