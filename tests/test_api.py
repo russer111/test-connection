@@ -4,7 +4,13 @@ from decimal import Decimal
 
 from fastapi.testclient import TestClient
 
-from bot.api import _btc_data_quality, _protection_source_state, create_app
+from bot.api import (
+    _btc_data_quality,
+    _protection_source_state,
+    _public_portfolio_summary,
+    _redact_protection_payload,
+    create_app,
+)
 from bot.storage import MarketStore
 
 
@@ -80,6 +86,7 @@ def test_system_status_is_read_only_by_default():
         assert body["stablecoins"]["status"] == "unknown"
         assert body["protocol_incidents"]["status"] == "unknown"
         assert body["portfolio"]["status"] == "unknown"
+        assert body["portfolio"]["details_redacted"] is True
         assert body["market_data"]["bitcoin_1m"]["status"] == "unknown"
         assert body["market_data"]["thorchain_pools"]["status"] == "unknown"
 
@@ -189,6 +196,8 @@ def test_protection_inputs_endpoint_fails_closed_when_required_metrics_are_missi
         assert body["inputs"]["stablecoin_depeg"]["status"] == "unknown"
         assert body["inputs"]["protocol_incidents"]["status"] == "unknown"
         assert body["inputs"]["portfolio_exposure_and_nav"]["status"] == "unknown"
+        assert body["inputs"]["portfolio_exposure_and_nav"]["details_redacted"] is True
+        assert "total_nav_usd" not in body["inputs"]["portfolio_exposure_and_nav"]
         assert "stablecoin_depeg_status" in body["missing_inputs"]
         assert "protocol_incident_status" in body["missing_inputs"]
         assert "stablecoin_reserve_and_redemption_status" in body["missing_inputs"]
@@ -230,5 +239,27 @@ def test_protection_portfolio_endpoint_withholds_nav_without_private_config():
         body = response.json()
         assert body["status"] == "unknown"
         assert body["reason"] == "portfolio_config_not_found"
-        assert body["total_nav_usd"] is None
+        assert body["details_redacted"] is True
+        assert "total_nav_usd" not in body
         assert body["new_risk_allowed"] is False
+
+
+def test_public_portfolio_helpers_redact_positions_and_nav():
+    private_snapshot = {
+        "status": "healthy",
+        "coverage_complete": True,
+        "new_risk_allowed": False,
+        "total_nav_usd": "9100.00",
+        "positions": [{"asset": "BTC", "quantity": "0.1", "market_value_usd": "9000"}],
+    }
+    summary = _public_portfolio_summary(private_snapshot)
+    payload = _redact_protection_payload({
+        "state": "blocked_incomplete_inputs",
+        "inputs": {"portfolio_exposure_and_nav": private_snapshot},
+    })
+    assert summary["status"] == "healthy"
+    assert summary["details_redacted"] is True
+    assert "total_nav_usd" not in summary
+    assert "positions" not in summary
+    assert "total_nav_usd" not in payload["inputs"]["portfolio_exposure_and_nav"]
+    assert "positions" not in payload["inputs"]["portfolio_exposure_and_nav"]
