@@ -44,10 +44,25 @@ def create_app(
 
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, str]:
+        """Process liveness only; dependency checks belong to /ready."""
         return {"status": "ok"}
+
+    @app.get("/ready", tags=["system"])
+    async def readiness() -> dict[str, str]:
+        """Return ready only when the database and required schema are usable."""
+        try:
+            await market_store.check_ready()
+        except (SQLAlchemyError, RuntimeError, OSError) as exc:
+            raise HTTPException(status_code=503, detail="Database is not ready.") from exc
+        return {"status": "ready", "storage": "ready"}
 
     @app.get("/v1/system/status", tags=["system"])
     async def system_status() -> dict[str, Any]:
+        try:
+            await market_store.check_ready()
+            storage_status = "ready"
+        except (SQLAlchemyError, RuntimeError, OSError):
+            storage_status = "degraded"
         return {
             "application": "thorchain-btc-accumulator",
             "mode": "read_only_paper",
