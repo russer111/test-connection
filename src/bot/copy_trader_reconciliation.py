@@ -157,6 +157,10 @@ def classify_hyperliquid_ledger_update(
     token_value = delta.get("token")
     token = str(token_value) if isinstance(token_value, str) and token_value else None
 
+    if not isinstance(update.timestamp, datetime) or update.timestamp.tzinfo is None or update.timestamp.utcoffset() is None:
+        raise ValueError("Hyperliquid ledger event timestamp must be timezone-aware")
+    if not str(update.event_id or "").strip():
+        raise ValueError("Hyperliquid ledger event ID is required")
     return LedgerEventClassification(
         account=str(update.account).lower(),
         event_id=str(update.event_id),
@@ -196,10 +200,17 @@ def build_hyperliquid_reconciliation_report(
         item for item in (portfolio_history, non_funding_history, funding_history, fills_history)
         if item is not None
     ]
-    accounts = {
-        str(getattr(item, "account", "")).lower()
-        for item in histories
-    }
+    def input_account(item: Any) -> str:
+        account_value = getattr(item, "account", None)
+        if account_value:
+            return str(account_value).lower()
+        for collection_name in ("events", "fills"):
+            collection = getattr(item, collection_name, ())
+            if collection:
+                return str(getattr(collection[0], "account", "")).lower()
+        return ""
+
+    accounts = {input_account(item) for item in histories if input_account(item)}
     if len(accounts) > 1:
         raise ValueError("Hyperliquid reconciliation inputs refer to different accounts")
     account = next(iter(accounts), "")
@@ -246,11 +257,13 @@ def build_hyperliquid_reconciliation_report(
             flags.append("non_funding_ledger_history_incomplete")
         inflows = Decimal("0")
         outflows = Decimal("0")
+        candidate_flow_amounts_valid = True
         for update in non_funding_history.events:
             classification = classify_hyperliquid_ledger_update(update)
             if classification.category == "external_cashflow_candidate":
                 amount = classification.amount_fields.get("usdc")
                 if amount is None or classification.issues:
+                    candidate_flow_amounts_valid = False
                     flags.append("invalid_candidate_external_flow_amount")
                 elif classification.cashflow_role == "inflow_candidate":
                     inflows += amount
@@ -266,18 +279,22 @@ def build_hyperliquid_reconciliation_report(
                 liquidation_count += 1
             else:
                 unresolved_count += 1
-            if classification.issues and classification.category not in {
-                "external_cashflow_candidate", "internal_transfer_candidate",
-                "vault_flow_unresolved", "income_candidate", "liquidation_event",
-            }:
+            if classification.issues:
                 unresolved_count += 1
+                flags.append("ledger_events_with_invalid_or_incomplete_fields")
         if unresolved_count:
             flags.append("unresolved_non_funding_ledger_events")
         if internal_count:
             flags.append("internal_transfer_scope_not_verified")
         if vault_count:
             flags.append("vault_flows_not_reconciled")
-    net_external = inflows - outflows if inflows is not None and outflows is not None else None
+    net_external = (
+        inflows - outflows
+        if inflows is not None and outflows is not None
+        and candidate_flow_amounts_valid
+        and not internal_count and not vault_count and not unresolved_count
+        else None
+    )
 
     funding_complete = False
     funding_count = 0
@@ -289,13 +306,17 @@ def build_hyperliquid_reconciliation_report(
         if not funding_complete:
             flags.append("funding_history_incomplete")
         funding_total = Decimal("0")
+        funding_amounts_valid = True
         for update in funding_history.events:
             amount = _funding_amount(update)
             if amount is None:
+                funding_amounts_valid = False
                 flags.append("invalid_funding_amount")
                 continue
             funding_count += 1
             funding_total += amount
+        if not funding_amounts_valid:
+            funding_total = None
 
     fills_complete = False
     fills_cap_may_apply = False
