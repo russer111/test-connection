@@ -115,7 +115,7 @@ async def collect_hyperliquid_once(
     result = {
         "roots": len(normalized), "accounts_discovered": 0, "accounts_collected": 0,
         "family_snapshots_saved": 0, "fill_ingestions_saved": 0,
-        "ledger_ingestions_saved": 0, "portfolio_ingestions_saved": 0,
+        "funding_ingestions_saved": 0, "non_funding_ledger_ingestions_saved": 0, "portfolio_ingestions_saved": 0,
         "vault_ingestions_saved": 0, "source_failures": 0,
         "accounts_skipped_by_family_cap": 0,
     }
@@ -129,6 +129,7 @@ async def collect_hyperliquid_once(
             result["source_failures"] += 1
             logger.warning("Hyperliquid %s failed for %s: %s", label, account, exc)
 
+    collected_accounts: set[str] = set()
     for root in normalized:
         try:
             family = await client.get_user_account_family(root)
@@ -150,6 +151,9 @@ async def collect_hyperliquid_once(
         result["accounts_skipped_by_family_cap"] += max(0, len(members) - len(selected))
 
         for account in selected:
+            if account in collected_accounts:
+                continue
+            collected_accounts.add(account)
             result["accounts_collected"] += 1
             await run_source(
                 "fill_ingestions_saved", account,
@@ -159,8 +163,8 @@ async def collect_hyperliquid_once(
                 lambda history, a=account: store.save_hyperliquid_fill_history(a, history),
             )
             for label, fetch in (
-                ("ledger_ingestions_saved", client.get_user_funding_history_paginated),
-                ("ledger_ingestions_saved", client.get_user_non_funding_ledger_updates_paginated),
+                ("funding_ingestions_saved", client.get_user_funding_history_paginated),
+                ("non_funding_ledger_ingestions_saved", client.get_user_non_funding_ledger_updates_paginated),
             ):
                 await run_source(
                     label, account,
@@ -168,7 +172,7 @@ async def collect_hyperliquid_once(
                         a, start_time_ms=start_ms, end_time_ms=end_ms, max_pages=max_pages
                     ),
                     lambda history, a=account: store.save_hyperliquid_ledger_page(
-                        a, history, complete=bool(history.complete)
+                        a, history, complete=history.complete
                     ),
                 )
             await run_source(
@@ -193,7 +197,7 @@ async def run_collection() -> dict[str, int]:
         return {
             "roots": 0, "accounts_discovered": 0, "accounts_collected": 0,
             "family_snapshots_saved": 0, "fill_ingestions_saved": 0,
-            "ledger_ingestions_saved": 0, "portfolio_ingestions_saved": 0,
+            "funding_ingestions_saved": 0, "non_funding_ledger_ingestions_saved": 0, "portfolio_ingestions_saved": 0,
             "vault_ingestions_saved": 0, "source_failures": 0,
             "accounts_skipped_by_family_cap": 0,
         }
