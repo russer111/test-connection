@@ -177,11 +177,15 @@ class HyperliquidPublicDataClient:
             raise ValueError("Unknown Hyperliquid fill side")
         if not symbol:
             raise ValueError("Hyperliquid fill has no symbol")
+        try:
+            occurred_at = datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC)
+        except (OverflowError, OSError, ValueError) as exc:
+            raise ValueError("Hyperliquid fill timestamp is out of range") from exc
         return HyperliquidFill(
             venue="hyperliquid",
             account=account,
             event_id=event_id,
-            timestamp=datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC),
+            timestamp=occurred_at,
             symbol=symbol,
             side="buy" if side_raw == "B" else "sell",
             direction=str(item.get("dir", "")),
