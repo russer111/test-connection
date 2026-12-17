@@ -49,7 +49,7 @@ def test_btc_risk_metrics_calculate_five_minute_move_and_realized_volatility():
     candles = [
         SimpleNamespace(
             open_time=now - timedelta(minutes=6 - index),
-            close_time=now - timedelta(minutes=5 - index) + timedelta(seconds=59),
+            close_time=now - timedelta(minutes=6 - index) + timedelta(seconds=59),
             close=Decimal(str(100 + index)),
         )
         for index in range(6)
@@ -66,7 +66,7 @@ def test_btc_risk_metrics_fail_closed_on_candle_gap():
     now = datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)
     candles = [
         SimpleNamespace(
-            open_time=now - timedelta(minutes=5 - index) + (timedelta(minutes=1) if index == 3 else timedelta()),
+            open_time=now - timedelta(minutes=6 - index) + (timedelta(minutes=1) if index == 3 else timedelta()),
             close_time=now - timedelta(minutes=5 - index) + timedelta(seconds=59),
             close=Decimal("100"),
         )
