@@ -648,7 +648,7 @@ class MarketStore:
         unique_code = str(snapshot.get("unique_code") or "").strip()
         instrument_type = str(snapshot.get("inst_type") or "SWAP").strip().upper()
         source = str(snapshot.get("source") or "").strip()
-        if not venue or not unique_code or not source:
+        if not venue or not unique_code or not instrument_type or not source:
             raise ValueError("Copy trader snapshot is missing identity or source fields")
         if len(venue) > 30 or len(unique_code) > 32 or len(instrument_type) > 12 or len(source) > 80:
             raise ValueError("Copy trader snapshot identity fields exceed storage limits")
