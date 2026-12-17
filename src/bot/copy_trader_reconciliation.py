@@ -56,8 +56,8 @@ class HyperliquidReconciliationReport:
     funding_events: int
     funding_net_usdc: Decimal | None
     fills_count: int
-    fills_closed_pnl_total: Decimal | None
-    fills_fee_total: Decimal | None
+    fills_closed_pnl_observed_sum: Decimal | None
+    fills_fee_observed_sum: Decimal | None
     non_funding_history_complete: bool
     funding_history_complete: bool
     fills_pagination_complete: bool
@@ -293,6 +293,7 @@ def build_hyperliquid_reconciliation_report(
     net_external = (
         inflows - outflows
         if inflows is not None and outflows is not None
+        and non_funding_complete
         and candidate_flow_amounts_valid
         and not internal_count and not vault_count and not unresolved_count
         else None
@@ -320,6 +321,8 @@ def build_hyperliquid_reconciliation_report(
         if not funding_amounts_valid:
             funding_total = None
             funding_complete = False
+        elif not funding_complete:
+            funding_total = None
 
     fills_complete = False
     fills_cap_may_apply = False
@@ -364,8 +367,8 @@ def build_hyperliquid_reconciliation_report(
         funding_events=funding_count,
         funding_net_usdc=funding_total,
         fills_count=fills_count,
-        fills_closed_pnl_total=fills_closed_pnl,
-        fills_fee_total=fills_fees,
+        fills_closed_pnl_observed_sum=fills_closed_pnl,
+        fills_fee_observed_sum=fills_fees,
         non_funding_history_complete=non_funding_complete,
         funding_history_complete=funding_complete,
         fills_pagination_complete=fills_complete,
