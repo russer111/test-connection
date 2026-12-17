@@ -1388,3 +1388,10 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 - Run `50101940392` завершился fail на одном старом ожидании в `test_order_book_history_tracks_wall_persistence_and_disappearance`: после добавления $50,000 review threshold тест всё ещё ожидал `observed`, хотя новое ожидаемое поведение — `review_required`. Это тестовое ожидание, не сбой аналитического расчёта.
 - Исправлено в `5a0ccc74b466d4809f54b648b37b8c336a718d22`: тест теперь проверяет review_required, исчезнувшую заявку и рассчитанный notional.
 - Run `50101978528` после этого исправления уже прошёл test step; полный Compose smoke ещё выполнялся на момент записи.
+
+
+### Итог CI после исправления теста wall-disappearance
+- Run `50101978528` (commit `5a0ccc74`) завершился полностью успешно: **129 passed, 1 warning**; tests, Ruff, shell/JS syntax, encrypted backup + isolated restore, Compose validation и full Docker Compose smoke — success.
+- Run `50102015243` (portal alert update), `50102039986` (documentation), и `50102109198` (transcript update) также завершились полностью успешно; все CI stages, включая Compose smoke и backup/restore, success.
+- Изначальный тестовый отказ `50101940392` был исправлен и повторная проверка подтверждена.
+- Следующая архивная запись об этих итогах — текущий commit transcript; после него также запущен CI.
