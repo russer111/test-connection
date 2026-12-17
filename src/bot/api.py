@@ -1024,6 +1024,28 @@ def create_app(
             ),
         }
 
+
+    @app.get("/v1/copy-trading/traders/{unique_code}", tags=["copy-trading"])
+    async def copy_trading_trader_profile(
+        unique_code: str,
+        inst_type: str = Query(default="SWAP", pattern="^(SWAP|SPOT)$"),
+        last_days: str = Query(default="4", pattern="^[1-4]$"),
+        position_limit: int = Query(default=100, ge=1, le=100),
+    ) -> dict[str, Any]:
+        """Public exchange-reported trader profile; never marked independently verified."""
+        try:
+            return await copy_trading_source.get_trader_profile(
+                unique_code,
+                inst_type=inst_type,
+                last_days=last_days,
+                position_limit=position_limit,
+            )
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="OKX public trader profile is unavailable or returned invalid data.",
+            ) from exc
+
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir():
         @app.get("/", include_in_schema=False)
