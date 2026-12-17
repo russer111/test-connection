@@ -111,7 +111,7 @@ async def test_collector_fetches_and_persists_each_source_for_explicit_family():
     assert result["audit_failures"] == 2
     assert result["audit_runs_saved"] == 0
     source_snapshots = [call for call in store.calls if call[0] == "source_snapshot"]
-    assert len(source_snapshots) == 11
+    assert len(source_snapshots) == 12
     assert {call[2] for call in source_snapshots} == {
         "account_family", "fills", "funding", "non_funding_ledger",
         "portfolio", "vault_discovery",
@@ -237,6 +237,6 @@ async def test_collector_audit_references_exact_immutable_source_snapshot_ids(mo
         "non_funding_ledger": 4, "portfolio": 5, "vault_discovery": 6,
     }
     assert audits[1]["source_snapshot_refs"] == {
-        "account_family": 1, "fills": 12, "funding": 13,
+        "account_family": 11, "fills": 12, "funding": 13,
         "non_funding_ledger": 14, "portfolio": 15, "vault_discovery": 16,
     }
