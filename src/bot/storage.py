@@ -776,12 +776,12 @@ class MarketStore:
                 )
                 if row is None:
                     return None
-                if row.status == "pending" and row.next_attempt_at > now:
+                if row.status == "pending" and _utc(row.next_attempt_at) > now:
                     return None
                 if (
                     row.status == "sending"
                     and row.lease_until is not None
-                    and row.lease_until > now
+                    and _utc(row.lease_until) > now
                 ):
                     return None
                 row.status = "sending"
