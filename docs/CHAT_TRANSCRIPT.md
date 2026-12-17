@@ -1724,3 +1724,27 @@ CI diagnostics:
 - Verification PR #1 для конкурентно-безопасной записи copy-trader snapshots и edge-case tests прошёл полный CI run `50142920216` (SQLite/PostgreSQL, lint, shell, frontend JS, encrypted backup/restore, Docker Compose config и build/smoke). PR #1 объединён в рабочую ветку squash commit `b799ac09316a0757801b8f5d75a1995e05c84ebe`.
 - Для Hyperliquid funding/cash-flow ingestion открыт verification PR #2. CI run `50143268144` запущен, пока выполняется подготовка контейнеров; до полного успеха методы `userFunding` и `userNonFundingLedgerUpdates` не объявляются проверенными.
 - PR #2 содержит текущую реализацию funding/ledger ingestion и дополнительные тесты на типы временных границ. Live execution не затрагивался.
+
+
+## 17 декабря 2026 — Hyperliquid ledger ingestion: полный CI и merge PR #2
+
+### Пользователь
+Попросил продолжать разработку без остановок.
+
+### Подтверждённый результат
+- Последний commit PR #2: `e6519ec69e605ec0a366b61a4cf4a1b6165c7eb1`.
+- GitHub Actions run `50143693381` завершился со статусом `success`. Проверены SQLite/PostgreSQL tests, lint, shell syntax, portal JavaScript syntax, encrypted backup/restore, Docker Compose configuration, Docker build и smoke test.
+- Повторно проверены все шаги job: каждый завершился успешно.
+- PR #2 “Verify Hyperliquid funding and cash-flow ingestion” успешно объединён squash в рабочую ветку. Merge commit: `25a487151230ce39a98297b5c8553b6a1c258336`.
+- В PR вошли read-only методы funding и non-funding ledger updates, строгая валидация диапазонов/типов времени, проверка malformed amounts, сохранение исходных delta payload, маркировка потенциальной усечённости на лимите 500 и SHA-256 event ID от полного canonical payload. Разные события одной транзакции получают разные ID.
+
+### Ограничения, которые остаются
+- Hyperliquid ledger ingestion пока не подключён к постоянной таблице БД и циклу collector.
+- Пагинация временных диапазонов, защита от отсутствия прогресса курсора, полнота fills и reconciliation с account value ещё не реализованы.
+- Переводы между master/subaccounts и внешние cash flows нельзя автоматически трактовать как прибыль/убыток.
+- Эти данные не дают текущим профилям право на verified ranking. Live trading и подписание транзакций не включались.
+
+### Следующий инженерный этап
+Спроектировать и добавить отдельное хранилище Hyperliquid ledger events с идемпотентной дедупликацией по venue/account/event_id, исходным payload, source transaction hash, event timestamp/type и метаданными полноты ingestion. Затем реализовать bounded pagination с защитой от повторяющихся timestamps и неполного диапазона, с тестами SQLite и PostgreSQL. После этого отдельно проектировать reconciliation с accountValue history, fills, fees, funding и cash flows.
+
+Production deployment не выполнялся. Railway остаётся неподтверждённым к использованию trial credits; никаких платных ресурсов не запускать без отдельного согласования.
