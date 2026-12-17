@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 
 from bot.orderbook_stream import LocalOrderBook, OrderBookSequenceError
@@ -48,5 +50,3 @@ def test_local_book_removes_zero_levels_and_exports_sorted_payload():
     assert payload["bids"][0][0] == "99"
     assert all(Decimal(payload["bids"][i][0]) >= Decimal(payload["bids"][i + 1][0]) for i in range(len(payload["bids"]) - 1))
 
-
-from decimal import Decimal
