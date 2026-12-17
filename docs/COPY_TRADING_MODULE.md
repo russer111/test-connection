@@ -265,3 +265,13 @@ Configuration:
 - `COPY_TRADING_REFRESH_INTERVAL_SECONDS=21600` sets the refresh cadence.
 - `COPY_TRADING_DISCOVERY_LIMIT=5` caps discovered leaders per market.
 - `COPY_TRADING_MARKETS=SWAP,SPOT` selects supported markets.
+
+
+## API-side request coalescing and cache
+
+To keep public browsing from turning into one OKX request per visitor:
+- The API now uses a shared in-process TTL cache for identical leaderboard queries (10 minutes) and trader profile queries (30 minutes).
+- Concurrent requests for the same cache category are serialized while the cache is refreshed; successful source responses are reused for subsequent visitors during the TTL. Failed upstream responses are not cached as successful data.
+- Trader profile snapshots continue to be persisted to PostgreSQL; repeated cache hits are idempotent under the existing observation key.
+- This is a single-API-process cache, suitable for the current single-instance Compose deployment. Before running multiple API replicas, replace/extend it with Redis or a database-backed shared cache and a distributed request limiter.
+- TTL caching reduces repeated calls but is not a substitute for authentication, per-account quotas or a future subscription entitlement layer.
