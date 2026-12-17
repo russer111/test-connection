@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 import os
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
@@ -1098,10 +1098,10 @@ def create_app(
         authorization: str | None = Header(default=None),
     ) -> None:
         configured_token = os.getenv("ADMIN_API_TOKEN", "").strip()
-        if not configured_token:
+        if len(configured_token) < 32:
             raise HTTPException(
                 status_code=503,
-                detail="Administrative API access is not configured.",
+                detail="Administrative API access requires a strong configured secret.",
             )
         scheme, separator, supplied_token = (authorization or "").partition(" ")
         if (
@@ -1128,8 +1128,11 @@ def create_app(
             default=None, pattern=r"^0x[a-fA-F0-9]{40}$"
         ),
         limit: int = Query(default=50, ge=1, le=100),
+        response: Response = None,
     ) -> dict[str, Any]:
         """Return safe cycle metadata only; never expose raw provider payloads."""
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
         try:
             cycles = await market_store.get_hyperliquid_collection_cycles(
                 root_account, limit=limit
