@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
+from bot.storage import MarketStore
 from bot.watchdog import AlertManager, assess_health, check_once
 
 
@@ -149,3 +150,39 @@ async def test_alert_manager_defers_fault_until_telegram_is_configured():
     await alerts.update(fault)
     notifier.send.assert_awaited_once()
     assert alerts.active_signature == tuple(fault)
+
+
+@pytest.mark.asyncio
+async def test_alert_manager_persists_pending_telegram_delivery_until_credentials_exist():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    notifier = AsyncMock()
+    notifier.enabled = False
+    notifier.send.return_value = True
+    alerts = AlertManager(notifier, store=store)
+    fault = ["Market collector state: stale"]
+
+    await alerts.update(fault)
+    notifier.send.assert_not_awaited()
+    rows = await store.get_notification_outbox_events(limit=10)
+    assert len(rows) == 1
+    assert rows[0].status == "pending"
+    assert rows[0].attempts == 0
+
+    notifier.enabled = True
+    await alerts.update(fault)
+    notifier.send.assert_awaited_once()
+    rows = await store.get_notification_outbox_events(limit=10)
+    assert rows[0].status == "sent"
+    assert rows[0].attempts == 1
+
+    # Identical active faults do not create or deliver duplicate messages.
+    await alerts.update(fault)
+    assert notifier.send.await_count == 1
+
+    await alerts.update([])
+    assert notifier.send.await_count == 2
+    rows = await store.get_notification_outbox_events(limit=10)
+    assert [row.event_type for row in rows] == ["fault", "recovery"]
+    assert all(row.status == "sent" for row in rows)
+    await store.close()
