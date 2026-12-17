@@ -63,6 +63,19 @@ class FakeBTCClient:
 
 
 class FakeOKXCopyTradingClient:
+    async def get_trader_profile(self, unique_code, **kwargs):
+        return {
+            "venue": "okx",
+            "unique_code": unique_code,
+            "source": "okx_public_copytrading_profile",
+            "trust_tier": "B",
+            "ranking_eligible": False,
+            "daily_pnl_observations": [{"begin_ts": 1701100800000, "cumulative_pnl_ratio": "0.12"}],
+            "current_positions": [{"instId": "BTC-USDT-SWAP", "lever": "2"}],
+            "closed_positions_last_three_months": [],
+            "coverage": {"complete_lifetime_equity_curve": False},
+        }
+
     async def get_leaderboard(self, **kwargs):
         return OKXLeaderboardPage(
             traders=(OKXLeadTrader(
@@ -541,4 +554,22 @@ def test_copy_trading_leaderboard_is_exchange_reported_and_not_verified():
 def test_copy_trading_leaderboard_rejects_unsupported_filters():
     with make_client() as client:
         response = client.get("/v1/copy-trading/leaderboard?sort_type=unknown")
+        assert response.status_code == 422
+
+
+def test_copy_trading_trader_profile_exposes_coverage_and_never_verified():
+    with make_client() as client:
+        response = client.get("/v1/copy-trading/traders/ABCDEF0123456789?last_days=3")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["unique_code"] == "ABCDEF0123456789"
+        assert body["trust_tier"] == "B"
+        assert body["ranking_eligible"] is False
+        assert body["coverage"]["complete_lifetime_equity_curve"] is False
+        assert body["current_positions"][0]["lever"] == "2"
+
+
+def test_copy_trading_trader_profile_rejects_bad_query_parameters():
+    with make_client() as client:
+        response = client.get("/v1/copy-trading/traders/ABCDEF0123456789?last_days=9")
         assert response.status_code == 422
