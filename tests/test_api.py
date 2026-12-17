@@ -114,8 +114,13 @@ def test_portal_homepage_is_served():
         response = client.get("/")
         assert response.status_code == 200
         assert "THORCHAIN BTC ACCUMULATOR" in response.text
+        assert 'id="news"' in response.text
+        assert "Новости крипторынка" in response.text
         assets = client.get("/assets/styles.css")
         assert assets.status_code == 200
+        script = client.get("/assets/app.js")
+        assert script.status_code == 200
+        assert "/v1/news/latest" in script.text
 
 
 def test_btc_data_quality_marks_old_observations_stale():
