@@ -7,6 +7,7 @@ from bot.risk_snapshot import (
     calculate_btc_risk_metrics,
     calculate_pool_liquidity_change,
     calculate_oracle_divergence,
+    calculate_stablecoin_depeg,
 )
 
 
@@ -120,3 +121,44 @@ def test_oracle_divergence_accepts_small_deviation_and_flags_large_deviation():
 def test_oracle_divergence_fails_closed_when_reference_price_is_missing():
     result = calculate_oracle_divergence(None, 100_000)
     assert result["status"] == "unknown"
+
+
+def test_stablecoin_depeg_marks_fresh_prices_healthy_and_depeg_for_review():
+    now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+    observations = [
+        SimpleNamespace(
+            symbol="USDC",
+            name="USD Coin",
+            price_usd=Decimal("0.999"),
+            observed_at=now - timedelta(seconds=20),
+        ),
+        SimpleNamespace(
+            symbol="USDT",
+            name="Tether",
+            price_usd=Decimal("0.98"),
+            observed_at=now - timedelta(seconds=15),
+        ),
+    ]
+    result = calculate_stablecoin_depeg(observations, ["USDC", "USDT"], now=now)
+    assert result["status"] == "review_required"
+    assert result["review_symbols"] == ["USDT"]
+    assert result["prices"]["USDC"]["depeg_pct"] == -0.1
+    assert result["reserve_attestation_checked"] is False
+    assert result["threshold_calibrated"] is False
+
+
+def test_stablecoin_depeg_fails_closed_for_missing_or_stale_quotes():
+    now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+    missing = calculate_stablecoin_depeg([], ["USDC"], now=now)
+    stale = calculate_stablecoin_depeg(
+        [SimpleNamespace(
+            symbol="USDC",
+            name="USD Coin",
+            price_usd=Decimal("1"),
+            observed_at=now - timedelta(minutes=10),
+        )],
+        ["USDC"],
+        now=now,
+    )
+    assert missing["status"] == "unknown"
+    assert stale["status"] == "stale"
