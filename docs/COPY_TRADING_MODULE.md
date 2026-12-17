@@ -298,3 +298,6 @@ This is a pure calculation component with unit tests, not yet wired to live inge
 ### Sampling-frequency guard for risk statistics
 
 Annualized volatility and the Sharpe-style statistic are emitted only when consecutive equity observations are approximately daily (20–28 hours apart). Irregular, intraday or multi-day observations are not silently treated as daily returns; annualized fields remain null and ranking eligibility is blocked. This guard is deliberately conservative. A future generalized estimator must explicitly model elapsed time and irregular sampling before relaxing this rule.
+
+
+Input validation also rejects mixed naive/aware timestamps before sorting and rejects finite equity values whose ratio overflows to a non-finite return. These checks prevent malformed history from failing with an incidental sorting error or leaking infinity into downstream risk statistics.
