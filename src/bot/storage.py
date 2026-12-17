@@ -763,23 +763,24 @@ class MarketStore:
         now = _utc(now)
         async with self.sessions() as session:
             async with session.begin():
+                # Preserve event order: a later recovery must never overtake an
+                # earlier fault whose retry is waiting or whose lease is active.
                 row = await session.scalar(
                     select(NotificationOutbox)
-                    .where(or_(
-                        and_(
-                            NotificationOutbox.status == "pending",
-                            NotificationOutbox.next_attempt_at <= now,
-                        ),
-                        and_(
-                            NotificationOutbox.status == "sending",
-                            NotificationOutbox.lease_until <= now,
-                        ),
-                    ))
+                    .where(NotificationOutbox.status.in_(("pending", "sending")))
                     .order_by(NotificationOutbox.created_at, NotificationOutbox.id)
-                    .with_for_update(skip_locked=True)
+                    .with_for_update()
                     .limit(1)
                 )
                 if row is None:
+                    return None
+                if row.status == "pending" and row.next_attempt_at > now:
+                    return None
+                if (
+                    row.status == "sending"
+                    and row.lease_until is not None
+                    and row.lease_until > now
+                ):
                     return None
                 row.status = "sending"
                 row.attempts += 1
