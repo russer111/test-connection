@@ -20,9 +20,13 @@ def upgrade() -> None:
         sa.Column("payload", sa.JSON(), nullable=False),
         sa.UniqueConstraint("snapshot_hash", name="uq_protection_audit_events_snapshot_hash"),
     )
-    op.create_index("ix_protection_audit_events_event_type", "protection_audit_events", ["event_type"])
+    op.create_index(
+        "ix_protection_audit_events_event_type", "protection_audit_events", ["event_type"]
+    )
     op.create_index("ix_protection_audit_events_state", "protection_audit_events", ["state"])
-    op.create_index("ix_protection_audit_events_generated_at", "protection_audit_events", ["generated_at"])
+    op.create_index(
+        "ix_protection_audit_events_generated_at", "protection_audit_events", ["generated_at"]
+    )
 
 
 def downgrade() -> None:
