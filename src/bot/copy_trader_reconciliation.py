@@ -97,6 +97,8 @@ def classify_hyperliquid_ledger_update(
     delta_type = delta.get("type")
     update_type = str(update.event_type or "")
     event_type = str(delta_type or update_type or "unknown")
+    if not isinstance(delta_type, str) or not delta_type.strip():
+        issues.append("missing_or_invalid_delta_type")
     if delta_type is not None and update_type and str(delta_type) != update_type:
         issues.append("event_type_mismatch")
 
@@ -142,7 +144,7 @@ def classify_hyperliquid_ledger_update(
     category, cashflow_role = categories.get(event_type, ("unresolved", "unresolved"))
     if event_type not in categories:
         issues.append("unknown_event_type")
-    if "event_type_mismatch" in issues:
+    if "event_type_mismatch" in issues or "missing_or_invalid_delta_type" in issues:
         category, cashflow_role = "unresolved", "unresolved"
 
     to_perp = delta.get("toPerp")
