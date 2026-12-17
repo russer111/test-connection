@@ -362,7 +362,7 @@ class HyperliquidVaultDiscoveryIngestion(Base):
     venue: Mapped[str] = mapped_column(String(30), index=True)
     account: Mapped[str] = mapped_column(String(42), index=True)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     source: Mapped[str] = mapped_column(String(100), index=True)
     positions_count: Mapped[int] = mapped_column(Integer)
     details_count: Mapped[int] = mapped_column(Integer)
