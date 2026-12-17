@@ -551,3 +551,14 @@ async def test_hyperliquid_fills_pagination_rejects_page_limits():
                 await provider.get_user_fills_by_time_paginated(
                     ADDRESS, start_time_ms=1000, end_time_ms=2000, max_pages=limit
                 )
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fills_by_time_rejects_unrepresentable_timestamp():
+    async def handler(request):
+        return httpx.Response(200, json=[_fill_row(10**30, 1)])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValueError, match="timestamp is out of range"):
+            await HyperliquidPublicDataClient(client=client).get_user_fills_by_time(
+                ADDRESS, start_time_ms=1, end_time_ms=10**30
+            )
