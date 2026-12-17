@@ -169,3 +169,14 @@ def test_hyperliquid_ledger_rejects_invalid_time_range():
         client._validate_time_range(0, 1000)
     with pytest.raises(ValueError):
         client._validate_time_range(2000, 1000)
+
+
+
+def test_hyperliquid_ledger_time_range_rejects_boolean_and_non_integer_values():
+    client = HyperliquidPublicDataClient()
+    with pytest.raises(ValueError):
+        client._validate_time_range(True, 1000)
+    with pytest.raises(ValueError):
+        client._validate_time_range(1000, True)
+    with pytest.raises(ValueError):
+        client._validate_time_range("1000", 2000)
