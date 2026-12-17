@@ -1285,3 +1285,92 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 - Дополнительные коммиты: `47d776126cf706f711d1b08ae9dcc541aa21b733` — корректная модель sell-side размера; `ff601b81137d4cff7f639a1a88bb12e58fb9f673` — тест проскальзывания и quote proceeds.
 - GitHub Actions для этих двух последних коммитов: runs 426 (`50097517763`) и 427 (`50097526331`) на момент этой записи прошли тесты, lint, syntax, backup/restore и Compose config; полный Docker Compose smoke ещё выполнялся. Не объявлять окончательный CI для последних sell-side изменений завершённым до получения итогового статуса.
 - Последний fetch/read-back подтвердил файлы модуля, Binance provider, API, HTML/JS/CSS, тесты и документацию в ветке `foundation/modular-bot`. Полный transcript повторно проверяется после добавления этого addendum.
+
+
+## 2026-12-17 — Непрерывный стакан, история ликвидности и защита от разрывов данных
+
+### Пользователь
+«Да уж постарайся, ты всё-таки эксперт, а не я. В твоём распоряжении весь интернет, все знания там. Работай дальше, приступай, давай, делай дальше.»
+
+### Инженерное решение
+Перевести order-book аналитику от единичного REST-снимка к поддерживаемой локальной книге заявок. Сверена с актуальной официальной документацией Binance Spot процедура snapshot bridging и проверки update-ID continuity. Источники:
+- https://developers.binance.info/en/docs/catalog/core-trading-spot-trading/api/ws-streams/~
+- https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md
+
+### Реализовано в ветке `foundation/modular-bot`
+1. **Локальная книга Binance Spot** — новый `src/bot/orderbook_stream.py`:
+   - открывает `<symbol>@depth@100ms` и буферизует события до REST-снимка;
+   - строит книгу по `lastUpdateId`;
+   - пропускает устаревшие события и требует, чтобы первое применяемое событие перекрывало `lastUpdateId + 1` в диапазоне `[U,u]`;
+   - на последующих обновлениях проверяет отсутствие пропусков; количества трактуются как абсолютные, нулевой объём удаляет уровень;
+   - при gap, disconnect или ошибке выбрасывает локальную книгу и пересобирает её от нового REST snapshot;
+   - хранит до 5000 уровней на сторону, update ID сохраняется как 64-bit.
+2. **Фоновый сборщик** — `src/bot/collector.py`:
+   - отдельные непрерывные потоки BTCUSDT и RUNEUSDT по умолчанию;
+   - reconnect с ограниченным backoff, раздельные статусы источников;
+   - выборка каждые 15 секунд.
+3. **Хранение и миграция**:
+   - `OrderBookSample` и методы `MarketStore`;
+   - Alembic migration `0007_orderbook_samples`;
+   - 30-дневная retention, очистка старых выборок;
+   - уникальный ключ symbol + observed_at.
+4. **API**:
+   - `GET /v1/market/orderbook/{symbol}` предпочитает свежую синхронизированную книгу; если она ещё не накоплена, REST snapshot остаётся явно помеченным `snapshot_only`;
+   - `GET /v1/market/orderbook/{symbol}/history` отдаёт историю выборок;
+   - `/v1/system/status` отображает здоровье BTCUSDT и RUNEUSDT.
+5. **Аналитика устойчивости** — `analyze_order_book_history`:
+   - сравнивает глубину bid/ask в диапазоне ±0,5% с предыдущей выборкой и медианой rolling window;
+   - отслеживает исчезновение крупных видимых заявок между соседними выборками;
+   - оценивает частоту сохранения текущих видимых стенок с допуском 5 bps;
+   - provisional depth collapse: падение более чем на 50% относительно rolling median.
+6. **Квалификация исторической базы**:
+   - не объявляет часовой baseline готовым до минимум 200 выборок, окна не менее 45 минут, покрытия ожидаемых 15-секундных наблюдений не менее 75% и отсутствия разрывов более 45 секунд;
+   - до квалификации статус `warming_up`, Capital Protection считает вход неполным;
+   - будущие timestamps считаются stale.
+7. **Защита капитала и уведомления**:
+   - BTC order book включён в protection snapshot; при stale, warming_up, unsynchronised или depth-collapse состояние не считается healthy;
+   - watchdog контролирует BTCUSDT и RUNEUSDT, отправляет системные предупреждения;
+   - все пороги depth collapse и wall matching явно provisional/uncalibrated; не включают автоматические сделки.
+8. **Портал**:
+   - статус live book / warm-up / stale;
+   - глубина, imbalance, spread, моделируемая стоимость выхода;
+   - таблица истории за 24 часа;
+   - видимое предупреждение о резком падении глубины и исчезнувших стенках.
+9. **Тесты**:
+   - локальная книга, duplicate updates, gap detection, удаление нулевых уровней;
+   - интеграционный тест WebSocket fake stream + REST snapshot bridging + синхронизированная выборка;
+   - storage round-trip/retention, API, watchdog, исторический warm-up и depth-collapse.
+10. **Документация**:
+   - `docs/SEQUENCE_SYNCHRONISED_ORDER_BOOK.md`;
+   - обновлены README, `.env.example`, Compose и CI migration restore assertion;
+   - добавлена зависимость `websockets`.
+
+### Важные ограничения
+- Проверено программно и CI, но это не означает, что производственный процесс уже запущен или что реальный поток Binance был проверен на постоянно работающем сервере.
+- Сейчас только Binance Spot. Сравнение нескольких CEX (Bybit/OKX и др.), отдельный derivatives/funding/open-interest/liquidation feed и venue aggregation остаются следующими инженерными этапами.
+- Публичные заявки могут быть отменены/переставлены; исчезновение заявки не доказывает spoofing. Видимая глубина не гарантирует исполнение.
+- Расчёт VWAP/slippage не включает комиссии, задержку, скрытую ликвидность и рыночное воздействие.
+- THORChain CLP по-прежнему отдельная модель, не CEX стакан.
+- Live trading, transaction signing, APK и production deployment не добавлены.
+
+### Основные коммиты
+- `565bd81a8aaf089b1fe292b29dc0f002271e1805` — local order book stream.
+- `86508e4005b431c34f7c892a94da21f506db717f` — migration 0007.
+- `a3653995aa7fb06eb5411fb7dec4e3028f582254` — websockets dependency.
+- `33da7962456681b2c55fa9e9aebbf5a733e6672d` — storage.
+- `dfc1c9cf63209faa541de5d187af43082881fdc9`, `b0b964cf2016802de9233711a09a52ca343175e6` — collector and lifecycle.
+- `34cb42c9d6b7bbe7167f3f89162876fbbe6228da`, `1d1e678a77b902c1cae2190a412a195e48949781` — Compose and env configuration.
+- `3f96ca20debf6d08edb05115c23a4297abf19442` — API and capital protection input.
+- `bc3355263db54f0b6411ce57c829a9aef2373d33` — depth collapse and wall persistence analysis.
+- `370ac88d262fcb16abb96a4eb057e4942ed7cae1` — WebSocket bridging integration test.
+- `de1fb287b8e9389f5b01aa3b67798264f744fd92`, `beacff4eb4f528d8b6e368a25b594fb50cd57efd`, `67e372140e557c3b09b8d9f22bda18b79790fe79`, `70d21f4de3e71b2961397fec46fd77f2fc3d8780`, `c35b24b915c14ba5501725257f699f574e18f1c1` — baseline warm-up, fail-closed and tests.
+- `31501cbfa6a683f6f773fb64ea93f3ced502ee96` — methodology documentation.
+- `b7cb7aebee7257d87712c7572e18cac0c6a6149e` — RUNE system health history integration.
+- `8bec60f1818e45d67a5a87e9ed5e5175dded1a0c` — fix to load RUNE history before status analysis.
+
+### CI evidence and correction log
+- Runs `50100455583` and `50100501460` completed successfully: each reported 125 passed, 1 warning; lint, shell/JS syntax, encrypted PostgreSQL backup/isolated restore, Compose validation and full Compose smoke all succeeded.
+- Run `50100799989` completed successfully after the fake WebSocket bridge integration test: 126 passed, 1 warning; full CI passed.
+- Run `50101035127` completed successfully after wall-persistence tests: 127 passed, 1 warning; full CI passed.
+- Run `50101352963` failed at `test_system_status_is_read_only_by_default` and `test_system_status_exposes_market_data_freshness` because the new RUNE health status referenced `orderbook_rune_analysis` before assigning it. The missing RUNE history query and analysis assignment were added in `8bec60f`. Do not hide this failed run; the corrected run `50101564030` is pending at the time of this archive update.
+- All successful CI runs above include PostgreSQL integration, Ruff, portal JS syntax, encrypted backup + isolated restore and full Docker Compose smoke tests.
