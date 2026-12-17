@@ -43,7 +43,7 @@ class TelegramNotifier:
                 )
                 response.raise_for_status()
                 payload = response.json()
-                if payload.get("ok") is not True:
+                if not isinstance(payload, dict) or payload.get("ok") is not True:
                     logger.error("Telegram alert rejected by Bot API")
                     return False
                 return True
