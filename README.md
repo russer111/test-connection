@@ -1,22 +1,29 @@
 # Modular Crypto Research & Trading Bot
 
-An extensible Python platform for market monitoring, signal research and (initially) paper trading. The first strategy family is THORChain BTC accumulation; later modules can add volatility scanning, scalping and arbitrage without coupling them to execution.
+An extensible Python platform for market monitoring, research and (initially) paper trading. The first strategy family is THORChain BTC accumulation; later modules can add volatility scanning, scalping, arbitrage and DEX liquidity management without coupling them to execution.
 
 ## Safety-first defaults
-- Paper trading only. No live order execution is implemented.
+- Paper trading / read-only market data only. No live order execution is implemented.
 - Public market data only; no exchange credentials are required.
-- Every strategy emits a proposal. A central risk gate decides whether it may be simulated.
+- Every strategy emits a proposal. A central deterministic risk gate decides whether it may be simulated.
+- AI may summarize evidence, but cannot authorize transactions or override risk limits.
 - Secrets belong in environment variables, never in Git.
 
 ## Planned modules
-1. Market data adapters: THORNode/Midgard, exchange WebSockets/REST, DEX data.
-2. Normalization: common instruments, timestamps, prices, order books, pool depth and fees.
-3. Opportunity scanners: BTC accumulation, volatility/range expansion, cross-venue price divergence, DEX LP pool discovery and position analytics.
-4. Strategy interface: isolated plugins with independent parameters and metrics.
-5. Risk engine: exposure, liquidity, spread, slippage, loss limits, stale data and kill switch.
+1. Market data adapters: THORNode/Midgard, exchange WebSockets/REST, DEX and on-chain data.
+2. Normalization and historical store: common instruments, timestamps, OHLCV, order books, pool depth, fees and provenance.
+3. Opportunity scanners: BTC accumulation, volatility/range expansion, cross-venue divergence, DEX LP discovery and position analytics.
+4. Intelligence layer: versioned fundamental knowledge base, historical event/pattern research, chart analytics, continuous news ingestion, source confidence and portal/Telegram event feed.
+5. Risk engine: exposure, liquidity, spread, slippage, loss limits, stale/conflicting data circuit breakers, scoped/global pause and kill switch.
 6. Paper broker and ledger: simulated fills, fees, balances and P&L.
-7. Notifications/API: Telegram alerts and a web dashboard.
-8. Research: historical replay, walk-forward tests and live dry-run comparison.
+7. API and portal: market overview, research pages, interactive charts, news/event feed, portfolio risk cockpit, LP intelligence and audit trail.
+8. Research validation: historical replay, event studies, walk-forward tests and live dry-run comparison.
+
+## Documentation
+- [Architecture](docs/ARCHITECTURE.md)
+- [Roadmap](docs/ROADMAP.md)
+- [DEX LP research and management](docs/LP_RESEARCH_AND_MANAGEMENT.md)
+- [Intelligence, historical research and capital protection](docs/ANALYTICS_INTELLIGENCE_AND_CAPITAL_PROTECTION.md)
 
 ## Quick start
 Python 3.11+.
@@ -29,7 +36,7 @@ cp .env.example .env
 python -m bot
 ```
 
-The starter validates configuration and starts a safe paper-mode process. Market adapters and strategy implementations are added incrementally.
+The starter validates configuration and starts a safe paper-mode process. Market adapters, intelligence services and strategy implementations are added incrementally.
 
 ## Status
-Architecture scaffold only. It is not a profitable strategy, exchange-connected trading system, or production deployment. Never add wallet seed phrases or withdrawal-enabled API keys.
+Architecture scaffold and design specifications only. The intelligence/news pipeline, LP manager, portal and production risk controls are not yet implemented. This is not a profitable strategy or a production trading system. Never add wallet seed phrases or withdrawal-enabled API keys.
