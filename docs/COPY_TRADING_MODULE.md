@@ -151,3 +151,28 @@ Commits:
 - `b01330d9275c3a7ef87863ca74b756a04b40888c` — responsive styling.
 
 The full CI run `50106944601` for commit `35c2f554` completed successfully: **136 passed, 1 warning**, lint, shell/JS syntax, encrypted PostgreSQL backup/isolated restore, Compose validation and full Compose smoke all succeeded. Earlier run `50106930342` failed only at Ruff due to an unused import in the new OKX test; it was removed in `35c2f554`, and the full subsequent run passed. API/UI commits above were still in CI at the time of this documentation update.
+
+
+
+## Implementation progress — OKX trader profile enrichment
+
+The first profile drill-down is now implemented in addition to the leaderboard:
+- `GET /v1/copy-trading/traders/{unique_code}` calls five documented public OKX endpoints: `public-stats`, `public-pnl`, `public-current-subpositions`, `public-subpositions-history`, and `public-preference-currency`.
+- Profile data includes win ratio, profit/loss days, follower PnL and average lead-position notional, daily cumulative PnL observations, current positions, available closed positions and asset preferences.
+- The API validates the 16/18-character OKX unique code, instrument type, period and page size. Public source failures are returned as service-unavailable responses.
+- Portal leaderboard rows now have a “Подробнее” action. The profile view shows statistics, open positions and up to ten available closed positions.
+- All profile observations remain trust tier B and `ranking_eligible=false`. The UI/API explicitly disclose that the closed history is capped at the recent three months and one page, that transfers/external cash flows are not reconciled, and that no complete lifetime equity curve is verified.
+- Critical methodology point: OKX `public-pnl` returns accumulated PnL/PnL ratio observations by day, not independent daily returns. We preserve the series as cumulative observations and do not compute drawdown or risk-adjusted scores from it until the return semantics and coverage can be validated.
+- No live copying, exchange credentials, order signing or execution has been introduced.
+
+New commits:
+- `07a42120148fd969162e238a87ac0d12d0b626e5` — public profile aggregation.
+- `cbc04090cbc9965b1f7152c65484115dfd0c4e5b` — provider tests.
+- `c5c7c7ffe0f2219426d3552864496cda7ba291f3` — profile API.
+- `e0ce0b532ccbde90a685fe23903a517156bf7315` — API tests.
+- `ee81e0e33bf8a4ea7cf3f29fab32188941368f9c` — portal profile container.
+- `3ed827bc2bf2a010e7e0fa6bea1e7777b8569337` — profile interaction.
+- `4a713e215b1c8f72b43cbacf1f61c60690cd074f` — profile styling.
+- `a706422c45b303cbd95ac0184e687ad82a228264` — test cleanup.
+
+Official API reference: https://www.okx.com/docs-v5/en/ (Copy Trading → Lead trader daily pnl, Lead trader stats, current lead positions, lead position history and currency preferences). The docs state the closed lead-position history endpoint only provides the most recent three months and rate limits these public endpoints to 5 requests per 2 seconds per IP. Current implementation makes five profile requests concurrently; before scaling to multi-user production, a shared per-IP rate limiter and bounded concurrency must be added.
