@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -10,7 +12,7 @@ from typing import Any
 
 import httpx
 import os
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
@@ -1092,6 +1094,99 @@ def create_app(
             ) from exc
         await market_store.save_copy_trader_snapshot(profile)
         return {**profile, "cache": cache_info}
+
+    async def require_admin_token(
+        authorization: str | None = Header(default=None),
+    ) -> None:
+        configured_token = os.getenv("ADMIN_API_TOKEN", "").strip()
+        if len(configured_token) < 32:
+            raise HTTPException(
+                status_code=503,
+                detail="Administrative API access requires a strong configured secret.",
+            )
+        scheme, separator, supplied_token = (authorization or "").partition(" ")
+        if (
+            not separator
+            or scheme.lower() != "bearer"
+            or not supplied_token
+            or not hmac.compare_digest(
+                hashlib.sha256(supplied_token.encode("utf-8")).digest(),
+                hashlib.sha256(configured_token.encode("utf-8")).digest(),
+            )
+        ):
+            raise HTTPException(
+                status_code=401,
+                detail="A valid administrative bearer token is required.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+    @app.get(
+        "/v1/admin/hyperliquid/collection-cycles",
+        tags=["admin"],
+        dependencies=[Depends(require_admin_token)],
+    )
+    async def hyperliquid_collection_cycles(
+        response: Response,
+        root_account: str | None = Query(
+            default=None, pattern=r"^0x[a-fA-F0-9]{40}$"
+        ),
+        limit: int = Query(default=50, ge=1, le=100),
+    ) -> dict[str, Any]:
+        """Return safe cycle metadata only; never expose raw provider payloads."""
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
+        try:
+            cycles = await market_store.get_hyperliquid_collection_cycles(
+                root_account, limit=limit
+            )
+        except SQLAlchemyError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Hyperliquid collection-cycle storage is unavailable.",
+            ) from exc
+
+        def iso_utc(value: datetime | None) -> str | None:
+            if value is None:
+                return None
+            normalized = value.replace(tzinfo=UTC) if value.tzinfo is None else value
+            return normalized.astimezone(UTC).isoformat()
+
+        items = []
+        for cycle in cycles:
+            payload = cycle.cycle_payload or {}
+            accounts = payload.get("accounts", [])
+            items.append({
+                "cycle_id": cycle.cycle_id,
+                "root_account": cycle.root_account,
+                "started_at": iso_utc(cycle.started_at),
+                "finished_at": iso_utc(cycle.finished_at),
+                "status": cycle.status,
+                "summary": payload.get("summary", {}),
+                "errors": payload.get("errors", []),
+                "accounts": [
+                    {
+                        "account": item.get("account"),
+                        "status": item.get("status"),
+                        "source_snapshot_refs": item.get("source_snapshot_refs", {}),
+                        "source_status": item.get("source_status", {}),
+                        "audit_run_id": item.get("audit_run_id"),
+                        "coverage_flags": item.get("coverage_flags", []),
+                    }
+                    for item in accounts if isinstance(item, dict)
+                ],
+                "verified_return_available": False,
+                "ranking_eligible": False,
+            })
+        return {
+            "schema_version": "1",
+            "source": "internal_hyperliquid_collection_audit",
+            "count": len(items),
+            "cycles": items,
+            "notice": (
+                "Administrative provenance metadata only. Collection completion does not "
+                "verify returns, historical completeness or trader ranking."
+            ),
+        }
 
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir():
