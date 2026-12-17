@@ -25,7 +25,7 @@ from bot.risk_snapshot import (
 from bot.providers.thorchain import ThorchainClient
 from bot.portfolio import calculate_portfolio_nav, load_portfolio_positions
 from bot.historical_research import analyze_price_history, correlate_daily_returns
-from bot.market_liquidity import analyze_order_book
+from bot.market_liquidity import analyze_order_book, analyze_order_book_history
 from bot.storage import MarketStore
 
 
@@ -267,6 +267,8 @@ def create_app(
             pool_age = max(0, int((now - pool_time).total_seconds())) if pool_time else None
             orderbook_latest = await market_store.get_latest_order_book_sample("BTCUSDT")
             orderbook_rune_latest = await market_store.get_latest_order_book_sample("RUNEUSDT")
+            orderbook_history = await market_store.get_order_book_samples("BTCUSDT", hours=1, limit=240)
+            orderbook_history_analysis = analyze_order_book_history(orderbook_history)
             orderbook_rune_raw_age = None
             if orderbook_rune_latest is not None:
                 rune_book_time = orderbook_rune_latest.observed_at.replace(tzinfo=UTC) if orderbook_rune_latest.observed_at.tzinfo is None else orderbook_rune_latest.observed_at
@@ -284,10 +286,12 @@ def create_app(
                 "orderbook_btcusdt": {
                     "status": "unknown" if orderbook_latest is None else (
                         "stale" if orderbook_raw_age is None or orderbook_raw_age < -1 or orderbook_raw_age > 30
+                        else "review_required" if orderbook_history_analysis.get("status") == "review_required"
                         else "healthy" if orderbook_latest.data_status == "sequence_synchronised"
                         else "degraded"
                     ),
                     "age_seconds": orderbook_age,
+                    "liquidity_condition": orderbook_history_analysis,
                     "future_dated": orderbook_raw_age is not None and orderbook_raw_age < -1,
                     "last_observed_at": orderbook_latest.observed_at.isoformat() if orderbook_latest else None,
                     "last_update_id": orderbook_latest.last_update_id if orderbook_latest else None,
@@ -384,6 +388,8 @@ def create_app(
                 )
                 payload["stale"] = payload["data_status"] == "stale"
                 payload["max_age_seconds"] = 30
+                history_rows = await market_store.get_order_book_samples(normalized, hours=1, limit=240)
+                payload["liquidity_history_analysis"] = analyze_order_book_history(history_rows)
                 return payload
             snapshot = await bitcoin.get_order_book(normalized, limit=limit)
             result = analyze_order_book(
@@ -431,6 +437,7 @@ def create_app(
                 }
                 for row in rows
             ],
+            "liquidity_analysis": analyze_order_book_history(rows),
             "retention_days": 30,
         }
 
@@ -465,6 +472,8 @@ def create_app(
             pool = await market_store.get_latest_pool_snapshot(pool="BTC.BTC")
             pool_history = await market_store.get_pool_snapshots("BTC.BTC", limit=2) if pool else []
             orderbook_latest = await market_store.get_latest_order_book_sample("BTCUSDT")
+            orderbook_history = await market_store.get_order_book_samples("BTCUSDT", hours=1, limit=240)
+            orderbook_history_analysis = analyze_order_book_history(orderbook_history)
             collector = await market_store.get_service_heartbeat("market_collector")
             news_heartbeat = await market_store.get_service_heartbeat("news_collector")
             recent_incidents = await market_store.get_recent_high_priority_news(hours=24, limit=30)
@@ -522,7 +531,10 @@ def create_app(
                         "last_update_id": orderbook_latest.last_update_id,
                         "sequence_status": "synchronised",
                         "thresholds_calibrated": False,
+                        "liquidity_history_analysis": orderbook_history_analysis,
                     }
+                    if orderbook_history_analysis.get("status") == "review_required":
+                        orderbook_metrics["status"] = "review_required"
             portfolio_metrics = await build_portfolio_snapshot(now=now)
             if btc_state["status"] != "healthy" or pool_state["status"] != "healthy":
                 source_statuses = {btc_state["status"], pool_state["status"]}
