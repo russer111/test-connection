@@ -101,3 +101,18 @@ Not yet verified: production hosting, real external provider connectivity from a
 ## 10. Operating rule
 
 When critical dependencies or data quality are uncertain, the system must visibly degrade and block dependent automated decisions. It must not hide uncertainty to preserve an appearance of uptime.
+
+## 11. Implemented reliability foundation (2026-12-17)
+
+The following controls are now present in the repository:
+- Alembic async migration environment and an explicit initial migration for BTC candles and THORChain pool snapshots.
+- Docker Compose runs one migration job to completion before API and collector start. Production PostgreSQL startup no longer runs concurrent metadata.create_all calls.
+- SQLite create_all remains limited to local/test convenience; PostgreSQL schema initialization is migration-controlled.
+- /health is process liveness. /ready checks a real database connection and required tables and returns 503 when unavailable.
+- /v1/system/status reports storage ready/degraded based on an actual dependency check.
+- PostgreSQL integration tests apply the Alembic migration and then exercise persisted data.
+- Encrypted off-site PostgreSQL backup and explicit-confirmation restore scripts are versioned, with a recovery runbook. CI checks their shell syntax.
+
+GitHub Actions run 50067422019 passed: 15 tests (1 warning), Ruff, Compose configuration, PostgreSQL migration service, and complete Compose startup smoke tests for API and collector. /health and /ready succeeded and system status reported storage ready.
+
+Important: backup scripts are not yet proven against a real cloud remote, and no isolated restore drill has been completed. No production host, uptime monitor, off-site remote or measured RPO/RTO exists yet.
