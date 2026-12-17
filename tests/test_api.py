@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from fastapi.testclient import TestClient
 
-from bot.api import _btc_data_quality, create_app
+from bot.api import _btc_data_quality, _protection_source_state, create_app
 from bot.storage import MarketStore
 
 
@@ -139,6 +139,15 @@ def test_btc_data_quality_detects_missing_candle_buckets():
     assert quality["gap_count"] == 1
     assert quality["status"] == "gaps_detected"
 
+
+
+
+def test_protection_source_state_rejects_future_dated_observations():
+    now = datetime.now(UTC)
+    state = _protection_source_state(now + timedelta(minutes=5), now, 180)
+    assert state["status"] == "stale"
+    assert state["future_dated"] is True
+    assert state["age_seconds"] == 0
 
 
 def test_system_status_exposes_market_data_freshness():
