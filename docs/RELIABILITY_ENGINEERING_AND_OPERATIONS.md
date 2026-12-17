@@ -116,3 +116,20 @@ The following controls are now present in the repository:
 GitHub Actions run 50067422019 passed: 15 tests (1 warning), Ruff, Compose configuration, PostgreSQL migration service, and complete Compose startup smoke tests for API and collector. /health and /ready succeeded and system status reported storage ready.
 
 Important: backup scripts are not yet proven against a real cloud remote, and no isolated restore drill has been completed. No production host, uptime monitor, off-site remote or measured RPO/RTO exists yet.
+## 12. Collector heartbeat, source retries and data quality (2026-12-17)
+
+Additional controls now implemented:
+- The collector records startup and recurring heartbeat rows in service_heartbeats, including status, last successful cycle and a bounded last-error field.
+- System status exposes collector state, last heartbeat, heartbeat age, last successful collection and last error. Heartbeats older than 180 seconds are labelled stale; an absent heartbeat is unknown, not healthy.
+- The collector records per-source outcomes. A provider/network/persistence error produces degraded status rather than silently reporting a successful cycle.
+- Binance and THORChain public clients retry bounded transient transport errors, HTTP 429 and server errors with exponential delay/jitter and Retry-After support.
+- BTC candle API responses expose data-quality status, observation age, maximum permitted age and detected missing candle buckets. Cached fallback is explicitly stale.
+- Automated tests cover provider retry, stale candles and candle-gap detection.
+
+GitHub Actions run 50070634559 passed: **20 tests passed, 1 warning**, Ruff passed, shell-script syntax passed, encrypted backup/restore passed, Compose configuration passed, and the complete PostgreSQL/migration/API/collector startup smoke test passed.
+
+## 13. Backup and restore evidence
+
+GitHub Actions run 50070504852 passed the encrypted backup and isolated restore workflow using an ephemeral PostgreSQL 16 database, age-generated encryption keys and a local rclone filesystem destination. It created a custom-format dump, encrypted it, copied and checksum-verified the encrypted file, restored it into a separate database, and verified restored candle rows and Alembic revision. This validates the scripts end-to-end in CI; it is not a production cloud backup or hosted disaster-recovery drill.
+
+Still outstanding: configure a real independent off-site provider, run a scheduled backup on a production-like host, restore from the off-site copy in an isolated environment, measure restore duration/data loss, and establish RPO/RTO. External monitoring and alert routing for stale heartbeats are also not deployed.
