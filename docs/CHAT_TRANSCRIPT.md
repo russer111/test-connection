@@ -553,3 +553,12 @@ Default thresholds — инженерные placeholders, а не статист
 
 ### Transcript maintenance
 This update supersedes the earlier note that runs 137–141 were still executing: run 141 is now verified successful. The protection module remains a proposal-only library with placeholder thresholds and is not connected to live portfolio or execution systems.
+
+
+## 2026-12-17 — Capital Protection CI completed successfully
+
+- GitHub Actions run 50073773610 (run 143), head commit c8889570a4a5d4e2c1c23b28d0014375e70f3c8c, completed with conclusion `success`.
+- Test summary from job logs: **44 passed, 1 warning**.
+- Ruff passed; backup/restore encryption and isolated restore passed; Compose config validation passed; full Compose build/start smoke-test passed.
+- This is the first fully green CI result including the deterministic Capital Protection engine and its fault-injection tests. It does not mean the risk module is calibrated or connected to live feeds/portfolio data.
+- README and `docs/CAPITAL_PROTECTION_ENGINE.md` were updated with this evidence. Previous note that the latest watchdog integration was awaiting CI is superseded.
