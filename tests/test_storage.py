@@ -1168,6 +1168,7 @@ async def test_hyperliquid_completed_collection_cycle_requires_all_sources_and_a
     @dataclass(frozen=True)
     class Source:
         account: str
+        payload: str = "original"
 
     @dataclass(frozen=True)
     class Family:
@@ -1227,7 +1228,7 @@ async def test_hyperliquid_completed_collection_cycle_requires_all_sources_and_a
     assert rows[0].cycle_payload["accounts"][0]["audit_run_id"] == audit_id
 
     alternate_portfolio_id = await store.save_hyperliquid_collection_source_snapshot(
-        account, "portfolio", Source(account)
+        account, "portfolio", Source(account, "different")
     )
     mismatched_cycle_id = str(uuid4())
     await store.begin_hyperliquid_collection_cycle(
