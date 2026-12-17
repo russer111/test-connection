@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -81,6 +81,7 @@ class NewsArticle(Base):
     tags: Mapped[str] = mapped_column(String(240), default="||")
     severity: Mapped[str] = mapped_column(String(30), index=True)
     impact_score: Mapped[int] = mapped_column(Integer)
+    alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 def _decimal(value: Any) -> Decimal | None:
@@ -234,6 +235,28 @@ class MarketStore:
                             setattr(existing, name, value)
                     saved += 1
         return saved
+
+    async def get_unalerted_news_items(self, limit: int = 20) -> list[NewsArticle]:
+        cutoff = datetime.now(UTC) - timedelta(hours=24)
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(NewsArticle)
+                .where(
+                    NewsArticle.severity.in_({"critical_review", "high_review"}),
+                    NewsArticle.alerted_at.is_(None),
+                    NewsArticle.fetched_at >= cutoff,
+                )
+                .order_by(NewsArticle.impact_score.desc(), NewsArticle.fetched_at.desc())
+                .limit(limit)
+            )
+            return list(result.all())
+
+    async def mark_news_item_alerted(self, item_id: int) -> None:
+        async with self.sessions() as session:
+            async with session.begin():
+                item = await session.get(NewsArticle, item_id)
+                if item is not None and item.alerted_at is None:
+                    item.alerted_at = datetime.now(UTC)
 
     async def get_news_items(
         self, limit: int = 100, severity: str | None = None, tag: str | None = None
