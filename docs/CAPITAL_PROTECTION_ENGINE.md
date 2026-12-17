@@ -147,3 +147,8 @@ A local, git-ignored `config/portfolio.yaml` can contain public asset quantities
 `GET /v1/protection/portfolio` and the protection input snapshot calculate market value, total NAV and concentration only when every configured position has a fresh valid quote. Missing configuration, missing quotes, stale prices or invalid quantities never produce a partial NAV presented as complete. The configuration parser rejects private keys, seed phrases and unknown fields. No wallet signing or transaction execution is involved.
 
 This is a manual quantity configuration, not wallet balance discovery. It does not yet include LP position composition, unclaimed fees, debt/liabilities, derivatives, cross-chain balances or off-chain assets. Until the actual holdings configuration is supplied and independently reconciled, portfolio coverage remains unknown and the protection gate stays blocked.
+
+
+### Portfolio privacy boundary
+
+Until authenticated user-specific access is implemented, public API responses from `/v1/protection/portfolio`, `/v1/protection/inputs`, `/v1/protection/events` and `/v1/system/status` redact quantities, position names and total NAV. The complete internal snapshot is retained in the database audit record for risk evaluation and review; the public event API applies the same redaction before returning payloads. The portal therefore shows coverage status, not private account values. This is a conservative privacy boundary, not a substitute for production authentication, authorization, TLS and database access controls.
