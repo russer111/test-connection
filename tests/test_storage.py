@@ -620,3 +620,103 @@ async def test_hyperliquid_fill_storage_rejects_non_finite_decimal_and_out_of_wi
     with pytest.raises(ValueError, match="outside requested range"):
         await store.save_hyperliquid_fill_history(account, invalid_history)
     await store.close()
+
+@pytest.mark.asyncio
+async def test_hyperliquid_portfolio_history_storage_upserts_points_and_audits_fetches():
+    from bot.providers.hyperliquid import (
+        HyperliquidPortfolioHistory,
+        HyperliquidPortfolioPoint,
+        HyperliquidPortfolioWindow,
+    )
+
+    account = "0x" + "1" * 40
+    observed_at = datetime.fromtimestamp(3, tz=UTC)
+    window = HyperliquidPortfolioWindow(
+        name="allTime", volume=Decimal("9000.5"),
+        raw_payload={
+            "accountValueHistory": [[1000, "100.25"]],
+            "pnlHistory": [[1000, "1.25"]],
+            "vlm": "9000.5",
+        },
+    )
+    points = (
+        HyperliquidPortfolioPoint(
+            window="allTime", metric="account_value",
+            timestamp=datetime.fromtimestamp(1, tz=UTC), value=Decimal("100.25"),
+            raw_payload={"timestamp_ms": 1000, "value": "100.25"},
+        ),
+        HyperliquidPortfolioPoint(
+            window="allTime", metric="pnl",
+            timestamp=datetime.fromtimestamp(1, tz=UTC), value=Decimal("1.25"),
+            raw_payload={"timestamp_ms": 1000, "value": "1.25"},
+        ),
+    )
+    history = HyperliquidPortfolioHistory(
+        account=account, observed_at=observed_at, points=points,
+        windows=(window,), source="hyperliquid_info_portfolio",
+        completeness="partial_until_transfers_funding_fills_and_equity_are_reconciled",
+        ranking_eligible=False,
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    assert await store.save_hyperliquid_portfolio_history(history) == 2
+    assert await store.save_hyperliquid_portfolio_history(history) == 0
+    rows = await store.get_hyperliquid_portfolio_observations(account)
+    assert len(rows) == 2
+    account_value = next(row for row in rows if row.metric == "account_value")
+    assert account_value.value == "100.25"
+    assert account_value.ranking_eligible is False
+    ingestions = await store.get_hyperliquid_portfolio_ingestions(account)
+    assert len(ingestions) == 2
+    assert ingestions[0].windows_payload["allTime"]["vlm"] == "9000.5"
+
+    revised_point = HyperliquidPortfolioPoint(
+        window="allTime", metric="account_value",
+        timestamp=datetime.fromtimestamp(1, tz=UTC), value=Decimal("100.50"),
+        raw_payload={"timestamp_ms": 1000, "value": "100.50"},
+    )
+    revised = HyperliquidPortfolioHistory(
+        account=account, observed_at=datetime.fromtimestamp(4, tz=UTC),
+        points=(revised_point,), windows=(window,),
+        source="hyperliquid_info_portfolio",
+        completeness="partial_until_transfers_funding_fills_and_equity_are_reconciled",
+        ranking_eligible=False,
+    )
+    assert await store.save_hyperliquid_portfolio_history(revised) == 0
+    rows = await store.get_hyperliquid_portfolio_observations(
+        account, window="allTime", metric="account_value"
+    )
+    assert len(rows) == 1
+    assert rows[0].value == "100.50"
+    assert len(await store.get_hyperliquid_portfolio_ingestions(account)) == 3
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_portfolio_storage_rejects_negative_account_value():
+    from bot.providers.hyperliquid import (
+        HyperliquidPortfolioHistory,
+        HyperliquidPortfolioPoint,
+        HyperliquidPortfolioWindow,
+    )
+
+    account = "0x" + "1" * 40
+    history = HyperliquidPortfolioHistory(
+        account=account, observed_at=datetime.now(UTC),
+        points=(HyperliquidPortfolioPoint(
+            window="allTime", metric="account_value",
+            timestamp=datetime.fromtimestamp(1, tz=UTC), value=Decimal("-1"),
+            raw_payload={"timestamp_ms": 1000, "value": "-1"},
+        ),),
+        windows=(HyperliquidPortfolioWindow(
+            name="allTime", volume=Decimal("0"), raw_payload={}
+        ),),
+        source="hyperliquid_info_portfolio",
+        completeness="partial_until_transfers_funding_fills_and_equity_are_reconciled",
+        ranking_eligible=False,
+    )
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    with pytest.raises(ValueError, match="cannot be negative"):
+        await store.save_hyperliquid_portfolio_history(history)
+    await store.close()
