@@ -722,7 +722,7 @@ class HyperliquidPublicDataClient:
 
     async def get_user_role(self, address: str) -> dict[str, Any]:
         account = self.validate_address(address)
-        response = await self.client.post(
+        response = await self._client.post(
             self.info_url,
             json={"type": "userRole", "user": account},
             timeout=self.timeout,
@@ -738,7 +738,7 @@ class HyperliquidPublicDataClient:
 
     async def get_user_subaccounts(self, address: str) -> tuple[HyperliquidSubAccount, ...]:
         account = self.validate_address(address)
-        response = await self.client.post(
+        response = await self._client.post(
             self.info_url,
             json={"type": "subAccounts", "user": account},
             timeout=self.timeout,
