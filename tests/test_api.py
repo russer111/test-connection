@@ -356,6 +356,9 @@ def test_thorchain_historical_research_uses_only_cached_daily_source_and_keeps_u
             self.requested_source = source
             return self.rows[-limit:]
 
+        async def get_btc_candles(self, symbol="BTCUSDT", interval="1d", limit=365):
+            return []
+
     now = datetime.now(UTC)
     rows = []
     for index in range(130):
