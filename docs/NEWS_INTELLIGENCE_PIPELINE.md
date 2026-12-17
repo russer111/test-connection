@@ -31,6 +31,7 @@ Feeds are polled every 300 seconds by default. The poll interval and registry pa
 7. Upsert article records into `news_articles`; retain the publisher URL and publication timestamp.
 8. Expose persisted records through `GET /v1/news/latest`, with optional severity and tag filters.
 9. Record a separate `news_collector` heartbeat. Watchdog alerts if the news collector is unknown, degraded or stale.
+10. If Telegram is configured, group high/critical stories by headline fingerprint and send one alert with source links. Persist `alerted_at` only after Telegram confirms delivery; failed sends remain pending for retry.
 
 ## Triage semantics
 
