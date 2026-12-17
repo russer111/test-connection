@@ -598,3 +598,560 @@ class MarketStore:
                     item.alerted_at = datetime.now(UTC)
 
     async def get_news_items(
+        self, limit: int = 100, severity: str | None = None, tag: str | None = None
+    ) -> list[NewsArticle]:
+        async with self.sessions() as session:
+            statement = select(NewsArticle)
+            if severity:
+                statement = statement.where(NewsArticle.severity == severity)
+            if tag:
+                statement = statement.where(NewsArticle.tags.contains(f"|{tag.upper()}|"))
+            statement = statement.order_by(
+                func.coalesce(NewsArticle.published_at, NewsArticle.fetched_at).desc()
+            ).limit(limit)
+            result = await session.scalars(statement)
+            return list(result.all())
+
+    async def get_latest_btc_candle(
+        self, symbol: str = "BTCUSDT", interval: str = "1m"
+    ) -> BTCCandle | None:
+        async with self.sessions() as session:
+            return await session.scalar(
+                select(BTCCandle)
+                .where(BTCCandle.symbol == symbol, BTCCandle.interval == interval)
+                .order_by(BTCCandle.close_time.desc())
+                .limit(1)
+            )
+
+    async def get_btc_candles(
+        self, symbol: str = "BTCUSDT", interval: str = "1d", limit: int = 365
+    ) -> list[BTCCandle]:
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(BTCCandle)
+                .where(BTCCandle.symbol == symbol, BTCCandle.interval == interval)
+                .order_by(BTCCandle.open_time.desc())
+                .limit(limit)
+            )
+            return list(reversed(result.all()))
+
+    async def get_latest_pool_snapshot(
+        self, pool: str | None = None
+    ) -> ThorchainPoolSnapshot | None:
+        async with self.sessions() as session:
+            statement = select(ThorchainPoolSnapshot).where(
+                ThorchainPoolSnapshot.source == "thorchain_midgard"
+            )
+            if pool:
+                statement = statement.where(ThorchainPoolSnapshot.pool == pool)
+            return await session.scalar(
+                statement.order_by(ThorchainPoolSnapshot.observed_at.desc()).limit(1)
+            )
+
+    async def save_pool_snapshots(self, pools: list[dict[str, Any]]) -> int:
+        if not pools:
+            return 0
+        observed_at = datetime.now(UTC)
+        async with self.sessions() as session:
+            async with session.begin():
+                for pool in pools:
+                    name = str(pool.get("asset", ""))
+                    if not name:
+                        continue
+                    snapshot = ThorchainPoolSnapshot(
+                        pool=name,
+                        observed_at=observed_at,
+                        status=pool.get("status"),
+                        asset_depth=_decimal(pool.get("assetDepth")),
+                        rune_depth=_decimal(pool.get("runeDepth")),
+                        asset_price_usd=_decimal(pool.get("assetPriceUSD")),
+                        liquidity_usd=_decimal(pool.get("liquidityUSD") or pool.get("liquidityInUSD")),
+                        volume_24h=_decimal(pool.get("volume24h")),
+                    )
+                    session.add(snapshot)
+            return len(pools)
+
+    async def save_pool_history(self, pool: str, intervals: list[dict[str, Any]]) -> int:
+        """Persist historical Midgard depth buckets using their bucket end timestamps."""
+        saved = 0
+        async with self.sessions() as session:
+            async with session.begin():
+                for item in intervals:
+                    raw_time = item.get("endTime") or item.get("startTime")
+                    if raw_time in (None, ""):
+                        continue
+                    try:
+                        if isinstance(raw_time, str) and not raw_time.isdigit():
+                            observed_at = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+                        else:
+                            stamp = int(raw_time)
+                            if stamp > 10**12:
+                                stamp /= 1000
+                            observed_at = datetime.fromtimestamp(stamp, tz=UTC)
+                        observed_at = _utc(observed_at)
+                    except (ValueError, TypeError, OverflowError):
+                        continue
+                    existing = await session.scalar(
+                        select(ThorchainPoolSnapshot).where(
+                            ThorchainPoolSnapshot.pool == pool,
+                            ThorchainPoolSnapshot.observed_at == observed_at,
+                        )
+                    )
+                    values = {
+                        "status": None,
+                        "asset_depth": _decimal(item.get("assetDepth")),
+                        "rune_depth": _decimal(item.get("runeDepth")),
+                        "asset_price_usd": _decimal(item.get("assetPriceUSD")),
+                        "liquidity_usd": _decimal(item.get("liquidityUSD")),
+                        "volume_24h": None,
+                        "source": "thorchain_midgard_history",
+                    }
+                    if existing is None:
+                        session.add(ThorchainPoolSnapshot(
+                            pool=pool, observed_at=observed_at, **values
+                        ))
+                    else:
+                        for name, value in values.items():
+                            setattr(existing, name, value)
+                    saved += 1
+        return saved
+
+    async def get_pool_snapshots(
+        self, pool: str, limit: int = 365, source: str | None = None
+    ) -> list[ThorchainPoolSnapshot]:
+        async with self.sessions() as session:
+            statement = select(ThorchainPoolSnapshot).where(
+                ThorchainPoolSnapshot.pool == pool
+            )
+            if source is not None:
+                statement = statement.where(ThorchainPoolSnapshot.source == source)
+            result = await session.scalars(
+                statement.order_by(ThorchainPoolSnapshot.observed_at.desc()).limit(limit)
+            )
+            return list(reversed(result.all()))
+
+    async def save_copy_trader_snapshot(self, snapshot: dict[str, Any]) -> bool:
+        """Append one public trader profile observation; never elevate its trust tier."""
+        observed_raw = snapshot.get("observed_at")
+        if not isinstance(observed_raw, str):
+            raise ValueError("Copy trader snapshot requires an ISO observed_at timestamp")
+        try:
+            parsed_observed_at = datetime.fromisoformat(observed_raw.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("Copy trader snapshot observed_at must be valid ISO-8601") from exc
+        if parsed_observed_at.tzinfo is None or parsed_observed_at.utcoffset() is None:
+            raise ValueError("Copy trader snapshot observed_at must be timezone-aware")
+        observed_at = _utc(parsed_observed_at)
+        venue = str(snapshot.get("venue") or "").strip().lower()
+        unique_code = str(snapshot.get("unique_code") or "").strip()
+        instrument_type = str(snapshot.get("inst_type") or "SWAP").strip().upper()
+        source = str(snapshot.get("source") or "").strip()
+        if not venue or not unique_code or not instrument_type or not source:
+            raise ValueError("Copy trader snapshot is missing identity or source fields")
+        if len(venue) > 30 or len(unique_code) > 32 or len(instrument_type) > 12 or len(source) > 80:
+            raise ValueError("Copy trader snapshot identity fields exceed storage limits")
+        payload = dict(snapshot)
+        payload["venue"] = venue
+        payload["unique_code"] = unique_code
+        payload["inst_type"] = instrument_type
+        payload["source"] = source
+        payload["observed_at"] = observed_at.isoformat()
+        payload["trust_tier"] = "B"
+        payload["ranking_eligible"] = False
+        try:
+            async with self.sessions() as session:
+                async with session.begin():
+                    existing = await session.scalar(
+                        select(CopyTraderSnapshot).where(
+                            CopyTraderSnapshot.venue == venue,
+                            CopyTraderSnapshot.unique_code == unique_code,
+                            CopyTraderSnapshot.instrument_type == instrument_type,
+                            CopyTraderSnapshot.source == source,
+                            CopyTraderSnapshot.observed_at == observed_at,
+                        )
+                    )
+                    if existing is not None:
+                        return False
+                    session.add(CopyTraderSnapshot(
+                        venue=venue,
+                        unique_code=unique_code,
+                        instrument_type=instrument_type,
+                        source=source,
+                        observed_at=observed_at,
+                        trust_tier="B",
+                        ranking_eligible=False,
+                        payload=payload,
+                    ))
+            return True
+        except IntegrityError:
+            # API and scheduled collector may persist the same observation concurrently.
+            async with self.sessions() as session:
+                existing = await session.scalar(
+                    select(CopyTraderSnapshot).where(
+                        CopyTraderSnapshot.venue == venue,
+                        CopyTraderSnapshot.unique_code == unique_code,
+                        CopyTraderSnapshot.instrument_type == instrument_type,
+                        CopyTraderSnapshot.source == source,
+                        CopyTraderSnapshot.observed_at == observed_at,
+                    )
+                )
+                if existing is not None:
+                    return False
+            raise
+
+    async def get_copy_trader_snapshots(
+        self, venue: str, unique_code: str, instrument_type: str = "SWAP", limit: int = 100
+    ) -> list[CopyTraderSnapshot]:
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(CopyTraderSnapshot)
+                .where(
+                    CopyTraderSnapshot.venue == venue,
+                    CopyTraderSnapshot.unique_code == unique_code,
+                    CopyTraderSnapshot.instrument_type == instrument_type,
+                )
+                .order_by(CopyTraderSnapshot.observed_at.desc())
+                .limit(limit)
+            )
+            return list(reversed(result.all()))
+
+    async def save_hyperliquid_ledger_page(
+        self, account: str, page: Any, *, complete: bool = False
+    ) -> int:
+        """Persist one public Hyperliquid ledger page idempotently.
+
+        A page is incomplete by default. Callers may mark it complete only after
+        pagination has established that the requested time window was exhausted.
+        """
+        account = str(account or "").strip().lower()
+        if len(account) != 42 or not account.startswith("0x") or any(
+            char not in "0123456789abcdef" for char in account[2:]
+        ):
+            raise ValueError("A normalized Hyperliquid account address is required")
+        if not isinstance(complete, bool):
+            raise ValueError("complete must be a boolean")
+        possible_truncation = getattr(page, "possible_truncation", None)
+        if not isinstance(possible_truncation, bool):
+            raise ValueError("possible_truncation must be a boolean")
+        if possible_truncation and complete:
+            raise ValueError("A possibly truncated Hyperliquid page cannot be marked complete")
+        start = getattr(page, "start_time_ms", None)
+        end = getattr(page, "end_time_ms", None)
+        source = str(getattr(page, "source", "") or "").strip()
+        if (
+            isinstance(start, bool) or not isinstance(start, int) or start <= 0
+            or isinstance(end, bool) or not isinstance(end, int) or end < start
+            or not source or len(source) > 100
+        ):
+            raise ValueError("Hyperliquid ledger page has invalid range or source")
+        events = tuple(getattr(page, "events", ()))
+        normalized: list[dict[str, Any]] = []
+        for event in events:
+            event_account = str(getattr(event, "account", "") or "").strip().lower()
+            event_venue = str(getattr(event, "venue", "") or "").strip().lower()
+            event_id = str(getattr(event, "event_id", "") or "").strip().lower()
+            event_source = str(getattr(event, "source", "") or "").strip()
+            event_type = str(getattr(event, "event_type", "") or "unknown").strip()
+            timestamp = getattr(event, "timestamp", None)
+            delta = getattr(event, "delta", None)
+            raw_payload = getattr(event, "raw_payload", None)
+            if event_account != account or event_venue != "hyperliquid":
+                raise ValueError("Hyperliquid ledger event account or venue mismatch")
+            if len(event_id) != 64 or any(char not in "0123456789abcdef" for char in event_id):
+                raise ValueError("Hyperliquid ledger event_id must be a SHA-256 hex digest")
+            if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
+                raise ValueError("Hyperliquid ledger event timestamp must be timezone-aware")
+            event_time_ms = int(timestamp.timestamp() * 1000)
+            if event_time_ms < start or event_time_ms > end:
+                raise ValueError("Hyperliquid ledger event timestamp falls outside page range")
+            if not isinstance(delta, dict) or not isinstance(raw_payload, dict):
+                raise ValueError("Hyperliquid ledger event must preserve delta and raw payload objects")
+            if not event_source or len(event_source) > 100 or not event_type or len(event_type) > 80:
+                raise ValueError("Hyperliquid ledger event source or type exceeds storage contract")
+            tx_hash = getattr(event, "transaction_hash", None)
+            if tx_hash is not None and len(str(tx_hash)) > 128:
+                raise ValueError("Hyperliquid transaction hash exceeds storage limit")
+            normalized.append({
+                "venue": "hyperliquid", "account": account, "event_id": event_id,
+                "occurred_at": _utc(timestamp), "event_type": event_type,
+                "transaction_hash": str(tx_hash) if tx_hash is not None else None,
+                "source": event_source, "trust_tier": str(getattr(event, "trust_tier", "A"))[:20],
+                "ranking_eligible": False, "delta": delta, "raw_payload": raw_payload,
+            })
+
+        async def persist() -> int:
+            saved = 0
+            async with self.sessions() as session:
+                async with session.begin():
+                    for values in normalized:
+                        existing = await session.scalar(
+                            select(HyperliquidLedgerEvent).where(
+                                HyperliquidLedgerEvent.venue == values["venue"],
+                                HyperliquidLedgerEvent.account == account,
+                                HyperliquidLedgerEvent.event_id == values["event_id"],
+                            )
+                        )
+                        if existing is None:
+                            session.add(HyperliquidLedgerEvent(**values))
+                            saved += 1
+                    ingestion = await session.scalar(
+                        select(HyperliquidLedgerIngestion).where(
+                            HyperliquidLedgerIngestion.venue == "hyperliquid",
+                            HyperliquidLedgerIngestion.account == account,
+                            HyperliquidLedgerIngestion.source == source,
+                            HyperliquidLedgerIngestion.start_time_ms == start,
+                            HyperliquidLedgerIngestion.end_time_ms == end,
+                        )
+                    )
+                    metadata = {
+                        "fetched_at": datetime.now(UTC),
+                        "events_count": len(normalized),
+                        "possible_truncation": possible_truncation,
+                        "complete": bool(complete),
+                    }
+                    if ingestion is None:
+                        session.add(HyperliquidLedgerIngestion(
+                            venue="hyperliquid", account=account, source=source,
+                            start_time_ms=start, end_time_ms=end, **metadata,
+                        ))
+                    else:
+                        for name, value in metadata.items():
+                            setattr(ingestion, name, value)
+            return saved
+
+        try:
+            return await persist()
+        except IntegrityError:
+            # A concurrent API/worker insert may win the same unique key.
+            # Retry once after rollback; existing immutable events become no-ops.
+            return await persist()
+
+    async def get_hyperliquid_ledger_events(
+        self, account: str, *, source: str | None = None, limit: int = 500
+    ) -> list[HyperliquidLedgerEvent]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 10000:
+            raise ValueError("limit must be between 1 and 10000")
+        async with self.sessions() as session:
+            statement = select(HyperliquidLedgerEvent).where(
+                HyperliquidLedgerEvent.venue == "hyperliquid",
+                HyperliquidLedgerEvent.account == account,
+            )
+            if source is not None:
+                statement = statement.where(HyperliquidLedgerEvent.source == source)
+            result = await session.scalars(
+                statement.order_by(HyperliquidLedgerEvent.occurred_at.asc(), HyperliquidLedgerEvent.event_id.asc())
+                .limit(limit)
+            )
+            return list(result.all())
+
+    async def get_hyperliquid_ledger_ingestions(
+        self, account: str, *, limit: int = 100
+    ) -> list[HyperliquidLedgerIngestion]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(HyperliquidLedgerIngestion)
+                .where(HyperliquidLedgerIngestion.venue == "hyperliquid", HyperliquidLedgerIngestion.account == account)
+                .order_by(HyperliquidLedgerIngestion.fetched_at.desc())
+                .limit(limit)
+            )
+            return list(result.all())
+
+    async def save_hyperliquid_fill_history(self, account: str, history: Any) -> int:
+        """Persist a bounded Hyperliquid fills history without losing decimal precision."""
+        account = str(account or "").strip().lower()
+        if len(account) != 42 or not account.startswith("0x") or any(
+            char not in "0123456789abcdef" for char in account[2:]
+        ):
+            raise ValueError("A normalized Hyperliquid account address is required")
+        start = getattr(history, "start_time_ms", None)
+        end = getattr(history, "end_time_ms", None)
+        source = str(getattr(history, "source", "") or "").strip()
+        if (
+            isinstance(start, bool) or not isinstance(start, int) or start <= 0
+            or isinstance(end, bool) or not isinstance(end, int) or end < start
+            or source != "userFillsByTime"
+        ):
+            raise ValueError("Hyperliquid fill history has invalid range or source")
+
+        pagination_complete = getattr(history, "pagination_complete", None)
+        possible_truncation = getattr(history, "possible_truncation", None)
+        history_cap_may_apply = getattr(history, "history_cap_may_apply", None)
+        history_cap_reached = getattr(history, "history_cap_reached", None)
+        for name, value in (
+            ("pagination_complete", pagination_complete),
+            ("possible_truncation", possible_truncation),
+            ("history_cap_may_apply", history_cap_may_apply),
+            ("history_cap_reached", history_cap_reached),
+        ):
+            if not isinstance(value, bool):
+                raise ValueError(f"{name} must be a boolean")
+        if pagination_complete == possible_truncation:
+            raise ValueError("Hyperliquid fills completeness and truncation flags are inconsistent")
+        if history_cap_reached and (pagination_complete or not history_cap_may_apply):
+            raise ValueError("History-cap-reached fills cannot be marked complete or lack a source cap")
+        stop_reason = getattr(history, "stop_reason", None)
+        if stop_reason is not None and (not isinstance(stop_reason, str) or len(stop_reason) > 80):
+            raise ValueError("Hyperliquid fills history stop_reason is invalid")
+        if pagination_complete and stop_reason is not None:
+            raise ValueError("Complete Hyperliquid fills history cannot have a stop_reason")
+        if not pagination_complete and not stop_reason:
+            raise ValueError("Incomplete Hyperliquid fills history must include a stop_reason")
+
+        api_history_limit = getattr(history, "api_history_limit", None)
+        estimated_weight = getattr(history, "estimated_request_weight", None)
+        weight_budget = getattr(history, "request_weight_budget", None)
+        if (
+            isinstance(api_history_limit, bool) or not isinstance(api_history_limit, int) or api_history_limit <= 0
+            or isinstance(estimated_weight, bool) or not isinstance(estimated_weight, int) or estimated_weight < 0
+            or isinstance(weight_budget, bool) or not isinstance(weight_budget, int) or weight_budget <= 0
+            or estimated_weight > weight_budget
+        ):
+            raise ValueError("Hyperliquid fills history has invalid API limit or request-weight metadata")
+
+        fills = tuple(getattr(history, "fills", ()))
+        normalized: list[dict[str, Any]] = []
+        for fill in fills:
+            fill_account = str(getattr(fill, "account", "") or "").strip().lower()
+            venue = str(getattr(fill, "venue", "") or "").strip().lower()
+            event_id = str(getattr(fill, "event_id", "") or "").strip()
+            timestamp = getattr(fill, "timestamp", None)
+            symbol = str(getattr(fill, "symbol", "") or "").strip()
+            side = str(getattr(fill, "side", "") or "").strip().lower()
+            direction = str(getattr(fill, "direction", "") or "")
+            raw_payload = getattr(fill, "raw_payload", None)
+            if fill_account != account or venue != "hyperliquid":
+                raise ValueError("Hyperliquid fill account or venue mismatch")
+            if not event_id or len(event_id) > 128:
+                raise ValueError("Hyperliquid fill event_id is invalid")
+            if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
+                raise ValueError("Hyperliquid fill timestamp must be timezone-aware")
+            try:
+                timestamp_ms = int(timestamp.timestamp() * 1000)
+            except (OverflowError, OSError, ValueError) as exc:
+                raise ValueError("Hyperliquid fill timestamp is out of range") from exc
+            if timestamp_ms < start or timestamp_ms > end:
+                raise ValueError("Hyperliquid fill timestamp falls outside requested range")
+            if not symbol or len(symbol) > 80 or side not in {"buy", "sell"} or len(direction) > 80:
+                raise ValueError("Hyperliquid fill symbol, side or direction is invalid")
+            if not isinstance(raw_payload, dict):
+                raise ValueError("Hyperliquid fill must preserve its raw payload")
+            quantity = getattr(fill, "quantity", None)
+            price = getattr(fill, "price", None)
+            closed_pnl = getattr(fill, "closed_pnl", None)
+            fee = getattr(fill, "fee", None)
+            decimals = [quantity, price, closed_pnl] + ([fee] if fee is not None else [])
+            if any(not isinstance(value, Decimal) or not value.is_finite() for value in decimals):
+                raise ValueError("Hyperliquid fill contains invalid or non-finite Decimal values")
+            if quantity <= 0 or price <= 0:
+                raise ValueError("Hyperliquid fill quantity and price must be positive")
+            fee_token = getattr(fill, "fee_token", None)
+            tx_hash = getattr(fill, "transaction_hash", None)
+            if fee_token is not None and len(str(fee_token)) > 20:
+                raise ValueError("Hyperliquid fill fee token exceeds storage limit")
+            if tx_hash is not None and len(str(tx_hash)) > 128:
+                raise ValueError("Hyperliquid fill transaction hash exceeds storage limit")
+            fill_source = str(getattr(fill, "source", "") or "").strip()
+            if not fill_source or len(fill_source) > 100:
+                raise ValueError("Hyperliquid fill source exceeds storage contract")
+            normalized.append({
+                "venue": "hyperliquid", "account": account, "event_id": event_id,
+                "occurred_at": _utc(timestamp), "symbol": symbol, "side": side,
+                "direction": direction, "quantity": str(quantity), "price": str(price),
+                "closed_pnl": str(closed_pnl), "fee": str(fee) if fee is not None else None,
+                "fee_token": str(fee_token) if fee_token is not None else None,
+                "transaction_hash": str(tx_hash) if tx_hash is not None else None,
+                "source": fill_source, "trust_tier": str(getattr(fill, "trust_tier", "A"))[:20],
+                "ranking_eligible": False, "raw_payload": raw_payload,
+            })
+
+        async def persist() -> int:
+            saved = 0
+            async with self.sessions() as session:
+                async with session.begin():
+                    for values in normalized:
+                        existing = await session.scalar(
+                            select(HyperliquidFillEvent).where(
+                                HyperliquidFillEvent.venue == "hyperliquid",
+                                HyperliquidFillEvent.account == account,
+                                HyperliquidFillEvent.event_id == values["event_id"],
+                            )
+                        )
+                        if existing is None:
+                            session.add(HyperliquidFillEvent(**values))
+                            saved += 1
+                    ingestion = await session.scalar(
+                        select(HyperliquidFillIngestion).where(
+                            HyperliquidFillIngestion.venue == "hyperliquid",
+                            HyperliquidFillIngestion.account == account,
+                            HyperliquidFillIngestion.source == source,
+                            HyperliquidFillIngestion.start_time_ms == start,
+                            HyperliquidFillIngestion.end_time_ms == end,
+                        )
+                    )
+                    metadata = {
+                        "fetched_at": datetime.now(UTC),
+                        "events_count": len(normalized),
+                        "pagination_complete": pagination_complete,
+                        "possible_truncation": possible_truncation,
+                        "history_cap_may_apply": history_cap_may_apply,
+                        "history_cap_reached": history_cap_reached,
+                        "api_history_limit": api_history_limit,
+                        "estimated_request_weight": estimated_weight,
+                        "request_weight_budget": weight_budget,
+                        "stop_reason": stop_reason,
+                    }
+                    if ingestion is None:
+                        session.add(HyperliquidFillIngestion(
+                            venue="hyperliquid", account=account, source=source,
+                            start_time_ms=start, end_time_ms=end, **metadata,
+                        ))
+                    else:
+                        for name, value in metadata.items():
+                            setattr(ingestion, name, value)
+            return saved
+
+        try:
+            return await persist()
+        except IntegrityError:
+            # Resolve a concurrent duplicate insert once after rolling back.
+            return await persist()
+
+    async def get_hyperliquid_fills(
+        self, account: str, *, source: str | None = None, limit: int = 500
+    ) -> list[HyperliquidFillEvent]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 10000:
+            raise ValueError("limit must be between 1 and 10000")
+        async with self.sessions() as session:
+            statement = select(HyperliquidFillEvent).where(
+                HyperliquidFillEvent.venue == "hyperliquid",
+                HyperliquidFillEvent.account == account,
+            )
+            if source is not None:
+                statement = statement.where(HyperliquidFillEvent.source == source)
+            result = await session.scalars(
+                statement.order_by(HyperliquidFillEvent.occurred_at.asc(), HyperliquidFillEvent.event_id.asc())
+                .limit(limit)
+            )
+            return list(result.all())
+
+    async def get_hyperliquid_fill_ingestions(
+        self, account: str, *, limit: int = 100
+    ) -> list[HyperliquidFillIngestion]:
+        account = str(account or "").strip().lower()
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(HyperliquidFillIngestion)
+                .where(HyperliquidFillIngestion.venue == "hyperliquid", HyperliquidFillIngestion.account == account)
+                .order_by(HyperliquidFillIngestion.fetched_at.desc())
+                .limit(limit)
+            )
+            return list(result.all())
