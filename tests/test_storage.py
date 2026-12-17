@@ -219,3 +219,27 @@ async def test_pool_snapshot_query_can_separate_historical_buckets_from_live_sna
     assert history[0].asset_depth == Decimal("3.0000000000")
     assert len(live) == 1
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_order_book_sample_round_trip_and_history():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    now = datetime.now(UTC)
+    payload = {
+        "sampled_at": now.isoformat(),
+        "lastUpdateId": 987,
+        "data_status": "sequence_synchronised",
+        "spread_bps": 2.5,
+        "depth_usd": {"0.5": {"bid_usd": 100000, "ask_usd": 90000}},
+    }
+    await store.save_order_book_sample("BTCUSDT", payload)
+    latest = await store.get_latest_order_book_sample("BTCUSDT")
+    history = await store.get_order_book_samples("BTCUSDT", hours=1)
+    assert latest is not None
+    assert latest.last_update_id == 987
+    assert latest.data_status == "sequence_synchronised"
+    assert latest.payload["spread_bps"] == 2.5
+    assert len(history) == 1
+    assert await store.prune_order_book_samples(retention_days=30) == 0
+    await store.close()
