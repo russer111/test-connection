@@ -5,7 +5,7 @@ import hashlib
 import json
 import os
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import JSON, BigInteger, DateTime, Integer, Numeric, String, Text, UniqueConstraint, func, inspect, select, text
@@ -1594,6 +1594,13 @@ class MarketStore:
                 raise ValueError("Hyperliquid user vault position timestamp must be timezone-aware")
             if not isinstance(raw_payload, dict):
                 raise ValueError("Hyperliquid user vault position raw payload is invalid")
+            raw_vault = str(raw_payload.get("vaultAddress", "")).strip().lower()
+            try:
+                raw_equity = Decimal(str(raw_payload.get("equity")))
+            except (InvalidOperation, TypeError, ValueError) as exc:
+                raise ValueError("Hyperliquid raw vault equity payload is invalid") from exc
+            if raw_vault != vault or not raw_equity.is_finite() or raw_equity != equity:
+                raise ValueError("Hyperliquid raw vault equity payload disagrees with normalized values")
             position_by_vault[vault] = position
             equity_values.append({
                 "vault_address": vault,
@@ -1603,20 +1610,30 @@ class MarketStore:
             })
 
         detail_values: list[dict[str, Any]] = []
+        seen_detail_vaults: set[str] = set()
         for detail in details:
             vault = str(getattr(detail, "vault_address", "") or "").strip().lower()
             leader = str(getattr(detail, "leader", "") or "").strip().lower()
             user = getattr(detail, "user", None)
             user = str(user).strip().lower() if user is not None else None
-            if vault not in position_by_vault or len(leader) != 42 or not leader.startswith("0x") or any(
-                char not in "0123456789abcdef" for char in leader[2:]
-            ) or user != account:
+            if (
+                vault not in position_by_vault or vault in seen_detail_vaults
+                or len(leader) != 42 or not leader.startswith("0x")
+                or any(char not in "0123456789abcdef" for char in leader[2:])
+                or user != account
+            ):
                 raise ValueError("Hyperliquid vault detail is not linked to the requested user's equity snapshot")
+            seen_detail_vaults.add(vault)
             name = str(getattr(detail, "name", "") or "")
             raw_payload = getattr(detail, "raw_payload", None)
             timestamp = getattr(detail, "observed_at", None)
             if not name or len(name) > 200 or not isinstance(raw_payload, dict):
                 raise ValueError("Hyperliquid vault detail name or raw payload is invalid")
+            if (
+                str(raw_payload.get("vaultAddress", "")).strip().lower() != vault
+                or str(raw_payload.get("leader", "")).strip().lower() != leader
+            ):
+                raise ValueError("Hyperliquid raw vault detail payload disagrees with normalized identity")
             if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
                 raise ValueError("Hyperliquid vault detail timestamp must be timezone-aware")
             numeric_fields = {}
@@ -1638,6 +1655,9 @@ class MarketStore:
                 "observed_at": _utc(timestamp), "raw_payload": raw_payload,
                 **numeric_fields, **bool_fields,
             })
+
+        if details_complete and seen_detail_vaults != set(position_by_vault):
+            raise ValueError("Complete Hyperliquid vault discovery does not cover every vault position")
 
         async with self.sessions() as session:
             async with session.begin():
