@@ -76,6 +76,8 @@ def test_system_status_is_read_only_by_default():
         assert body["live_execution_enabled"] is False
         assert body["storage"] == "ready"
         assert body["collector"]["status"] == "unknown"
+        assert body["market_data"]["bitcoin_1m"]["status"] == "unknown"
+        assert body["market_data"]["thorchain_pools"]["status"] == "unknown"
 
 
 def test_thorchain_pools_are_persisted_and_history_is_available():
@@ -130,3 +132,14 @@ def test_btc_data_quality_detects_missing_candle_buckets():
     quality = _btc_data_quality([first, second], "1d", stale_fallback=False)
     assert quality["gap_count"] == 1
     assert quality["status"] == "gaps_detected"
+
+
+
+def test_system_status_exposes_market_data_freshness():
+    with make_client() as client:
+        client.get("/v1/market/btc/candles?interval=1m&limit=3")
+        client.get("/v1/thorchain/pools")
+        response = client.get("/v1/system/status")
+        body = response.json()
+        assert body["market_data"]["bitcoin_1m"]["status"] == "stale"
+        assert body["market_data"]["thorchain_pools"]["status"] == "healthy"
