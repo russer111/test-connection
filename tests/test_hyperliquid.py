@@ -489,6 +489,8 @@ async def test_hyperliquid_fills_pagination_marks_api_history_cap(monkeypatch):
     assert history.pages_fetched == 5
     assert history.pagination_complete is False
     assert history.history_cap_reached is True
+    assert history.history_cap_may_apply is True
+    assert history.api_history_limit == 10000
     assert history.stop_reason == "api_history_cap"
 
 
@@ -562,3 +564,18 @@ async def test_hyperliquid_fills_by_time_rejects_unrepresentable_timestamp():
             await HyperliquidPublicDataClient(client=client).get_user_fills_by_time(
                 ADDRESS, start_time_ms=1, end_time_ms=10**30
             )
+
+@pytest.mark.asyncio
+async def test_hyperliquid_fill_without_trade_id_uses_canonical_payload_hash():
+    row = _fill_row(2000, 3)
+    row.pop("tid")
+
+    async def handler(request):
+        return httpx.Response(200, json=[row])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await HyperliquidPublicDataClient(client=client).get_user_fills_by_time(
+            ADDRESS, start_time_ms=1000, end_time_ms=3000
+        )
+    assert len(page.fills[0].event_id) == 64
+    assert page.fills[0].event_id != ""
