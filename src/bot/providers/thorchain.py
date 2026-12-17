@@ -1,0 +1,83 @@
+"""Read-only THORChain Midgard and THORNode API client."""
+from __future__ import annotations
+
+import asyncio
+import random
+from typing import Any
+
+import httpx
+
+
+class ThorchainClient:
+    """Small async client for public, read-only THORChain endpoints.
+
+    Amounts passed to quote_swap are integer base units (1e8), not floats.
+    This client never constructs, signs, or broadcasts transactions.
+    """
+
+    def __init__(
+        self,
+        midgard_base_url: str = "https://midgard.thorchain.network/v2",
+        thornode_base_url: str = "https://thornode.ninerealms.com",
+        timeout_seconds: float = 10.0,
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self.midgard_base_url = midgard_base_url.rstrip("/")
+        self.thornode_base_url = thornode_base_url.rstrip("/")
+        self.timeout_seconds = timeout_seconds
+        self._client = client
+
+    async def _get_json(self, url: str, params: dict[str, Any] | None = None) -> Any:
+        async def request(client: httpx.AsyncClient) -> Any:
+            for attempt in range(3):
+                response = await client.get(url, params=params)
+                if response.status_code not in (429, 503):
+                    response.raise_for_status()
+                    return response.json()
+                if attempt == 2:
+                    response.raise_for_status()
+                retry_after = response.headers.get("Retry-After")
+                delay = float(retry_after) if retry_after and retry_after.isdigit() else 0.25 * (2 ** attempt)
+                await asyncio.sleep(delay + random.random() * 0.1)
+            raise RuntimeError("unreachable retry state")
+
+        if self._client is not None:
+            return await request(self._client)
+        async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+            return await request(client)
+
+    async def get_pools(self, status: str = "available") -> list[dict[str, Any]]:
+        """Return Midgard pool metadata for the requested status."""
+        data = await self._get_json(f"{self.midgard_base_url}/pools", {"status": status})
+        if not isinstance(data, list):
+            raise ValueError("Unexpected Midgard pools response")
+        return data
+
+    async def quote_swap(
+        self,
+        from_asset: str,
+        to_asset: str,
+        amount_base_units: int,
+        destination: str,
+        streaming_interval: int | None = None,
+        streaming_quantity: int | None = None,
+    ) -> dict[str, Any]:
+        """Get a fresh THORNode swap quote; does not execute the swap."""
+        if amount_base_units <= 0:
+            raise ValueError("amount_base_units must be a positive integer")
+        if not from_asset or not to_asset or not destination:
+            raise ValueError("from_asset, to_asset and destination are required")
+        params: dict[str, Any] = {
+            "from_asset": from_asset,
+            "to_asset": to_asset,
+            "amount": amount_base_units,
+            "destination": destination,
+        }
+        if streaming_interval is not None:
+            params["streaming_interval"] = streaming_interval
+        if streaming_quantity is not None:
+            params["streaming_quantity"] = streaming_quantity
+        data = await self._get_json(f"{self.thornode_base_url}/thorchain/quote/swap", params)
+        if not isinstance(data, dict):
+            raise ValueError("Unexpected THORNode quote response")
+        return data
