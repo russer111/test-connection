@@ -62,6 +62,16 @@ class FakeStore:
         self.calls.append(("audit", payload))
         return len([call for call in self.calls if call[0] == "audit"])
 
+    async def begin_hyperliquid_collection_cycle(self, cycle_id, root_account, *, started_at):
+        self.calls.append(("cycle_begin", cycle_id, root_account, started_at))
+        return cycle_id
+
+    async def finish_hyperliquid_collection_cycle(
+        self, cycle_id, *, status, finished_at, cycle_payload
+    ):
+        self.calls.append(("cycle_finish", cycle_id, status, finished_at, cycle_payload))
+        return cycle_id
+
     async def save_hyperliquid_fill_history(self, account, history, *, return_ingestion_id=False):
         self.calls.append(("fills", account, history, return_ingestion_id))
         return 101 if return_ingestion_id else 1
@@ -99,7 +109,7 @@ async def test_collector_fetches_and_persists_each_source_for_explicit_family():
     assert result["roots"] == 1
     assert result["accounts_discovered"] == 2
     assert result["accounts_collected"] == 2
-    assert result["family_snapshots_saved"] == 1
+    assert result["family_snapshots_saved"] == 2
     assert result["fill_ingestions_saved"] == 2
     assert result["funding_ingestions_saved"] == 2
     assert result["non_funding_ledger_ingestions_saved"] == 2
@@ -110,6 +120,11 @@ async def test_collector_fetches_and_persists_each_source_for_explicit_family():
     # collector must surface the audit failure rather than fabricate an audit.
     assert result["audit_failures"] == 2
     assert result["audit_runs_saved"] == 0
+    cycle_finishes = [call for call in store.calls if call[0] == "cycle_finish"]
+    assert len(cycle_finishes) == 1
+    assert cycle_finishes[0][2] == "partial"
+    assert len(cycle_finishes[0][4]["accounts"]) == 2
+    assert all(item["status"] == "partial" for item in cycle_finishes[0][4]["accounts"])
     source_snapshots = [call for call in store.calls if call[0] == "source_snapshot"]
     assert len(source_snapshots) == 12
     assert {call[2] for call in source_snapshots} == {
@@ -133,7 +148,10 @@ async def test_collector_never_expands_scope_when_family_discovery_fails():
     assert result["source_failures"] == 1
     assert result["accounts_collected"] == 0
     assert len(client.calls) == 0
-    assert store.calls == []
+    cycle_finishes = [call for call in store.calls if call[0] == "cycle_finish"]
+    assert len(cycle_finishes) == 1
+    assert cycle_finishes[0][2] == "failed"
+    assert cycle_finishes[0][4]["errors"][0]["code"] == "RuntimeError"
 
 
 @pytest.mark.asyncio
@@ -203,7 +221,8 @@ async def test_collector_isolates_source_failure_and_continues_other_sources():
 async def test_collector_audit_references_exact_immutable_source_snapshot_ids(monkeypatch):
     import bot.copy_trader_reconciliation as reconciliation
 
-    expected_report = object()
+    from types import SimpleNamespace
+    expected_report = SimpleNamespace(flags=())
 
     def build_report(**kwargs):
         assert kwargs["account_family"] is not None
@@ -230,6 +249,10 @@ async def test_collector_audit_references_exact_immutable_source_snapshot_ids(mo
     result = await collect_hyperliquid_once(store, client, accounts=(ROOT,))
     assert result["audit_runs_saved"] == 2
     assert result["audit_failures"] == 0
+    cycle_finishes = [call for call in store.calls if call[0] == "cycle_finish"]
+    assert len(cycle_finishes) == 1
+    assert cycle_finishes[0][2] == "completed"
+    assert all(item["status"] == "completed" for item in cycle_finishes[0][4]["accounts"])
     audits = [call[1] for call in store.calls if call[0] == "audit"]
     assert len(audits) == 2
     assert audits[0]["source_snapshot_refs"] == {
@@ -240,3 +263,23 @@ async def test_collector_audit_references_exact_immutable_source_snapshot_ids(mo
         "account_family": 11, "fills": 12, "funding": 13,
         "non_funding_ledger": 14, "portfolio": 15, "vault_discovery": 16,
     }
+
+
+@pytest.mark.asyncio
+async def test_family_cap_never_excludes_explicit_root_when_provider_orders_it_later():
+    class RootListedLast(FakeClient):
+        async def get_user_account_family(self, address):
+            self.calls.append(("family", address))
+            return SimpleNamespace(members=(SUB, ROOT, VAULT))
+
+    client, store = RootListedLast(), FakeStore()
+    result = await collect_hyperliquid_once(
+        store, client, accounts=(ROOT,), max_family_accounts=1
+    )
+    assert result["accounts_discovered"] == 3
+    assert result["accounts_collected"] == 1
+    assert result["accounts_skipped_by_family_cap"] == 2
+    assert [call[1] for call in client.calls if call[0] == "fills"] == [ROOT]
+    cycle = next(call for call in store.calls if call[0] == "cycle_finish")
+    assert cycle[4]["accounts"][0]["account"] == ROOT
+    assert cycle[2] == "partial"

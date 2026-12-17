@@ -10,6 +10,7 @@ import asyncio
 import logging
 import os
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -134,16 +135,41 @@ async def collect_hyperliquid_once(
 
     collected_accounts: set[str] = set()
     for root in normalized:
+        cycle_started_at = datetime.now(UTC)
+        cycle_id = await store.begin_hyperliquid_collection_cycle(
+            str(uuid.uuid4()), root, started_at=cycle_started_at
+        )
+        cycle_accounts: list[dict[str, Any]] = []
+        cycle_errors: list[dict[str, str]] = []
+        counters_before = {
+            key: result[key] for key in (
+                "accounts_discovered", "accounts_collected",
+                "accounts_skipped_by_family_cap", "family_snapshots_saved",
+                "audit_runs_saved", "audit_failures", "source_failures",
+            )
+        }
         try:
             family = await client.get_user_account_family(root)
             await store.save_hyperliquid_account_family(family)
-            root_family_snapshot_id = await store.save_hyperliquid_collection_source_snapshot(
-                root, "account_family", family
-            )
-            result["family_snapshots_saved"] += 1
+            root_family_snapshot_id = None
+            if root not in collected_accounts:
+                root_family_snapshot_id = await store.save_hyperliquid_collection_source_snapshot(
+                    root, "account_family", family
+                )
+                result["family_snapshots_saved"] += 1
         except Exception as exc:
             result["source_failures"] += 1
             logger.warning("Hyperliquid account-family discovery failed for %s: %s", root, exc)
+            cycle_errors.append({"scope": "account_family", "code": type(exc).__name__})
+            await store.finish_hyperliquid_collection_cycle(
+                cycle_id, status="failed", finished_at=datetime.now(UTC),
+                cycle_payload={
+                    "schema_version": "1", "accounts": [], "errors": cycle_errors,
+                    "summary": {
+                        key: result[key] - counters_before[key] for key in counters_before
+                    },
+                },
+            )
             # Do not infer or expand scope if family discovery failed.
             continue
 
@@ -151,13 +177,40 @@ async def collect_hyperliquid_once(
         if not members or root not in members:
             result["source_failures"] += 1
             logger.error("Hyperliquid family response omitted requested root %s", root)
+            cycle_errors.append({"scope": "account_family", "code": "root_missing_from_family"})
+            await store.finish_hyperliquid_collection_cycle(
+                cycle_id, status="failed", finished_at=datetime.now(UTC),
+                cycle_payload={
+                    "schema_version": "1", "accounts": [], "errors": cycle_errors,
+                    "summary": {
+                        key: result[key] - counters_before[key] for key in counters_before
+                    },
+                },
+            )
             continue
-        selected = members[:max_family_accounts]
+        # Always include the explicitly configured root even when the provider
+        # returns it after other family members and the bounded cap is reached.
+        selected = (root, *tuple(member for member in members if member != root)[:max_family_accounts - 1])
         result["accounts_discovered"] += len(members)
         result["accounts_skipped_by_family_cap"] += max(0, len(members) - len(selected))
+        if len(members) > len(selected):
+            cycle_errors.append({"scope": "account_family", "code": "family_account_cap_reached"})
 
         for account in selected:
             if account in collected_accounts:
+                cycle_accounts.append({
+                    "account": account, "status": "skipped_duplicate",
+                    "source_snapshot_refs": {
+                        "account_family": None, "fills": None, "funding": None,
+                        "non_funding_ledger": None, "portfolio": None, "vault_discovery": None,
+                    },
+                    "source_status": {
+                        "account_family": "not_attempted", "fills": "not_attempted",
+                        "funding": "not_attempted", "non_funding_ledger": "not_attempted",
+                        "portfolio": "not_attempted", "vault_discovery": "not_attempted",
+                    },
+                    "audit_run_id": None, "coverage_flags": [],
+                })
                 continue
             collected_accounts.add(account)
             result["accounts_collected"] += 1
@@ -169,8 +222,13 @@ async def collect_hyperliquid_once(
                     family_snapshot_id = await store.save_hyperliquid_collection_source_snapshot(
                         account, "account_family", family
                     )
+                    result["family_snapshots_saved"] += 1
                 except Exception as exc:
                     result["source_failures"] += 1
+                    cycle_errors.append({
+                        "scope": f"account_family:{account}",
+                        "code": type(exc).__name__,
+                    })
                     logger.warning(
                         "Hyperliquid account-family snapshot failed for %s: %s",
                         account, exc,
@@ -182,6 +240,10 @@ async def collect_hyperliquid_once(
                 "non_funding_ledger": None,
                 "portfolio": None,
                 "vault_discovery": None,
+            }
+            source_status = {
+                key: ("saved" if refs[key] is not None else "failed")
+                for key in refs
             }
             async def persist_fills(history: Any, a: str = account) -> int:
                 await store.save_hyperliquid_fill_history(a, history)
@@ -198,6 +260,10 @@ async def collect_hyperliquid_once(
             )
             if fill_id is not None:
                 refs["fills"] = int(fill_id)
+                source_status["fills"] = "saved"
+            else:
+                source_status["fills"] = "failed"
+                cycle_errors.append({"scope": f"fills:{account}", "code": "source_fetch_or_persist_failed"})
 
             ledger_histories: dict[str, Any] = {}
             for ref_key, label, fetch in (
@@ -225,6 +291,10 @@ async def collect_hyperliquid_once(
                 ledger_histories[ref_key] = history
                 if snapshot_id is not None:
                     refs[ref_key] = int(snapshot_id)
+                    source_status[ref_key] = "saved"
+                else:
+                    source_status[ref_key] = "failed"
+                    cycle_errors.append({"scope": f"{ref_key}:{account}", "code": "source_fetch_or_persist_failed"})
 
             async def persist_portfolio(history: Any, a: str = account) -> int:
                 await store.save_hyperliquid_portfolio_history(history)
@@ -239,6 +309,10 @@ async def collect_hyperliquid_once(
             )
             if portfolio_id is not None:
                 refs["portfolio"] = int(portfolio_id)
+                source_status["portfolio"] = "saved"
+            else:
+                source_status["portfolio"] = "failed"
+                cycle_errors.append({"scope": f"portfolio:{account}", "code": "source_fetch_or_persist_failed"})
 
             async def persist_vaults(discovery: Any, a: str = account) -> int:
                 await store.save_hyperliquid_vault_discovery(discovery)
@@ -255,7 +329,13 @@ async def collect_hyperliquid_once(
             )
             if vault_snapshot_id is not None:
                 refs["vault_discovery"] = int(vault_snapshot_id)
+                source_status["vault_discovery"] = "saved"
+            else:
+                source_status["vault_discovery"] = "failed"
+                cycle_errors.append({"scope": f"vault_discovery:{account}", "code": "source_fetch_or_persist_failed"})
 
+            audit_run_id: int | None = None
+            coverage_flags: list[str] = []
             if any((portfolio_history, ledger_histories["non_funding_ledger"],
                     ledger_histories["funding"], fill_history)):
                 try:
@@ -276,17 +356,59 @@ async def collect_hyperliquid_once(
                         source_snapshot_refs=refs,
                         generated_at=datetime.now(UTC),
                     )
-                    await store.save_hyperliquid_reconciliation_run(payload)
+                    audit_run_id = await store.save_hyperliquid_reconciliation_run(payload)
+                    coverage_flags = list(report.flags)
                     result["audit_runs_saved"] += 1
                 except Exception as exc:
                     result["audit_failures"] += 1
+                    cycle_errors.append({
+                        "scope": f"reconciliation:{account}",
+                        "code": type(exc).__name__,
+                    })
                     logger.warning("Hyperliquid reconciliation audit failed for %s: %s", account, exc)
             else:
                 result["audit_failures"] += 1
+                cycle_errors.append({
+                    "scope": f"reconciliation:{account}",
+                    "code": "all_report_sources_failed",
+                })
                 logger.warning(
                     "Hyperliquid reconciliation audit skipped for %s: all report source fetches failed",
                     account,
                 )
+            account_status = (
+                "completed"
+                if audit_run_id is not None and all(value is not None for value in refs.values())
+                else "partial"
+            )
+            cycle_accounts.append({
+                "account": account,
+                "status": account_status,
+                "source_snapshot_refs": refs,
+                "source_status": source_status,
+                "audit_run_id": audit_run_id,
+                "coverage_flags": coverage_flags,
+            })
+
+        cycle_status = (
+            "failed" if not cycle_accounts
+            else "completed" if not cycle_errors and all(
+                item["status"] in {"completed", "skipped_duplicate"}
+                for item in cycle_accounts
+            )
+            else "partial"
+        )
+        await store.finish_hyperliquid_collection_cycle(
+            cycle_id, status=cycle_status, finished_at=datetime.now(UTC),
+            cycle_payload={
+                "schema_version": "1",
+                "accounts": cycle_accounts,
+                "errors": cycle_errors,
+                "summary": {
+                    key: result[key] - counters_before[key] for key in counters_before
+                },
+            },
+        )
     return result
 
 async def run_collection() -> dict[str, int]:
