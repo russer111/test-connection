@@ -21,7 +21,7 @@
         <a class="nav-item active" href="#overview"><span>◫</span> Обзор рынка</a>
         <a class="nav-item" href="#thorchain"><span>⌘</span> THORChain</a>
         <a class="nav-item disabled" href="#btc"><span>₿</span> BTC Accumulator <em>скоро</em></a>
-        <a class="nav-item disabled" href="#news"><span>▤</span> Новости <em>скоро</em></a>
+        <a class="nav-item" href="#news"><span>▤</span> Новости</a>
         <a class="nav-item disabled" href="#research"><span>⌁</span> Исследования <em>скоро</em></a>
         <a class="nav-item disabled" href="#lp"><span>◈</span> DEX / LP <em>скоро</em></a>
         <a class="nav-item disabled" href="#risk"><span>⬡</span> Защита капитала <em>скоро</em></a>
@@ -47,7 +47,7 @@
 
       <section class="notice" aria-label="Статус версии">
         <span class="notice-icon">i</span>
-        <div><strong>Ранняя рабочая версия</strong><p>Подключён read-only источник THORChain. История BTC уже загружается из публичного источника и сохраняется в локальную базу. Новости, LP-аналитика и риск-модуль будут добавляться поэтапно. Реальные сделки отключены.</p></div>
+        <div><strong>Ранняя рабочая версия</strong><p>Подключён read-only источник THORChain. История BTC и новости из семи RSS/Atom-источников сохраняются в базе. Приоритет новостей определяется прозрачными ключевыми словами и требует проверки первоисточника. LP-аналитика и интеграция риск-модуля будут добавляться поэтапно. Реальные сделки отключены.</p></div>
       </section>
 
       <section id="overview" class="metric-grid" aria-label="Состояние системы">
@@ -68,8 +68,8 @@
         </article>
         <article class="metric-card">
           <div class="metric-label">NEWS INTELLIGENCE</div>
-          <div class="metric-value muted-value">Не подключено</div>
-          <div class="metric-foot">Мониторинг будет добавлен отдельно</div>
+          <div id="news-count" class="metric-value">—</div>
+          <div id="news-card-status" class="metric-foot">Сборщик: ожидание</div>
         </article>
       </section>
 
@@ -95,6 +95,16 @@
           </table>
         </div>
         <div class="table-note">* Значения отображаются в исходных единицах, возвращаемых Midgard. Это не нормализованные USD-оценки.</div>
+      </section>
+
+      <section id="news" class="panel news-panel">
+        <div class="panel-heading">
+          <div><div class="eyebrow">MULTI-SOURCE INTELLIGENCE</div><h2>Новости крипторынка</h2><p>Публикации из RSS/Atom · ссылки на первоисточники · эвристическая приоритизация</p></div>
+          <span id="news-panel-status" class="provider-pill pending">СБОРЩИК: ОЖИДАНИЕ</span>
+        </div>
+        <div id="news-error" class="error-box" hidden></div>
+        <div id="news-list" class="news-list"><div class="empty-state">Ожидаем первый цикл сбора новостей…</div></div>
+        <div class="table-note">Приоритет — не прогноз и не подтверждение достоверности. Критические события проверяйте по первичным источникам; полные материалы открываются на сайтах издателей.</div>
       </section>
 
       <section class="lower-grid">
