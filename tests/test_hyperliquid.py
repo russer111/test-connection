@@ -336,7 +336,8 @@ async def test_hyperliquid_ledger_pagination_rejects_unbounded_page_limits():
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         provider = HyperliquidPublicDataClient(client=client)
-        with pytest.raises(ValueError, match="max_pages"):
-            await provider.get_user_non_funding_ledger_updates_paginated(
-                ADDRESS, start_time_ms=1000, end_time_ms=2000, max_pages=True
-            )
+        for invalid_limit in (True, 0, 21):
+            with pytest.raises(ValueError, match="max_pages"):
+                await provider.get_user_non_funding_ledger_updates_paginated(
+                    ADDRESS, start_time_ms=1000, end_time_ms=2000, max_pages=invalid_limit
+                )
