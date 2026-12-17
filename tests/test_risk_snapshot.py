@@ -6,6 +6,7 @@ from bot.risk_snapshot import (
     build_risk_snapshot,
     calculate_btc_risk_metrics,
     calculate_pool_liquidity_change,
+    calculate_oracle_divergence,
 )
 
 
@@ -104,3 +105,18 @@ def test_pool_liquidity_change_requires_two_observations():
     metrics = calculate_pool_liquidity_change([])
     assert metrics["status"] == "unknown"
     assert metrics["reason"] == "need_two_pool_observations"
+
+
+def test_oracle_divergence_accepts_small_deviation_and_flags_large_deviation():
+    normal = calculate_oracle_divergence(100_000, 100_500)
+    alert = calculate_oracle_divergence(100_000, 102_000)
+    assert normal["status"] == "healthy"
+    assert normal["divergence_pct"] == 0.5
+    assert normal["threshold_calibrated"] is False
+    assert alert["status"] == "review_required"
+    assert alert["divergence_pct"] == 2.0
+
+
+def test_oracle_divergence_fails_closed_when_reference_price_is_missing():
+    result = calculate_oracle_divergence(None, 100_000)
+    assert result["status"] == "unknown"
