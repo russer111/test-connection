@@ -76,6 +76,7 @@ def test_system_status_is_read_only_by_default():
         assert body["live_execution_enabled"] is False
         assert body["storage"] == "ready"
         assert body["collector"]["status"] == "unknown"
+        assert body["news_collector"]["status"] == "unknown"
         assert body["market_data"]["bitcoin_1m"]["status"] == "unknown"
         assert body["market_data"]["thorchain_pools"]["status"] == "unknown"
 
@@ -143,3 +144,15 @@ def test_system_status_exposes_market_data_freshness():
         body = response.json()
         assert body["market_data"]["bitcoin_1m"]["status"] == "stale"
         assert body["market_data"]["thorchain_pools"]["status"] == "healthy"
+
+
+
+def test_news_latest_endpoint_returns_persisted_feed_contract():
+    with make_client() as client:
+        response = client.get("/v1/news/latest?limit=10")
+        assert response.status_code == 200
+        assert response.json() == {
+            "count": 0,
+            "filters": {"severity": None, "tag": None},
+            "data": [],
+        }
