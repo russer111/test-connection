@@ -395,9 +395,19 @@ Do not attempt to build every module simultaneously. Start with a thin, end-to-e
 
 ## 14. Current verified baseline and limitations
 
-As of the initial master-plan commit, the repository had a Python 3.11+ scaffold with a read-only THORChain provider, paper-mode defaults and central risk abstractions. The first implementation slice has since added a minimal read-only FastAPI surface: `/health`, `/v1/system/status` and `/v1/thorchain/pools`, plus a mobile-responsive portal homepage served at `/`, CSS/JS assets, a Dockerfile, API/UI tests and a GitHub Actions Python CI workflow. The homepage displays live THORChain pool data from the read-only API when available and clearly marks BTC history/news/LP/risk modules as not yet connected. The README documents how to start the portal API and frontend.
+As of 2026-12-17, the initial read-only portal shell and FastAPI API have been extended with persistent market data:
+- Binance public market-data adapter for BTCUSDT OHLCV candles (read-only, no credentials).
+- Midgard current pool snapshots and historical pool depth/price buckets.
+- Async SQLAlchemy persistence with SQLite local default and PostgreSQL/asyncpg support.
+- API endpoints for BTC candle history and THORChain pool history; cached BTC candles can be returned with an explicit stale flag if the provider is unavailable.
+- Background collector process polling recent 1-minute BTC candles and available THORChain pools (default 60-second cadence).
+- Docker Compose stack for PostgreSQL, portal API and separate collector.
+- Responsive dashboard now displays BTC daily closing-price history and the THORChain pool table.
+- Tests cover provider parsing, persistence/upsert, collector orchestration and API history routes.
 
-The full responsive frontend, durable production database/history pipeline, intelligence/news pipeline, LP manager and production risk controls remain unimplemented. The first GitHub Actions run completed with 6 tests passing and 1 warning, but the overall job failed at Ruff lint because the newly installed Ruff version reported 16 style-rule findings (including existing scaffold files). The Ruff rule set was then explicitly narrowed in `pyproject.toml` to stable correctness/import checks (`E4, E7, E9, F`). The repeat GitHub Actions workflow for commit `845a9dcb4dc1e648865b2d4b93d5904b1bd71e38` completed successfully: `pytest -q` reported 7 passed, 1 warning; `ruff check .` reported all checks passed. This validates the scaffold/API/UI tests and lint at that commit, not live Midgard availability, Docker deployment, or production behaviour. There is no verified Android APK or production deployment, and no live execution system.
+The first CI run for the storage additions found one incorrect test expectation: the pool-history route correctly returned both a current observation and a historical bucket. The assertion was corrected in commit `50b71a8d8b911f967f33dca2e1e77ed0b21ac3de`. The updated CI result is pending verification at the time of this document update. Do not describe the new storage/collector implementation as production validated until the workflow is green and a real Docker/PostgreSQL integration run has been completed.
+
+Important boundaries: data collection is public and read-only; there is no trading or wallet signing. BTC chart values are daily closes, not live ticks. BTC backfill beyond the latest 1,000 candles, Alembic migrations, production database backup/restore automation, data-quality scoring, alerting and provider failover remain future work.
 
 Existing documents to maintain alongside this plan:
 - `docs/ARCHITECTURE.md`
