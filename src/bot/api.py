@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 
 from bot.providers.binance import BinanceMarketDataClient
+from bot.risk_snapshot import build_risk_snapshot
 from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
 
@@ -178,6 +179,53 @@ def create_app(
                 "bitcoin": {"mode": "read_only", "source": "Binance public market data"},
             },
         }
+
+    @app.get("/v1/protection/inputs", tags=["capital-protection"])
+    async def protection_inputs() -> dict[str, Any]:
+        """Expose a fail-closed, versioned view of available protection inputs."""
+        now = datetime.now(UTC)
+        try:
+            await market_store.check_ready()
+            btc = await market_store.get_latest_btc_candle(interval="1m")
+            pool = await market_store.get_latest_pool_snapshot()
+            collector = await market_store.get_service_heartbeat("market_collector")
+
+            def source_state(observed_at: datetime | None, max_age: int) -> dict[str, Any]:
+                if observed_at is None:
+                    return {"status": "unknown", "observed_at": None, "age_seconds": None}
+                timestamp = observed_at.replace(tzinfo=UTC) if observed_at.tzinfo is None else observed_at
+                age = max(0, int((now - timestamp).total_seconds()))
+                return {
+                    "status": "stale" if age > max_age else "healthy",
+                    "observed_at": timestamp.isoformat(),
+                    "age_seconds": age,
+                }
+
+            btc_state = source_state(btc.close_time if btc else None, 180)
+            pool_state = source_state(pool.observed_at if pool else None, 180)
+            if collector is None:
+                collector_state = {"status": "unknown", "observed_at": None, "age_seconds": None}
+            else:
+                collector_state = source_state(collector.last_heartbeat_at, 180)
+                if collector_state["status"] == "healthy":
+                    collector_state["status"] = collector.status
+            inputs = {
+                "bitcoin_1m": {**btc_state, "source": "Binance public market data"},
+                "thorchain_pool": {**pool_state, "source": "THORChain Midgard"},
+                "market_collector": {**collector_state, "source": "service heartbeat"},
+            }
+        except (SQLAlchemyError, RuntimeError, OSError) as exc:
+            raise HTTPException(status_code=503, detail="Protection input storage is unavailable.") from exc
+
+        missing = [
+            "portfolio_exposure_and_nav",
+            "stablecoin_depeg_and_reserve_status",
+            "oracle_divergence",
+            "protocol_incident_status",
+            "realized_volatility_and_5m_btc_move",
+            "pool_liquidity_change_over_time",
+        ]
+        return build_risk_snapshot(inputs=inputs, missing_inputs=missing, generated_at=now)
 
     @app.get("/v1/news/latest", tags=["news"])
     async def latest_news(
