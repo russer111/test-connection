@@ -1717,3 +1717,10 @@ CI diagnostics:
 ### Расширение Hyperliquid: funding и внешние денежные потоки
 
 По официальной документации Hyperliquid Info API добавлены read-only методы `userFunding` и `userNonFundingLedgerUpdates` для заданного временного диапазона. Это важный пробел для equity reconstruction: funding влияет на чистый результат, а deposits/transfers/withdrawals должны быть отделены от торговой прибыли. События нормализуются по времени, сохраняют исходный delta payload, получают стабильный event ID (hash источника либо SHA-256 canonical payload), проверяются на соответствие диапазону. Страница ровно из 500 элементов помечается `possible_truncation=true` и не считается полной. Добавлены тесты на funding, deposit, сортировку, malformed amounts, временные границы и truncation. Код: `ddc3481`; тесты: `1f96824`. Эти примитивы пока не интегрированы в collector/storage и не дают права на verified ranking: ещё нужны pagination/reconciliation, dedupe на уровне БД, subaccount handling и сверка accountValue history. CI для самого свежего набора тестов ожидается.
+
+
+### Подтверждение snapshot hardening и проверка Hyperliquid ledger
+
+- Verification PR #1 для конкурентно-безопасной записи copy-trader snapshots и edge-case tests прошёл полный CI run `50142920216` (SQLite/PostgreSQL, lint, shell, frontend JS, encrypted backup/restore, Docker Compose config и build/smoke). PR #1 объединён в рабочую ветку squash commit `b799ac09316a0757801b8f5d75a1995e05c84ebe`.
+- Для Hyperliquid funding/cash-flow ingestion открыт verification PR #2. CI run `50143268144` запущен, пока выполняется подготовка контейнеров; до полного успеха методы `userFunding` и `userNonFundingLedgerUpdates` не объявляются проверенными.
+- PR #2 содержит текущую реализацию funding/ledger ingestion и дополнительные тесты на типы временных границ. Live execution не затрагивался.
