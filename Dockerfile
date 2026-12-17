@@ -6,6 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml README.md alembic.ini ./
 COPY migrations ./migrations
+COPY config ./config
 COPY src ./src
 
 RUN pip install --no-cache-dir ".[api]"
