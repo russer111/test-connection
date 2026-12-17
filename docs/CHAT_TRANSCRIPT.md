@@ -1509,3 +1509,38 @@ The portfolio quantity file remains local and git-ignored; no holdings were supp
 - Import удалён в commit `35c2f554d0ac11c7dfee9adc97aff5802bcf3e74`.
 - Run `50106944601` на исправленном commit завершился полностью успешно: **136 passed, 1 warning**; Ruff, shell/JS syntax, encrypted PostgreSQL backup + isolated restore, Compose validation и full Docker Compose smoke — success.
 - API/UI commits `c5bb511`, `a3ded08`, `ed82c83`, `fcef224`, `b01330d` и текущие docs commits были в очереди/выполнении CI на момент записи. Их полный CI ещё не подтверждён.
+
+
+
+## 17 декабря 2026 — продолжение разработки копи-трейдинга
+
+Пользователь подтвердил продолжение работ по плану. Выполнено расширение публичного профиля OKX и интерфейса портала.
+
+### OKX public trader profile
+- Изучена официальная документация OKX Copy Trading API: https://www.okx.com/docs-v5/en/ (разделы Lead trader daily pnl, Lead trader stats, currency preferences, current lead positions, lead position history).
+- В `src/bot/providers/okx_copytrading.py` добавлены методы для получения `public-stats`, `public-pnl`, `public-current-subpositions`, `public-subpositions-history`, `public-preference-currency`.
+- Профиль возвращает win ratio, profit/loss days, copy trader PnL, average position notional, инвестиционный объём, cumulative PnL observations, открытые позиции, доступную историю закрытых позиций и предпочтения по активам.
+- `public-pnl` документирован как накопительные наблюдения PnL/PnL ratio на даты, а не независимые ежедневные доходности. Сырые значения сохраняются как cumulative observations; drawdown/Sharpe не рассчитываются без корректной реконструкции equity curve.
+- Закрытая история OKX ограничена последними тремя месяцами; выборка одного запроса максимум 100 позиций. Переводы и внешние cash flows не reconciled, полная lifetime equity curve не подтверждена. Все данные профиля остаются trust tier B и `ranking_eligible=false`.
+- Добавлен API `GET /v1/copy-trading/traders/{unique_code}` с проверкой 16/18-character uniqueCode, market, period и limit.
+- В интерфейсе добавлена кнопка «Подробнее» в строках рейтинга и панель профиля с открытыми позициями, доступными закрытыми позициями и явными ограничениями качества данных.
+- OKX public API limiter: общий per-client async lock выдерживает минимум 400 ms между стартами запросов (не более 5 за 2 секунды). Для multi-process/multi-container production потребуется распределённый IP limiter.
+- Реальные ордера, приватные API credentials, подпись, исполнение и копирование не добавлялись.
+
+Новые commits:
+- `07a42120148fd969162e238a87ac0d12d0b626e5` — OKX profile provider.
+- `cbc04090cbc9965b1f7152c65484115dfd0c4e5b` — provider tests.
+- `c5c7c7ffe0f2219426d3552864496cda7ba291f3` — profile API.
+- `e0ce0b532ccbde90a685fe23903a517156bf7315` — API tests.
+- `ee81e0e33bf8a4ea7cf3f29fab32188941368f9c` — profile UI container.
+- `3ed827bc2bf2a010e7e0fa6bea1e7777b8569337` — profile interactions.
+- `4a713e215b1c8f72b43cbacf1f61c60690cd074f` — profile CSS.
+- `a706422c45b303cbd95ac0184e687ad82a228264` — test lint cleanup.
+- `63fa6e8490778fbd03c1fb1a346d15616721ab24` — OKX per-client rate limiter and leaderboard unified through limiter.
+- `2102a1c596679ba0f69c604fc50352dceb1c8bbe` — copy-trading specification update.
+- `54403ccfcfaaf07211e5dd7c388ba360d2cc3152` — rate-limiter documentation.
+
+### CI notes
+- Runs `50108032345`, `50108009896`, `50107977519`, `50107956239` failed at Ruff, not at tests. The cause was one unused `Decimal` import in `tests/test_okx_copytrading_profile.py`; test stage itself showed **142 passed, 1 warning** on run `50108032345`.
+- Removed the unused import in `a706422c45b303cbd95ac0184e687ad82a228264`.
+- At the time of this transcript update, CI runs `50108104710` (cleanup commit), `50108153584` (profile docs), `50108193234` (rate limiter) and `50108224631` (limiter docs) were still in progress. Do not claim final green status until a complete full CI run on the latest source/docs commits finishes.
