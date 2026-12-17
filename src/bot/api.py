@@ -139,12 +139,24 @@ def create_app(
     @app.get("/v1/system/status", tags=["system"])
     async def system_status() -> dict[str, Any]:
         collector_status: dict[str, Any] = {"status": "unknown", "last_heartbeat_at": None, "age_seconds": None}
+        stablecoin_status: dict[str, Any] = {"status": "unknown", "age_seconds": None}
         try:
             await market_store.check_ready()
             storage_status = "ready"
             heartbeat = await market_store.get_service_heartbeat("market_collector")
             news_heartbeat = await market_store.get_service_heartbeat("news_collector")
             now = datetime.now(UTC)
+            monitored_symbols = [
+                symbol.strip().upper()
+                for symbol in os.getenv(
+                    "MONITORED_USD_STABLECOINS", "USDT,USDC,DAI,USDS,USDE"
+                ).split(",")
+                if symbol.strip()
+            ]
+            stablecoin_rows = await market_store.get_latest_stablecoin_prices(monitored_symbols)
+            stablecoin_status = calculate_stablecoin_depeg(
+                stablecoin_rows, monitored_symbols, now=now
+            )
             btc_latest = await market_store.get_latest_btc_candle(interval="1m")
             pool_latest = await market_store.get_latest_pool_snapshot()
             btc_age = (
@@ -201,6 +213,7 @@ def create_app(
             "storage": storage_status,
             "collector": collector_status,
             "news_collector": news_status if storage_status == "ready" else {"status": "unavailable", "age_seconds": None},
+            "stablecoins": stablecoin_status if storage_status == "ready" else {"status": "unavailable", "age_seconds": None},
             "market_data": market_data_status if storage_status == "ready" else {
                 "bitcoin_1m": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
                 "thorchain_pools": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
