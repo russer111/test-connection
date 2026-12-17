@@ -1,0 +1,61 @@
+# Multi-source crypto news intelligence — ingestion milestone
+
+## Purpose
+
+Build a provenance-first news stream for the portal and Telegram. The first implementation polls public RSS/Atom feeds, normalizes articles, preserves source identity and publication timestamps, applies transparent keyword triage, persists items and exposes a read-only API. It does not claim to cover every source on the internet.
+
+## Initial source registry
+
+The initial registry lives in `config/news_sources.yaml`:
+
+| Source | Feed | Source class |
+| --- | --- | --- |
+| CoinDesk | `https://www.coindesk.com/arc/outboundfeeds/rss/?outputType=xml` | Editorial crypto media |
+| Cointelegraph | `https://cointelegraph.com/rss` | Editorial crypto media |
+| The Block | `https://www.theblock.co/rss.xml` | Editorial crypto media |
+| Decrypt | `https://decrypt.co/feed` | Editorial crypto media |
+| THORChain Blog | `https://blog.thorchain.org/rss.xml` | Primary protocol source |
+| Bitcoin Core | `https://bitcoincore.org/en/rss.xml` | Primary software source |
+| Ethereum Foundation | `https://blog.ethereum.org/en/feed.xml` | Primary foundation source |
+
+Feeds are polled every 300 seconds by default. The poll interval and registry path are configurable. Source registry entries distinguish editorial publishers from primary project/software sources; this is provenance metadata, not a guarantee that an individual article is correct. Feed usage and commercial redistribution rights must be reviewed before launch.
+
+## Pipeline
+
+1. Load enabled source definitions and validate HTTP(S) feed URLs.
+2. Fetch sources concurrently with bounded concurrency and per-source failure isolation.
+3. Parse RSS and Atom XML; reject oversized payloads, DTD/entity declarations and cross-domain redirects.
+4. Normalize links by removing tracking parameters/fragments; normalize text and timestamps.
+5. Deduplicate repeated entries within each source by normalized headline fingerprint.
+6. Assign source provenance, timestamp quality, topical tags and a deterministic keyword-based severity/impact hint.
+7. Upsert article records into `news_articles`; retain the publisher URL and publication timestamp.
+8. Expose persisted records through `GET /v1/news/latest`, with optional severity and tag filters.
+9. Record a separate `news_collector` heartbeat. Watchdog alerts if the news collector is unknown, degraded or stale.
+
+## Triage semantics
+
+- `critical_review` / score 95: high-risk terms such as exploit, hack, stolen funds, critical vulnerability, chain halt, insolvency or depeg.
+- `high_review` / score 70: terms such as outage, suspension, lawsuit, regulatory action, delisting, ETF approval, protocol upgrade or hard fork.
+- `monitor` / score 35: relevant topic tags without a high-risk term.
+- `routine` / score 10: no configured topic/risk keyword.
+
+These are transparent keyword heuristics, not AI fact-checking, source truth scores, probability estimates or trading signals. Context and negation can cause false positives/negatives. Critical items must be corroborated against primary sources and independent evidence before any risk decision.
+
+## API
+
+`GET /v1/news/latest?limit=100&severity=critical_review&tag=THORCHAIN`
+
+Each result includes source id/name/type, trust tier, title, original URL, summary, published/fetched timestamps, timestamp-quality label, tags, severity and impact hint. Missing publisher timestamps remain null and are labelled `unknown`; they are not silently represented as newly published.
+
+## Operational and legal boundaries
+
+- One feed outage marks the news collector degraded; source-specific errors are kept in the service heartbeat.
+- No article body scraping is performed. The portal should display short summaries and link to original publishers.
+- Do not republish publisher images or full article text without rights. Review each publisher's terms and licensing before commercial use.
+- No social media, exchange status APIs, regulator feeds, on-chain alerts or protocol governance adapters are included yet.
+- Cross-publisher story clustering, multi-language NLP, entity extraction, source reputation calibration, event impact models, UI feed and Telegram high-severity routing remain future work.
+- News triage does not directly trigger trades or automatically change the kill switch.
+
+## Verification
+
+The news parser tests cover RSS and Atom, URL normalization, duplicate headlines, timestamp parsing, security triage, oversized/DTD payload rejection, cross-domain redirect rejection and source failure isolation. Persistence/API/migration/Compose CI coverage is being added in this milestone.
