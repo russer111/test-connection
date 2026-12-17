@@ -98,7 +98,7 @@ def test_btc_candles_are_fetched_and_persisted():
         body = response.json()
         assert body["source"] == "Binance Spot public market data"
         assert body["count"] == 1
-        assert body["stale_fallback"] is False
+        assert body["stale_fallback"] is False\n        assert body["data_quality"]["is_stale"] is False\n        assert body["data_quality"]["gap_count"] == 0
         assert body["data"][0]["close"] == "65000.0000000000"
 
 
