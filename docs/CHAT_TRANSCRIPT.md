@@ -217,3 +217,85 @@ GitHub Actions run `50059506169` завершился успешно на commit
 - Мастер-план и README также обновлены; ссылки доступны в репозитории.
 
 Следующая техническая задача: добавить устойчивое хранилище market observations и историю BTC/THORChain, затем графики и первый полноценный Market Overview. После этого развивать news pipeline и Capital Protection по утверждённым этапам.
+
+
+## 2026-12-17 — Пользователь поручил продолжать разработку: хранилище, история BTC/THORChain и сборщик
+
+### Пользователь
+да,работай
+
+### Ассистент
+Продолжена реализация проекта в ветке `foundation/modular-bot`. Цель следующего рабочего этапа — долговременное хранение BTC/THORChain данных, исторические ряды и регулярный сбор без необходимости держать портал открытым.
+
+### Реализовано в коде
+1. `src/bot/providers/binance.py`
+   - Read-only клиент публичного Binance Spot Market Data API.
+   - Получает BTCUSDT OHLCV свечи по allow-list интервалов.
+   - Проверяет лимит свечей, парсит значения в Decimal и timestamp в UTC.
+   - API не требует ключа и не имеет торговых полномочий.
+
+2. `src/bot/providers/thorchain.py`
+   - Добавлен метод получения исторических pool depth/price buckets через Midgard `/history/depths/{pool}`.
+
+3. `src/bot/storage.py`
+   - SQLAlchemy async storage.
+   - Таблицы `btc_candles` и `thorchain_pool_snapshots`.
+   - Уникальные ключи для BTC candle bucket и THORChain pool/time.
+   - Сохранение и обновление свечей, сохранение текущих снимков и исторических Midgard buckets.
+   - SQLite для локальной разработки; PostgreSQL через asyncpg по `DATABASE_URL`.
+
+4. `src/bot/api.py`
+   - Подключено хранилище и lifecycle инициализации.
+   - Добавлен `GET /v1/market/btc/candles`.
+   - Расширен `GET /v1/thorchain/pools`: текущие пулы сохраняются в базу.
+   - Расширен `GET /v1/thorchain/pools/{pool}/history`: получает и сохраняет исторические интервалы Midgard; при сбое источника использует локальный cache, если он существует.
+   - BTC API явно маркирует fallback кеша как `stale_fallback=true`.
+
+5. `src/bot/collector.py`
+   - Фоновый read-only сборщик: последние 3 минутные свечи BTCUSDT и доступные THORChain пулы.
+   - По умолчанию цикл 60 секунд, минимум 15 секунд.
+   - Сбой одного внешнего источника логируется отдельно и не останавливает следующий цикл.
+
+6. `docker-compose.yml`
+   - PostgreSQL 16, API и отдельный collector service.
+   - Named volume для данных PostgreSQL.
+   - Healthcheck базы и запуск зависимых сервисов после её готовности.
+   - Пароль передаётся через `.env`; реальный секрет не сохраняется в Git.
+
+7. Frontend
+   - Добавлен BTC daily-close card и SVG-график по последним 90 дневным свечам.
+   - Отдельные статусы BTC и Midgard; ошибки одного источника не должны маскировать статус другого.
+   - Подпись подчёркивает, что это последнее дневное закрытие, а не live tick.
+
+8. Документация
+   - Создан `docs/MARKET_DATA_AND_STORAGE.md`.
+   - README содержит команды локального запуска и Docker Compose.
+   - `.env.example` дополнен DATABASE_URL, POSTGRES_PASSWORD placeholder и COLLECTOR_INTERVAL_SECONDS.
+   - Master plan обновлён фактическим статусом и ограничениями.
+
+### Проверки
+Первый тестовый запуск обнаружил ошибочное ожидание в тесте: endpoint корректно вернул текущий snapshot и исторический bucket (2 записи), а тест ожидал 1. Исправлена проверка.
+Затем Ruff выявил 2 простые проблемы (неиспользуемое исключение и импорт); они исправлены.
+
+Успешный GitHub Actions run:
+- Run ID: `50063829953`
+- Commit, на котором проверялась новая CI конфигурация: `fab045f3f16f5dbbfe76e1f96dd42c9a788c9397`
+- `pytest -q`: **15 passed, 1 warning**.
+- PostgreSQL 16 service + integration test: success.
+- `ruff check .`: All checks passed.
+- `docker build --tag thorchain-btc-accumulator:ci .`: success.
+
+Важно: проверен Docker image build, но не полный запуск Docker Compose stack. Также не подтверждены реальные внешние API-вызовы из развёрнутого приложения, backup/restore, production hosting и непрерывный uptime.
+
+### Официальные источники API
+- Binance public market data FAQ: https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md
+- Binance kline endpoint docs: https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#klinecandlestick-data
+- Midgard API docs: https://midgard.thorchain.network/v2/doc
+- THORChain data source guide: https://dev.thorchain.org/concepts/connecting-to-thorchain.html
+
+### Следующий этап
+1. Проверить полный Docker Compose запуск с PostgreSQL, API и collector.
+2. Добавить Alembic migrations, readiness/health checks, encrypted backup/restore.
+3. Провести live smoke tests внешних источников, зафиксировать freshness/error states.
+4. Улучшить Market Overview: live BTC quote отдельно от daily close, интервалы и более удобный график.
+5. Далее продолжать в историческую аналитику, event/news pipeline и Capital Protection.
