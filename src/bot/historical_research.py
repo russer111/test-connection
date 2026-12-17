@@ -124,3 +124,88 @@ def _quantile(values: list[float], probability: float) -> float:
     upper = min(lower + 1, len(ordered) - 1)
     weight = position - lower
     return ordered[lower] * (1 - weight) + ordered[upper] * weight
+
+
+def correlate_daily_returns(
+    btc_observations: Iterable[Any],
+    pool_observations: Iterable[Any],
+    *,
+    pool_fields: tuple[str, ...] = ("asset_depth", "rune_depth", "liquidity_usd"),
+    min_samples: int = 30,
+) -> dict[str, Any]:
+    """Correlate same-day BTC and pool percentage changes on exact UTC daily buckets.
+
+    Midgard depth values describe the end of each interval. Their end timestamp is
+    mapped to the UTC day just completed; BTC daily candles are keyed by open day.
+    Only adjacent 24-hour observations are used. This is descriptive, not causal.
+    """
+    if min_samples < 3:
+        raise ValueError("min_samples must be at least 3")
+
+    def returns_by_day(observations: Iterable[Any], *, end_bucket: bool, field: str) -> dict[Any, float]:
+        rows = []
+        for item in observations:
+            raw_time = _value(item, "timestamp")
+            timestamp = _timestamp(raw_time)
+            raw_value = _value(item, field)
+            if raw_value is None:
+                continue
+            value = float(raw_value)
+            if value <= 0:
+                continue
+            rows.append((timestamp, value))
+        rows.sort(key=lambda row: row[0])
+        if len({row[0] for row in rows}) != len(rows):
+            raise ValueError("duplicate timestamps are not allowed in correlation inputs")
+        result: dict[Any, float] = {}
+        for previous, current in zip(rows, rows[1:]):
+            elapsed = (current[0] - previous[0]).total_seconds()
+            if elapsed != 86400:
+                continue
+            bucket_time = current[0] - (timedelta(seconds=1) if end_bucket else timedelta(0))
+            result[bucket_time.date()] = (current[1] / previous[1] - 1.0) * 100.0
+        return result
+
+    from datetime import timedelta
+
+    btc_returns = returns_by_day(btc_observations, end_bucket=False, field="close")
+    reports: dict[str, Any] = {}
+    for field in pool_fields:
+        pool_returns = returns_by_day(pool_observations, end_bucket=True, field=field)
+        common_days = sorted(set(btc_returns) & set(pool_returns))
+        x = [btc_returns[day] for day in common_days]
+        y = [pool_returns[day] for day in common_days]
+        status = "insufficient_samples"
+        coefficient = None
+        if len(common_days) >= min_samples:
+            x_mean = mean(x)
+            y_mean = mean(y)
+            x_var = sum((value - x_mean) ** 2 for value in x)
+            y_var = sum((value - y_mean) ** 2 for value in y)
+            if x_var > 0 and y_var > 0:
+                coefficient = sum((a - x_mean) * (b - y_mean) for a, b in zip(x, y)) / sqrt(x_var * y_var)
+                coefficient = round(max(-1.0, min(1.0, coefficient)), 8)
+                status = "calculated"
+            else:
+                status = "zero_variance"
+        reports[field] = {
+            "status": status,
+            "method": "pearson_correlation_of_same_day_percentage_changes",
+            "paired_sample_count": len(common_days),
+            "min_required_samples": min_samples,
+            "pearson_r": coefficient,
+            "first_paired_day": common_days[0].isoformat() if common_days else None,
+            "last_paired_day": common_days[-1].isoformat() if common_days else None,
+            "research_only": True,
+        }
+    return {
+        "method": "same_utc_day_returns; Midgard end-of-day bucket aligned to completed UTC day",
+        "btc_series": "BTCUSDT daily close-to-close percentage change",
+        "pool_series": "BTC.BTC Midgard daily end-of-interval percentage change",
+        "metrics": reports,
+        "interpretation": "Correlation is descriptive, not causal or predictive. It is not a trading signal or protection threshold.",
+        "research_only": True,
+        "live_threshold_updated": False,
+        "live_risk_gate_changed": False,
+        "execution_authorized": False,
+    }
