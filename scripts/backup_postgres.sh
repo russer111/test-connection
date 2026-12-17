@@ -26,10 +26,11 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 plain_tmp="$(mktemp "$BACKUP_DIR/.portal-$stamp.dump.XXXXXX")"
 encrypted_tmp="$BACKUP_DIR/.portal-$stamp.dump.age.tmp"
 final_file="$BACKUP_DIR/portal-$stamp.dump.age"
-remote_file="${OFFSITE_RCLONE_REMOTE%/}/$(basename "$final_file")"
+verify_tmp="$(mktemp -d "$BACKUP_DIR/.verify-$stamp.XXXXXX")"
 
 cleanup() {
   rm -f "$plain_tmp" "$encrypted_tmp"
+  rm -rf "$verify_tmp"
 }
 trap cleanup EXIT
 
@@ -44,8 +45,9 @@ mv "$encrypted_tmp" "$final_file"
 
 echo "Uploading encrypted backup off-site..."
 rclone mkdir "$OFFSITE_RCLONE_REMOTE"
-rclone copyto "$final_file" "$remote_file"
-rclone check "$final_file" "$remote_file" --one-way
+cp "$final_file" "$verify_tmp/"
+rclone copy "$verify_tmp" "$OFFSITE_RCLONE_REMOTE"
+rclone check "$verify_tmp" "$OFFSITE_RCLONE_REMOTE" --one-way
 
 # Local retention only. Remote retention/lifecycle is configured on the storage provider.
 find "$BACKUP_DIR" -type f -name 'portal-*.dump.age' -mtime "+$BACKUP_RETENTION_DAYS" -delete
