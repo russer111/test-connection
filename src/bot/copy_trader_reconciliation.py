@@ -167,7 +167,21 @@ def classify_hyperliquid_ledger_update(
             and account_family.scope_verified
             and str(update.account).lower() in family_members
         )
-        if family_matches_event and len(set(related[:2])) == 2 and set(related[:2]).issubset(family_members):
+        transfer_addresses = tuple(
+            str(delta[key]).lower()
+            for key in ("user", "destination")
+            if isinstance(delta.get(key), str) and delta[key].strip()
+        )
+        event_type_is_consistent = not {
+            "event_type_mismatch", "missing_or_invalid_delta_type"
+        }.intersection(issues)
+        if (
+            event_type_is_consistent
+            and family_matches_event
+            and len(transfer_addresses) == 2
+            and len(set(transfer_addresses)) == 2
+            and set(transfer_addresses).issubset(family_members)
+        ):
             category, cashflow_role = "internal_transfer_confirmed", "internal"
         else:
             category, cashflow_role = "transfer_scope_unresolved", "unresolved"
@@ -250,6 +264,8 @@ def build_hyperliquid_reconciliation_report(
         "unrealized_pnl_and_position_mark_changes_not_reconciled",
         "ranking_disabled_until_full_reconciliation",
     ]
+    if account_family is not None and not account_family_scope_verified:
+        flags.append("account_family_scope_not_verified")
     as_of = portfolio_history.observed_at if portfolio_history is not None else None
     account_points = []
     if portfolio_history is None:
