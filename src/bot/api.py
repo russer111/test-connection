@@ -206,6 +206,7 @@ def create_app(
         collector_status: dict[str, Any] = {"status": "unknown", "last_heartbeat_at": None, "age_seconds": None}
         stablecoin_status: dict[str, Any] = {"status": "unknown", "age_seconds": None}
         protocol_incident_status: dict[str, Any] = {"status": "unknown"}
+        portfolio_status: dict[str, Any] = {"status": "unknown"}
         try:
             await market_store.check_ready()
             storage_status = "ready"
@@ -227,6 +228,7 @@ def create_app(
             stablecoin_status = calculate_stablecoin_depeg(
                 stablecoin_rows, monitored_symbols, now=now
             )
+            portfolio_status = await build_portfolio_snapshot(now=now)
             btc_latest = await market_store.get_latest_btc_candle(interval="1m")
             pool_latest = await market_store.get_latest_pool_snapshot()
             btc_age = (
@@ -285,6 +287,7 @@ def create_app(
             "news_collector": news_status if storage_status == "ready" else {"status": "unavailable", "age_seconds": None},
             "stablecoins": stablecoin_status if storage_status == "ready" else {"status": "unavailable", "age_seconds": None},
             "protocol_incidents": protocol_incident_status if storage_status == "ready" else {"status": "unavailable"},
+            "portfolio": portfolio_status if storage_status == "ready" else {"status": "unavailable"},
             "market_data": market_data_status if storage_status == "ready" else {
                 "bitcoin_1m": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
                 "thorchain_pools": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
