@@ -91,6 +91,12 @@ def test_hyperliquid_ledger_classification_flags_invalid_amount_and_type_mismatc
     assert mismatch.category == "unresolved"
     assert "event_type_mismatch" in mismatch.issues
 
+    missing_type = classify_hyperliquid_ledger_update(
+        _update("missing-type", {"usdc": "10"}, "deposit")
+    )
+    assert missing_type.category == "unresolved"
+    assert "missing_or_invalid_delta_type" in missing_type.issues
+
 
 def _portfolio() -> HyperliquidPortfolioHistory:
     return HyperliquidPortfolioHistory(
