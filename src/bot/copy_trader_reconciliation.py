@@ -277,10 +277,12 @@ def build_hyperliquid_reconciliation_report(
                 income_count += 1
             elif classification.category == "liquidation_event":
                 liquidation_count += 1
-            else:
+            if (
+                classification.category in {"unresolved", "initial_balance_unresolved", "vault_flow_unresolved"}
+                or classification.issues
+            ):
                 unresolved_count += 1
             if classification.issues:
-                unresolved_count += 1
                 flags.append("ledger_events_with_invalid_or_incomplete_fields")
         if unresolved_count:
             flags.append("unresolved_non_funding_ledger_events")
@@ -317,6 +319,7 @@ def build_hyperliquid_reconciliation_report(
             funding_total += amount
         if not funding_amounts_valid:
             funding_total = None
+            funding_complete = False
 
     fills_complete = False
     fills_cap_may_apply = False
