@@ -86,6 +86,33 @@ class FakeMarketCatalogClient:
             "stale": False, "age_seconds": 0, "observed_at": datetime.now(UTC).isoformat(),
         }
 
+class FakeDexSearchClient:
+    async def search_pairs(self, query, *, limit=20):
+        rows = [{
+            "id": "dex:solana:mint-pepe",
+            "symbol": "PEPE",
+            "name": "Pepe",
+            "current_price": 0.00001,
+            "market_cap": 500000,
+            "market_cap_rank": None,
+            "total_volume": 10000,
+            "price_change_percentage_1h": 1.0,
+            "price_change_percentage_24h": 5.0,
+            "price_change_percentage_7d": None,
+            "chain_id": "solana",
+            "dex_id": "raydium",
+            "token_address": "mint-pepe",
+            "pair_address": "pair-pepe",
+            "pair_url": "https://dexscreener.com/solana/pair-pepe",
+            "liquidity_usd": 25000,
+            "source": "DEX Screener",
+        }] if query.lower() in {"pepe", "pepe token"} else []
+        return {
+            "data": rows[:limit], "source": "DEX Screener", "status": "fresh",
+            "stale": False, "age_seconds": 0, "observed_at": datetime.now(UTC).isoformat(),
+        }
+
+
 class FakeOKXCopyTradingClient:
     def __init__(self):
         self.profile_calls = 0
@@ -137,13 +164,14 @@ class FakeOKXCopyTradingClient:
         )
 
 
-def make_client(okx_client=None, store=None, market_catalog_client=None):
+def make_client(okx_client=None, store=None, market_catalog_client=None, dex_search_client=None):
     app = create_app(
         FakeThorchainClient(),
         FakeBTCClient(),
         store or MarketStore("sqlite+aiosqlite:///:memory:"),
         okx_client or FakeOKXCopyTradingClient(),
         market_catalog_client or FakeMarketCatalogClient(),
+        dex_search_client or FakeDexSearchClient(),
     )
     return TestClient(app)
 
@@ -169,6 +197,18 @@ def test_market_search_returns_quote_and_handles_no_match():
     assert found.json()["data"][0]["id"] == "ethereum"
     assert missing.status_code == 200 and missing.json()["count"] == 0
     assert blank.status_code == 422
+
+
+def test_market_search_includes_dex_pairs_with_chain_and_contract_identity():
+    with make_client() as client:
+        response = client.get("/v1/market/search?q=PEPE")
+    assert response.status_code == 200
+    body = response.json()
+    dex_rows = [row for row in body["data"] if row.get("source") == "DEX Screener"]
+    assert len(dex_rows) == 1
+    assert dex_rows[0]["chain_id"] == "solana"
+    assert dex_rows[0]["token_address"] == "mint-pepe"
+    assert body["sources"]["dex_screener"] == "fresh"
 
 
 def test_health_endpoint():
