@@ -342,6 +342,7 @@ async def collect_hyperliquid_once(
                     from bot.copy_trader_reconciliation import (
                         build_hyperliquid_reconciliation_audit_payload,
                         build_hyperliquid_reconciliation_report,
+                        build_hyperliquid_vault_reconciliation_coverage,
                     )
 
                     report = build_hyperliquid_reconciliation_report(
@@ -351,10 +352,16 @@ async def collect_hyperliquid_once(
                         fills_history=fill_history,
                         account_family=family if family_snapshot_id is not None else None,
                     )
+                    vault_coverage = build_hyperliquid_vault_reconciliation_coverage(
+                        non_funding_history=ledger_histories["non_funding_ledger"],
+                        vault_discovery=vault_discovery,
+                        account=account,
+                    )
                     payload = build_hyperliquid_reconciliation_audit_payload(
                         report,
                         source_snapshot_refs=refs,
                         generated_at=datetime.now(UTC),
+                        vault_coverage=vault_coverage,
                     )
                     audit_run_id = await store.save_hyperliquid_reconciliation_run(payload)
                     coverage_flags = list(report.flags)
