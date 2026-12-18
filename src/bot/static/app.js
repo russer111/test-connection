@@ -235,6 +235,12 @@ function renderMarketAssets(rows) {
                 + " (" + asset.cross_dex_venue_count + " площадки)";
               cell.append(spread);
             }
+            if (asset.cross_dex_quote_quality === "stale_source") {
+              const warning = document.createElement("small");
+              warning.className = "market-data-warning";
+              warning.textContent = "Сравнение цен скрыто: источник DEX вернул устаревшие данные.";
+              cell.append(warning);
+            }
           } else {
             cell.textContent = "—";
           }
