@@ -171,7 +171,7 @@ function renderMarketAssets(rows) {
   if (!rows.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
-    cell.colSpan = 11;
+    cell.colSpan = 12;
     cell.className = "empty-state";
     cell.textContent = "Совпадений не найдено. Проверьте название или тикер.";
     row.append(cell);
@@ -191,11 +191,31 @@ function renderMarketAssets(rows) {
       formatRaw(asset.total_volume),
       asset.chain_id || "—",
       asset.dex_id || "—",
-      formatRaw(asset.liquidity_usd)
+      asset.token_address || "—",
+      formatRaw(asset.liquidity_usd),
+      asset.pair_url || ""
     ];
     values.forEach((value, index) => {
       const cell = document.createElement("td");
-      cell.textContent = String(value);
+      if (index === 11 && value) {
+        try {
+          const pairUrl = new URL(String(value));
+          if (pairUrl.protocol === "https:" && pairUrl.hostname === "dexscreener.com") {
+            const link = document.createElement("a");
+            link.href = pairUrl.href;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = "Открыть";
+            cell.append(link);
+          } else {
+            cell.textContent = "—";
+          }
+        } catch {
+          cell.textContent = "—";
+        }
+      } else {
+        cell.textContent = String(value);
+      }
       if (index >= 3 && index <= 5) {
         const numeric = Number(index === 3 ? asset.price_change_percentage_1h
           : index === 4 ? asset.price_change_percentage_24h
