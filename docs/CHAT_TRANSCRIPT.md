@@ -2492,3 +2492,28 @@ Work completed:
 Next engineering step:
 - Build a durable long-duration Paper Trading observation harness with run identity, periodic independent reconciliation, restart recovery, explicit timestamped mark provenance, and run-level statistics.
 - Continue to prioritize capital preservation and fail-closed behavior. Do not start Freqtrade/Hummingbot or real-money execution until long-duration paper evidence and the missing portfolio-wide capital-protection inputs are complete.
+
+
+## 2026-12-18 — Durable Paper Trading observation runner
+
+User instruction: continue after independent paper journal reconciliation and build a long-duration Paper Trading observation harness.
+
+Implementation:
+- Added `PaperTradingRun` and `PaperRunObservation` persistence models and Alembic migration `0023_durable_paper_runs`.
+- Added `src/bot/paper_observer.py` with run start/idempotent recovery, append-only observation cycles, graceful stop, run status, and resumable asynchronous polling loop driven by an injected read-only mark provider.
+- Every observation re-runs independent Paper Ledger reconciliation. Incomplete/stale/future-dated/duplicate/unexpected marks, inactive portfolios, accounting mismatches and provider failures block valuation.
+- Complete observations persist source/venue/symbol/price-type/timestamp provenance and an immutable equity snapshot in one database transaction. Provider failures record exception type only; no exception messages or credentials are persisted.
+- New observation timestamps must be chronological; same-key identical replay is idempotent and changed content is rejected.
+- Run-level statistics include observation counts, blocked/complete counts, latest equity, period return and maximum drawdown.
+- A persisted RUNNING run can be resumed after process restart by invoking the loop with the same run ID. It is not automatically scheduled by the deployment supervisor yet; real market-data providers have not been connected to this observer.
+- Added tests for complete/stale/missing marks, ledger corruption, immutable replay, restart recovery, graceful stop, async scheduled cycles, provider failures and drawdown metrics.
+- CI run #995 succeeded after updating the isolated-restore schema assertion from migration 0022 to 0023.
+- CI run #997: SUCCESS — https://github.com/russer111/test-connection/actions/runs/50325383827
+- Verified: 523 tests passed, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation, and Compose build/start smoke test.
+- Tested code commit: `a69ca17d74b4ef6f9d44a8042c0e718bc54efe6a`.
+- All execution remains paper-only. No live trading path was enabled.
+
+Next:
+- Integrate trusted read-only market-data adapters into the observer, with explicit provider health and source trust policy.
+- Add a supervised deployment schedule and a long-duration soak test with restart/DB-failure injection.
+- Keep capital preservation as the primary objective. Do not start Freqtrade/Hummingbot or real-money execution until long-duration evidence and portfolio-wide capital protection are complete.
