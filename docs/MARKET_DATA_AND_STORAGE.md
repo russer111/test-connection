@@ -15,15 +15,17 @@ Official references:
 
 ### Global crypto market catalogue
 
-The portal uses the public CoinGecko API through `src/bot/providers/coingecko.py`:
+The portal uses the public CoinGecko API through `src/bot/providers/coingecko.py` and the DEX Screener search API through `src/bot/providers/dexscreener.py`:
 - `GET /v1/market/assets?per_page=100&page=1` returns the top 100 assets ordered by market capitalisation in USD.
-- `GET /v1/market/search?q=...` searches the CoinGecko catalogue by asset name or ticker, then resolves the matching CoinGecko IDs to current market quotes.
+- `GET /v1/market/search?q=...` searches CoinGecko by asset name/ticker and DEX Screener by pair/token name or ticker, then returns both asset quotes and individual DEX pair observations.
+- DEX search rows include chain ID, token contract address, pair address/URL, DEX name, USD price, liquidity, 24-hour volume and transaction counts when supplied by the provider. Only matching base-token rows are returned so the displayed USD price is not mistakenly attributed to a quote token.
+- DEX pair results are separate market listings, not merged into a single token identity: identical symbols can exist on different chains or represent impersonation contracts. Verify chain and contract address before using a result.
 - Displayed fields include current USD price, market-cap rank/capitalisation, 24-hour volume, 1-hour/24-hour/7-day percentage changes, and provider last-updated timestamp.
 - The API adapter uses a bounded process-local cache (30-second TTL by default), coalesces requests under an async lock, and serves the last successful response only with an explicit `stale=true` marker after an upstream failure. The portal refreshes the active market view every 60 seconds.
-- No API key, wallet, exchange credentials, or trading permission is used. No paid plan is enabled by this implementation.
+- No API key, wallet, exchange credentials, or trading permission is used. No paid plan is enabled by this implementation. DEX Screener documents a 300 requests/minute limit for pair/search endpoints; the adapter caches queries for 30 seconds and serializes identical in-process requests.
 - Search scope is CoinGecko's catalogue. DEX-only tokens not indexed there require a separately designed on-chain token search adapter; the UI states this limitation rather than implying universal coverage.
 
-Official API reference: https://docs.coingecko.com/reference/coins-markets and https://docs.coingecko.com/reference/search-data
+Official API references: https://docs.coingecko.com/reference/coins-markets, https://docs.coingecko.com/reference/search-data, and https://docs.dexscreener.com/api/reference
 
 The catalogue is a market-information feature, not an execution or risk-authorisation feed. Before using any quote in capital-protection decisions, add independent source comparison, per-source freshness thresholds, instrument identity checks (chain and contract for tokens), and a fail-closed data-quality gate.
 
