@@ -2579,3 +2579,13 @@ Added tests for adapter identity, freshness, stale response, missing mapping and
 - CI #1036 (`50337750492`) passed on commit `6922fe52289c9b06d040fbc7ce0a9eba8345bc6b`; SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup and isolated restore, Compose validation, and Docker build/smoke checks all passed.
 - This remains automated CI verification, not a persistent DEMO soak or evidence of live-feed reliability, profitability, or production readiness. Observer remains disabled by default; real execution remains disabled.
 - Next gate: provision/verify an isolated persistent DEMO runtime and explicitly named ACTIVE virtual portfolio, then conduct controlled long-duration restart, data-gap, stale-feed, provider-failure, and database-failure tests. Independent off-site Git backup is still outstanding.
+
+
+## 2026-12-18 — Paper Observer Compose wiring and CI #1038
+
+- Fixed the Docker Compose API service so all six `PAPER_OBSERVER_*` environment settings are explicitly forwarded into the container. This resolves the discovered gap where values in the deployment `.env` file were not automatically injected into the API process.
+- The observer remains opt-in: `PAPER_OBSERVER_ENABLED` defaults to `false`; the asset-ID mapping defaults to an empty string and must be explicitly configured for an enabled run.
+- Added a regression test that parses `docker-compose.yml` as YAML and checks the exact forwarding expressions for all six settings.
+- CI #1038 (`50339328560`) passed for commit `26470761d569c84bc5c745a7f360829001f11c75`. SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup and isolated restore, Compose validation, and Docker build/start smoke tests all passed.
+- This confirms the wiring and automated CI only. No persistent DEMO observer has been enabled and no long-duration soak or live provider session has been run. No strategy profitability or production readiness is established; live execution remains disabled.
+- Next: prepare a dedicated persistent DEMO runtime/database and named ACTIVE virtual portfolio, then run controlled extended restart/data-gap/stale-feed/provider/database-failure tests. Independent off-site Git backup remains outstanding.

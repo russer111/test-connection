@@ -110,3 +110,12 @@ This is repository and CI status, not proof of production availability or profit
 - Added `test_observer_streams_full_equity_history_for_metrics_beyond_recent_window` to verify that metrics include the full equity history even when the displayed recent-observation window is shorter.
 - CI #1036 (`50337750492`) passed for commit `6922fe52289c9b06d040fbc7ce0a9eba8345bc6b`. The complete workflow passed SQLite/PostgreSQL tests, lint, shell and portal JavaScript syntax, encrypted backup with isolated restore, Docker Compose validation, and Docker build/start smoke checks.
 - Verification boundary remains unchanged: no persistent DEMO soak, live provider session, profitability result, or production readiness is established. Observer remains disabled by default; live execution remains disabled.
+
+
+### Paper Observer Docker Compose wiring — CI #1038
+
+- Fixed the API service environment in `docker-compose.yml` to explicitly forward all six `PAPER_OBSERVER_*` settings from the deployment environment. The observer remains disabled by default (`false`); asset mapping defaults to an empty value and must be explicitly supplied when enabling.
+- Added a YAML-based regression test that parses the Compose file and verifies each observer setting is forwarded with its intended default/interpolation expression.
+- CI #1038 (`50339328560`) passed for commit `26470761d569c84bc5c745a7f360829001f11c75`: SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup with isolated restore, Docker Compose validation, and Docker build/start smoke checks all passed.
+- This closes the configuration-wiring blocker only. No persistent DEMO observer has been enabled; no long-duration soak, live-feed reliability, profitability, or production readiness is established. Live execution remains disabled.
+- Next gate: prepare an isolated persistent DEMO database/runtime and explicitly named ACTIVE virtual portfolio, then conduct controlled restart, data-gap, stale-feed, provider-failure, and database-failure soak tests. Independent off-site Git backup and complete portfolio-wide capital protection remain outstanding.

@@ -225,3 +225,13 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - CI #1036 (`50337750492`) passed for `6922fe52289c9b06d040fbc7ce0a9eba8345bc6b`. The single `test` job passed all steps: SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Compose validation, and Docker build/smoke test.
 - This confirms automated behavior in CI only. No persistent DEMO runtime, long-duration soak, real external-feed session, profitability, or production readiness is established. Observer remains disabled by default and live execution remains disabled.
 - Next gate: prepare an isolated persistent DEMO database/runtime and explicitly named ACTIVE virtual portfolio before enabling the observer, then test restart recovery, data gaps, stale feeds, provider failures, and database failures over an extended soak. Independent off-site Git backup remains outstanding.
+
+
+## 20. Paper Observer Compose environment wiring — 2026-12-18 (CI #1038 verified)
+
+- Identified and fixed a deployment wiring gap: the API service in `docker-compose.yml` did not receive the `PAPER_OBSERVER_*` variables even though the FastAPI lifespan and scheduler read them from the container environment.
+- Explicitly forwarded all six settings: enabled, strategy ID, durable run ID, asset-ID mapping, polling interval, and maximum mark age. The enabled default remains `false`; asset mapping defaults to an empty string so Compose interpolation does not rely on nested braces.
+- Added a YAML-parsing regression test in `tests/test_paper_observer_scheduler.py` to verify every variable expression in the API service environment.
+- CI #1038 (`50339328560`) passed for commit `26470761d569c84bc5c745a7f360829001f11c75`. All steps passed: SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, and Docker build/start smoke test.
+- This verifies configuration forwarding and CI behavior, not an actual deployed DEMO observer. No observer was enabled, no persistent soak/live provider session was performed, and no profitability or production-readiness claim is justified. Live execution remains disabled.
+- Next gate: provision an isolated persistent DEMO runtime/database and explicitly named ACTIVE virtual portfolio. Then perform extended controlled tests for restart recovery, data gaps, stale feeds, provider failures, and database failures. Independent off-site Git backup and full portfolio-wide capital protection remain outstanding.
