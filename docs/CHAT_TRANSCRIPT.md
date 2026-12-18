@@ -2342,3 +2342,13 @@ Collector пока не включён в Railway и не получает ре�
 - `MarketStore.save_aggregate_trades` independently validates IDs to prevent bypassing the normalizer.
 - Regression tests cover malformed IDs in both the stream normalizer and direct storage API.
 - Live execution remains disabled; changes are limited to validation and tests.
+
+## 2026-12-18 — Cross-bucket trade ID gap attribution; CI №946
+
+- Коммит `bd0705fc2ecf1b4c5c73482fc3e7e367909e9a75` исправил attribution пропуска aggregate trade IDs на границе временных bucket: пропуск теперь относится к bucket, в котором появилась следующая сделка.
+- Aggregate gap count и bucket-level coverage используют единый хронологический порядок сохранённых сделок; глобальный счётчик сохраняет прежнюю семантику.
+- Добавлен regression test: trade ID 10 в 12:00:59 и ID 12 в 12:01:01 должны пометить второй минутный bucket как incomplete, с gap count 1.
+- CI №946, run ID `50290631299`, завершился `success` на точном HEAD `bd0705fc2ecf1b4c5c73482fc3e7e367909e9a75`; job `test` завершился успешно, failed steps отсутствуют.
+- Ссылка: https://github.com/russer111/test-connection/actions/runs/50290631299
+- Метрики остаются read-only исследовательскими; live execution выключен.
+- Следующий этап: продолжить интеграционный аудит API и сохранённых market-flow данных, в особенности truncation/limit, пустые выборки и валидацию quote quantities.
