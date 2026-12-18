@@ -134,6 +134,17 @@ def analyze_flow_liquidity(
             future_dated += 1
             continue
         trade_id = _aggregate_trade_id(_get(trade, "aggregate_trade_id"))
+        # Validate every accepted event before duplicate suppression. Otherwise a
+        # malformed replay could be silently discarded while hiding bad stored data.
+        price = _decimal(_get(trade, "price"))
+        quote_quantity = _decimal(_get(trade, "quote_quantity"))
+        aggressor_side = _get(trade, "aggressor_side")
+        if price <= 0:
+            raise ValueError("Trade prices must be positive")
+        if quote_quantity <= 0:
+            raise ValueError("Trade quote quantities must be positive")
+        if aggressor_side not in {"buy", "sell"}:
+            raise ValueError("Unknown aggressor side in normalized trade")
         epoch = int(event_time.timestamp())
         bucket_key = (epoch // bucket_seconds) * bucket_seconds
         if trade_id in seen_trade_ids:

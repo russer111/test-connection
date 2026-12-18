@@ -215,6 +215,31 @@ def test_duplicate_trade_ids_are_not_double_counted_and_mark_coverage_incomplete
     assert result["data"][0]["trade_coverage"] == "incomplete"
 
 
+@pytest.mark.parametrize("price", ["0", "-1", "-0.01"])
+def test_rejects_non_positive_price_on_any_trade_in_bucket(price):
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    at = now - timedelta(seconds=10)
+    rows = [trade(1, at, price="100"), trade(2, at + timedelta(seconds=1), price=price)]
+    with pytest.raises(ValueError, match="Trade prices must be positive"):
+        analyze_flow_liquidity(rows, [], now=now)
+
+
+def test_rejects_malformed_duplicate_trade_before_deduplication():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    at = now - timedelta(seconds=10)
+    original = trade(42, at, "buy", "100", "100")
+    malformed_replay = trade(42, at + timedelta(seconds=1), "buy", "-5", "100")
+    with pytest.raises(ValueError, match="Trade quote quantities must be positive"):
+        analyze_flow_liquidity([original, malformed_replay], [], now=now)
+
+
+@pytest.mark.parametrize("quote", ["0", "-1", "-0.01"])
+def test_rejects_non_positive_quote_quantity(quote):
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    with pytest.raises(ValueError, match="Trade quote quantities must be positive"):
+        analyze_flow_liquidity([trade(1, now - timedelta(seconds=1), quote=quote)], [], now=now)
+
+
 def test_rejects_negative_aggregate_trade_ids():
     now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
     with pytest.raises(ValueError, match="non-negative"):
