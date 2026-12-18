@@ -191,6 +191,8 @@ def test_portal_homepage_is_served():
         script = client.get("/assets/app.js")
         assert script.status_code == 200
         assert "/v1/news/latest" in script.text
+        assert 'id="news-source-health"' in response.text
+        assert "/v1/news/sources" in script.text
         assert "/v1/protection/inputs" in script.text
         assert "/v1/research/btc/history" in script.text
         assert "/v1/research/thorchain/btc-pool" in script.text
