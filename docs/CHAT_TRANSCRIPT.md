@@ -2546,3 +2546,11 @@ Added tests for adapter identity, freshness, stale response, missing mapping and
 - CI #1013 passed: 533 tests, Ruff, shell/portal syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation, and Docker build/start smoke tests.
 - This is deterministic integration coverage, not a live CoinGecko API call, persistent deployed observer, or long-duration soak.
 - No live execution, wallet, signing or venue order path is enabled. Next gate: a persistent DEMO runtime and extended soak with restart/database-failure injection; independent off-site Git backup and complete portfolio-wide capital protection remain outstanding.
+
+
+## 2026-12-18 — Paper Observer telemetry implementation
+
+- Extended the authenticated Paper Observer status service with bounded recent observation retrieval, full-run completion counts, scheduler heartbeat classification, and latest complete-cycle quote freshness/mark-age telemetry.
+- Added test coverage for recent-window limits, heartbeat health, fresh marks and API output. The API remains authenticated, no-store, and read-only.
+- The status service still computes historical equity/drawdown from persisted snapshots; the recent observation payload window is bounded. The newest CI run is pending after the implementation commits.
+- No persistent DEMO observer was enabled, no long-duration soak was performed, and no real-money execution path was enabled. Next gate remains controlled isolated DEMO runtime and extended restart/data-gap soak after CI verification.
