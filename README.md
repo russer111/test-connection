@@ -54,7 +54,7 @@ The starter validates configuration and starts a safe paper-mode process. For lo
 
 ## Verified status (2026-12-18)
 
-The current working branch is `foundation/modular-bot`. Commit `a69ca17d74b4ef6f9d44a8042c0e718bc54efe6a` passed Python CI run 997, including SQLite/PostgreSQL tests, lint, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, and Compose build/start smoke tests.
+The current working branch is `foundation/modular-bot`. The durable observer integration (CoinGecko adapter and scheduler) passed CI run #1009: 532 tests passed on SQLite/PostgreSQL, Ruff and all operational/Docker smoke checks succeeded. The earlier baseline code commit was `a69ca17d74b4ef6f9d44a8042c0e718bc54efe6a` (CI #997)., including SQLite/PostgreSQL tests, lint, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, and Compose build/start smoke tests.
 
 Implemented areas include read-only market providers and collection, THORChain/BTC history, Binance synchronized order-book and trade-flow analytics, news ingestion and durable Telegram notification delivery, read-only Hyperliquid account-family and reconciliation research, API/portal, PostgreSQL migrations, paper accounting primitives, independent journal reconciliation, and fail-closed risk components.
 
@@ -63,6 +63,7 @@ Important limits:
 - A deterministic strategy-to-paper controller now runs the adapter, persisted risk decision, guarded PaperBroker and ledger. It independently reconciles the complete paper event journal against stored cash and positions before allowing a new simulated entry; discrepancies fail closed. The controller remains simulation-only and does not provide production-grade strategy automation.
 - Portfolio-wide capital protection remains incomplete because key portfolio, LP, derivatives, oracle and stablecoin reserve inputs are missing or unvalidated.
 - A durable Paper Trading observation runner now records run identity, append-only observation cycles, explicit mark source/venue/symbol/timestamp provenance, complete or blocked valuations, and run-level drawdown/return statistics. It resumes persisted RUNNING runs after restart and records provider exception types without storing exception messages.
+- CI #1009 completed successfully on 2026-12-18: 532 tests passed, Ruff passed, encrypted PostgreSQL backup/isolated restore passed, Docker Compose validation and build/start smoke tests passed. One upstream Starlette/httpx deprecation warning remains non-blocking.
 - A supervised, opt-in CoinGecko-backed Paper Observer adapter now maps explicitly configured provider IDs to every open paper position and rejects stale/partial/mismatched quotes. It is disabled by default; enabling it requires a named strategy, durable run ID and explicit asset mapping. This is still public read-only data, not an independently authenticated source or a long-duration soak result.
 - No live order execution is implemented or authorized. Long-duration runtime evidence, strategy profitability evidence, real provider integration, and full portfolio-wide capital protection remain outstanding.
 - An independent off-site Git mirror/archive has not yet been connected and verified.
