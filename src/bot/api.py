@@ -1603,6 +1603,72 @@ def create_app(
             ),
         }
 
+
+    @app.get(
+        "/v1/admin/paper/portfolios",
+        tags=["admin", "paper"],
+        dependencies=[Depends(require_admin_token)],
+    )
+    async def paper_portfolios(
+        response: Response,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        """Return virtual portfolio summaries to authenticated operators only."""
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
+        try:
+            portfolios = await market_store.get_paper_portfolios(limit=limit)
+        except (SQLAlchemyError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Paper portfolio storage is unavailable.",
+            ) from exc
+        return {
+            "schema_version": "1",
+            "source": "internal_paper_portfolios",
+            "count": len(portfolios),
+            "portfolios": portfolios,
+            "notice": (
+                "Virtual accounting only. Values are not live exchange balances; "
+                "no real orders or withdrawals are possible."
+            ),
+        }
+
+    @app.get(
+        "/v1/admin/paper/portfolios/{strategy_id}",
+        tags=["admin", "paper"],
+        dependencies=[Depends(require_admin_token)],
+    )
+    async def paper_portfolio_detail(
+        strategy_id: str = APIPath(min_length=1, max_length=80),
+        response: Response = None,
+        event_limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        """Return one virtual portfolio, open positions and its ledger history."""
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
+        try:
+            portfolio = await market_store.get_paper_portfolio(
+                strategy_id, event_limit=event_limit
+            )
+        except (SQLAlchemyError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Paper portfolio storage is unavailable.",
+            ) from exc
+        if portfolio is None:
+            raise HTTPException(status_code=404, detail="Paper portfolio not found.")
+        return {
+            "schema_version": "1",
+            "source": "internal_paper_ledger",
+            "portfolio": portfolio,
+            "notice": (
+                "Weighted-average-cost virtual ledger. Open-position market value "
+                "and unrealized PnL are not included until fresh mark prices are "
+                "available; this is not a live account."
+            ),
+        }
+
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir():
         @app.get("/", include_in_schema=False)
