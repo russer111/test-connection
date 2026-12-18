@@ -484,17 +484,27 @@ def create_app(
                 },
             }
             stream_health = {
-                "orderbook_btcusdt": {**orderbook_btc_heartbeat, "sample": {
-                    "status": "unknown" if orderbook_latest is None else ("stale" if orderbook_raw_age is None or orderbook_raw_age < -1 or orderbook_raw_age > 30 else "healthy" if orderbook_latest.data_status == "sequence_synchronised" else "degraded"),
-                    "age_seconds": orderbook_age, "future_dated": orderbook_raw_age is not None and orderbook_raw_age < -1,
-                    "last_observed_at": orderbook_latest.observed_at.isoformat() if orderbook_latest else None}},
-                "orderbook_runeusdt": {**orderbook_rune_heartbeat, "sample": {
-                    "status": "unknown" if orderbook_rune_latest is None else ("stale" if orderbook_rune_raw_age is None or orderbook_rune_raw_age < -1 or orderbook_rune_raw_age > 30 else "healthy" if orderbook_rune_latest.data_status == "sequence_synchronised" else "degraded"),
-                    "age_seconds": max(0, orderbook_rune_raw_age) if orderbook_rune_raw_age is not None else None,
-                    "future_dated": orderbook_rune_raw_age is not None and orderbook_rune_raw_age < -1,
-                    "last_observed_at": orderbook_rune_latest.observed_at.isoformat() if orderbook_rune_latest else None}},
-                "aggtrade_btcusdt": {**aggtrade_btc_heartbeat, "sample": aggtrade_btc_sample},
-                "aggtrade_runeusdt": {**aggtrade_rune_heartbeat, "sample": aggtrade_rune_sample},
+                "orderbook_btcusdt": {
+                    "status": market_data_status["orderbook_btcusdt"]["status"],
+                    "heartbeat": orderbook_btc_heartbeat,
+                    "sample": {
+                        "status": "unknown" if orderbook_latest is None else ("stale" if orderbook_raw_age is None or orderbook_raw_age < -1 or orderbook_raw_age > 30 else "healthy" if orderbook_latest.data_status == "sequence_synchronised" else "degraded"),
+                        "age_seconds": orderbook_age, "future_dated": orderbook_raw_age is not None and orderbook_raw_age < -1,
+                        "last_observed_at": orderbook_latest.observed_at.isoformat() if orderbook_latest else None}},
+                "orderbook_runeusdt": {
+                    "status": market_data_status["orderbook_runeusdt"]["status"],
+                    "heartbeat": orderbook_rune_heartbeat,
+                    "sample": {
+                        "status": "unknown" if orderbook_rune_latest is None else ("stale" if orderbook_rune_raw_age is None or orderbook_rune_raw_age < -1 or orderbook_rune_raw_age > 30 else "healthy" if orderbook_rune_latest.data_status == "sequence_synchronised" else "degraded"),
+                        "age_seconds": max(0, orderbook_rune_raw_age) if orderbook_rune_raw_age is not None else None,
+                        "future_dated": orderbook_rune_raw_age is not None and orderbook_rune_raw_age < -1,
+                        "last_observed_at": orderbook_rune_latest.observed_at.isoformat() if orderbook_rune_latest else None}},
+                "aggtrade_btcusdt": {
+                    "status": combine_stream_status(aggtrade_btc_heartbeat["status"], aggtrade_btc_sample["status"]),
+                    "heartbeat": aggtrade_btc_heartbeat, "sample": aggtrade_btc_sample},
+                "aggtrade_runeusdt": {
+                    "status": combine_stream_status(aggtrade_rune_heartbeat["status"], aggtrade_rune_sample["status"]),
+                    "heartbeat": aggtrade_rune_heartbeat, "sample": aggtrade_rune_sample},
             }
             news_status: dict[str, Any] = {"status": "unknown", "age_seconds": None}
             if news_heartbeat is not None:
