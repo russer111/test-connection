@@ -165,6 +165,10 @@ async def record_paper_observation(
     portfolio_data = await store.get_paper_portfolio(strategy, event_limit=500)
     if portfolio_data is None:
         raise ValueError("paper portfolio disappeared during observation")
+    if portfolio_data.get("status") != "ACTIVE":
+        reasons = ["paper_portfolio_not_active"]
+    else:
+        reasons = []
     positions = {
         item["asset"]: {
             "quantity": _decimal(item["quantity"], "position_quantity"),
@@ -173,7 +177,6 @@ async def record_paper_observation(
         for item in portfolio_data["positions"]
     }
 
-    reasons: list[str] = []
     if reconciliation.get("status") != "RECONCILED":
         reasons.append("accounting_unreconciled")
     normalized_marks: dict[str, dict[str, str]] = {}
@@ -281,6 +284,10 @@ async def record_paper_observation(
                     "payload_hash": duplicate.payload_hash,
                     "live_execution_enabled": False,
                 }
+            if cycle_time < _utc(run.started_at):
+                raise ValueError("observation timestamp precedes run start")
+            if run.last_observed_at is not None and cycle_time <= _utc(run.last_observed_at):
+                raise ValueError("new observation timestamps must be strictly increasing")
 
             if valuation is not None:
                 snapshot_payload = {
