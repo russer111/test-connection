@@ -67,7 +67,7 @@ The starter validates configuration and starts a safe paper-mode process. For lo
 
 ## Verified status (2026-12-18)
 
-The current working branch is `foundation/modular-bot`. Latest verified code commit: `40ad0d5f1b2090c9cf316b31dd9e09cffbbb4d08` (CI #1057, run `50365673527`). The full workflow passed: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, isolated DEMO smoke test, and full Compose build/start smoke test. One upstream Starlette/httpx deprecation warning remains non-blocking.
+The current working branch is `foundation/modular-bot`. Latest verified code commit: `5eb4443755027915339a11aadfdff75bbf67e639` (CI #1060, run `50367312022`). The full workflow passed: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, isolated DEMO smoke test, and full Compose build/start smoke test. One upstream Starlette/httpx deprecation warning remains non-blocking.
 
 Implemented areas include read-only market providers and collection, THORChain/BTC history, Binance synchronized order-book and trade-flow analytics, news ingestion and durable Telegram notification delivery, read-only Hyperliquid account-family and reconciliation research, API/portal, PostgreSQL migrations, paper accounting primitives, independent journal reconciliation, and fail-closed risk components.
 
@@ -170,3 +170,17 @@ The collector now checks candle continuity both within each Binance fetch batch 
 - Verification boundary: automated CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
 
 Next gate: inspect cross-stream temporal alignment and propagation of stale/degraded status across candles, aggregate trades, and synchronized order-book samples. Keep exchange event time distinct from local receive/sample time.
+
+
+### Exchange-time alignment of order-book context — CI #1060
+
+- Flow/liquidity analytics now joins sampled L2 order-book context to aggregate trades using Binance's exchange depth-event timestamp (`last_exchange_event_time_ms`), not the local sample-capture timestamp. Local `observed_at` remains available as separate provenance.
+- A sample is not joined when its exchange event timestamp is missing, invalid, future-dated, or after the trade bucket end. The response exposes `exchange_event_time` and `alignment_basis` for eligible context.
+- Bumped the analytics algorithm identifier to `flow-liquidity-v2` so persisted/reported results distinguish the changed time-alignment semantics.
+- Added regression tests for local/exchange clock ordering differences, post-bucket exchange events, and missing exchange timestamps.
+- Code commit: `5eb4443755027915339a11aadfdff75bbf67e639`. CI #1060 (run ID `50367312022`) passed: 567 tests, lint, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- The first CI attempt #1059 exposed two fixtures that lacked exchange event timestamps; the fixtures were corrected without weakening fail-closed behavior. CI #1060 is the successful verification.
+
+Verification boundary: deterministic CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
+
+Next gate: inspect stale/future timestamp handling in system-level source health and verify each stream's health independently. Keep local receive time distinct from exchange event time.

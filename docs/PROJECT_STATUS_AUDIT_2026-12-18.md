@@ -320,3 +320,17 @@ Next data-quality gate:
 - This confirms automated regression and CI checks only. It is not evidence of a live Binance session, sustained ingestion, or production readiness. Railway collectors remain off, Paper Observer remains disabled, and real-money execution remains disabled.
 
 Next engineering gate: inspect cross-stream temporal alignment and stale/degraded heartbeat propagation across candles, aggregate trades, and synchronized order-book samples. Preserve the distinction between exchange event timestamps and local receive/sample timestamps; keep ingestion read-only.
+
+
+## 25. Exchange-time alignment for aggregate trades and sampled order books — CI #1060 verified
+
+- Reviewed the point-in-time flow/liquidity join. Aggregate trades are bucketed by Binance trade event time, while order-book samples were previously assigned to buckets using local sample-capture time. Those clocks can differ, making a strict historical join unreliable.
+- The join now reads `last_exchange_event_time_ms` from the persisted order-book payload and uses that Binance exchange timestamp for bucket eligibility and context age. The local `observed_at` remains separate provenance and is still checked against local `now` so samples not yet captured are excluded.
+- A book sample is not joined if the exchange timestamp is absent/invalid, is future-dated, or falls after the relevant trade bucket end. Eligible context reports both local `observed_at` and `exchange_event_time`, plus `alignment_basis=binance_exchange_event_time`.
+- Bumped `ALGORITHM_VERSION` from `flow-liquidity-v1` to `flow-liquidity-v2` to make the semantic change explicit.
+- Added tests proving that a sample captured locally just after a bucket boundary can still be valid when its last exchange event preceded the boundary; conversely, a later exchange event is excluded even if local sample time appears earlier. Missing exchange timestamps remain unknown. Updated API and malformed-book fixtures with exchange timestamps.
+- Code commit: `5eb4443755027915339a11aadfdff75bbf67e639`. CI #1060 (run ID `50367312022`) passed: 567 tests, Ruff, shell/portal syntax, encrypted PostgreSQL backup and isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- Initial CI #1059 on the preceding implementation commit `d95a2700f745536e9eb5129763e3d4c4b5a13c6a` found two outdated fixtures without exchange event timestamps. The fixtures were updated and the algorithm version was bumped; no fail-closed rule was relaxed.
+- This is deterministic automated verification, not a live feed soak. No Railway collector was started, Paper Observer remains disabled, and real-money execution remains disabled.
+
+Next gate: inspect future/stale timestamp handling in system-level health reporting and ensure each collector's heartbeat and source data quality are exposed independently. Preserve the distinction between local receive/sample time and exchange event time.

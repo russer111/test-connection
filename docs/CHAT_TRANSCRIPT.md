@@ -2671,3 +2671,16 @@ Important limits and next work:
 - Verification boundary: automated CI only. No live Binance feed soak, Railway market collector, Paper Observer, or real-money execution was started.
 - Next: inspect temporal alignment and stale/degraded health propagation across candles, aggregate trades, and order-book samples, explicitly distinguishing exchange event time from local receive/sample time.
 
+
+
+## 2026-12-18 — Exchange-time alignment of order-book context and CI #1060
+
+- Continued the cross-stream temporal-alignment review. Found that `analyze_flow_liquidity` grouped trades by Binance `trade_time` but compared sampled order books to bucket boundaries using local `observed_at`. These are different clocks and can disagree around bucket boundaries.
+- Updated the join to use the persisted Binance depth event timestamp `last_exchange_event_time_ms` for bucket eligibility and event-time age. Local sample-capture `observed_at` remains separately reported and is checked against local request time so future local samples are excluded.
+- Samples without a valid exchange timestamp, with a future exchange timestamp, or with an exchange event after the bucket end are not used as historical context. Eligible context now exposes `exchange_event_time` and `alignment_basis=binance_exchange_event_time`.
+- Bumped analytics algorithm identifier to `flow-liquidity-v2` to distinguish the revised semantics.
+- Added regression tests for local/exchange clock disagreement in both directions and for missing timestamps. The first run, CI #1059 on commit `d95a2700f745536e9eb5129763e3d4c4b5a13c6a`, found two existing fixtures without exchange event timestamps; fixed the fixtures and updated the algorithm-version assertion in follow-up commit `5eb4443755027915339a11aadfdff75bbf67e639`.
+- CI #1060 (run ID `50367312022`) completed with SUCCESS for `5eb4443755027915339a11aadfdff75bbf67e639`: 567 tests passed, Ruff passed, encrypted backup/isolated restore passed, Compose validation and both DEMO/full-stack smoke checks passed. Workflow: https://github.com/russer111/test-connection/actions/runs/50367312022.
+- Verification boundary: deterministic CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
+- Next: inspect stale/future timestamp handling in system health reporting and per-stream heartbeat/source quality. Continue keeping exchange event timestamps distinct from local receive/sample timestamps.
+
