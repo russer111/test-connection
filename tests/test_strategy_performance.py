@@ -16,6 +16,7 @@ def curve(values):
 def test_reports_recovered_drawdown_depth_duration_and_recovery_time():
     result = calculate_equity_risk_report(curve([100, 120, 90, 110, 120, 126]))
     assert result.cumulative_return_pct == pytest.approx(26.0)
+    assert result.current_drawdown_pct == pytest.approx(0.0)
     assert result.max_drawdown_pct == pytest.approx(25.0)
     assert result.max_drawdown_duration_hours == pytest.approx(72.0)
     assert result.longest_recovery_hours == pytest.approx(48.0)
@@ -31,6 +32,7 @@ def test_unrecovered_drawdown_is_explicit_and_runs_to_last_observation():
     assert episode.recovered_at is None
     assert episode.recovery_hours is None
     assert episode.depth_pct == pytest.approx(20.0)
+    assert result.current_drawdown_pct == pytest.approx(15.0)
     assert episode.duration_hours == pytest.approx(72.0)
     assert result.longest_recovery_hours is None
 
