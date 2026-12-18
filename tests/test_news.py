@@ -73,8 +73,13 @@ def test_invalid_xml_oversized_feed_and_dtd_are_rejected():
 def test_load_news_source_registry():
     path = Path(__file__).parents[1] / "config" / "news_sources.yaml"
     sources = load_news_sources(path)
-    assert len(sources) >= 7
-    assert any(item.source_id == "thorchain_blog" and item.trust_tier == "primary" for item in sources)
+    assert len(sources) >= 11
+    by_id = {item.source_id: item for item in sources}
+    assert by_id["thorchain_blog"].trust_tier == "primary"
+    assert by_id["defillama_research"].enabled is True
+    assert by_id["coinmetrics_sotn"].enabled is True
+    assert by_id["sec_press_releases"].enabled is False
+    assert by_id["cftc_press_releases"].enabled is False
 
 
 @pytest.mark.asyncio

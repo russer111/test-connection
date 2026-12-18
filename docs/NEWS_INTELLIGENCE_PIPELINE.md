@@ -17,6 +17,10 @@ The initial registry lives in `config/news_sources.yaml`:
 | THORChain Blog | `https://blog.thorchain.org/rss.xml` | Primary protocol source |
 | Bitcoin Core | `https://bitcoincore.org/en/rss.xml` | Primary software source |
 | Ethereum Foundation | `https://blog.ethereum.org/en/feed.xml` | Primary foundation source |
+| DeFiLlama Research | `https://defillama.com/research/feed.xml` | Analytics/research publisher |
+| Coin Metrics State of the Network | `https://coinmetrics.substack.com/feed` | Analytics/research publisher |
+| U.S. SEC Press Releases | `https://www.sec.gov/rss/news/press.xml` | Primary regulator — disabled pending a compliant operator-identifying User-Agent |
+| CFTC Press Releases | `https://www.cftc.gov/RSS/RSSGP/rssgp.xml` | Primary regulator — disabled while CFTC RSS is temporarily unavailable |
 
 Feeds are polled every 300 seconds by default. The poll interval and registry path are configurable. Source registry entries distinguish editorial publishers from primary project/software sources; this is provenance metadata, not a guarantee that an individual article is correct. Feed usage and commercial redistribution rights must be reviewed before launch.
 
@@ -53,7 +57,9 @@ Each result includes source id/name/type, trust tier, title, original URL, summa
 - One feed outage marks the news collector degraded; source-specific errors are kept in the service heartbeat.
 - No article body scraping is performed. The portal should display short summaries and link to original publishers.
 - Do not republish publisher images or full article text without rights. Review each publisher's terms and licensing before commercial use.
-- No social media, exchange status APIs, regulator feeds, on-chain alerts or protocol governance adapters are included yet.
+- DeFiLlama Research and Coin Metrics State of the Network are enabled as editorial/analytics research feeds, not primary protocol sources.
+- SEC and CFTC feeds are staged in the registry but disabled. Enable the SEC feed only after configuring a compliant User-Agent that identifies the operator; CFTC stated its RSS feeds were temporarily disabled as of October 2026. Revalidate availability before enabling either source.
+- No social media, exchange status APIs, on-chain alerts or protocol governance adapters are included yet.
 - Cross-publisher semantic story clustering, multi-language NLP, entity extraction, source reputation calibration and event impact models remain future work. A basic portal news feed and grouped high-priority Telegram alerts are implemented.
 - News triage does not directly trigger trades or automatically change the kill switch.
 
