@@ -212,8 +212,9 @@ async function loadNews() {
     const score = document.createElement("span");
     score.textContent = "Эвристический балл: " + item.impact_score + "/100";
     footer.append(tags, score);
+    let match = null;
     if (Number.isInteger(item.headline_match_source_count) && item.headline_match_source_count > 1) {
-      const match = document.createElement("p");
+      match = document.createElement("p");
       match.className = "news-headline-match";
       const names = Array.isArray(item.headline_match_sources)
         ? item.headline_match_sources.join(", ")
@@ -224,7 +225,7 @@ async function loadNews() {
     }
 
     article.append(meta, title, summary, footer);
-    if (typeof match !== "undefined") article.append(match);
+    if (match) article.append(match);
     host.append(article);
   }
 }
