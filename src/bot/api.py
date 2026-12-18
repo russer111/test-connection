@@ -1942,9 +1942,7 @@ def create_app(
             ) from exc
         if status is None:
             raise HTTPException(status_code=404, detail="Paper observer run not found.")
-        observations = status.pop("observations", [])
-        status["recent_observations"] = observations
-        status["recent_observations_limit"] = 50
+        # The observer service already applies the database-side limit.
         return {
             "schema_version": "1",
             "source": "internal_paper_observer",
