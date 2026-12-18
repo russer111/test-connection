@@ -70,9 +70,24 @@ class NewsItem:
 
 
 @dataclass(frozen=True, slots=True)
+class NewsSourceResult:
+    source_id: str
+    source_name: str
+    source_type: str
+    trust_tier: str
+    status: str
+    attempted_at: datetime
+    http_status: int | None
+    item_count: int
+    latest_published_at: datetime | None
+    error_code: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class NewsFetchResult:
     items: tuple[NewsItem, ...]
     errors: tuple[str, ...]
+    source_results: tuple[NewsSourceResult, ...] = ()
 
 
 class _TextExtractor(HTMLParser):
@@ -275,21 +290,52 @@ class NewsAggregator:
         http = client or httpx.AsyncClient(timeout=12, follow_redirects=True)
         semaphore = asyncio.Semaphore(self.concurrency)
 
-        async def fetch_one(source: NewsSource) -> tuple[tuple[NewsItem, ...], str | None]:
+        async def fetch_one(
+            source: NewsSource,
+        ) -> tuple[tuple[NewsItem, ...], str | None, NewsSourceResult]:
             async with semaphore:
+                attempted_at = datetime.now(UTC)
+                http_status: int | None = None
                 try:
                     response = await http.get(
                         source.feed_url,
                         headers={"Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"},
                     )
+                    http_status = response.status_code
                     response.raise_for_status()
                     expected_host = urlsplit(source.feed_url).hostname
                     if response.url.host != expected_host:
                         raise ValueError("Cross-domain feed redirects are not allowed.")
-                    return parse_feed(response.content, source), None
+                    source_items = parse_feed(response.content, source, fetched_at=attempted_at)
+                    published = [item.published_at for item in source_items if item.published_at is not None]
+                    health = NewsSourceResult(
+                        source_id=source.source_id,
+                        source_name=source.name,
+                        source_type=source.source_type,
+                        trust_tier=source.trust_tier,
+                        status="healthy",
+                        attempted_at=attempted_at,
+                        http_status=http_status,
+                        item_count=len(source_items),
+                        latest_published_at=max(published) if published else None,
+                        error_code=None,
+                    )
+                    return source_items, None, health
                 except (httpx.HTTPError, ValueError) as exc:
                     logger.warning("News source %s failed (%s)", source.source_id, type(exc).__name__)
-                    return (), f"{source.source_id}: {type(exc).__name__}"
+                    health = NewsSourceResult(
+                        source_id=source.source_id,
+                        source_name=source.name,
+                        source_type=source.source_type,
+                        trust_tier=source.trust_tier,
+                        status="error",
+                        attempted_at=attempted_at,
+                        http_status=http_status,
+                        item_count=0,
+                        latest_published_at=None,
+                        error_code=type(exc).__name__,
+                    )
+                    return (), f"{source.source_id}: {type(exc).__name__}", health
 
         try:
             results = await asyncio.gather(*(fetch_one(source) for source in self.sources))
@@ -297,7 +343,10 @@ class NewsAggregator:
             if owns_client:
                 await http.aclose()
 
-        items = [item for batch, _ in results for item in batch]
+        items = [item for batch, _, _ in results for item in batch]
         items.sort(key=lambda item: item.published_at or item.fetched_at, reverse=True)
-        errors = tuple(error for _, error in results if error)
-        return NewsFetchResult(items=tuple(items), errors=errors)
+        errors = tuple(error for _, error, _ in results if error)
+        source_results = tuple(health for _, _, health in results)
+        return NewsFetchResult(
+            items=tuple(items), errors=errors, source_results=source_results
+        )
