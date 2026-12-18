@@ -218,6 +218,83 @@ async function loadNews() {
   }
 }
 
+async function loadNewsSourceHealth() {
+  const response = await fetch("/v1/news/sources?limit=100", { cache: "no-store" });
+  if (!response.ok) throw new Error("News source health returned HTTP " + response.status);
+  const result = await response.json();
+  const host = byId("news-source-health");
+  const status = byId("news-source-health-status");
+  host.replaceChildren();
+
+  const labels = {
+    healthy: "ИСПРАВЕН",
+    degraded: "СБОЙ ОПРОСА",
+    stale: "УСТАРЕЛИ ДАННЫЕ",
+    unknown: "НЕТ ПОДТВЕРЖДЕНИЯ"
+  };
+  const counts = { healthy: 0, degraded: 0, stale: 0, unknown: 0 };
+  for (const source of result.data) {
+    const availability = Object.hasOwn(counts, source.availability) ? source.availability : "unknown";
+    counts[availability] += 1;
+  }
+  const total = result.data.length;
+  const healthy = counts.healthy;
+  status.className = counts.degraded || counts.stale ? "provider-pill error" : "provider-pill pending";
+  if (total && healthy === total) status.className = "provider-pill";
+  status.textContent = total
+    ? healthy + "/" + total + " ИСПРАВНЫ"
+    : "НЕТ ДАННЫХ";
+
+  if (!total) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Проверка источников ещё не выполнялась.";
+    host.append(empty);
+    return;
+  }
+
+  for (const source of result.data) {
+    const availability = Object.hasOwn(counts, source.availability) ? source.availability : "unknown";
+    const card = document.createElement("article");
+    card.className = "news-source-card " + availability;
+
+    const heading = document.createElement("div");
+    heading.className = "news-source-card-heading";
+    const name = document.createElement("strong");
+    name.textContent = source.source_name;
+    const state = document.createElement("span");
+    state.className = "news-source-state";
+    state.textContent = labels[availability];
+    heading.append(name, state);
+
+    const details = document.createElement("p");
+    details.className = "news-source-details";
+    const attempt = source.last_attempt_at ? new Date(source.last_attempt_at) : null;
+    const attemptLabel = attempt && !Number.isNaN(attempt.getTime())
+      ? "Опрос: " + attempt.toLocaleString()
+      : "Опрос ещё не выполнялся";
+    const successLabel = source.last_success_at
+      ? "Последний успех: " + new Date(source.last_success_at).toLocaleString()
+      : "Успешных опросов пока нет";
+    details.textContent = attemptLabel + " · " + successLabel;
+
+    const footer = document.createElement("div");
+    footer.className = "news-source-footer";
+    const meta = [];
+    if (source.last_http_status !== null) meta.push("HTTP " + source.last_http_status);
+    if (source.last_success_item_count > 0) meta.push(source.last_success_item_count + " публикаций при последнем успехе");
+    if (source.last_error_code) meta.push("Ошибка: " + source.last_error_code);
+    if (source.latest_published_at) {
+      const published = new Date(source.latest_published_at);
+      if (!Number.isNaN(published.getTime())) meta.push("Последняя публикация: " + published.toLocaleString());
+    }
+    footer.textContent = meta.join(" · ") || "Дополнительных сведений пока нет";
+
+    card.append(heading, details, footer);
+    host.append(card);
+  }
+}
+
 function drawBTCChart(candles) {
   const host = byId("btc-chart");
   host.replaceChildren();
@@ -711,7 +788,7 @@ async function refreshDashboard() {
   error.hidden = true;
   try {
     await loadStatus();
-    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews(), loadProtection(), loadHistoricalResearch(), loadThorchainResearch(), loadOrderBook(), loadCopyTrading()]);
+    const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews(), loadProtection(), loadHistoricalResearch(), loadThorchainResearch(), loadOrderBook(), loadCopyTrading(), loadNewsSourceHealth()]);
     const failures = [];
     if (results[0].status === "rejected") {
       byId("btc-source-status").className = "provider-pill error";
@@ -757,6 +834,12 @@ async function refreshDashboard() {
       byId("copy-trading-error").textContent = "Публичный рейтинг недоступен: " + String(results[7].reason);
       byId("copy-trading-error").hidden = false;
       failures.push("Copy trading: " + String(results[7].reason));
+    }
+    if (results[8].status === "rejected") {
+      byId("news-source-health-status").className = "provider-pill error";
+      byId("news-source-health-status").textContent = "МОНИТОРИНГ НЕДОСТУПЕН";
+      byId("news-source-health").textContent = "Состояние источников неизвестно. Не считайте предыдущие отметки подтверждением свежести.";
+      failures.push("News source health: " + String(results[8].reason));
     }
     if (failures.length) {
       error.textContent = failures.join(" · ");
