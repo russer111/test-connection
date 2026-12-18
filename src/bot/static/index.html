@@ -28,6 +28,7 @@
         <a class="nav-item disabled" href="#research"><span>⌁</span> Исследования <em>скоро</em></a>
         <a class="nav-item disabled" href="#lp"><span>◈</span> DEX / LP <em>скоро</em></a>
         <a class="nav-item" href="#risk"><span>⬡</span> Защита капитала</a>
+        <a class="nav-item" href="#paper-portfolios"><span>▣</span> Бумажные портфели</a>
       </nav>
       <div class="sidebar-bottom">
         <span class="status-dot"></span>
@@ -303,6 +304,21 @@
           </table>
         </div>
         <p class="risk-footnote">Аудит отражает только события, фактически записанные в БД. Пустой журнал не означает, что риск равен нулю. Просмотр не запускает стратегии и не разрешает реальные сделки.</p>
+      </section>
+
+      <section id="paper-portfolios" class="panel">
+        <div class="panel-heading">
+          <div><div class="eyebrow">PAPER TRADING · VIRTUAL LEDGER</div><h2>Бумажные портфели</h2><p>Виртуальный баланс и история учёта · без реальных средств</p></div>
+          <button id="paper-portfolios-load" class="refresh-button" type="button">Обновить</button>
+        </div>
+        <p id="paper-portfolios-status" class="table-note" aria-live="polite">Для просмотра требуется административный токен из раздела «Журнал решений защиты».</p>
+        <div id="paper-portfolios-error" class="error-box" hidden></div>
+        <div class="table-wrap">
+          <table><thead><tr><th>СТРАТЕГИЯ</th><th>ВАЛЮТА</th><th>НАЧАЛЬНЫЙ БАЛАНС</th><th>ОСТАТОК</th><th>СТАТУС</th></tr></thead>
+          <tbody id="paper-portfolios-table"><tr><td colspan="5" class="empty-state">Портфели ещё не загружены.</td></tr></tbody></table>
+        </div>
+        <div id="paper-portfolio-detail" class="table-wrap" hidden></div>
+        <p class="risk-footnote">Остаток денежных средств не равен полной стоимости портфеля. Оценка открытых позиций и нереализованный PnL появятся после внедрения свежей переоценки активов.</p>
       </section>
 
       <footer>THORCHAIN BTC ACCUMULATOR <span>•</span> Prototype 0.1.0 <span>•</span> Read-only data</footer>
