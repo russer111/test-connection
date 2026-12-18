@@ -2255,11 +2255,7 @@ class MarketStore:
         )
         if len(canonical.encode("utf-8")) > 10_000_000:
             raise ValueError("Hyperliquid source snapshot exceeds the 10 MB limit")
-        canonical_identity = json.dumps(
-            {"state": normalized_state, "profile_version": profile_version, "payload": payload},
-            sort_keys=True, separators=(",", ":"), allow_nan=False,
-        )
-        payload_hash = hashlib.sha256(canonical_identity.encode("utf-8")).hexdigest()
+        payload_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
         try:
             async with self.sessions() as session:
                 async with session.begin():
@@ -2649,7 +2645,11 @@ class MarketStore:
             )
         except (TypeError, ValueError) as exc:
             raise ValueError("risk event payload must be finite JSON data") from exc
-        payload_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        canonical_identity = json.dumps(
+            {"state": normalized_state, "profile_version": profile_version, "payload": payload},
+            sort_keys=True, separators=(",", ":"), allow_nan=False,
+        )
+        payload_hash = hashlib.sha256(canonical_identity.encode("utf-8")).hexdigest()
         timestamp = _utc(created_at or datetime.now(UTC))
         async with self.sessions() as session:
             async with session.begin():
