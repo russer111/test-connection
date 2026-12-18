@@ -1,7 +1,7 @@
 # Market Data Ingestion and Storage
 
 **Status:** Initial implementation  
-**Scope:** Read-only BTC candles and THORChain pool/depth observations
+**Scope:** Read-only BTC candles, THORChain pool/depth observations, and global crypto market catalogue/search
 
 ## Sources
 
@@ -13,7 +13,21 @@ Official references:
 - https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md
 - https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#klinecandlestick-data
 
-### THORChain
+### Global crypto market catalogue
+
+The portal uses the public CoinGecko API through `src/bot/providers/coingecko.py`:
+- `GET /v1/market/assets?per_page=100&page=1` returns the top 100 assets ordered by market capitalisation in USD.
+- `GET /v1/market/search?q=...` searches the CoinGecko catalogue by asset name or ticker, then resolves the matching CoinGecko IDs to current market quotes.
+- Displayed fields include current USD price, market-cap rank/capitalisation, 24-hour volume, 1-hour/24-hour/7-day percentage changes, and provider last-updated timestamp.
+- The API adapter uses a bounded process-local cache (30-second TTL by default), coalesces requests under an async lock, and serves the last successful response only with an explicit `stale=true` marker after an upstream failure. The portal refreshes the active market view every 60 seconds.
+- No API key, wallet, exchange credentials, or trading permission is used. No paid plan is enabled by this implementation.
+- Search scope is CoinGecko's catalogue. DEX-only tokens not indexed there require a separately designed on-chain token search adapter; the UI states this limitation rather than implying universal coverage.
+
+Official API reference: https://docs.coingecko.com/reference/coins-markets and https://docs.coingecko.com/reference/search-data
+
+The catalogue is a market-information feature, not an execution or risk-authorisation feed. Before using any quote in capital-protection decisions, add independent source comparison, per-source freshness thresholds, instrument identity checks (chain and contract for tokens), and a fail-closed data-quality gate.
+
+## THORChain
 
 Midgard is used for consumer-facing pool information and historical pool depth/price buckets:
 - Current pools: `GET /v2/pools?status=available`
@@ -75,7 +89,7 @@ Compose runs PostgreSQL with a named persistent volume, the API, and a separate 
 ## Known limitations
 
 - BTC history currently covers the latest 1,000 candles per request. Deep backfill/pagination is a separate task.
-- Dashboard BTC chart shows daily closing prices, not a live tick price.
+- Dashboard BTC chart shows daily closing prices, not a live tick price. The global market table is refreshed periodically from CoinGecko; its provider timestamps and stale-cache flag must be checked before interpreting a quote.
 - THORChain historical pool series are provider buckets; local snapshots are collected only while the collector is running.
 - No alerting, source failover, data-quality scoring, schema migration workflow, or production backup job is implemented yet.
 - This module is read-only. It does not place orders, sign transactions, or guarantee protection from market losses.
