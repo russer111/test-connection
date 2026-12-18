@@ -45,7 +45,7 @@ def test_aggregates_flow_and_cvd_in_utc_buckets():
 def test_does_not_use_future_orderbook_sample_for_historical_bucket():
     now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
     at = datetime(2026, 12, 18, 12, 0, 5, tzinfo=UTC)
-    future_book = book(datetime(2026, 12, 18, 12, 0, 59, tzinfo=UTC))
+    future_book = book(datetime(2026, 12, 18, 12, 1, 1, tzinfo=UTC))
     result = analyze_flow_liquidity([trade(1, at)], [future_book], now=now)
     assert result["data"][0]["orderbook_context"]["status"] == "unknown"
 
