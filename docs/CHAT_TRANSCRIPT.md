@@ -2389,3 +2389,12 @@ Collector пока не включён в Railway и не получает ре�
 - В `save_aggregate_trades` добавлена проверка точного Decimal equality; regression test подтверждает отказ от несогласованного quote value и отсутствие записи.
 - Изменение ограничено валидацией сохранённых рыночных данных; торговые стратегии и live execution не затрагивались. Live execution выключен.
 - Предыдущий CI №951: run ID `50294929896`, exact HEAD `efb7d3f2f21603406fc20a5933fd79d13753f438`, conclusion `success`.
+
+
+## 2026-12-18 — CI №952 failure analysis and replay-validation ordering fix
+
+- CI №952, run ID `50296246994`, завершился `failure` на exact HEAD `85c7d9d67ec9a8777f3848512db59f4e8ce4f386`: 491 тест прошёл, один regression test упал. Сбой был в `test_aggregate_trade_storage_is_idempotent_and_rejects_conflicting_replay`.
+- Причина: новая проверка `quote_quantity == price * quantity` выполнялась до lookup существующего ключа. При конфликтующем повторе ID с изменённым quantity и прежним quote_quantity storage выдавал общую ошибку валидации раньше, чем обнаруживал конфликт payload.
+- Исправление: проверка согласованности quote quantity перенесена после проверки существующей записи и hash. Поэтому повтор ID с другим payload по-прежнему явно отклоняется как конфликт, а несогласованная новая запись по-прежнему отклоняется до INSERT.
+- CI №952: https://github.com/russer111/test-connection/actions/runs/50296246994
+- Live execution остаётся выключенным. Следующий CI должен подтвердить исправление на SQLite и PostgreSQL.

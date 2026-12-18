@@ -1143,6 +1143,8 @@ class MarketStore:
                         if existing.payload_hash != digest:
                             raise ValueError("Aggregate trade ID replay has conflicting payload")
                         continue
+                    if quote_quantity != price * quantity:
+                        raise ValueError("Invalid normalized aggregate trade")
                     session.add(AggregateTradeRecord(
                         symbol=symbol,
                         aggregate_trade_id=trade_id,
