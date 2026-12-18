@@ -197,20 +197,38 @@ function renderMarketAssets(rows) {
     ];
     values.forEach((value, index) => {
       const cell = document.createElement("td");
-      if (index === 12 && value) {
-        try {
-          const pairUrl = new URL(String(value));
-          if (pairUrl.protocol === "https:" && pairUrl.hostname === "dexscreener.com") {
-            const link = document.createElement("a");
-            link.href = pairUrl.href;
-            link.target = "_blank";
-            link.rel = "noopener noreferrer";
-            link.textContent = "Открыть";
-            cell.append(link);
+      if (index === 12) {
+        const markets = Array.isArray(asset.dex_pairs) && asset.dex_pairs.length
+          ? asset.dex_pairs
+          : (asset.pair_url ? [{ dex_id: asset.dex_id, pair_url: asset.pair_url }] : []);
+        if (markets.length) {
+          const list = document.createElement("div");
+          list.className = "market-pair-links";
+          for (const market of markets) {
+            try {
+              const pairUrl = new URL(String(market.pair_url || ""));
+              if (pairUrl.protocol !== "https:" || pairUrl.hostname !== "dexscreener.com") continue;
+              const link = document.createElement("a");
+              link.href = pairUrl.href;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              link.textContent = (market.dex_id || "DEX") + " · открыть";
+              list.append(link);
+            } catch {
+              // Ignore malformed upstream pair URLs.
+            }
+          }
+          if (list.childElementCount) {
+            cell.append(list);
+            if (asset.dex_pair_count > 1) {
+              const count = document.createElement("small");
+              count.textContent = asset.dex_pair_count + " торговых пар";
+              cell.append(count);
+            }
           } else {
             cell.textContent = "—";
           }
-        } catch {
+        } else {
           cell.textContent = "—";
         }
       } else {
@@ -273,7 +291,10 @@ async function searchMarketAssets() {
     if (!response.ok) throw new Error("Coin search returned HTTP " + response.status);
     const result = await response.json();
     renderMarketAssets(result.data || []);
-    updateMarketAssetsStatus(result, "Результаты поиска: " + query + " · " + (result.count || 0));
+      const resultLabel = "Результаты: " + (result.coin_count || 0) + " каталогных активов · "
+      + (result.dex_token_count || 0) + " DEX-токенов · "
+      + (result.dex_pair_count || 0) + " торговых пар";
+    updateMarketAssetsStatus(result, resultLabel);
   } catch (problem) {
     byId("market-assets-error").textContent = "Поиск временно недоступен: " + (problem instanceof Error ? problem.message : String(problem));
     byId("market-assets-error").hidden = false;
