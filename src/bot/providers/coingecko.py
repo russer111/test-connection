@@ -25,7 +25,7 @@ class CoinGeckoMarketDataClient:
         self.timeout_seconds = timeout_seconds
         self.cache_ttl_seconds = max(5, cache_ttl_seconds)
         self._client = client
-        self._cache: dict[str, tuple[float, float, list[dict[str, Any]]]] = {}
+        self._cache: dict[str, tuple[float, float, list[dict[str, Any]], str]] = {}
         self._lock = asyncio.Lock()
 
     async def _get_json(self, path: str, params: dict[str, Any]) -> Any:
@@ -49,14 +49,16 @@ class CoinGeckoMarketDataClient:
                     "status": "cached",
                     "stale": False,
                     "age_seconds": max(0, int(now - cached[0])),
+                    "observed_at": cached[3],
                 }
             try:
                 data = await loader()
                 if not isinstance(data, list):
                     raise ValueError("Unexpected CoinGecko response shape")
                 fetched_at = time.monotonic()
-                self._cache[key] = (fetched_at, fetched_at + self.cache_ttl_seconds, data)
-                return {"data": data, "status": "fresh", "stale": False, "age_seconds": 0}
+                observed_at = datetime.now(UTC).isoformat()
+                self._cache[key] = (fetched_at, fetched_at + self.cache_ttl_seconds, data, observed_at)
+                return {"data": data, "status": "fresh", "stale": False, "age_seconds": 0, "observed_at": observed_at}
             except (httpx.HTTPError, ValueError, TypeError):
                 if cached is None:
                     raise
@@ -65,6 +67,7 @@ class CoinGeckoMarketDataClient:
                     "status": "stale",
                     "stale": True,
                     "age_seconds": max(0, int(now - cached[0])),
+                    "observed_at": cached[3],
                 }
 
     async def get_top_assets(self, *, per_page: int = 100, page: int = 1) -> dict[str, Any]:
@@ -84,7 +87,7 @@ class CoinGeckoMarketDataClient:
             return self._normalise_market_rows(raw)
 
         result = await self._cached(key, load)
-        return {**result, "source": "CoinGecko public API", "observed_at": datetime.now(UTC).isoformat()}
+        return {**result, "source": "CoinGecko public API"}
 
     async def search_assets(self, query: str, *, limit: int = 10) -> dict[str, Any]:
         term = query.strip()
@@ -112,7 +115,7 @@ class CoinGeckoMarketDataClient:
             return self._normalise_market_rows(rows)
 
         result = await self._cached(key, load)
-        return {**result, "source": "CoinGecko public API search", "observed_at": datetime.now(UTC).isoformat()}
+        return {**result, "source": "CoinGecko public API search"}
 
     @staticmethod
     def _normalise_market_rows(raw: Any) -> list[dict[str, Any]]:
