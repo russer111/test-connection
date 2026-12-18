@@ -89,6 +89,27 @@ class CoinGeckoMarketDataClient:
         result = await self._cached(key, load)
         return {**result, "source": "CoinGecko public API"}
 
+    async def get_assets_by_ids(self, asset_ids: list[str]) -> dict[str, Any]:
+        """Fetch current USD quotes for explicitly pinned CoinGecko asset IDs."""
+        ids = sorted({str(item).strip().lower() for item in asset_ids if str(item).strip()})
+        if not ids or len(ids) > 100 or any("," in item for item in ids):
+            raise ValueError("asset_ids must contain 1..100 explicit provider IDs")
+        key = "markets:usd:ids:" + ",".join(ids)
+
+        async def load() -> list[dict[str, Any]]:
+            raw = await self._get_json("coins/markets", {
+                "vs_currency": "usd",
+                "ids": ",".join(ids),
+                "order": "market_cap_desc",
+                "per_page": len(ids),
+                "page": 1,
+                "sparkline": "false",
+            })
+            return self._normalise_market_rows(raw)
+
+        result = await self._cached(key, load)
+        return {**result, "source": "CoinGecko public API pinned asset IDs"}
+
     async def search_assets(self, query: str, *, limit: int = 10) -> dict[str, Any]:
         term = query.strip()
         if not term or len(term) > 80:
