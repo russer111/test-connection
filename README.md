@@ -71,3 +71,11 @@ Important limits:
 The working branch and `main` have diverged. Do not merge or rebase blindly; preserve the differing chat transcript histories and reconcile the branch-only commits deliberately. See the [full verified audit and priority plan](docs/PROJECT_STATUS_AUDIT_2026-12-18.md).
 
 This is repository and CI status, not proof of production availability or profitable strategy performance.
+
+
+### End-to-end Paper Observer verification
+
+- CI run #1013 passed with 533 tests across SQLite/PostgreSQL, Ruff, encrypted backup/isolated restore, Docker Compose validation and Docker build/start smoke checks.
+- Added deterministic end-to-end coverage: risk-gated virtual BTC position -> CoinGecko-shaped read-only mark adapter -> durable Paper Observer cycle -> immutable equity snapshot -> close/reopen SQLite database -> recovered run and equity history.
+- The integration test uses a disposable SQLite database and deterministic quote fixture. It does not call the live CoinGecko API and is not a long-duration deployed soak.
+- Live execution remains disabled. Persistent runtime soak, portfolio-wide capital-protection completion, and independent off-site Git backup remain outstanding.
