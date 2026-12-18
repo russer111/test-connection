@@ -2752,3 +2752,17 @@ Important limits and next work:
 - Confirmed architectural separation: Paper Observer currently performs CoinGecko-backed mark-to-market valuation only; it does not consume trade-flow/order-book data as a strategy signal. PaperExecutionController still receives the `market_data_fresh` flag from its caller; an automatic typed link to stream-health evidence is not implemented yet.
 - The new source-health API is observational only and does not authorize execution. No Railway deployment, collector activation, Paper Observer run, or real-money execution was performed.
 - Next gate: implement a typed fail-closed market-data evidence contract for the controller, covering configured streams, heartbeat/sample age, continuity/truncation, and sequence synchronization. Test missing/stale/degraded/future/partial/healthy states before considering any Paper Observer or strategy activation.
+
+
+
+## 2026-12-18 — Typed market-data evidence gate (CI #1085)
+
+- Added `MarketDataQualityReport` parser for BTCUSDT system status and flow analytics. It requires fresh BTC 1m candles, healthy aggregate-trade/order-book streams and heartbeats, fresh samples, contiguous/non-truncated trade coverage, zero gaps/duplicates/future trades, synchronized book, and fresh latest bucket context.
+- The report is BTCUSDT-only for now. Missing, stale, degraded, future-dated, partial, truncated, or mismatched inputs produce a blocked report with stable reason codes.
+- Replaced the caller-supplied `market_data_fresh` boolean in `PaperRiskContext` with a typed `market_data_quality` report. Risk Runtime no longer accepts a free-form market-data boolean; it derives freshness only from a healthy typed report and persists the report/reasons in the risk event.
+- A missing or wrong-type report blocks. `to_payload()` explicitly says `execution_authorized=false`.
+- CI #1080 exposed remaining test fixtures using the old context field; CI #1082/#1083 exposed direct test callers still passing the old boolean and an outdated reason assertion; CI #1084 found one unused import after 600 tests passed. All were corrected.
+- CI #1085 (run ID 50381860080) passed: 600 tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation, isolated DEMO smoke, and full Compose smoke.
+- No production strategy currently fetches both API payloads and builds the report automatically. The separate market observation price is not yet cryptographically/structurally bound to this evidence. That remains the next integration gate.
+- No Railway deployment, collector activation, Paper Observer run, market-data soak, or real-money execution was performed.
+- Next: build a read-only evidence-provider adapter, bind its evidence to the exact BTC market observation/quote identity, then run a controlled DEMO soak with execution disabled.

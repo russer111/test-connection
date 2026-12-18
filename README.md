@@ -245,3 +245,18 @@ Next gate: review the API's auxiliary health output and collector heartbeat life
 - No Railway deployment, collector activation, Paper Observer start, or real-money execution was performed.
 
 Next gate: design and test a typed, fail-closed market-data evidence contract that derives the controller's market-data gate from the required configured streams and data-quality reports. Keep execution disabled until this bridge and the strategy/data requirements have been independently reviewed.
+
+
+
+### Typed market-data evidence gate — CI #1085 verified
+
+- Added `MarketDataQualityReport` in `src/bot/market_data_quality.py`. It parses the current BTC system-status and flow-analytics API payloads and fails closed unless storage, BTC 1m candles, configured aggregate-trade/order-book stream heartbeats and samples, trade freshness/continuity, and latest sampled-book context all meet explicit freshness/quality requirements.
+- The current contract is deliberately limited to `BTCUSDT`; it requires exact symbol identity, no future timestamps, no gaps/duplicates/truncation, synchronized order book, and fresh latest bucket context. Missing or malformed evidence produces a blocked report with stable reason codes.
+- Replaced the caller-supplied `PaperRiskContext.market_data_fresh` boolean with typed `market_data_quality` evidence. `PaperExecutionController` passes the report to Risk Runtime; Risk Runtime derives freshness only from an actual healthy `MarketDataQualityReport` and persists the evidence/reasons with the risk event. Missing or wrong-type evidence blocks.
+- `MarketDataQualityReport.to_payload()` explicitly records `execution_authorized: false`; the report is a gate input, not a trading signal or authorization.
+- Added parser tests for healthy and blocked payloads, stale/degraded/future/missing/truncated/partial data, symbol mismatch, and incomplete evidence; added controller and Risk Runtime tests proving a missing report blocks and is journaled.
+- Intermediate CI runs exposed remaining legacy test fixtures/callers and one Ruff unused import; these were corrected. CI #1085 (run ID `50381860080`) passed with 600 tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- Integration boundary: no production strategy currently fetches both API payloads and constructs this report automatically. The typed gate is enforced at the risk-runtime boundary, but a supervised DEMO evidence-provider adapter and soak test remain before any strategy activation.
+- No Railway deployment, collector activation, Paper Observer start, or real-money execution was performed.
+
+Next gate: build a read-only evidence-provider adapter that fetches the system-status and BTC flow-analytics payloads, constructs the typed report, and exposes clear diagnostics. Then exercise it under a controlled DEMO soak while keeping all execution disabled.

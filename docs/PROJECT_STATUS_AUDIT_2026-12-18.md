@@ -411,3 +411,32 @@ Next gate: inspect auxiliary collector status and lifecycle under controlled DEM
 - No Railway deployment, collector activation, Paper Observer run, market-data soak, or real-money execution was started.
 
 Next: define a typed, fail-closed market-data evidence contract for PaperExecutionController, with explicit required symbols/streams, heartbeat/sample freshness, trade continuity/truncation, and order-book synchronization. Test missing, stale, degraded, future-dated, partial, and healthy cases. Keep execution disabled pending review.
+
+
+
+## 31. Typed fail-closed market-data evidence gate — CI #1085 verified
+
+### Contract
+- Added `src/bot/market_data_quality.py` with immutable `MarketDataQualityReport`. The current version intentionally supports only `BTCUSDT`; it parses the current `/v1/system/status` and `/v1/market/flow-analytics/BTCUSDT` response shapes.
+- The parser requires storage ready and `live_execution_enabled=false`; healthy BTC 1m candle freshness; healthy aggregate-trade and order-book stream status, heartbeats, and samples; fresh flow trade status; contiguous in-sample trade coverage; zero trade-ID gaps, duplicates, and future-dated trades; no truncated history; healthy order-book flow source and sample; and fresh latest bucket order-book context.
+- Missing, stale, degraded, future-dated, mismatched, truncated, or partial evidence creates a `blocked` report with stable reason codes. Healthy reports require every timestamp/age and status to be present and within explicit bounds.
+- `to_payload()` includes the evidence and reasons and explicitly sets `execution_authorized=false`.
+
+### Risk integration
+- Replaced `PaperRiskContext.market_data_fresh: bool` with `market_data_quality: MarketDataQualityReport | None`.
+- `PaperExecutionController` passes the typed report to Risk Runtime.
+- `evaluate_and_record_risk_decision` no longer accepts a free-form market-data boolean. It derives the boolean only when the input is a `MarketDataQualityReport` with `is_healthy is True`; missing or wrong-type evidence blocks. The serialized report/reasons are persisted in the risk event health payload.
+- Updated direct Risk Runtime and Paper ledger test callers to require the typed evidence object. Added regressions proving that missing evidence blocks at both controller and Risk Runtime boundaries and that the reason is persisted.
+- Updated Paper Observer, scheduler, and reconciliation test fixtures. The Observer remains a CoinGecko mark-to-market process; it does not consume flow analytics as a strategy signal.
+
+### Verification
+- CI #1080 identified remaining test fixtures still constructing `PaperRiskContext` with the removed boolean; those fixtures were migrated.
+- CI #1082/#1083 exposed direct test calls to Risk Runtime still passing the legacy boolean and one outdated expected reason; those callers/assertions were corrected.
+- CI #1084 passed all 600 tests but Ruff found one unused import; removed it.
+- CI #1085 (run ID `50381860080`) SUCCESS: 600 tests, Ruff, shell/portal syntax, encrypted backup and isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- No Railway deployment, collector activation, Paper Observer run, market-data soak, or real-money execution was started.
+
+### Remaining integration gate
+- The typed report parser is implemented and Risk Runtime enforces it, but no production strategy currently fetches the two API payloads and constructs the report automatically. A read-only evidence-provider adapter and supervised DEMO soak are still required.
+- The current report is BTCUSDT-only and does not by itself prove the identity/freshness of the caller's separate `MarketObservation` price. A future adapter must bind the evidence to the exact strategy market observation and quote identity before any strategy activation.
+- Keep all execution disabled until that adapter, identity binding, soak, and review are complete.
