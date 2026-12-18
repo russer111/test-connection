@@ -1,8 +1,8 @@
 """Fail-closed evidence contract joining live stream health and flow analytics."""
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import math
 from typing import Any
@@ -276,3 +276,49 @@ class MarketDataQualityReport:
             book_sample_age_seconds=book_sample_age,
             book_heartbeat_age_seconds=book_heartbeat_age,
         )
+
+
+
+class MarketDataEvidenceProvider:
+    """Read-only adapter that gathers both API payloads and creates one fail-closed report.
+
+    Fetchers are injected so callers can use an authenticated internal API client or
+    in-process API adapter without this module owning credentials or network access.
+    """
+
+    def __init__(
+        self,
+        *,
+        fetch_system_status: Callable[[], Awaitable[Mapping[str, Any]]],
+        fetch_flow_analytics: Callable[[str], Awaitable[Mapping[str, Any]]],
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._fetch_system_status = fetch_system_status
+        self._fetch_flow_analytics = fetch_flow_analytics
+        self._clock = clock or (lambda: datetime.now(UTC))
+
+    async def collect(self, *, symbol: str = "BTCUSDT") -> MarketDataQualityReport:
+        system_status: Mapping[str, Any] | None = None
+        flow_analytics: Mapping[str, Any] | None = None
+        fetch_errors: list[str] = []
+
+        try:
+            system_status = await self._fetch_system_status()
+        except Exception:
+            fetch_errors.append("system_status_fetch_failed")
+
+        try:
+            flow_analytics = await self._fetch_flow_analytics(symbol)
+        except Exception:
+            fetch_errors.append("flow_analytics_fetch_failed")
+
+        report = MarketDataQualityReport.from_payload(
+            system_status,
+            flow_analytics,
+            symbol=symbol,
+            now=self._clock(),
+        )
+        if not fetch_errors:
+            return report
+        reasons = tuple(dict.fromkeys((*report.reasons, *fetch_errors)))
+        return replace(report, status="blocked", reasons=reasons)

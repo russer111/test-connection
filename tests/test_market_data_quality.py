@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from bot.market_data_quality import MarketDataQualityReport
+from bot.market_data_quality import MarketDataEvidenceProvider, MarketDataQualityReport
 
 
 def payloads(now=None):
@@ -119,3 +119,74 @@ def test_healthy_report_cannot_be_forged_with_missing_source_ages():
             book_sample_age_seconds=1.0,
             book_heartbeat_age_seconds=1.0,
         )
+
+
+
+@pytest.mark.asyncio
+async def test_market_data_evidence_provider_fetches_both_payloads_in_order():
+    system, flow, now = payloads()
+    calls = []
+
+    async def fetch_system_status():
+        calls.append("system")
+        return system
+
+    async def fetch_flow_analytics(symbol):
+        calls.append(("flow", symbol))
+        return flow
+
+    provider = MarketDataEvidenceProvider(
+        fetch_system_status=fetch_system_status,
+        fetch_flow_analytics=fetch_flow_analytics,
+        clock=lambda: now,
+    )
+    report = await provider.collect()
+
+    assert calls == ["system", ("flow", "BTCUSDT")]
+    assert report.is_healthy is True
+    assert report.checked_at == now
+
+
+@pytest.mark.asyncio
+async def test_market_data_evidence_provider_blocks_when_either_fetch_fails():
+    _, flow, now = payloads()
+
+    async def failed_system_status():
+        raise RuntimeError("system status unavailable")
+
+    async def fetch_flow_analytics(symbol):
+        assert symbol == "BTCUSDT"
+        return flow
+
+    provider = MarketDataEvidenceProvider(
+        fetch_system_status=failed_system_status,
+        fetch_flow_analytics=fetch_flow_analytics,
+        clock=lambda: now,
+    )
+    report = await provider.collect()
+
+    assert report.is_healthy is False
+    assert "system_status_fetch_failed" in report.reasons
+
+
+@pytest.mark.asyncio
+async def test_market_data_evidence_provider_reports_both_fetch_failures():
+    now = datetime.now(UTC)
+
+    async def failed_system_status():
+        raise RuntimeError("system status unavailable")
+
+    async def failed_flow_analytics(symbol):
+        raise RuntimeError("flow analytics unavailable")
+
+    provider = MarketDataEvidenceProvider(
+        fetch_system_status=failed_system_status,
+        fetch_flow_analytics=failed_flow_analytics,
+        clock=lambda: now,
+    )
+    report = await provider.collect()
+
+    assert report.is_healthy is False
+    assert "system_status_fetch_failed" in report.reasons
+    assert "flow_analytics_fetch_failed" in report.reasons
+    assert report.to_payload()["execution_authorized"] is False
