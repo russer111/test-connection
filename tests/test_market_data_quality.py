@@ -97,6 +97,22 @@ def test_market_data_quality_blocks_missing_stale_or_partial_evidence(mutate, re
     assert reason in report.reasons
 
 
+
+def test_market_data_quality_blocks_missing_or_invalid_depth_update_identity():
+    system, flow, now = payloads()
+    sample = flow["data"]["source_health"]["orderbook"]["sample"]
+    sample.pop("last_update_id")
+    report = MarketDataQualityReport.from_payload(system, flow, now=now)
+    assert report.is_healthy is False
+    assert "flow_orderbook_update_identity_missing_or_invalid" in report.reasons
+
+    system, flow, now = payloads()
+    flow["data"]["source_health"]["orderbook"]["sample"]["last_update_id"] = True
+    report = MarketDataQualityReport.from_payload(system, flow, now=now)
+    assert report.is_healthy is False
+    assert "flow_orderbook_update_identity_missing_or_invalid" in report.reasons
+
+
 def test_market_data_quality_blocks_symbol_mismatch_and_naive_clock():
     system, flow, now = payloads()
     flow["symbol"] = "ETHUSDT"
