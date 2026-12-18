@@ -41,6 +41,21 @@ async def test_postgres_market_store_integration():
         rows = await store.get_btc_candles()
         assert any(row.source == "postgres-integration-test" for row in rows)
 
+        from bot.news import NewsSourceResult
+
+        source_result = NewsSourceResult(
+            source_id="postgres-news", source_name="Postgres News Test",
+            source_type="analytics_research", trust_tier="editorial",
+            status="healthy", attempted_at=datetime.now(UTC), http_status=200,
+            item_count=3, latest_published_at=datetime.now(UTC), error_code=None,
+        )
+        assert await store.save_news_source_health([source_result]) == 1
+        source_rows = await store.get_news_source_health()
+        assert any(
+            row.source_id == "postgres-news" and row.last_success_item_count == 3
+            for row in source_rows
+        )
+
         from bot.providers.hyperliquid import HyperliquidFill, HyperliquidFillHistory
 
         account = "0x" + "2" * 40

@@ -110,6 +110,52 @@ async def test_news_items_upsert_and_filter_by_severity_and_tag():
 
 
 @pytest.mark.asyncio
+async def test_news_source_health_preserves_last_success_after_failed_poll():
+    from datetime import UTC, datetime, timedelta
+    from bot.news import NewsSourceResult
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    now = datetime.now(UTC)
+    latest_published = now - timedelta(minutes=3)
+    success = NewsSourceResult(
+        source_id="thor", source_name="THORChain", source_type="protocol_primary",
+        trust_tier="primary", status="healthy", attempted_at=now - timedelta(minutes=1),
+        http_status=200, item_count=5, latest_published_at=latest_published,
+        error_code=None,
+    )
+    failure = NewsSourceResult(
+        source_id="thor", source_name="THORChain", source_type="protocol_primary",
+        trust_tier="primary", status="error", attempted_at=now,
+        http_status=503, item_count=0, latest_published_at=None,
+        error_code="HTTPStatusError",
+    )
+    assert await store.save_news_source_health([success]) == 1
+    assert await store.save_news_source_health([failure]) == 1
+    delayed_success = NewsSourceResult(
+        source_id="thor", source_name="THORChain", source_type="protocol_primary",
+        trust_tier="primary", status="healthy", attempted_at=now - timedelta(minutes=2),
+        http_status=200, item_count=9, latest_published_at=now,
+        error_code=None,
+    )
+    assert await store.save_news_source_health([delayed_success]) == 0
+    rows = await store.get_news_source_health()
+    assert len(rows) == 1
+    row = rows[0]
+    def as_utc(value):
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    assert row.last_status == "error"
+    assert as_utc(row.last_attempt_at) == failure.attempted_at
+    assert as_utc(row.last_success_at) == success.attempted_at
+    assert as_utc(row.last_error_at) == failure.attempted_at
+    assert row.last_http_status == 503
+    assert row.last_success_item_count == 5
+    assert as_utc(row.latest_published_at) == latest_published
+    assert row.last_error_code == "HTTPStatusError"
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_high_priority_news_alert_is_only_claimed_after_delivery():
     from datetime import UTC, datetime
     from bot.news import NewsSource, parse_feed

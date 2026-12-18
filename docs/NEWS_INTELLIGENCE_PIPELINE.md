@@ -66,3 +66,20 @@ Each result includes source id/name/type, trust tier, title, original URL, summa
 ## Verification
 
 The news parser tests cover RSS and Atom, URL normalization, duplicate headlines, timestamp parsing, security triage, oversized/DTD payload rejection, cross-domain redirect rejection and source failure isolation. Storage upsert/filtering, API response, Alembic migration and Compose news-collector heartbeat are covered by GitHub Actions run `50075316770`: **53 passed, 1 warning**, Ruff passed, encrypted backup/restore passed, Compose config and full Compose startup smoke-test passed. The later token-boundary refinement passed the full run `50075359170`: **54 passed, 1 warning**. Grouped Telegram news alerts, delivery persistence, notifier mock tests, migration `0004_news_alert_delivery`, JavaScript syntax check, backup/restore and Compose smoke-test passed in run `50076320246`: **61 passed, 1 warning**, full workflow success. Latest run `50076636600` completed successfully with **63 passed, 1 warning**, including watchdog retry-on-delivery-failure behavior, JavaScript syntax, encrypted backup/restore and full Compose smoke-test.
+
+## Per-source feed health and freshness
+
+Each enabled feed now produces a source-level result for every polling attempt: source identity/provenance, attempt time, HTTP status when available, parsed item count, latest publisher timestamp observed, and a bounded error code. Raw exception text and response bodies are not stored in the health record.
+
+The `news_source_health` table preserves both the latest attempt and the last successful poll. A failed poll updates the current status/error fields but does not erase the last successful timestamp, last successful item count or last observed publisher timestamp. This makes an outage visible without making a transient failure look like a successful empty feed.
+
+`GET /v1/news/sources?limit=100` exposes the operational status of feeds already polled:
+- `healthy`: last attempt succeeded and last success is within the freshness threshold.
+- `degraded`: latest attempt failed, or the last-success timestamp is implausibly in the future.
+- `stale`: no recent failure is recorded, but last success exceeds `NEWS_SOURCE_STALE_AFTER_SECONDS` (default 900 seconds, bounded to 60–86400).
+- `unknown`: no successful poll has yet been recorded.
+
+The endpoint reports last attempt/success/error times, age, HTTP status, last successful item count, latest publisher timestamp and generic error code. It does not expose feed response bodies or raw exception messages. The collector persists source health independently from article storage and continues alert delivery if the health write itself fails; that failure degrades the collector heartbeat.
+
+A successful HTTP fetch with zero parsed entries is still a successful poll, not proof that the publisher has no relevant news. Feed health measures retrieval/parsing availability, not completeness, publisher truthfulness or news coverage.
+
