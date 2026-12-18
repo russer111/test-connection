@@ -93,3 +93,20 @@ A private Railway verifier (not the Python CLI) performed four cycles against th
 - API deployment: `a0813f06-68a6-4b34-9d35-562331365369`, code commit `8b6e3ac7`; no public domain.
 
 **Next approval gate:** separately authorize starting the existing read-only Binance market-data collectors on Railway. After they are running and their heartbeats/data appear, run the bounded Python harness described above. No strategy, Paper Observer, paper execution or live orders are included in that approval.
+
+
+## Live Railway BTCUSDT probe result — 2026-12-19
+
+A separately approved, bounded read-only worker ran for 900 seconds in Railway's Amsterdam region.
+
+- Worker service: `btc-feed-probe`, deployment `64990cf7-0cb5-4fb8-a9d8-ebcdcc3748c2`, source commit `385a3d47f552365e8030708ac8a89362809f4a4e`.
+- It ran only the existing BTCUSDT aggregate-trade and sequence-checked order-book collectors. It did not run candles, news, THORChain, other symbols, Paper Observer, strategies or execution.
+- The worker reached its duration limit at 2026-12-18 23:10:12 UTC and closed its DB connection at 23:10:17 UTC.
+- The 10-minute hold verifier for contiguous persisted BTCUSDT aggregate-trade history passed. The 10-minute hold verifier for fresh sequence-synchronised BTCUSDT order-book samples also passed. Both used the existing internal API and returned HTTP 200 throughout their holds.
+- The Python harness was run for four cycles against a temporary current-code API mirror after the worker had stopped: 0 healthy, 4 degraded, 0 blocked. Reasons included missing candle evidence and stale stream/heartbeat/sample evidence after shutdown, plus the order-book full-readiness status. This run does not count as a successful full freshness soak because it began after the collector was stopped.
+- The full evidence gate also requires a fresh candle source. The order-book liquidity-history status remains `warming_up` until at least 200 samples spanning 2,700 seconds (45 minutes) are available. A 15-minute probe cannot satisfy this calibration threshold.
+- API reporting fix: use the persisted `OrderBookSample.last_update_id` database column rather than assuming `payload.lastUpdateId`. Commit `b9a33c66c3dd67ad8f4f24e9a3205af7dc5bd9ed`; CI #1122 passed.
+- Temporary worker and temporary API mirror were deleted. Existing Railway `api` and `Postgres` services remain; their configuration was not changed. No public domain, Paper Observer, strategy, paper fill or real order was created.
+- Temporary service usage was approximately $0.0012 combined; Railway showed $5 trial credit balance and $0 current/projected bill.
+
+**Result:** the two source-specific 10-minute checks passed, but the Python full evidence harness did not pass. Do not bypass missing candle evidence, stale heartbeat/sample checks or the 45-minute liquidity-history calibration. Any additional collector run, especially one that adds candles or extends the duration, requires its own explicit approval.

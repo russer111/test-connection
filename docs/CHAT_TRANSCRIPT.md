@@ -2865,3 +2865,29 @@ Important limits and next work:
 - API deployment остался на commit `8b6e3ac7`; публичный домен не создавался; Railway config не менялся; collectors, harness, Paper Observer и execution не запускались.
 
 Следующий шаг требует отдельного явного одобрения на запуск существующих read-only Binance market-data collectors на Railway. После появления heartbeat и данных запустить ограниченный Python soak harness. Strategy, Paper execution и live trading не включать.
+
+
+## 2026-12-19 — Approved bounded BTCUSDT Railway feed probe
+
+### Пользователь
+да,расходуй тестовые 5$,на твое усмотрение,если уже необходимо.
+
+### Ассистент
+Подтверждено разрешение использовать до $5 тестовых Railway credits. Перед запуском проверено, что общий collector запускает дополнительные источники, поэтому он не использовался. Добавлен отдельный opt-in worker с жёстким лимитом 900 секунд, который запускает только BTCUSDT aggregate trades и sequence-checked order book.
+
+### Пользователь
+на твое усмотрение,продумай и делай
+
+### Ассистент — выполненные действия
+- Добавлен `src/bot/btc_feed_probe.py`, тесты и runbook. Commit `385a3d47f552365e8030708ac8a89362809f4a4e`; CI #1121 SUCCESS.
+- Временный Railway worker работал 15 минут (22:55:12–23:10:12 UTC), затем штатно отменил оба stream task и закрыл соединение с БД.
+- Два 10-минутных verifier hold прошли: BTCUSDT aggregate-trade history оставалась contiguous; order-book endpoint продолжал возвращать свежий `sequence_synchronised` sample.
+- Для проверки актуального API создана временная read-only копия с отключёнными Paper Observer, paper valuation и copy-trading loop. В существующем API и PostgreSQL конфигурация не менялась.
+- Обнаружено и исправлено несоответствие поля order-book update ID: API теперь читает `OrderBookSample.last_update_id` из БД. Commit `b9a33c66c3dd67ad8f4f24e9a3205af7dc5bd9ed`; CI #1122 SUCCESS (644 tests, Ruff и workflow smoke/backup checks).
+- Python soak harness выполнен после остановки collector: четыре цикла, 0 healthy, 4 degraded, 0 blocked. Причины включали отсутствие candle evidence, уже устаревшие после остановки heartbeat/sample и незавершённый order-book readiness gate. Этот результат не выдаётся за успешный full soak.
+- Полный order-book readiness требует не менее 200 samples на интервале 2,700 секунд (45 минут). Candle collector не запускался, так как он не входил в согласованный 15-минутный scope. Эти ограничения не ослаблялись.
+- Оба временных Railway сервиса удалены. В среде остались только исходные `api` и `Postgres`; staged changes отсутствуют. Реальные сделки, paper fills, strategy intents и portfolio mutations не создавались.
+- Временные сервисы использовали около $0.0012; trial credit balance остался $5, current/projected bill — $0.
+
+### Итог
+Подтверждены 10-минутная непрерывность сохранённой истории сделок и свежесть последовательного снимка стакана. Полный MarketDataEvidenceProvider gate не пройден. Для корректного повторного Python soak нужно запускать harness одновременно с feed collectors, добавить отдельное разрешение на candle source и обеспечить 45-минутную историю стакана. Стратегии, Paper Observer и execution остаются отключёнными.

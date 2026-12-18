@@ -62,3 +62,18 @@ This audit describes repository structure and CI evidence only. It is not proof 
 - This confirms internal endpoint reachability but no active BTC feed data. It is not a completed market-data soak.
 - The deployed API remains at commit `8b6e3ac7`; no deployment or configuration changed. No collector, soak harness, Paper Observer or execution path was started.
 - Before proceeding, obtain separate explicit approval to start the existing read-only market-data collectors in Railway. Then run the Python soak harness for a bounded period and assess feed quality. Do not start strategy or execution.
+
+
+## 2026-12-19 — Bounded live BTCUSDT feed probe
+
+- Latest repository HEAD: `b9a33c66c3dd67ad8f4f24e9a3205af7dc5bd9ed`.
+- CI #1122, run ID `50406957760`: SUCCESS; 644 tests, Ruff, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Docker smoke passed.
+- A temporary worker ran only BTCUSDT Binance Spot aggregate trades and sequence-checked order-book depth for 900 seconds. It was stopped automatically, closed its DB connection and was deleted.
+- Two Railway verifiers passed a 10-minute hold: persisted BTCUSDT aggregate-trade history remained contiguous, and the order-book endpoint continued returning fresh `sequence_synchronised` samples.
+- The Python read-only soak harness then ran four cycles against a temporary current-code API mirror after the worker had stopped. All four cycles were degraded (zero healthy, zero blocked). Reported reasons included missing candle evidence and stale system stream/heartbeat/sample evidence after shutdown, plus the order-book stream readiness gate.
+- The 15-minute run intentionally did not start candle collection. The full order-book readiness status also remains `warming_up` until the history analyzer has at least 200 samples over 2,700 seconds (45 minutes). These conservative gates were not weakened.
+- The API report's sequence identity lookup was corrected to use the persisted `OrderBookSample.last_update_id` column (commit `b9a33c66`); the associated test now covers the collector's snake_case persisted field.
+- Temporary worker and API mirror were deleted. Existing Railway API and PostgreSQL were not reconfigured. No Paper Observer, strategy, paper execution, fills or live orders were started.
+- Railway trial credit balance remained $5; current and projected bill were $0. Temporary services consumed approximately $0.0012 combined.
+
+This is evidence of sustained source-specific BTC feed availability, not a passing full MarketDataEvidenceProvider gate or authorization for strategy/execution. The next gate requires a separately approved run that overlaps the Python harness with active collectors and supplies the candle source plus the required longer liquidity-history baseline.

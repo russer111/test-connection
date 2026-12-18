@@ -313,3 +313,17 @@ Next gate: review the binding and persisted risk-event snapshot, then implement 
 - A separate read-only freshness gate found storage ready and `live_execution_enabled=false`, but BTC trades, trade heartbeat, order-book sample and order-book heartbeat all reported `unknown` with no ages. Verifier `btc-feed-freshness-gate`: FAILED because market evidence is absent, not because an endpoint failed.
 - This is endpoint reachability evidence only, not a completed feed soak. The deployed Railway API remains on commit `8b6e3ac7`; no collector, harness or Paper Observer was started and no Railway configuration was changed.
 - Next: obtain separate explicit approval before starting the existing read-only market-data collectors on Railway; then run the Python soak harness against the internal API. Do not start any strategy or execution path.
+
+
+### Bounded BTCUSDT read-only Railway probe — 2026-12-19
+
+- Added `src/bot/btc_feed_probe.py`, an explicitly opt-in worker capped at 900 seconds. It starts only Binance Spot BTCUSDT aggregate-trade and sequence-checked order-book collectors. It does not run candle/news/THORChain collectors, strategies, Paper Observer, Risk Runtime, paper execution or live orders.
+- CI #1121 passed for the bounded probe. A follow-up API reporting fix in commit `b9a33c66c3dd67ad8f4f24e9a3205af7dc5bd9ed` reads the persisted `OrderBookSample.last_update_id` column instead of assuming a camelCase payload key. CI #1122 passed: 644 tests, Ruff, backup/restore, Compose checks and both DEMO/Docker smoke checks.
+- Railway worker `btc-feed-probe` ran from 2026-12-18 22:55:12 UTC to its 900-second limit at 23:10:12 UTC, closed its database connection at 23:10:17 UTC, and was removed. It wrote only BTCUSDT public market evidence and collector heartbeats.
+- Two 10-minute Railway verifiers passed while the worker was active: contiguous persisted BTCUSDT aggregate-trade history, and a fresh sequence-synchronised BTCUSDT order-book sample. Both checks repeatedly returned HTTP 200.
+- The Python `market_data_soak` harness was run for four cycles against a temporary current-code API mirror after the collector had stopped. It reported 4 degraded cycles (0 healthy, 0 blocked): missing candle evidence, stale trade heartbeat/sample evidence after shutdown, and an order-book stream not yet meeting the full readiness gate. This is not a successful full evidence soak.
+- The full market-data gate remains intentionally fail-closed. The probe did not collect candles, and liquidity-history qualification requires at least 200 samples over at least 2,700 seconds (45 minutes); a 15-minute probe cannot satisfy that calibration requirement.
+- The temporary API mirror and worker were both deleted. Railway now contains only the existing `api` and `Postgres` services; neither existing service configuration was changed. No public domain, Paper Observer, strategy, paper fill or real order was created.
+- Temporary services used approximately $0.0012 of Railway usage. The workspace still shows $5 trial credit balance, current bill $0 and projected bill $0.
+
+This proves bounded feed reachability and sustained persisted trade/book evidence, not full Risk Engine readiness, strategy readiness or profitability. A longer read-only baseline and complete candle evidence are separate gates.
