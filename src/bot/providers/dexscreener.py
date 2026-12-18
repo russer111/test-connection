@@ -111,7 +111,13 @@ class DexScreenerSearchClient:
             base_matches = (
                 term in symbol.casefold() or term in name.casefold() or term == address.casefold()
             )
-            quote_matches = include_quote_token and term == quote_address.casefold()
+            # A bare contract address may identify either side of a pair. Include exact
+            # quote-token matches too, but never infer its USD price from the base token.
+            looks_like_contract = bool(
+                re.fullmatch(r"0x[a-fA-F0-9]{40}", query)
+                or re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,64}", query)
+            )
+            quote_matches = (include_quote_token or looks_like_contract) and term == quote_address.casefold()
             if not (base_matches or quote_matches):
                 continue
             if quote_matches and not base_matches:
