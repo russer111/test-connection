@@ -20,12 +20,15 @@ class LocalOrderBook:
     """Bounded local book; quantities in depth events are absolute, not deltas."""
 
     def __init__(self, snapshot: dict[str, Any], max_levels: int = 5000) -> None:
+        if isinstance(max_levels, bool) or not isinstance(max_levels, int) or max_levels < 1:
+            raise ValueError("max_levels must be a positive integer")
         self.max_levels = max_levels
         self.last_update_id = int(snapshot["lastUpdateId"])
         self.bids = self._parse_side(snapshot.get("bids", []))
         self.asks = self._parse_side(snapshot.get("asks", []))
         if not self.bids or not self.asks:
             raise ValueError("REST snapshot has an empty side")
+        self._trim()
 
     @staticmethod
     def _parse_side(rows: list[list[Any]]) -> dict[Decimal, Decimal]:
@@ -39,6 +42,19 @@ class LocalOrderBook:
             result[price] = quantity
         return result
 
+    @staticmethod
+    def _parse_updates(rows: list[list[Any]]) -> list[tuple[Decimal, Decimal]]:
+        """Validate an entire side before mutating either side of the local book."""
+        parsed: list[tuple[Decimal, Decimal]] = []
+        for row in rows:
+            if len(row) < 2:
+                raise ValueError("Malformed diff-depth level")
+            price, quantity = Decimal(str(row[0])), Decimal(str(row[1]))
+            if not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity < 0:
+                raise ValueError("Invalid diff-depth level")
+            parsed.append((price, quantity))
+        return parsed
+
     def apply_event(self, event: dict[str, Any]) -> str:
         first_id, final_id = int(event["U"]), int(event["u"])
         if first_id > final_id:
@@ -49,20 +65,22 @@ class LocalOrderBook:
             raise OrderBookSequenceError(
                 f"Depth sequence gap: expected <= {self.last_update_id + 1}, got {first_id}"
             )
-        self._apply_side(self.bids, event.get("b", []))
-        self._apply_side(self.asks, event.get("a", []))
+
+        # Parse both sides first: a malformed ask must not leave valid bid changes
+        # partially applied while the sequence cursor still points to the old event.
+        bid_updates = self._parse_updates(event.get("b", []))
+        ask_updates = self._parse_updates(event.get("a", []))
+        self._apply_updates(self.bids, bid_updates)
+        self._apply_updates(self.asks, ask_updates)
         self.last_update_id = final_id
         self._trim()
         return "applied"
 
     @staticmethod
-    def _apply_side(book: dict[Decimal, Decimal], updates: list[list[Any]]) -> None:
-        for row in updates:
-            if len(row) < 2:
-                raise ValueError("Malformed diff-depth level")
-            price, quantity = Decimal(str(row[0])), Decimal(str(row[1]))
-            if not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity < 0:
-                raise ValueError("Invalid diff-depth level")
+    def _apply_updates(
+        book: dict[Decimal, Decimal], updates: list[tuple[Decimal, Decimal]]
+    ) -> None:
+        for price, quantity in updates:
             if quantity == 0:
                 book.pop(price, None)
             else:

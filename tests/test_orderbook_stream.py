@@ -44,6 +44,37 @@ def test_local_book_rejects_sequence_gap_and_does_not_apply_event():
     assert Decimal("100") in book.bids
 
 
+def test_local_book_rejects_malformed_event_atomically():
+    book = LocalOrderBook(make_snapshot())
+    before_bids = dict(book.bids)
+    before_asks = dict(book.asks)
+    with pytest.raises(ValueError, match="Invalid diff-depth level"):
+        book.apply_event({
+            "U": 101, "u": 101,
+            "b": [["100", "0"]],
+            "a": [["101", "-1"]],
+        })
+    assert book.last_update_id == 100
+    assert book.bids == before_bids
+    assert book.asks == before_asks
+
+
+def test_local_book_rejects_invalid_sequence_range_without_mutation():
+    book = LocalOrderBook(make_snapshot())
+    with pytest.raises(ValueError, match="Invalid depth update ID range"):
+        book.apply_event({"U": 102, "u": 101, "b": [["100", "0"]], "a": []})
+    assert book.last_update_id == 100
+    assert Decimal("100") in book.bids
+
+
+def test_local_book_bounds_levels_and_validates_limit():
+    book = LocalOrderBook(make_snapshot(), max_levels=1)
+    assert list(book.bids) == [Decimal("100")]
+    assert list(book.asks) == [Decimal("101")]
+    with pytest.raises(ValueError, match="max_levels"):
+        LocalOrderBook(make_snapshot(), max_levels=0)
+
+
 def test_local_book_removes_zero_levels_and_exports_sorted_payload():
     book = LocalOrderBook(make_snapshot())
     book.apply_event({"U": 101, "u": 101, "b": [["100", "0"]], "a": []})
@@ -51,7 +82,6 @@ def test_local_book_removes_zero_levels_and_exports_sorted_payload():
     assert payload["sequence_status"] == "synchronised"
     assert payload["bids"][0][0] == "99"
     assert all(Decimal(payload["bids"][i][0]) >= Decimal(payload["bids"][i + 1][0]) for i in range(len(payload["bids"]) - 1))
-
 
 
 class FakeSnapshotClient:
