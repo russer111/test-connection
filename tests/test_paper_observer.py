@@ -422,3 +422,53 @@ async def test_observer_status_bounds_recent_rows_and_reports_scheduler_and_quot
     assert status["quote_freshness"]["max_mark_age_seconds"] <= 10
     assert status["live_execution_enabled"] is False
     await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_observer_rolls_back_when_equity_snapshot_insert_fails():
+    store, at = await populated_store()
+    run_id = "observer-run-snapshot-insert-failure"
+    await start_paper_run(
+        store,
+        run_id=run_id,
+        strategy_id=STRATEGY,
+        config={"interval_seconds": 15},
+        started_at=at,
+    )
+    cycle_time = datetime.now(UTC)
+    failed = False
+
+    def fail_snapshot_insert(
+        connection, cursor, statement, parameters, context, executemany
+    ):
+        nonlocal failed
+        if "INSERT INTO paper_equity_snapshots" in statement:
+            failed = True
+            raise RuntimeError("injected equity snapshot persistence failure")
+
+    event.listen(store.engine.sync_engine, "before_cursor_execute", fail_snapshot_insert)
+    try:
+        with pytest.raises(RuntimeError, match="injected equity snapshot persistence failure"):
+            await record_paper_observation(
+                store,
+                run_id=run_id,
+                observation_key="cycle-snapshot-insert-failure",
+                marks=[btc_mark(cycle_time - timedelta(seconds=1))],
+                observed_at=cycle_time,
+            )
+    finally:
+        event.remove(
+            store.engine.sync_engine,
+            "before_cursor_execute",
+            fail_snapshot_insert,
+        )
+
+    assert failed is True
+    status = await get_paper_run_status(store, run_id=run_id)
+    assert status["observations_count"] == 0
+    assert status["blocked_count"] == 0
+    assert status["equity_snapshot_count"] == 0
+    history = await store.get_paper_equity_history(STRATEGY)
+    assert history["snapshot_count"] == 0
+    await store.close()
