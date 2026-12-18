@@ -2554,3 +2554,10 @@ Added tests for adapter identity, freshness, stale response, missing mapping and
 - Added test coverage for recent-window limits, heartbeat health, fresh marks and API output. The API remains authenticated, no-store, and read-only.
 - The status service still computes historical equity/drawdown from persisted snapshots; the recent observation payload window is bounded. The newest CI run is pending after the implementation commits.
 - No persistent DEMO observer was enabled, no long-duration soak was performed, and no real-money execution path was enabled. Next gate remains controlled isolated DEMO runtime and extended restart/data-gap soak after CI verification.
+
+
+## 2026-12-18 — Paper Observer telemetry CI #1028 verified
+
+- CI #1028 (`50332679493`) passed for telemetry documentation/code commit `99fbdcf533c8dac1e97377d029e3118266c99ee9`.
+- SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation and Docker build/start smoke checks all passed.
+- No persistent DEMO observer or long-duration soak has been started. The next step is a dedicated isolated ACTIVE paper portfolio and persistent DEMO runtime, followed by controlled restart/data-gap/failure testing. Real execution remains disabled.
