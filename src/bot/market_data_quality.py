@@ -136,6 +136,7 @@ class MarketDataQualityReport:
         exchange_time = self.book_exchange_event_time
         if (
             not self.is_healthy
+            or self.symbol != "BTCUSDT"
             or sample_time is None
             or exchange_time is None
             or not isinstance(market.observed_at, datetime)

@@ -247,6 +247,10 @@ def test_market_data_report_rejects_market_observation_quote_or_identity_mismatc
         with pytest.raises(ValueError, match="does not match"):
             report.bind_market_observation(changed)
     assert bound.is_bound_to(market) is True
+    wrong_report_symbol = replace(bound, symbol="ETHUSDT")
+    assert wrong_report_symbol.is_bound_to(market) is False
+    with pytest.raises(ValueError, match="does not match"):
+        wrong_report_symbol.bind_market_observation(market)
 
 
 def test_market_data_report_blocks_missing_or_untrusted_l2_quote_identity():
