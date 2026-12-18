@@ -650,6 +650,7 @@ def build_hyperliquid_reconciliation_audit_payload(
     *,
     source_snapshot_refs: dict[str, int | None],
     generated_at: datetime,
+    vault_coverage: HyperliquidVaultReconciliationCoverage | None = None,
 ) -> dict[str, Any]:
     """Freeze a coverage report with exact source-ingestion IDs and no return claim."""
     if not isinstance(report, HyperliquidReconciliationReport):
@@ -672,6 +673,36 @@ def build_hyperliquid_reconciliation_audit_payload(
 
     def decimal_text(value: Decimal | None) -> str | None:
         return str(value) if value is not None else None
+
+    vault_coverage_payload: dict[str, Any] | None = None
+    if vault_coverage is not None:
+        if not isinstance(vault_coverage, HyperliquidVaultReconciliationCoverage):
+            raise TypeError("vault_coverage must be a HyperliquidVaultReconciliationCoverage")
+        if vault_coverage.account.lower() != report.account.lower():
+            raise ValueError("vault coverage account does not match reconciliation report")
+        if vault_coverage.verified_return_available is not False or vault_coverage.ranking_eligible is not False:
+            raise ValueError("vault coverage cannot enable verified returns or ranking")
+        vault_coverage_payload = {
+            "account": vault_coverage.account.lower(),
+            "current_vault_equity_observed_at": (
+                vault_coverage.current_vault_equity_observed_at.astimezone(UTC).isoformat()
+                if vault_coverage.current_vault_equity_observed_at else None
+            ),
+            "current_vault_position_count": vault_coverage.current_vault_position_count,
+            "current_vault_equity_total": decimal_text(vault_coverage.current_vault_equity_total),
+            "vault_details_count": vault_coverage.vault_details_count,
+            "vault_details_user_match_count": vault_coverage.vault_details_user_match_count,
+            "vault_details_complete": vault_coverage.vault_details_complete,
+            "non_funding_history_complete": vault_coverage.non_funding_history_complete,
+            "vault_event_count": vault_coverage.vault_event_count,
+            "vault_events_with_current_position": vault_coverage.vault_events_with_current_position,
+            "vault_events_without_current_position": vault_coverage.vault_events_without_current_position,
+            "vault_event_type_counts": dict(vault_coverage.vault_event_type_counts),
+            "vault_events_reconciled": False,
+            "verified_return_available": False,
+            "ranking_eligible": False,
+            "flags": list(vault_coverage.flags),
+        }
 
     report_payload = {
         "account": report.account,
@@ -712,6 +743,7 @@ def build_hyperliquid_reconciliation_audit_payload(
         "generated_at": generated_at.astimezone(UTC).isoformat(),
         "source_snapshot_refs": refs,
         "report": report_payload,
+        "vault_coverage": vault_coverage_payload,
         "verified_return_available": False,
         "ranking_eligible": False,
         "classification": "coverage_only_unverified",

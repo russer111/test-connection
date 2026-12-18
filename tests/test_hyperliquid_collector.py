@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from bot.providers.hyperliquid import HyperliquidUserVaultEquities, HyperliquidVaultDiscovery
 from bot.hyperliquid_collector import (
     collect_hyperliquid_once,
     parse_configured_accounts,
@@ -32,7 +33,7 @@ class FakeClient:
 
     async def get_user_non_funding_ledger_updates_paginated(self, address, **kwargs):
         self.calls.append(("ledger", address))
-        return SimpleNamespace(account=address, complete=True)
+        return SimpleNamespace(account=address, complete=True, events=())
 
     async def get_user_portfolio_history(self, address):
         self.calls.append(("portfolio", address))
@@ -40,7 +41,22 @@ class FakeClient:
 
     async def get_user_vault_discovery(self, address, **kwargs):
         self.calls.append(("vaults", address))
-        return SimpleNamespace(account=address)
+        observed_at = datetime.now(UTC)
+        equities = HyperliquidUserVaultEquities(
+            account=address,
+            positions=(),
+            observed_at=observed_at,
+            source="hyperliquid_info_user_vault_equities",
+            completeness="point_in_time_equity_snapshot_not_historical_return",
+        )
+        return HyperliquidVaultDiscovery(
+            account=address,
+            equities=equities,
+            details=(),
+            details_complete=True,
+            stop_reason=None,
+            observed_at=observed_at,
+        )
 
 
 class FakeStore:
@@ -223,12 +239,13 @@ async def test_collector_audit_references_exact_immutable_source_snapshot_ids(mo
 
     from types import SimpleNamespace
     expected_report = SimpleNamespace(flags=())
+    vault_accounts = []
 
     def build_report(**kwargs):
         assert kwargs["account_family"] is not None
         return expected_report
 
-    def build_payload(report, *, source_snapshot_refs, generated_at):
+    def build_payload(report, *, source_snapshot_refs, generated_at, vault_coverage=None):
         assert report is expected_report
         assert generated_at.tzinfo is not None
         assert set(source_snapshot_refs) == {
@@ -236,6 +253,10 @@ async def test_collector_audit_references_exact_immutable_source_snapshot_ids(mo
             "portfolio", "vault_discovery",
         }
         assert all(isinstance(value, int) and value > 0 for value in source_snapshot_refs.values())
+        assert vault_coverage is not None
+        assert vault_coverage.account in {ROOT, SUB}
+        vault_accounts.append(vault_coverage.account)
+        assert vault_coverage.verified_return_available is False
         return {"source_snapshot_refs": dict(source_snapshot_refs)}
 
     monkeypatch.setattr(
@@ -248,6 +269,7 @@ async def test_collector_audit_references_exact_immutable_source_snapshot_ids(mo
     client, store = FakeClient(), FakeStore()
     result = await collect_hyperliquid_once(store, client, accounts=(ROOT,))
     assert result["audit_runs_saved"] == 2
+    assert set(vault_accounts) == {ROOT, SUB}
     assert result["audit_failures"] == 0
     cycle_finishes = [call for call in store.calls if call[0] == "cycle_finish"]
     assert len(cycle_finishes) == 1
