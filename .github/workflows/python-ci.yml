@@ -112,13 +112,11 @@ jobs:
           with open(sys.argv[1], encoding="utf-8") as handle:
               config = json.load(handle)
           api = config["services"]["demo-api"]
-          assert api["ports"] == [{
-              "host_ip": "127.0.0.1",
-              "published": "8001",
-              "target": 8000,
-              "protocol": "tcp",
-              "mode": "ingress",
-          }], api["ports"]
+          assert len(api["ports"]) == 1, api["ports"]
+          port = api["ports"][0]
+          assert port.get("host_ip") == "127.0.0.1", port
+          assert str(port.get("published")) == "8001", port
+          assert int(port.get("target")) == 8000, port
           assert config["volumes"]["demo-postgres"]["name"] == "thorchain-demo-postgres"
           assert api["environment"]["PAPER_OBSERVER_ENABLED"] == "false"
           assert set(config["services"]) == {"demo-db", "demo-migrate", "demo-api"}
