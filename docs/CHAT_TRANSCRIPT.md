@@ -2850,3 +2850,18 @@ Important limits and next work:
 - Добавлен `docs/READ_ONLY_MARKET_DATA_SOAK_RUNBOOK.md`.
 - Внешний feed soak не запускался. Railway не изменялся; collector, soak harness и Paper Observer не запускались; paper fills и реальные сделки не создавались.
 - Перед любым внешним soak необходимо отдельное явное одобрение. Интеграция стратегии с PaperExecutionController остаётся отдельным будущим этапом.
+
+
+## 2026-12-19 — First private Railway endpoint probe
+
+### Пользователь
+делай
+
+### Ассистент
+Проверен существующий Railway API deployment без изменений конфигурации и без запуска collector:
+- Private verifier `btc-readonly-api-soak` (`d1ea4843-3311-4863-b02b-f9cb9ad79185`) прошёл: четыре последовательных цикла, оба read-only endpoint `/v1/system/status` и `/v1/market/flow-analytics/BTCUSDT` вернули HTTP 200 и JSON.
+- Отдельная проверка свежести `btc-feed-freshness-gate` (`ece48059-1f81-4634-a45f-d8a7324d6112`) не прошла: storage ready, `live_execution_enabled=false`, но BTC trades, heartbeat, orderbook sample и orderbook heartbeat имеют status `unknown`, ages null.
+- Вывод: private API и БД доступны, но реальных актуальных BTC feed evidence в БД нет. Это не полный внешний soak и не запуск Python harness.
+- API deployment остался на commit `8b6e3ac7`; публичный домен не создавался; Railway config не менялся; collectors, harness, Paper Observer и execution не запускались.
+
+Следующий шаг требует отдельного явного одобрения на запуск существующих read-only Binance market-data collectors на Railway. После появления heartbeat и данных запустить ограниченный Python soak harness. Strategy, Paper execution и live trading не включать.

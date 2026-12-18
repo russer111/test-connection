@@ -53,3 +53,12 @@ The opt-in harness is implemented in `src/bot/market_data_soak.py`.
 - No live Binance soak, external-feed soak, Railway configuration change, collector activation, Paper Observer run or real-money execution has occurred.
 
 This audit describes repository structure and CI evidence only. It is not proof of live-feed availability, production readiness or profitability.
+
+
+## 2026-12-19 — Railway private endpoint probe
+
+- Verifier `btc-readonly-api-soak` (`d1ea4843-3311-4863-b02b-f9cb9ad79185`) passed four bounded cycles: both read-only BTC endpoints returned HTTP 200 JSON.
+- Verifier `btc-feed-freshness-gate` (`ece48059-1f81-4634-a45f-d8a7324d6112`) failed its data-quality assertion. Storage was ready and live execution remained false, but trade/heartbeat and order-book/sample/heartbeat statuses were all unknown, with null ages.
+- This confirms internal endpoint reachability but no active BTC feed data. It is not a completed market-data soak.
+- The deployed API remains at commit `8b6e3ac7`; no deployment or configuration changed. No collector, soak harness, Paper Observer or execution path was started.
+- Before proceeding, obtain separate explicit approval to start the existing read-only market-data collectors in Railway. Then run the Python soak harness for a bounded period and assess feed quality. Do not start strategy or execution.

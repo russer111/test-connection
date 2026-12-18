@@ -81,3 +81,15 @@ Stop and do not retry automatically if:
 - CI #1118 (run ID `50400511906`): SUCCESS — 640 tests, Ruff, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Docker smoke.
 - Tests use deterministic fixtures/fake fetchers only.
 - No external-feed soak has been run; no Railway deployment/configuration changed; no collector, soak process or Paper Observer was started; no paper fill or real-money trade occurred.
+
+
+## Live Railway probe result — 2026-12-19
+
+A private Railway verifier (not the Python CLI) performed four cycles against the existing endpoints.
+
+- `btc-readonly-api-soak` — VERIFIED: both endpoints returned HTTP 200 JSON on all four cycles.
+- `btc-feed-freshness-gate` — FAILED: `storage=ready`, `live_execution_enabled=false`, but BTC trades, trade heartbeat, order-book sample and order-book heartbeat were all `unknown`; all source ages were null.
+- This indicates that the API and database are reachable, but no current BTC feed evidence is present. It does not prove a healthy external feed and does not count as running the Python soak harness.
+- API deployment: `a0813f06-68a6-4b34-9d35-562331365369`, code commit `8b6e3ac7`; no public domain.
+
+**Next approval gate:** separately authorize starting the existing read-only Binance market-data collectors on Railway. After they are running and their heartbeats/data appear, run the bounded Python harness described above. No strategy, Paper Observer, paper execution or live orders are included in that approval.

@@ -537,3 +537,15 @@ This addendum supersedes the earlier next-stage wording in section 34.
 - No Railway deployment/configuration changed; no collector, harness or Paper Observer was started; no strategy intent, paper fill or real-money order was created.
 - Before any external-feed run, review the runbook and endpoint/network access, then obtain separate explicit approval. Do not start it on Railway by default.
 - Strategy-to-PaperExecutionController integration remains separate and requires an explicitly approved strategy, complete portfolio evidence, exact observation binding, idempotency and independent paper-only risk gates.
+
+
+## 36. Railway internal API probe — 2026-12-19
+
+A bounded verifier probe was executed from Railway's private verification environment against the existing API deployment `a0813f06-68a6-4b34-9d35-562331365369` (deployed code commit `8b6e3ac7`).
+
+- `btc-readonly-api-soak` (`d1ea4843-3311-4863-b02b-f9cb9ad79185`) — VERIFIED. Four cycles successfully fetched HTTP 200 JSON from `/v1/system/status` and `/v1/market/flow-analytics/BTCUSDT`. This proves private endpoint reachability only.
+- `btc-feed-freshness-gate` (`ece48059-1f81-4634-a45f-d8a7324d6112`) — FAILED as expected for missing feed evidence: storage `ready`, `live_execution_enabled=false`; BTC aggregate trades and trade heartbeat `unknown`, ages null; BTC order-book, order-book heartbeat and sample `unknown`, ages null.
+- The API has no public domain; the check used Railway's private target URL. No public endpoint was created.
+- No collectors, soak process or Paper Observer were started; no Railway configuration was changed; no paper fill or real order was created.
+
+The external feed soak is therefore **not yet complete**. The API endpoints are reachable, but the database contains no fresh BTC market feed evidence. The next operation requires separate explicit approval to start the existing read-only Binance market-data collectors on Railway. Only after that should the Python `market_data_soak` runner be started for a bounded soak. Strategy, paper execution and live trading remain disabled.

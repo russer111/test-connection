@@ -305,3 +305,11 @@ Next gate: review the binding and persisted risk-event snapshot, then implement 
 - Fixture-only tests cover healthy data, degraded/malformed data, endpoint failures/timeouts, cancellation, limits, and disabled-by-default behavior. CI #1118 (run ID `50400511906`) passed with 640 tests, Ruff, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Docker smoke.
 - Runbook: `docs/READ_ONLY_MARKET_DATA_SOAK_RUNBOOK.md`. It documents a future opt-in command; it is not an approval to run it. No external-feed soak has been performed, no Railway configuration was changed, and no collector or Paper Observer was started.
 - The strategy-to-PaperExecutionController integration remains a separate future gate. A healthy feed alone must never create a trade intent.
+
+
+### Railway internal endpoint probe — 2026-12-19
+
+- A Railway verifier ran four bounded read-only cycles against the private API routes `/v1/system/status` and `/v1/market/flow-analytics/BTCUSDT`; both returned HTTP 200 JSON in every cycle. Verifier `btc-readonly-api-soak`: VERIFIED.
+- A separate read-only freshness gate found storage ready and `live_execution_enabled=false`, but BTC trades, trade heartbeat, order-book sample and order-book heartbeat all reported `unknown` with no ages. Verifier `btc-feed-freshness-gate`: FAILED because market evidence is absent, not because an endpoint failed.
+- This is endpoint reachability evidence only, not a completed feed soak. The deployed Railway API remains on commit `8b6e3ac7`; no collector, harness or Paper Observer was started and no Railway configuration was changed.
+- Next: obtain separate explicit approval before starting the existing read-only market-data collectors on Railway; then run the Python soak harness against the internal API. Do not start any strategy or execution path.
