@@ -282,3 +282,17 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - CI #1048 (run ID `50360291520`) passed for commit `af8c8bbc393e094ec222e4deeec619ee249a3d6c`: 555 tests passed across SQLite/PostgreSQL; Ruff, operational shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation, isolated DEMO smoke test, and full Compose build/start smoke test all passed. One upstream Starlette/httpx deprecation warning remains non-blocking.
 - This is deterministic automated verification, not a live Binance connectivity test or long-duration feed soak. The Railway collector has not been started; Paper Observer remains disabled; no real trades or live execution are enabled.
 - Next data-quality gate: harden Binance kline parsing and verify candle timestamp alignment, OHLCV invariants, missing intervals, and consistency against the trade/depth streams. Do not start Railway ingestion until that work and its tests are complete.
+
+
+## 23. Binance kline validation and candle continuity — CI #1050 verified
+
+- Reviewed the existing Binance kline provider and collector; retained the existing collector and added validation rather than introducing a parallel data path.
+- The parser now rejects invalid/non-integer-like or negative timestamps, bool timestamps, interval-misaligned opens, incorrect close-time boundaries, duplicate or out-of-order candle opens, non-positive/inconsistent OHLC prices, non-finite or negative base/quote volume, and invalid trade counts. Alignment covers fixed intervals plus daily, weekly (Monday) and monthly boundaries.
+- Added `analyze_kline_continuity(candles)`: gaps are explicitly reported as incomplete coverage; overlapping or out-of-order candle sequences are rejected. The collector marks the candle source `degraded` when gaps are present and records `symbol: kline_gaps=N` in its diagnostic note.
+- Regression tests cover inconsistent OHLC, incorrect close time, duplicate opens, missing intervals/overlap, and negative volume.
+- Code commit: `7575f57e325200d6dcf3ea8be321ca1fc01d1f90`. CI #1050 (run ID `50362307845`) completed with SUCCESS. All job steps passed: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, main and isolated DEMO Compose validation, isolated DEMO build/smoke test, and full Compose build/start smoke test. [Workflow](https://github.com/russer111/test-connection/actions/runs/50362307845).
+- Verification boundary: this is deterministic test and disposable CI-container evidence, not a live Binance session or long-duration soak. The continuity function currently evaluates the fetched candle batch; it still needs a deliberate check against the last persisted candle across fetch-batch boundaries so a gap at the batch edge cannot be hidden. Do not start Railway market ingestion yet. Paper Observer remains disabled; no real-money execution is enabled.
+
+Next data-quality gate:
+- Inspect the candle fetch window and persisted storage query. Compare incoming candles with the last persisted candle for the same symbol/interval, including restart and overlapping-fetch cases; add deterministic regression tests for boundary gaps, duplicate overlap and recovery.
+- Then verify temporal alignment among candle intervals, aggregate trades and order-book samples, including stale-feed and degraded-heartbeat propagation. Keep all ingestion read-only and do not activate the observer until these checks pass.
