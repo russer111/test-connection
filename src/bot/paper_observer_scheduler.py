@@ -1,7 +1,6 @@
 """Opt-in CoinGecko-backed Paper Observer with persistent run recovery."""
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import os
