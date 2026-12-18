@@ -165,13 +165,13 @@ async def test_pair_links_are_allowlisted_and_thin_liquidity_is_flagged():
             {
                 "chainId": "ethereum", "dexId": "uniswap", "pairAddress": "thin-pool",
                 "url": "https://evil.example/redirect",
-                "baseToken": {"address": "thin-token", "name": "Thin", "symbol": "THIN"},
+                "baseToken": {"address": "thin-token", "name": "Token Thin", "symbol": "THIN"},
                 "priceUsd": "0.01", "liquidity": {"usd": 5000},
             },
             {
                 "chainId": "ethereum", "dexId": "uniswap", "pairAddress": "good-pool",
                 "url": "https://dexscreener.com/ethereum/good-pool",
-                "baseToken": {"address": "good-token", "name": "Good", "symbol": "GOOD"},
+                "baseToken": {"address": "good-token", "name": "Token Good", "symbol": "GOOD"},
                 "priceUsd": "1", "liquidity": {"usd": 75000},
             },
         ]})
