@@ -2316,3 +2316,13 @@ Collector пока не включён в Railway и не получает ре�
 
 ### Следующий этап
 Продолжить проверку edge cases trade history и collector → storage → analytics → API: пустая история, дублирующиеся ID, gaps, future/invalid timestamps, некорректные объёмы и unknown/incomplete при недостаточном контексте. Все метрики остаются read-only; live execution выключен.
+
+
+## 2026-12-18 — Duplicate aggregate-trade protection; CI №940
+
+- Коммит `73d7becde3bba97215f71b8740e7244d9a0b1fb6` добавил защиту от повторного учёта одинаковых `aggregate_trade_id` в market-flow analytics.
+- Повторные ID не увеличивают trade count, buy/sell volume или CVD; duplicate counters отражаются на уровне bucket и aggregate, а coverage маркируется `incomplete`. Отрицательные ID отклоняются.
+- Добавлены regression tests для duplicate IDs и отрицательных IDs.
+- CI №940, run ID `50286553107`, завершился `success` на точном HEAD `73d7becde3bba97215f71b8740e7244d9a0b1fb6`; job `test` — `success`, failed steps отсутствуют.
+- Ссылка: https://github.com/russer111/test-connection/actions/runs/50286553107
+- Следующий этап: продолжить интеграционный аудит collector → storage → analytics → API и проверку edge cases качества данных. Метрики остаются read-only; live execution выключен.
