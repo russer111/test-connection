@@ -95,6 +95,16 @@ async def test_aggregator_isolates_failed_sources_and_keeps_good_items():
         result = await aggregator.fetch_all(client)
     assert len(result.items) == 1
     assert result.errors == ("bad: HTTPStatusError",)
+    health = {item.source_id: item for item in result.source_results}
+    assert health["good"].status == "healthy"
+    assert health["good"].http_status == 200
+    assert health["good"].item_count == 1
+    assert health["good"].error_code is None
+    assert health["bad"].status == "error"
+    assert health["bad"].http_status == 503
+    assert health["bad"].item_count == 0
+    assert health["bad"].error_code == "HTTPStatusError"
+    assert health["good"].attempted_at.tzinfo is not None
 
 
 
@@ -111,6 +121,9 @@ async def test_aggregator_rejects_cross_domain_redirects():
         result = await aggregator.fetch_all(client)
     assert result.items == ()
     assert result.errors == ("redirect: ValueError",)
+    assert result.source_results[0].status == "error"
+    assert result.source_results[0].http_status == 200
+    assert result.source_results[0].error_code == "ValueError"
 
 
 
