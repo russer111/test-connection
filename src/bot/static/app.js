@@ -1,5 +1,91 @@
 const byId = (id) => document.getElementById(id);
 
+// Administrative token is intentionally memory-only: never persist secrets in browser storage.
+let riskAdminToken = "";
+
+async function loadRiskAudit() {
+  const tokenInput = byId("risk-admin-token");
+  const token = tokenInput.value.trim() || riskAdminToken;
+  const status = byId("risk-audit-status");
+  const error = byId("risk-audit-error");
+  const button = byId("risk-audit-load");
+  error.hidden = true;
+  if (!token) {
+    status.className = "provider-pill pending";
+    status.textContent = "ТРЕБУЕТСЯ ДОСТУП";
+    error.textContent = "Введите административный токен.";
+    error.hidden = false;
+    return;
+  }
+  riskAdminToken = token;
+  button.disabled = true;
+  status.className = "provider-pill pending";
+  status.textContent = "ЗАГРУЗКА";
+  try {
+    const response = await fetch("/v1/admin/risk/events?limit=100", {
+      cache: "no-store",
+      headers: { Authorization: "Bearer " + riskAdminToken },
+    });
+    if (response.status === 401) {
+      riskAdminToken = "";
+      tokenInput.value = "";
+      throw new Error("Доступ отклонён. Проверьте ADMIN_API_TOKEN; токен очищен из памяти.");
+    }
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.detail || "Risk audit API returned " + response.status);
+    }
+    const data = await response.json();
+    if (data.source !== "internal_risk_audit_events" || !Array.isArray(data.events)) {
+      throw new Error("Неизвестный формат ответа журнала.");
+    }
+    const rows = byId("risk-audit-table");
+    rows.replaceChildren();
+    for (const event of data.events) {
+      const row = document.createElement("tr");
+      const time = document.createElement("td");
+      const state = document.createElement("td");
+      const profile = document.createElement("td");
+      const key = document.createElement("td");
+      const details = document.createElement("td");
+      time.textContent = event.created_at ? new Date(event.created_at).toLocaleString() : "—";
+      state.textContent = String(event.state || "UNKNOWN");
+      state.className = "risk-state-" + String(event.state || "unknown").toLowerCase();
+      profile.textContent = event.profile_version || "—";
+      key.textContent = event.event_key || "—";
+      const detailText = JSON.stringify(event.payload ?? {});
+      details.textContent = detailText.length > 420 ? detailText.slice(0, 417) + "…" : detailText;
+      details.title = detailText;
+      row.append(time, state, profile, key, details);
+      rows.appendChild(row);
+    }
+    if (!data.events.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 5;
+      cell.className = "empty-state";
+      cell.textContent = "Сохранённых риск-событий пока нет. Это не подтверждает отсутствие риска.";
+      row.appendChild(cell);
+      rows.appendChild(row);
+    }
+    byId("risk-audit-count").textContent = String(data.count ?? data.events.length);
+    byId("risk-audit-latest").textContent = data.events[0]?.state || "—";
+    byId("risk-audit-source").textContent = data.source;
+    byId("risk-audit-message").textContent = data.notice || "Журнал загружен. Только просмотр.";
+    status.className = "provider-pill ok";
+    status.textContent = "ДОСТУП ПОДТВЕРЖДЁН";
+  } catch (problem) {
+    status.className = "provider-pill error";
+    status.textContent = "ЖУРНАЛ НЕДОСТУПЕН";
+    error.textContent = problem instanceof Error ? problem.message : String(problem);
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+
+
 function formatRaw(value) {
   if (value === undefined || value === null || value === "") return "—";
   const number = Number(value);
@@ -1045,6 +1131,21 @@ async function refreshDashboard() {
   }
 }
 
+byId("risk-audit-load").addEventListener("click", loadRiskAudit);
+byId("risk-admin-token").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") loadRiskAudit();
+});
+byId("risk-audit-clear").addEventListener("click", () => {
+  riskAdminToken = "";
+  byId("risk-admin-token").value = "";
+  byId("risk-audit-status").className = "provider-pill pending";
+  byId("risk-audit-status").textContent = "ТРЕБУЕТСЯ ДОСТУП";
+  byId("risk-audit-count").textContent = "—";
+  byId("risk-audit-latest").textContent = "—";
+  byId("risk-audit-source").textContent = "—";
+  byId("risk-audit-table").replaceChildren();
+  byId("risk-audit-message").textContent = "Токен очищен из памяти текущей вкладки.";
+});
 byId("refresh-button").addEventListener("click", refreshDashboard);
 byId("market-asset-search").addEventListener("click", searchMarketAssets);
 byId("market-asset-query").addEventListener("keydown", (event) => { if (event.key === "Enter") searchMarketAssets(); });
