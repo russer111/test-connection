@@ -71,8 +71,9 @@ The strategy tournament policy requires hard eligibility gates, realistic fees/s
 ## 5. CI and operational evidence
 
 Latest observed run for the audited HEAD:
-- Workflow: Python CI, run 962.
+- Workflow: Python CI, run 980 (commit `49f914f0655753b694a36627b8b67b48f21387b4`).
 - Result: completed / success.
+- Passed: SQLite/PostgreSQL test suite, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation, and Compose build/start smoke test.
 - Passed steps: dependency installation; SQLite and PostgreSQL tests; lint; shell syntax; portal JavaScript syntax; encrypted backup and isolated restore; Docker Compose configuration validation; Compose build and smoke test.
 
 A prior failed run (#955) was followed by successful runs and the latest run #962 passed. Keep the failed run in historical CI evidence; do not describe the entire history as failure-free.
@@ -123,8 +124,21 @@ Do not place exchange credentials, wallet secrets, seed phrases, Telegram tokens
 
 ## 8. Immediate next engineering task
 
-The next code milestone should be the **strategy-to-paper controller vertical slice**, not installation of several third-party bots at once. First add typed adapter contracts and a deterministic mock engine; prove the complete intent → persisted risk decision → PaperBroker → ledger/equity reconciliation path with failure injection. Only then begin the isolated Freqtrade pilot.
+The controller-to-paper vertical slice and independent journal reconciliation are now implemented and covered by CI. The next code milestone is a durable, long-duration paper observation harness with scheduled reconciliation, market-mark provenance, restart recovery, and explicit run-level statistics. Do not start Freqtrade/Hummingbot pilots until this harness and the missing portfolio-wide capital-protection inputs are ready.
 
 ## 9. Audit boundaries
 
 This audit is based on the GitHub tree, current documentation, selected implementation files, branch/PR metadata and the latest observed CI run. It is not a full manual security audit, production deployment inspection, independent profitability assessment, or proof that every configured external data provider is currently reachable.
+
+
+## 10. Verified update — 2026-12-18 (paper reconciliation)
+
+- Added `src/bot/paper_reconciliation.py`, a read-only audit that replays the complete append-only paper journal in event-ID order and independently rebuilds USD cash, weighted-average-cost positions and realized PnL.
+- The audit checks the opening deposit, event payload hashes and payload-to-column consistency, supported event types, fill amounts, cash deltas, realized PnL, and the persisted NORMAL risk authorization referenced by each fill. It compares rebuilt cash and positions with the stored account state.
+- Unrealized PnL is intentionally not fabricated from the ledger. It remains unavailable until independently sourced, timestamped market marks are supplied.
+- Integrated the reconciliation result into `PaperExecutionController`: the caller's `accounting_reconciled=True` flag is no longer sufficient. A missing portfolio or any detected discrepancy blocks new simulated entries. The reconciler does not repair or mutate records.
+- Added tests for healthy replay, cash/position tampering, ledger payload tampering, missing portfolios, and controller-level fail-closed behavior.
+- Initial CI run #978 exposed one stale assertion that expected a later ledger-write error; the new earlier reconciliation gate correctly returned `accounting_unreconciled`. The assertion was corrected.
+- Final CI run #980: SUCCESS — https://github.com/russer111/test-connection/actions/runs/50320794493
+- Latest code commit under test: `49f914f0655753b694a36627b8b67b48f21387b4`; documentation and transcript updates follow separately.
+- This milestone does not prove strategy profitability, long-duration stability, complete portfolio NAV, or readiness for live trading. All execution remains paper-only.
