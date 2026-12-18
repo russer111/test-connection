@@ -307,3 +307,16 @@ Next data-quality gate:
 - CI #1054 (run ID `50364058171`) completed with SUCCESS. SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted backup/isolated restore, main and isolated DEMO Compose validation, isolated DEMO smoke, and full Compose build/start smoke all passed.
 - Verification boundary: deterministic tests and disposable CI containers only. No live Binance feed soak was run, no Railway collector was started, Paper Observer remains disabled, and real-money execution remains disabled.
 - Next engineering gate: inspect cross-stream temporal alignment and stale/degraded heartbeat propagation across candles, aggregate trades and synchronized order-book samples. Distinguish exchange event time from local receive/sample time; keep collection read-only.
+
+
+## 24. Aggregate-trade API heartbeat freshness — CI #1057 verified
+
+- Reviewed the trade-flow API freshness calculation and found that a recent persisted trade could cause the overall feed to appear fresh even when the collector heartbeat was degraded or stale.
+- Split the response into `trade_freshness` (age of the latest trade) and overall `freshness`. Overall freshness now fails closed: missing heartbeat/timestamp yields `unknown`; heartbeat older than 30 seconds yields `stale`; degraded heartbeat yields `degraded`; starting yields `warming_up`; other non-healthy states remain `unknown`. Only a healthy, timestamped heartbeat permits the trade-age result to determine overall freshness.
+- Added `heartbeat_age_seconds`; normalize naive SQLite heartbeat datetimes as UTC and aware timestamps to UTC.
+- Added regression coverage for a fresh trade paired with a degraded heartbeat and with a heartbeat older than the 30-second threshold. Updated the healthy endpoint fixture to provide a current heartbeat timestamp.
+- Code commits: `4cd7550d9c8246ad0ce619be70150811007a23f3`; fixture follow-up `40ad0d5f1b2090c9cf316b31dd9e09cffbbb4d08`.
+- CI #1057 (run ID `50365673527`) completed with SUCCESS for `40ad0d5f1b2090c9cf316b31dd9e09cffbbb4d08`.
+- This confirms automated regression and CI checks only. It is not evidence of a live Binance session, sustained ingestion, or production readiness. Railway collectors remain off, Paper Observer remains disabled, and real-money execution remains disabled.
+
+Next engineering gate: inspect cross-stream temporal alignment and stale/degraded heartbeat propagation across candles, aggregate trades, and synchronized order-book samples. Preserve the distinction between exchange event timestamps and local receive/sample timestamps; keep ingestion read-only.

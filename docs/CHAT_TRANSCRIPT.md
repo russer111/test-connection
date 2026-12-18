@@ -2658,3 +2658,16 @@ Important limits and next work:
 - CI #1054 (run ID `50364058171`) completed with SUCCESS. SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted backup/isolated restore, main and isolated DEMO Compose validation, isolated DEMO smoke, and full Compose build/start smoke all passed.
 - Verification boundary: deterministic tests and disposable CI containers only. No live Binance feed soak was run, no Railway collector was started, Paper Observer remains disabled, and real-money execution remains disabled.
 - Next engineering gate: inspect cross-stream temporal alignment and stale/degraded heartbeat propagation across candles, aggregate trades and synchronized order-book samples. Distinguish exchange event time from local receive/sample time; keep collection read-only.
+
+
+## 2026-12-18 — Aggregate-trade API heartbeat freshness and CI #1057
+
+- Investigated the trade-flow API endpoint after candle batch-boundary continuity verification. Found that the API could report overall `fresh` based on a recent trade even if the collector heartbeat was degraded or stale.
+- Changed the response to expose `trade_freshness` separately from overall `freshness`, plus `heartbeat_age_seconds`. Overall status now fails closed for missing heartbeat/timestamp, stale heartbeat (>30 seconds), degraded heartbeat, starting state, and other non-healthy states. A healthy timestamped heartbeat is required before trade age can determine overall freshness.
+- Normalized naive SQLite heartbeat datetimes as UTC and aware datetimes to UTC.
+- Added regression tests for fresh trade + degraded heartbeat and fresh trade + stale heartbeat. Updated the existing healthy-path endpoint fixture to include a current heartbeat timestamp.
+- Code commits: `4cd7550d9c8246ad0ce619be70150811007a23f3` and `40ad0d5f1b2090c9cf316b31dd9e09cffbbb4d08`.
+- CI #1057 (run ID `50365673527`) completed with SUCCESS for the latest commit. Workflow: https://github.com/russer111/test-connection/actions/runs/50365673527.
+- Verification boundary: automated CI only. No live Binance feed soak, Railway market collector, Paper Observer, or real-money execution was started.
+- Next: inspect temporal alignment and stale/degraded health propagation across candles, aggregate trades, and order-book samples, explicitly distinguishing exchange event time from local receive/sample time.
+

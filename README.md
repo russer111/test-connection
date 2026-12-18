@@ -67,7 +67,7 @@ The starter validates configuration and starts a safe paper-mode process. For lo
 
 ## Verified status (2026-12-18)
 
-The current working branch is `foundation/modular-bot`. Latest verified code commit: `7575f57e325200d6dcf3ea8be321ca1fc01d1f90` (CI #1050, run `50362307845`). The full workflow passed: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, isolated DEMO smoke test, and full Compose build/start smoke test. One upstream Starlette/httpx deprecation warning remains non-blocking.
+The current working branch is `foundation/modular-bot`. Latest verified code commit: `40ad0d5f1b2090c9cf316b31dd9e09cffbbb4d08` (CI #1057, run `50365673527`). The full workflow passed: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, isolated DEMO smoke test, and full Compose build/start smoke test. One upstream Starlette/httpx deprecation warning remains non-blocking.
 
 Implemented areas include read-only market providers and collection, THORChain/BTC history, Binance synchronized order-book and trade-flow analytics, news ingestion and durable Telegram notification delivery, read-only Hyperliquid account-family and reconciliation research, API/portal, PostgreSQL migrations, paper accounting primitives, independent journal reconciliation, and fail-closed risk components.
 
@@ -159,3 +159,14 @@ This is repository and CI status, not proof of production availability or profit
 ### Latest candle continuity verification — CI #1054
 
 The collector now checks candle continuity both within each Binance fetch batch and across the boundary with the latest persisted candle. It accepts valid overlapping windows, detects boundary gaps, and rejects fetched batches older than persisted data. Regression coverage includes SQLite naive-UTC timestamps. Code commit `c0d09e37b8d1467bb310598b387156aeac89760`; CI #1054 passed in full. This remains deterministic CI validation, not a live-feed soak. No Railway collector or Paper Observer was enabled; live execution remains disabled.
+
+
+### Aggregate-trade heartbeat freshness — CI #1057
+
+- Code commits: `4cd7550d9c8246ad0ce619be70150811007a23f3` and test-fixture follow-up `40ad0d5f1b2090c9cf316b31dd9e09cffbbb4d08`.
+- The trade-flow API now separates last-trade freshness from overall feed freshness. A fresh trade cannot mask a missing, stale, degraded, starting, or otherwise unhealthy collector heartbeat; heartbeat age and trade freshness are exposed separately. Naive SQLite heartbeat timestamps are normalized as UTC.
+- Regression tests cover degraded heartbeat with a fresh trade and stale heartbeat with a fresh trade. The existing healthy-path fixture now supplies an actual heartbeat timestamp.
+- CI #1057 (run ID `50365673527`) completed with SUCCESS for commit `40ad0d5f1b2090c9cf316b31dd9e09cffbbb4d08`.
+- Verification boundary: automated CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
+
+Next gate: inspect cross-stream temporal alignment and propagation of stale/degraded status across candles, aggregate trades, and synchronized order-book samples. Keep exchange event time distinct from local receive/sample time.
