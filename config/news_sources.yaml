@@ -62,3 +62,10 @@ sources:
     type: regulator_primary
     trust_tier: primary
     enabled: false
+  # Revalidate availability before enabling; CFTC RSS was reported temporarily unavailable.
+  - id: cftc_press_releases
+    name: U.S. CFTC Press Releases
+    url: https://www.cftc.gov/RSS/RSSGP/rssgp.xml
+    type: regulator_primary
+    trust_tier: primary
+    enabled: false
