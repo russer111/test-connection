@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from math import sqrt
+from math import isfinite, sqrt
 from statistics import mean, median
 from typing import Any, Iterable
 
@@ -45,6 +45,8 @@ def analyze_price_history(
     for item in observations:
         timestamp = _timestamp(_value(item, "timestamp"))
         close = float(_value(item, "close"))
+        if not isfinite(close):
+            raise ValueError("close prices must be finite")
         if close <= 0:
             raise ValueError("close prices must be positive")
         rows.append((timestamp, close))
@@ -69,7 +71,10 @@ def analyze_price_history(
                     for pos in range(1, len(window))
                 ):
                     continue
-            returns.append((end_close / start_close - 1.0) * 100.0)
+            percentage_change = (end_close / start_close - 1.0) * 100.0
+            if not isfinite(percentage_change):
+                raise ValueError("calculated returns must be finite")
+            returns.append(percentage_change)
 
         absolute = [abs(value) for value in returns]
         split = int(len(returns) * train_fraction)
@@ -151,6 +156,8 @@ def correlate_daily_returns(
             if raw_value is None:
                 continue
             value = float(raw_value)
+            if not isfinite(value):
+                raise ValueError(f"{field} observations must be finite")
             if value <= 0:
                 continue
             rows.append((timestamp, value))
@@ -163,7 +170,10 @@ def correlate_daily_returns(
             if elapsed != 86400:
                 continue
             bucket_time = current[0] - (timedelta(seconds=1) if end_bucket else timedelta(0))
-            result[bucket_time.date()] = (current[1] / previous[1] - 1.0) * 100.0
+            percentage_change = (current[1] / previous[1] - 1.0) * 100.0
+            if not isfinite(percentage_change):
+                raise ValueError(f"{field} percentage changes must be finite")
+            result[bucket_time.date()] = percentage_change
         return result
 
     from datetime import timedelta
