@@ -88,6 +88,134 @@ async function loadRiskAudit() {
 
 
 
+
+async function loadPaperPortfolios() {
+  const status = byId("paper-portfolios-status");
+  const error = byId("paper-portfolios-error");
+  const button = byId("paper-portfolios-load");
+  error.hidden = true;
+  if (!riskAdminToken) {
+    status.textContent = "Сначала введите токен и загрузите журнал в разделе «Защита капитала». Токен хранится только в памяти вкладки.";
+    return;
+  }
+  button.disabled = true;
+  status.textContent = "Загрузка виртуальных портфелей…";
+  try {
+    const response = await fetch("/v1/admin/paper/portfolios?limit=100", {
+      cache: "no-store",
+      headers: { Authorization: "Bearer " + riskAdminToken },
+    });
+    if (response.status === 401) {
+      riskAdminToken = "";
+      byId("risk-admin-token").value = "";
+      throw new Error("Доступ отклонён. Токен очищен из памяти.");
+    }
+    if (!response.ok) throw new Error("Paper portfolio API returned " + response.status);
+    const data = await response.json();
+    if (data.source !== "internal_paper_portfolios" || !Array.isArray(data.portfolios)) {
+      throw new Error("Неизвестный формат ответа виртуальных портфелей.");
+    }
+    const body = byId("paper-portfolios-table");
+    body.replaceChildren();
+    for (const portfolio of data.portfolios) {
+      const row = document.createElement("tr");
+      for (const value of [
+        portfolio.strategy_id, portfolio.base_currency, portfolio.initial_cash,
+        portfolio.cash_balance, portfolio.status
+      ]) {
+        const cell = document.createElement("td");
+        cell.textContent = value == null ? "—" : String(value);
+        row.appendChild(cell);
+      }
+      const actionCell = document.createElement("td");
+      const detailButton = document.createElement("button");
+      detailButton.type = "button";
+      detailButton.className = "secondary-button";
+      detailButton.textContent = "Позиции и история";
+      detailButton.addEventListener("click", () => loadPaperPortfolioDetail(String(portfolio.strategy_id)));
+      actionCell.appendChild(detailButton);
+      row.appendChild(actionCell);
+      body.appendChild(row);
+    }
+    if (!data.portfolios.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 6;
+      cell.className = "empty-state";
+      cell.textContent = "Виртуальные портфели ещё не созданы.";
+      row.appendChild(cell);
+      body.appendChild(row);
+    }
+    status.textContent = data.notice || "Виртуальные портфели загружены.";
+  } catch (problem) {
+    error.textContent = problem instanceof Error ? problem.message : String(problem);
+    error.hidden = false;
+    status.textContent = "Не удалось загрузить виртуальные портфели.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function loadPaperPortfolioDetail(strategyId) {
+  const panel = byId("paper-portfolio-detail");
+  const error = byId("paper-portfolios-error");
+  error.hidden = true;
+  panel.hidden = false;
+  panel.textContent = "Загрузка истории…";
+  try {
+    const response = await fetch("/v1/admin/paper/portfolios/" + encodeURIComponent(strategyId) + "?event_limit=100", {
+      cache: "no-store",
+      headers: { Authorization: "Bearer " + riskAdminToken },
+    });
+    if (response.status === 401) {
+      riskAdminToken = "";
+      byId("risk-admin-token").value = "";
+      throw new Error("Доступ отклонён. Токен очищен из памяти.");
+    }
+    if (!response.ok) throw new Error("Paper portfolio detail API returned " + response.status);
+    const data = await response.json();
+    if (data.source !== "internal_paper_ledger" || !data.portfolio) {
+      throw new Error("Неизвестный формат истории виртуального портфеля.");
+    }
+    const portfolio = data.portfolio;
+    const heading = document.createElement("h3");
+    heading.textContent = "Позиции · " + portfolio.strategy_id;
+    const positions = document.createElement("table");
+    positions.innerHTML = "<thead><tr><th>АКТИВ</th><th>КОЛИЧЕСТВО</th><th>СРЕДНЯЯ СЕБЕСТОИМОСТЬ</th><th>СЕБЕСТОИМОСТЬ</th></tr></thead>";
+    const positionBody = document.createElement("tbody");
+    for (const position of (portfolio.positions || [])) {
+      const row = document.createElement("tr");
+      for (const value of [position.asset, position.quantity, position.average_cost, position.cost_basis]) {
+        const cell = document.createElement("td");
+        cell.textContent = value == null ? "—" : String(value);
+        row.appendChild(cell);
+      }
+      positionBody.appendChild(row);
+    }
+    positions.appendChild(positionBody);
+    const eventsHeading = document.createElement("h3");
+    eventsHeading.textContent = "Последние операции";
+    const events = document.createElement("table");
+    events.innerHTML = "<thead><tr><th>КЛЮЧ</th><th>ТИП</th><th>КОМИССИЯ</th><th>ИЗМЕНЕНИЕ ДЕНЕГ</th><th>РЕАЛИЗОВАННЫЙ PnL</th><th>RISK EVENT</th></tr></thead>";
+    const eventBody = document.createElement("tbody");
+    for (const event of (portfolio.events || [])) {
+      const row = document.createElement("tr");
+      for (const value of [event.event_key, event.event_type, event.fee, event.cash_delta, event.realized_pnl, event.risk_event_key]) {
+        const cell = document.createElement("td");
+        cell.textContent = value == null ? "—" : String(value);
+        row.appendChild(cell);
+      }
+      eventBody.appendChild(row);
+    }
+    events.appendChild(eventBody);
+    panel.replaceChildren(heading, positions, eventsHeading, events);
+  } catch (problem) {
+    panel.replaceChildren();
+    error.textContent = problem instanceof Error ? problem.message : String(problem);
+    error.hidden = false;
+  }
+}
+
 function formatRaw(value) {
   if (value === undefined || value === null || value === "") return "—";
   const number = Number(value);
@@ -1172,3 +1300,5 @@ byId("copy-trading-table").addEventListener("click", async (event) => {
   }
 });
 refreshDashboard();
+
+byId("paper-portfolios-load").addEventListener("click", loadPaperPortfolios);
