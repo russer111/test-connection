@@ -87,3 +87,10 @@ This is repository and CI status, not proof of production availability or profit
 - Authenticated observer status now reports scheduler heartbeat health (awaiting_first_cycle, healthy, late, or stopped), configured interval, latest complete-cycle quote freshness, mark count/age, and recent blocked-cycle reasons.
 - Automated tests cover bounded history, heartbeat state, fresh quote telemetry, and the admin API's read-only/authenticated behavior. CI for this change is pending; do not treat it as validated until the latest run completes.
 - This is telemetry implementation only. No persistent DEMO observer has been enabled; no long-duration soak or live provider session has been performed. Real execution remains disabled.
+
+
+### Paper Observer telemetry CI verification
+
+- CI run #1028 (`50332679493`) completed successfully for commit `99fbdcf533c8dac1e97377d029e3118266c99ee9`.
+- SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup with isolated restore, Docker Compose validation, and Docker build/start smoke checks all passed.
+- This verifies the telemetry code and CI environment only. No persistent DEMO observer or long-duration soak has been started; live execution remains disabled.
