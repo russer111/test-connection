@@ -133,3 +133,20 @@ A token's displayed USD quote is selected only from a pair where the token is th
 
 
 Cross-DEX quote dispersion is an indicative research metric, not an arbitrage signal. The API compares only fresh base-side USD quotes from distinct DEX IDs with provider-reported pair liquidity of at least USD 50,000, selecting the deepest eligible pair per venue. It reports (highest / lowest - 1) × 100 and the number of eligible venues. If the DEX source is serving stale fallback data, the spread is suppressed (null) and quality is marked `stale_source`; stale prices must not be presented as a current comparison. Fewer than two eligible venues produces no spread value. This liquidity threshold is a conservative display filter, not proof of executable depth; fees, gas, routing, slippage, latency, token transfer restrictions and MEV are not modelled. Never execute from this metric alone.
+
+
+## Binance Spot aggregate trade flow
+
+The collector runs one supervised public `aggTrade` WebSocket stream per symbol in
+`TRADE_FLOW_SYMBOLS` (default: `BTCUSDT,ETHUSDT,RUNEUSDT`). Events enter a bounded
+queue and are persisted in batches to `aggregate_trade_records`; exact replays are
+idempotent and conflicting replays are rejected. The writer flushes on a short
+interval and on orderly stream shutdown. A failed persistence worker stops its
+stream rather than silently dropping an unbounded backlog.
+
+The in-memory five-minute trade-flow window calculates buyer- and seller-aggressor
+quote volume and quote CVD. Binance's `m=true` flag means the buyer was maker, so
+the seller is treated as aggressor. Stream ID discontinuities and local buffer
+drops must remain visible as coverage limitations; CVD is not a standalone
+directional signal and does not establish spoofing, manipulation, or executable
+liquidity. All collection is public, read-only, and separate from order execution.
