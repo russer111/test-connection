@@ -116,3 +116,19 @@ Before a strategy may open a simulated position, its decision evidence must acco
 The intelligence layer may issue probabilistic alerts for liquidity sweeps, failed breakouts, absorption, liquidation cascades and suspicious order placement/cancellation patterns. These are hypotheses with confidence and evidence, not claims about a participant's identity or intent. A single order-book wall, price wick, cancellation or liquidation cluster is not proof of manipulation.
 
 When a configured market-dislocation or data-quality gate is breached, the central Risk Gateway must block new simulated entries or request a strategy pause. The platform does not automatically liquidate or place orders. Every decision must retain timestamped source references, feature values, confidence, reason codes and model/version identifiers for replay and audit.
+
+
+## Opt-in paper equity valuation scheduler
+
+The API lifespan may start `bot.paper_valuation_scheduler.run_paper_valuation_scheduler` when `PAPER_VALUATION_ENABLED=true`. The default is `false`; leaving it unset or false creates no background task. When enabled, configuration must include:
+
+- `PAPER_VALUATION_STRATEGY_ID`: the exact existing virtual portfolio identifier;
+- `PAPER_ASSET_IDS`: a non-empty JSON object mapping each portfolio ticker to its exact, lowercase CoinGecko provider ID (for example, `{"BTC":"bitcoin","RUNE":"thorchain"}`);
+- `PAPER_VALUATION_INTERVAL_SECONDS`: integer from 60 through 86400 (default 300);
+- `PAPER_QUOTE_MAX_AGE_SECONDS`: integer from 15 through 600 (default 180).
+
+The scheduler performs one collection immediately at startup and then runs sequentially at the configured interval. Collection is fail-closed: missing mappings, stale or mismatched quotes, incomplete valuation, and storage errors do not create an equity snapshot. It never submits orders or changes the virtual ledger.
+
+**Deployment constraint:** this scheduler is process-local, not protected by a distributed lease. Run exactly one API process/replica with this setting enabled. Multiple workers or replicas would start duplicate collection loops and may create redundant snapshots (snapshot idempotency limits duplicate writes but is not a distributed scheduler lock). Do not enable it in a multi-worker or multi-replica deployment until a database-backed lease/leader-election mechanism is implemented and tested. Keep it disabled in production until the operator has verified the portfolio ID and every provider mapping.
+
+The scheduler is an operational collection aid only. It does not feed or authorize the Risk Gateway, does not imply a validated trading strategy, and does not change the paper-only/live-disabled boundary.
