@@ -104,9 +104,25 @@ jobs:
           PAPER_OBSERVER_MAX_MARK_AGE_SECONDS=180
           EOF
           docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml config --quiet
-          docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml config > "$RUNNER_TEMP/demo-compose.rendered.yml"
-          grep -Fq '127.0.0.1:8001:8000' "$RUNNER_TEMP/demo-compose.rendered.yml"
-          grep -Fq 'thorchain-demo-postgres' "$RUNNER_TEMP/demo-compose.rendered.yml"
+          docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml config --format json > "$RUNNER_TEMP/demo-compose.rendered.json"
+          python - "$RUNNER_TEMP/demo-compose.rendered.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              config = json.load(handle)
+          api = config["services"]["demo-api"]
+          assert api["ports"] == [{
+              "host_ip": "127.0.0.1",
+              "published": "8001",
+              "target": 8000,
+              "protocol": "tcp",
+              "mode": "ingress",
+          }], api["ports"]
+          assert config["volumes"]["demo-postgres"]["name"] == "thorchain-demo-postgres"
+          assert api["environment"]["PAPER_OBSERVER_ENABLED"] == "false"
+          assert set(config["services"]) == {"demo-db", "demo-migrate", "demo-api"}
+          PY
       - name: Build and smoke-test isolated DEMO stack
         run: |
           set -euo pipefail
