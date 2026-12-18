@@ -102,6 +102,8 @@ def evaluate_risk_state(
         exposure = _finite_nonnegative(
             "max_asset_exposure_pct", inputs.max_asset_exposure_pct
         )
+        if drawdown > 100 or daily_loss > 100 or exposure > 100:
+            raise ValueError("drawdown, daily loss and exposure cannot exceed 100%")
     except (TypeError, ValueError, OverflowError) as exc:
         return RiskDecision(
             state=RiskState.BLOCKED,
