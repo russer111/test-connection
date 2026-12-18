@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from bot.strategy_performance import EquityPoint
 from bot.risk_integration import (
     build_strategy_hard_gates,
     evaluate_equity_risk,
@@ -23,9 +24,7 @@ EVIDENCE = {
 def curve(values):
     start = datetime(2026, 1, 1, tzinfo=UTC)
     return [
-        __import__("bot.strategy_performance", fromlist=["EquityPoint"]).EquityPoint(
-            start + timedelta(hours=index), value
-        )
+        EquityPoint(start + timedelta(hours=index), value)
         for index, value in enumerate(values)
     ]
 
