@@ -1,9 +1,8 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
-
 import pytest
+from sqlalchemy import select
 
 from bot.models import MarketObservation
 from bot.paper_controller import (
@@ -27,10 +26,8 @@ def risk_context():
         profile=PROFILE,
         profile_version="reconciliation-test-v1",
         equity_observations=(
-            EquityPoint(
-                now - timedelta(hours=1), 1000.0
-            ),
-            __import__("bot.strategy_performance", fromlist=["EquityPoint"]).EquityPoint(now, 1000.0),
+            EquityPoint(now - timedelta(hours=1), 1000.0),
+            EquityPoint(now, 1000.0),
         ),
         daily_loss_pct=0.0,
         max_asset_exposure_pct=10.0,
@@ -116,12 +113,13 @@ async def test_reconciliation_blocks_payload_tampering_without_repairing_it():
         async with session.begin():
             portfolio = await session.get(PaperPortfolio, STRATEGY)
             original_cash = Decimal(portfolio.cash_balance)
-            event = await session.scalar(
-                __import__("sqlalchemy", fromlist=["select"]).select(PaperPosition).where(
-                    PaperPosition.strategy_id == STRATEGY
+            ledger_event = await session.scalar(
+                select(PaperLedgerEvent).where(
+                    PaperLedgerEvent.strategy_id == STRATEGY,
+                    PaperLedgerEvent.event_type == "FILL",
                 )
             )
-            event.quantity = Decimal("0.003")
+            ledger_event.payload["quantity"] = "0.003"
     report = await reconcile_paper_portfolio(store, STRATEGY)
     assert report["status"] == "BLOCKED"
     assert any(issue.startswith("payload_hash_mismatch:") for issue in report["issues"])
