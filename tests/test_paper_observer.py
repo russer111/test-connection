@@ -380,3 +380,45 @@ async def test_observer_rolls_back_equity_snapshot_when_observation_insert_fails
     history = await store.get_paper_equity_history(STRATEGY)
     assert history["snapshot_count"] == 0
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_observer_status_bounds_recent_rows_and_reports_scheduler_and_quote_health():
+    store, at = await populated_store()
+    run_id = "observer-run-telemetry"
+    await start_paper_run(
+        store,
+        run_id=run_id,
+        strategy_id=STRATEGY,
+        config={"interval_seconds": 15, "max_mark_age_seconds": 10},
+        started_at=at,
+    )
+    for index in range(3):
+        cycle_time = datetime.now(UTC) + timedelta(microseconds=index)
+        result = await record_paper_observation(
+            store,
+            run_id=run_id,
+            observation_key=f"cycle-telemetry-{index}",
+            marks=[btc_mark(cycle_time - timedelta(seconds=1))],
+            observed_at=cycle_time,
+            max_mark_age_seconds=10,
+        )
+        assert result["status"] == "COMPLETE"
+
+    status = await get_paper_run_status(
+        store, run_id=run_id, recent_observation_limit=2
+    )
+    assert status["observations_count"] == 3
+    assert status["complete_count"] == 3
+    assert status["equity_snapshot_count"] == 3
+    assert len(status["recent_observations"]) == 2
+    assert [row["observation_key"] for row in status["recent_observations"]] == [
+        "cycle-telemetry-1", "cycle-telemetry-2"
+    ]
+    assert status["scheduler_health"]["status"] == "healthy"
+    assert status["scheduler_health"]["expected_interval_seconds"] == 15
+    assert status["quote_freshness"]["status"] == "fresh"
+    assert status["quote_freshness"]["mark_count"] == 1
+    assert status["quote_freshness"]["max_mark_age_seconds"] <= 10
+    assert status["live_execution_enabled"] is False
+    await store.close()
