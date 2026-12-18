@@ -79,3 +79,11 @@ This is repository and CI status, not proof of production availability or profit
 - Added deterministic end-to-end coverage: risk-gated virtual BTC position -> CoinGecko-shaped read-only mark adapter -> durable Paper Observer cycle -> immutable equity snapshot -> close/reopen SQLite database -> recovered run and equity history.
 - The integration test uses a disposable SQLite database and deterministic quote fixture. It does not call the live CoinGecko API and is not a long-duration deployed soak.
 - Live execution remains disabled. Persistent runtime soak, portfolio-wide capital-protection completion, and independent off-site Git backup remain outstanding.
+
+
+### Paper Observer operational telemetry (in progress)
+
+- Added database-limited recent observation retrieval (default 50, maximum 200) while retaining full-run completion counts and equity/drawdown aggregates.
+- Authenticated observer status now reports scheduler heartbeat health (awaiting_first_cycle, healthy, late, or stopped), configured interval, latest complete-cycle quote freshness, mark count/age, and recent blocked-cycle reasons.
+- Automated tests cover bounded history, heartbeat state, fresh quote telemetry, and the admin API's read-only/authenticated behavior. CI for this change is pending; do not treat it as validated until the latest run completes.
+- This is telemetry implementation only. No persistent DEMO observer has been enabled; no long-duration soak or live provider session has been performed. Real execution remains disabled.
