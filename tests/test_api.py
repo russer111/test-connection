@@ -352,12 +352,12 @@ def test_news_latest_reports_exact_headline_matches_across_distinct_sources(tmp_
         assert response.status_code == 200
         body = response.json()
         assert body["headline_match_scope"] == "latest_500_stored_articles"
-        matches = [item for item in body["data"] if item["fingerprint"] == fingerprint]
+        matches = [item for item in body["data"] if item["title"] == "Protocol pauses swaps"]
         assert len(matches) == 2
         for item in matches:
             assert item["headline_match_source_count"] == 2
             assert set(item["headline_match_sources"]) == {"Protocol Blog", "Crypto Desk"}
-        unrelated = next(item for item in body["data"] if item["fingerprint"] == "b" * 64)
+        unrelated = next(item for item in body["data"] if item["title"] == "Unrelated market note")
         assert unrelated["headline_match_source_count"] == 1
         assert unrelated["headline_match_sources"] == ["Other Desk"]
 
