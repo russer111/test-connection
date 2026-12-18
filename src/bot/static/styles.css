@@ -44,3 +44,4 @@
 .news-source-details,.news-source-footer{margin:7px 0 0;color:var(--muted);font-size:9px;line-height:1.5;overflow-wrap:anywhere}
 .news-source-footer{color:#8193a6}
 
+.news-headline-match{margin:8px 0 0;padding:7px 9px;border-left:2px solid var(--accent);background:rgba(31,130,110,.08);color:var(--muted);font-size:10px;line-height:1.45}
