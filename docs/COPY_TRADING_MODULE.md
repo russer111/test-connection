@@ -504,3 +504,8 @@ Official references:
 - [Entry price and PnL](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/entry-price-and-pnl)
 - [Funding](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/funding)
 - [Info endpoint](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint)
+
+### Persisted vault coverage in each reconciliation audit
+
+Each Hyperliquid reconciliation run now includes a separate `vault_coverage` object built from that account's exact non-funding ledger result and vault-discovery result before the audit is persisted. It records the current user vault-equity observation, position count and total, detail coverage and user matches, plus vault-event counts and matches against current positions. This is coverage evidence only: a current position match is not historical proof, vault event amounts are not reconciled to equity movements, and the object always keeps `vault_events_reconciled`, `verified_return_available` and `ranking_eligible` false. Missing source results remain explicitly represented rather than replaced by a newer snapshot.
+
