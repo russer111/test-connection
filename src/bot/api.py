@@ -969,10 +969,12 @@ def create_app(
                 "pair_url": pair.get("pair_url"),
                 "liquidity_usd": pair.get("liquidity_usd"),
                 "total_volume": pair.get("total_volume"),
+                "liquidity_status": pair.get("liquidity_status", "unknown"),
+                "market_data_warnings": pair.get("market_data_warnings", []),
                 "matched_token_role": pair.get("matched_token_role", "base"),
             })
             if (pair.get("liquidity_usd") or 0) > (token.get("liquidity_usd") or 0):
-                for field in ("total_volume", "liquidity_usd", "dex_id", "pair_address", "pair_url"):
+                for field in ("total_volume", "liquidity_usd", "liquidity_status", "market_data_warnings", "dex_id", "pair_address", "pair_url"):
                     token[field] = pair.get(field)
                 # A quote-side match has no base-token USD quote; never overwrite a
                 # valid token price/change with metrics belonging to the other asset.
