@@ -269,6 +269,8 @@ async def run_aggregate_trade_symbol(
                 await asyncio.gather(stream_task, return_exceptions=True)
                 raise
             except Exception as exc:
+                if writer_task.done():
+                    raise
                 logger.exception("Aggregate-trade stream failed for %s; reconnecting", market)
                 await store.update_service_heartbeat(
                     service_name,
