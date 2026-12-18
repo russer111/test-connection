@@ -1,8 +1,15 @@
+import asyncio
 from datetime import UTC, datetime
 
 import pytest
 
-from bot.collector import collect_once, parse_orderbook_symbols
+from bot.collector import (
+    collect_once,
+    parse_orderbook_symbols,
+    parse_trade_flow_symbols,
+    run_aggregate_trade_symbol,
+)
+from bot.trade_flow import normalize_aggregate_trade
 
 
 class FakeBitcoin:
@@ -88,6 +95,59 @@ async def test_collect_once_fetches_configured_portfolio_markets():
     assert result["source_status"]["binance_runeusdt"] == "ok"
     assert {row["symbol"] for row in store.candles} == {"BTCUSDT", "RUNEUSDT"}
 
+
+
+def test_trade_flow_symbol_parser_defaults_and_normalizes():
+    assert parse_trade_flow_symbols(None) == ["BTCUSDT", "ETHUSDT", "RUNEUSDT"]
+    assert parse_trade_flow_symbols(" btcusdt, ETHUSDT,btcusdt ") == ["BTCUSDT", "ETHUSDT"]
+
+
+def test_trade_flow_symbol_parser_rejects_malformed_symbols():
+    with pytest.raises(ValueError, match="Invalid trade-flow symbol"):
+        parse_trade_flow_symbols("BTCUSDT,ETH/USDT")
+
+
+@pytest.mark.asyncio
+async def test_aggregate_trade_collector_flushes_queued_trade_on_cancellation():
+    class FakeStore:
+        def __init__(self):
+            self.saved = []
+            self.heartbeats = []
+
+        async def save_aggregate_trades(self, trades):
+            self.saved.extend(trades)
+            return len(trades)
+
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            self.heartbeats.append((service_name, status, kwargs))
+
+    class OneTradeThenCancel:
+        async def run_once(self, symbol, on_trade):
+            trade = normalize_aggregate_trade({
+                "e": "aggTrade",
+                "E": 1000,
+                "s": symbol,
+                "a": 1,
+                "p": "100",
+                "q": "2",
+                "T": 1000,
+                "m": False,
+            })
+            await on_trade(trade)
+            raise asyncio.CancelledError
+
+    store = FakeStore()
+    with pytest.raises(asyncio.CancelledError):
+        await run_aggregate_trade_symbol(
+            "BTCUSDT",
+            OneTradeThenCancel(),
+            store,
+            batch_size=1,
+            flush_interval_seconds=0.01,
+        )
+    assert len(store.saved) == 1
+    assert store.saved[0].symbol == "BTCUSDT"
+    assert any(status == "healthy" for _, status, _ in store.heartbeats)
 
 
 def test_orderbook_symbol_defaults_include_btc_and_eth():
