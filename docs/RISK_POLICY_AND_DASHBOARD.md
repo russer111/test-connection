@@ -60,6 +60,8 @@ Unknown metrics must render as unknown, never as zero. The dashboard is observat
 
 ## Implementation boundary and next integration
 
-The pure calculation and policy modules are implemented with unit tests. They are not yet wired to persisted paper-trading events, a database-backed risk profile, the central order-intent gateway or a portal Risk Dashboard. Those integrations require a versioned schema, authenticated internal service contract, durable audit events and end-to-end tests.
+The pure calculation, policy and equity-integration modules are implemented with unit tests. `risk_integration.py` derives current drawdown from the observed equity curve and creates the mandatory `risk_limits` strategy hard gate from the authoritative policy decision; callers cannot supply or override that gate. Invalid equity history is BLOCKED. Daily loss and exposure remain explicit inputs and are not guessed from the equity curve.
+
+These pure modules are not yet wired to persisted paper-trading events, a database-backed risk profile, the central order-intent gateway or a portal Risk Dashboard. Those integrations require a versioned schema, authenticated internal service contract, durable audit events and end-to-end tests.
 
 No wallet seed, private key, funded exchange credential or production order endpoint is required or permitted for this work.
