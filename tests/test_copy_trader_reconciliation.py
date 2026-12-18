@@ -425,10 +425,21 @@ def test_reconciliation_audit_payload_binds_exact_sources_and_never_promotes_ret
         "portfolio": 15,
         "vault_discovery": 16,
     }
+    vault_coverage = build_hyperliquid_vault_reconciliation_coverage(
+        non_funding_history=None,
+        vault_discovery=_vault_discovery(),
+        account=ACCOUNT,
+    )
     payload = build_hyperliquid_reconciliation_audit_payload(
-        report, source_snapshot_refs=refs, generated_at=NOW
+        report, source_snapshot_refs=refs, generated_at=NOW,
+        vault_coverage=vault_coverage,
     )
     assert payload["source_snapshot_refs"] == refs
+    assert payload["vault_coverage"]["account"] == ACCOUNT
+    assert payload["vault_coverage"]["current_vault_equity_total"] == "123.45"
+    assert payload["vault_coverage"]["vault_events_reconciled"] is False
+    assert payload["vault_coverage"]["verified_return_available"] is False
+    assert payload["vault_coverage"]["ranking_eligible"] is False
     assert payload["account"] == ACCOUNT
     assert payload["classification"] == "coverage_only_unverified"
     assert payload["verified_return_available"] is False
