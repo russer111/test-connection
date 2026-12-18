@@ -127,3 +127,32 @@ async def test_contract_lookup_includes_pools_where_token_is_quote_without_misat
     assert result["data"][0]["matched_token_role"] == "quote"
     assert result["data"][0]["current_price"] is None
     assert result["data"][0]["price_change_percentage_24h"] is None
+
+
+@pytest.mark.asyncio
+async def test_unprefixed_contract_search_includes_quote_side_pairs_without_wrong_price():
+    token_address = "0x" + "a" * 40
+
+    async def handler(request):
+        assert request.url.path == "/latest/dex/search"
+        assert request.url.params["q"] == token_address
+        return httpx.Response(200, json={"pairs": [{
+            "chainId": "ethereum", "dexId": "uniswap", "pairAddress": "pool-quote",
+            "url": "https://dexscreener.com/ethereum/pool-quote",
+            "baseToken": {"address": "0x" + "b" * 40, "name": "Wrapped Ether", "symbol": "WETH"},
+            "quoteToken": {"address": token_address, "name": "Target", "symbol": "TGT"},
+            "priceUsd": "3000", "marketCap": 9000000, "fdv": 10000000,
+            "liquidity": {"usd": 80000}, "volume": {"h24": 12000},
+            "priceChange": {"h24": 2.5},
+        }]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        result = await DexScreenerSearchClient(client=http).search_pairs(token_address)
+
+    assert len(result["data"]) == 1
+    token = result["data"][0]
+    assert token["token_address"] == token_address
+    assert token["matched_token_role"] == "quote"
+    assert token["current_price"] is None
+    assert token["market_cap"] is None
+    assert token["price_change_percentage_24h"] is None
