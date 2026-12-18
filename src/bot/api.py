@@ -969,6 +969,7 @@ def create_app(
                 "pair_url": pair.get("pair_url"),
                 "liquidity_usd": pair.get("liquidity_usd"),
                 "total_volume": pair.get("total_volume"),
+                "current_price": pair.get("current_price") if pair.get("matched_token_role", "base") == "base" else None,
                 "liquidity_status": pair.get("liquidity_status", "unknown"),
                 "market_data_warnings": pair.get("market_data_warnings", []),
                 "matched_token_role": pair.get("matched_token_role", "base"),
@@ -1010,6 +1011,32 @@ def create_app(
             token["dex_pairs"].sort(
                 key=lambda item: item.get("liquidity_usd") or 0, reverse=True
             )
+            # Indicative cross-DEX quote dispersion only: compare distinct venues,
+            # base-side USD quotes, and pools with at least $50k reported liquidity.
+            eligible_quotes = [
+                pair for pair in token["dex_pairs"]
+                if (
+                    pair.get("current_price") is not None
+                    and (pair.get("liquidity_usd") or 0) >= 50_000
+                    and pair.get("dex_id")
+                )
+            ]
+            venue_quotes: dict[str, float] = {}
+            for pair in eligible_quotes:
+                venue = str(pair["dex_id"]).casefold()
+                price = pair["current_price"]
+                if price > 0:
+                    venue_quotes[venue] = price
+            if len(venue_quotes) >= 2:
+                low = min(venue_quotes.values())
+                high = max(venue_quotes.values())
+                token["cross_dex_price_spread_pct"] = round((high / low - 1) * 100, 6)
+                token["cross_dex_venue_count"] = len(venue_quotes)
+                token["cross_dex_quote_quality"] = "indicative"
+            else:
+                token["cross_dex_price_spread_pct"] = None
+                token["cross_dex_venue_count"] = len(venue_quotes)
+                token["cross_dex_quote_quality"] = "insufficient_liquid_venues"
         return {
             "data": coin_rows + dex_tokens,
             "count": len(coin_rows) + len(dex_tokens),
