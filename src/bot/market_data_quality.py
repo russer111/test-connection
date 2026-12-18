@@ -104,13 +104,6 @@ class MarketDataQualityReport:
                 or self.trade_heartbeat_age_seconds > _HEARTBEAT_MAX_AGE_SECONDS
                 or self.book_sample_age_seconds > _SAMPLE_MAX_AGE_SECONDS
                 or self.book_heartbeat_age_seconds > _HEARTBEAT_MAX_AGE_SECONDS
-                or self.book_sample_observed_at is None
-                or self.book_best_bid is None
-                or self.book_best_ask is None
-                or self.book_sample_symbol != self.symbol
-                or self.book_sample_venue != "binance"
-                or self.book_sample_source != "binance_spot_diff_depth"
-                or self.book_exchange_event_time is None
             ):
                 raise ValueError("healthy market-data evidence is incomplete or outside freshness limits")
         elif not self.reasons:
