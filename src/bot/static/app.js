@@ -225,6 +225,16 @@ function renderMarketAssets(rows) {
               count.textContent = asset.dex_pair_count + " торговых пар";
               cell.append(count);
             }
+            if (asset.cross_dex_price_spread_pct !== null
+                && asset.cross_dex_price_spread_pct !== undefined
+                && asset.cross_dex_quote_quality === "indicative") {
+              const spread = document.createElement("small");
+              spread.className = "market-cross-dex-spread";
+              spread.textContent = "Разброс цен между DEX: "
+                + formatMarketPercent(asset.cross_dex_price_spread_pct)
+                + " (" + asset.cross_dex_venue_count + " площадки)";
+              cell.append(spread);
+            }
           } else {
             cell.textContent = "—";
           }
