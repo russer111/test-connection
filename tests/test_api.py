@@ -106,6 +106,24 @@ class FakeDexSearchClient:
             "pair_url": "https://dexscreener.com/solana/pair-pepe",
             "liquidity_usd": 25000,
             "source": "DEX Screener",
+        }, {
+            "id": "dex:solana:mint-pepe",
+            "symbol": "PEPE",
+            "name": "Pepe",
+            "current_price": 0.000011,
+            "market_cap": 500000,
+            "market_cap_rank": None,
+            "total_volume": 12000,
+            "price_change_percentage_1h": 1.2,
+            "price_change_percentage_24h": 5.2,
+            "price_change_percentage_7d": None,
+            "chain_id": "solana",
+            "dex_id": "orca",
+            "token_address": "mint-pepe",
+            "pair_address": "pair-pepe-orca",
+            "pair_url": "https://dexscreener.com/solana/pair-pepe-orca",
+            "liquidity_usd": 40000,
+            "source": "DEX Screener",
         }] if query.lower() in {"pepe", "pepe token"} else []
         return {
             "data": rows[:limit], "source": "DEX Screener", "status": "fresh",
@@ -208,10 +226,10 @@ def test_market_search_includes_dex_pairs_with_chain_and_contract_identity():
     assert len(dex_rows) == 1
     assert dex_rows[0]["chain_id"] == "solana"
     assert dex_rows[0]["token_address"] == "mint-pepe"
-    assert dex_rows[0]["dex_pair_count"] == 1
-    assert dex_rows[0]["dex_pairs"][0]["dex_id"] == "raydium"
+    assert dex_rows[0]["dex_pair_count"] == 2
+    assert [item["dex_id"] for item in dex_rows[0]["dex_pairs"]] == ["orca", "raydium"]
     assert body["dex_token_count"] == 1
-    assert body["dex_pair_count"] == 1
+    assert body["dex_pair_count"] == 2
     assert body["sources"]["dex_screener"] == "fresh"
 
 
