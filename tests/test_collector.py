@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from bot.collector import collect_once
+from bot.collector import collect_once, parse_orderbook_symbols
 
 
 class FakeBitcoin:
@@ -87,3 +87,21 @@ async def test_collect_once_fetches_configured_portfolio_markets():
     assert result["portfolio_candles"] == {"RUNEUSDT": 1}
     assert result["source_status"]["binance_runeusdt"] == "ok"
     assert {row["symbol"] for row in store.candles} == {"BTCUSDT", "RUNEUSDT"}
+
+
+
+def test_orderbook_symbol_defaults_include_btc_and_eth():
+    assert parse_orderbook_symbols(None) == ["BTCUSDT", "ETHUSDT", "RUNEUSDT"]
+    assert parse_orderbook_symbols(" , ") == ["BTCUSDT", "ETHUSDT", "RUNEUSDT"]
+
+
+def test_orderbook_symbol_parser_normalizes_and_deduplicates():
+    assert parse_orderbook_symbols(" btcusdt, ETHUSDT,btcusdt ") == [
+        "BTCUSDT",
+        "ETHUSDT",
+    ]
+
+
+def test_orderbook_symbol_parser_rejects_malformed_symbols():
+    with pytest.raises(ValueError, match="Invalid order-book symbol"):
+        parse_orderbook_symbols("BTCUSDT,ETH/USDT")

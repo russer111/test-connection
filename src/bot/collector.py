@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import time
 
 from bot.news import NewsAggregator, load_news_sources
@@ -16,6 +17,19 @@ from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
 
 logger = logging.getLogger("bot.collector")
+
+DEFAULT_ORDERBOOK_SYMBOLS = ("BTCUSDT", "ETHUSDT", "RUNEUSDT")
+
+
+def parse_orderbook_symbols(raw: str | None = None) -> list[str]:
+    """Parse a bounded, deterministic Binance Spot symbol list for depth collection."""
+    values = [item.strip().upper() for item in (raw or "").split(",") if item.strip()]
+    if not values:
+        return list(DEFAULT_ORDERBOOK_SYMBOLS)
+    invalid = [item for item in values if re.fullmatch(r"[A-Z0-9]{5,20}", item) is None]
+    if invalid:
+        raise ValueError(f"Invalid order-book symbol(s): {invalid}")
+    return list(dict.fromkeys(values))
 
 
 async def send_news_alerts(store: MarketStore, notifier: TelegramNotifier) -> int:
@@ -176,11 +190,7 @@ async def run_collector() -> None:
         for symbol in os.getenv("PORTFOLIO_BINANCE_SYMBOLS", "BTCUSDT").split(",")
         if symbol.strip()
     ]
-    orderbook_symbols = [
-        symbol.strip().upper()
-        for symbol in os.getenv("ORDERBOOK_SYMBOLS", "BTCUSDT,RUNEUSDT").split(",")
-        if symbol.strip()
-    ]
+    orderbook_symbols = parse_orderbook_symbols(os.getenv("ORDERBOOK_SYMBOLS"))
     if store.is_sqlite:
         await store.initialize()
     else:

@@ -155,3 +155,10 @@ The module is not accepted merely because a chart or alert renders. Acceptance r
 - paper-only operation and auditable decisions.
 
 The module is research and risk-control infrastructure, not proof that market manipulation occurred and not a promise of predictive accuracy.
+
+
+## 11. Initial BTC/ETH Spot depth rollout
+
+The default Binance Spot depth collector subscribes independently to `BTCUSDT`, `ETHUSDT` and the existing `RUNEUSDT` market. The configured symbol list is normalized to uppercase, preserves first-seen order, removes duplicates and rejects malformed symbols before collector startup. Operators may override it through `ORDERBOOK_SYMBOLS`.
+
+Each instrument has its own sequence-bridged local book and service heartbeat. A sequence gap or stream failure discards that local book and triggers a fresh snapshot bridge; samples are persisted only after synchronization. The 15-second persisted samples are sampled summaries, not a complete tick-by-tick event archive. They must not be presented as L3 data or used to claim exact order-level intent. Historical replay and raw trade/depth event storage remain later acceptance gates.
