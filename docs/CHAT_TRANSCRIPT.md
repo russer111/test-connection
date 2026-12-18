@@ -2362,3 +2362,12 @@ Collector пока не включён в Railway и не получает ре�
 - Дополнительный code review: trade history запрашивается от нижней границы окна включительно, сортируется в хронологическом порядке после выборки последних записей; будущие сделки и будущие L2 samples не используются в исторических расчётах. Новых дефектов в проверенном участке не выявлено.
 - Live execution выключен. Метрики остаются read-only исследовательскими.
 - CI: https://github.com/russer111/test-connection/actions/runs/50291740577
+
+
+## 2026-12-18 — CI №949 и строгая обработка decimal input
+
+- CI №949, run ID `50293009358`, завершился `success` на точном HEAD `01f75c1253d3e392f6fba5e24b125cf6b6a5c045`; все этапы job `test` успешны, включая SQLite/PostgreSQL, lint, JavaScript/shell syntax, encrypted backup/isolated restore и Docker Compose smoke test.
+- В `save_aggregate_trades` обнаружен узкий крайний случай: нечисловые строки и `None` при Decimal-конвертации могли выдавать низкоуровневое `InvalidOperation` вместо единого `ValueError` API валидации.
+- Исправление ограничено преобразованием price/quantity/quote_quantity: `InvalidOperation`, `TypeError`, `ValueError` нормализуются в `ValueError("Invalid normalized aggregate trade")`; добавлены 6 параметризованных regression cases для всех трёх полей.
+- Торговая логика и live execution не менялись; live execution выключен.
+- CI: https://github.com/russer111/test-connection/actions/runs/50293009358

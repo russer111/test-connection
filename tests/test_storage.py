@@ -1580,6 +1580,35 @@ async def test_aggregate_trade_storage_rejects_invalid_quote_quantity(invalid_qu
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("field,invalid_value", [
+    ("price", "not-a-decimal"),
+    ("price", None),
+    ("quantity", "not-a-decimal"),
+    ("quantity", None),
+    ("quote_quantity", "not-a-decimal"),
+    ("quote_quantity", None),
+])
+async def test_aggregate_trade_storage_normalizes_malformed_decimal_errors(field, invalid_value):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    event = {
+        "symbol": "BTCUSDT",
+        "aggregate_trade_id": 322,
+        "price": "65000",
+        "quantity": "0.01",
+        "quote_quantity": "650",
+        "trade_time": datetime(2026, 12, 18, 10, 0, tzinfo=UTC),
+        "event_time": datetime(2026, 12, 18, 10, 0, 1, tzinfo=UTC),
+        "aggressor_side": "buy",
+    }
+    event[field] = invalid_value
+    with pytest.raises(ValueError, match="Invalid normalized"):
+        await store.save_aggregate_trades([event])
+    assert await store.get_aggregate_trades("BTCUSDT") == []
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_aggregate_trade_storage_validates_and_filters_by_symbol_and_time():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()

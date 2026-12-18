@@ -1109,9 +1109,12 @@ class MarketStore:
                     if (isinstance(trade_id, bool) or not isinstance(trade_id, int)
                         or trade_id < 0):
                         raise ValueError("Invalid normalized aggregate trade")
-                    price = Decimal(str(value("price")))
-                    quantity = Decimal(str(value("quantity")))
-                    quote_quantity = Decimal(str(value("quote_quantity")))
+                    try:
+                        price = Decimal(str(value("price")))
+                        quantity = Decimal(str(value("quantity")))
+                        quote_quantity = Decimal(str(value("quote_quantity")))
+                    except (InvalidOperation, TypeError, ValueError) as exc:
+                        raise ValueError("Invalid normalized aggregate trade") from exc
                     trade_time = _utc(value("trade_time"))
                     event_time = _utc(value("event_time"))
                     maker = value("buyer_is_maker") if not isinstance(trade, dict) else trade.get("buyer_is_maker")
