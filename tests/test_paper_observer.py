@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import event
 
 from bot.models import MarketObservation
+from bot.market_data_quality import MarketDataQualityReport
 from bot.paper_controller import (
     DeterministicMockPaperEngine,
     PaperExecutionController,
@@ -27,6 +28,25 @@ STRATEGY = "paper-observer-test"
 PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
 
 
+def healthy_market_data(at: datetime) -> MarketDataQualityReport:
+    return MarketDataQualityReport(
+        symbol="BTCUSDT",
+        checked_at=at,
+        status="healthy",
+        reasons=(),
+        candle_status="healthy",
+        aggregate_trade_stream_status="healthy",
+        orderbook_stream_status="healthy",
+        flow_trade_status="fresh",
+        flow_orderbook_status="healthy",
+        trade_coverage="contiguous_in_sample",
+        trade_age_seconds=1.0,
+        trade_heartbeat_age_seconds=1.0,
+        book_sample_age_seconds=1.0,
+        book_heartbeat_age_seconds=1.0,
+    )
+
+
 def context(at: datetime) -> PaperRiskContext:
     return PaperRiskContext(
         profile=PROFILE,
@@ -37,7 +57,7 @@ def context(at: datetime) -> PaperRiskContext:
         ),
         daily_loss_pct=0.0,
         max_asset_exposure_pct=10.0,
-        market_data_fresh=True,
+        market_data_quality=healthy_market_data(at),
         risk_gateway_healthy=True,
         accounting_reconciled=True,
     )

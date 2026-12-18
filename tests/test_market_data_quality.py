@@ -1,0 +1,121 @@
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from bot.market_data_quality import MarketDataQualityReport
+
+
+def payloads(now=None):
+    now = now or datetime.now(UTC)
+    timestamp = now.isoformat()
+    healthy_stream = {
+        "status": "healthy",
+        "heartbeat": {"status": "healthy", "age_seconds": 1, "future_dated": False},
+        "sample": {"status": "healthy", "age_seconds": 1, "future_dated": False},
+    }
+    system = {
+        "storage": "ready",
+        "live_execution_enabled": False,
+        "market_data": {
+            "bitcoin_1m": {"status": "healthy", "age_seconds": 30, "future_dated": False}
+        },
+        "stream_health": {
+            "aggtrade_btcusdt": deepcopy(healthy_stream),
+            "orderbook_btcusdt": deepcopy(healthy_stream),
+        },
+    }
+    flow = {
+        "symbol": "BTCUSDT",
+        "data": {
+            "trade_coverage": "contiguous_in_sample",
+            "trades_truncated": False,
+            "trade_id_gap_count": 0,
+            "duplicate_trade_id_count": 0,
+            "future_dated_trade_count": 0,
+            "source_health": {
+                "aggregate_trades": {
+                    "status": "fresh",
+                    "collector_heartbeat": "healthy",
+                    "heartbeat_age_seconds": 1,
+                    "heartbeat_future_dated": False,
+                    "trade_freshness": "fresh",
+                    "trade_age_seconds": 1,
+                    "last_trade_time": timestamp,
+                },
+                "orderbook": {
+                    "status": "healthy",
+                    "collector_heartbeat": "healthy",
+                    "heartbeat_age_seconds": 1,
+                    "heartbeat_future_dated": False,
+                    "sample": {
+                        "status": "healthy",
+                        "age_seconds": 1,
+                        "last_observed_at": timestamp,
+                    },
+                },
+            },
+            "data": [{"orderbook_context": {"status": "fresh"}}],
+        },
+    }
+    return system, flow, now
+
+
+def test_market_data_quality_requires_all_current_btc_sources():
+    system, flow, now = payloads()
+    report = MarketDataQualityReport.from_payload(system, flow, now=now)
+    assert report.is_healthy is True
+    assert report.reasons == ()
+    assert report.to_payload()["execution_authorized"] is False
+
+
+@pytest.mark.parametrize(
+    ("mutate", "reason"),
+    [
+        (lambda s, f: s.update(storage="unavailable"), "storage_not_ready"),
+        (lambda s, f: s["stream_health"]["aggtrade_btcusdt"].update(status="degraded"), "aggregate_trade_stream_not_healthy"),
+        (lambda s, f: s["stream_health"]["orderbook_btcusdt"]["heartbeat"].update(future_dated=True), "orderbook_heartbeat_future_or_unknown"),
+        (lambda s, f: f["data"].update(trade_coverage="incomplete"), "trade_coverage_not_contiguous"),
+        (lambda s, f: f["data"].update(trades_truncated=True), "trade_history_truncated_or_unknown"),
+        (lambda s, f: f["data"]["source_health"]["orderbook"]["sample"].update(status="stale"), "flow_orderbook_sample_not_healthy"),
+        (lambda s, f: f["data"]["source_health"]["aggregate_trades"].update(heartbeat_age_seconds=31), "flow_trade_heartbeat_age_invalid_or_stale"),
+    ],
+)
+def test_market_data_quality_blocks_missing_stale_or_partial_evidence(mutate, reason):
+    system, flow, now = payloads()
+    mutate(system, flow)
+    report = MarketDataQualityReport.from_payload(system, flow, now=now)
+    assert report.is_healthy is False
+    assert report.status == "blocked"
+    assert reason in report.reasons
+
+
+def test_market_data_quality_blocks_symbol_mismatch_and_naive_clock():
+    system, flow, now = payloads()
+    flow["symbol"] = "ETHUSDT"
+    report = MarketDataQualityReport.from_payload(system, flow, now=now)
+    assert "flow_symbol_missing_or_mismatched" in report.reasons
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        MarketDataQualityReport.from_payload(system, flow, now=datetime(2026, 12, 18))
+
+
+def test_healthy_report_cannot_be_forged_with_missing_source_ages():
+    now = datetime.now(UTC)
+    with pytest.raises(ValueError, match="incomplete or outside freshness"):
+        MarketDataQualityReport(
+            symbol="BTCUSDT",
+            checked_at=now,
+            status="healthy",
+            reasons=(),
+            candle_status="healthy",
+            aggregate_trade_stream_status="healthy",
+            orderbook_stream_status="healthy",
+            flow_trade_status="fresh",
+            flow_orderbook_status="healthy",
+            trade_coverage="contiguous_in_sample",
+            trade_age_seconds=None,
+            trade_heartbeat_age_seconds=1.0,
+            book_sample_age_seconds=1.0,
+            book_heartbeat_age_seconds=1.0,
+        )

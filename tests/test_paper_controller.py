@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 
 from bot.models import MarketObservation
+from bot.market_data_quality import MarketDataQualityReport
 from bot.paper_controller import (
     DeterministicMockPaperEngine,
     PaperExecutionController,
@@ -18,6 +19,25 @@ PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
 STRATEGY = "thorchain-btc-accumulator"
 
 
+def healthy_market_data(now):
+    return MarketDataQualityReport(
+        symbol="BTCUSDT",
+        checked_at=now,
+        status="healthy",
+        reasons=(),
+        candle_status="healthy",
+        aggregate_trade_stream_status="healthy",
+        orderbook_stream_status="healthy",
+        flow_trade_status="fresh",
+        flow_orderbook_status="healthy",
+        trade_coverage="contiguous_in_sample",
+        trade_age_seconds=1.0,
+        trade_heartbeat_age_seconds=1.0,
+        book_sample_age_seconds=1.0,
+        book_heartbeat_age_seconds=1.0,
+    )
+
+
 def context(**overrides):
     now = datetime.now(UTC)
     values = {
@@ -29,7 +49,7 @@ def context(**overrides):
         ),
         "daily_loss_pct": 0.1,
         "max_asset_exposure_pct": 10.0,
-        "market_data_fresh": True,
+        "market_data_quality": healthy_market_data(now),
         "risk_gateway_healthy": True,
         "accounting_reconciled": True,
     }
@@ -81,6 +101,33 @@ async def test_controller_runs_complete_risk_to_paper_ledger_vertical_slice():
     assert Decimal(portfolio["cash_balance"]) == Decimal("939.94")
     assert Decimal(portfolio["positions"][0]["quantity"]) == Decimal("0.001")
     assert portfolio["live_execution_enabled"] is False
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_controller_blocks_when_typed_market_data_evidence_is_missing():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="controller-no-market-evidence"
+    )
+    result = await PaperExecutionController(store).execute_once(
+        adapter=engine(),
+        market=market(),
+        risk_context=context(market_data_quality=None),
+        intent_key="controller-risk-no-market-evidence",
+        fill_event_key="controller-fill-no-market-evidence",
+    )
+    assert result.status == "rejected"
+    assert result.fill is None
+    assert result.risk is not None
+    assert result.risk.report.decision.state is RiskState.BLOCKED
+    assert "market_data_stale" in result.risk.report.decision.reasons
+    events = await store.get_risk_events(limit=5)
+    assert events[0].payload["health"]["market_data_fresh"] is False
+    assert events[0].payload["health"]["market_data_evidence"]["reasons"] == [
+        "market_data_evidence_missing"
+    ]
     await store.close()
 
 
