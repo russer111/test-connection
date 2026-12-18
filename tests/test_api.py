@@ -275,7 +275,7 @@ def test_market_trade_flow_marks_id_gaps_and_rejects_bad_symbols():
 
     with make_client(store=FakeTradeStore("sqlite+aiosqlite:///:memory:")) as client:
         gap = client.get("/v1/market/trade-flow/BTCUSDT")
-        invalid = client.get("/v1/market/trade-flow/BTC/USDT")
+        invalid = client.get("/v1/market/trade-flow/BTC-USDT")
     assert gap.status_code == 200
     assert gap.json()["coverage"] == "incomplete"
     assert gap.json()["gap_count"] == 1
