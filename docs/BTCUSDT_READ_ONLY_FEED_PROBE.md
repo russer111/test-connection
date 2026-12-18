@@ -22,7 +22,7 @@ Configure a temporary service with:
 
 - Start command: `python -m bot.btc_feed_probe`
 - `BTC_FEED_PROBE_ENABLED=true`
-- `BTC_FEED_PROBE_DURATION_SECONDS=900`
+- `BTC_FEED_PROBE_DURATION_SECONDS=3600`
 - `DATABASE_URL=${{Postgres.DATABASE_URL}}`
 - Restart policy: `NEVER`
 - One replica in Amsterdam.
