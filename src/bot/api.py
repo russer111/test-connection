@@ -506,6 +506,63 @@ def create_app(
                     "status": combine_stream_status(aggtrade_rune_heartbeat["status"], aggtrade_rune_sample["status"]),
                     "heartbeat": aggtrade_rune_heartbeat, "sample": aggtrade_rune_sample},
             }
+            configured_orderbook_symbols = [
+                item.strip().upper() for item in os.getenv(
+                    "ORDERBOOK_SYMBOLS", "BTCUSDT,ETHUSDT,RUNEUSDT"
+                ).split(",") if item.strip()
+            ] or ["BTCUSDT", "ETHUSDT", "RUNEUSDT"]
+            configured_trade_symbols = [
+                item.strip().upper() for item in os.getenv(
+                    "TRADE_FLOW_SYMBOLS", "BTCUSDT,ETHUSDT,RUNEUSDT"
+                ).split(",") if item.strip()
+            ] or ["BTCUSDT", "ETHUSDT", "RUNEUSDT"]
+
+            # Report every configured stream, not just the two legacy dashboard symbols.
+            # BTC/RUNE retain their richer liquidity-history reports above.
+            for symbol in configured_orderbook_symbols:
+                key = "orderbook_" + symbol.lower()
+                if key in stream_health:
+                    continue
+                heartbeat_report = await stream_heartbeat_report(key, 30)
+                latest = await market_store.get_latest_order_book_sample(symbol)
+                if latest is None:
+                    sample_report = {
+                        "status": "unknown", "age_seconds": None,
+                        "future_dated": False, "last_observed_at": None,
+                    }
+                else:
+                    observed = latest.observed_at
+                    observed = observed.replace(tzinfo=UTC) if observed.tzinfo is None else observed.astimezone(UTC)
+                    raw_age = (now - observed).total_seconds()
+                    age = max(0, int(raw_age))
+                    future = raw_age < -1
+                    sample_status = (
+                        "stale" if future or age > 30
+                        else "healthy" if latest.data_status == "sequence_synchronised"
+                        else "degraded"
+                    )
+                    sample_report = {
+                        "status": sample_status, "age_seconds": age,
+                        "future_dated": future, "last_observed_at": observed.isoformat(),
+                    }
+                stream_health[key] = {
+                    "status": combine_stream_status(heartbeat_report["status"], sample_report["status"]),
+                    "heartbeat": heartbeat_report, "sample": sample_report,
+                }
+
+            for symbol in configured_trade_symbols:
+                key = "aggtrade_" + symbol.lower()
+                if key in stream_health:
+                    continue
+                heartbeat_report = await stream_heartbeat_report(key, 30)
+                sample_report = sample_freshness(
+                    await market_store.get_aggregate_trades(symbol, limit=1)
+                )
+                stream_health[key] = {
+                    "status": combine_stream_status(heartbeat_report["status"], sample_report["status"]),
+                    "heartbeat": heartbeat_report, "sample": sample_report,
+                }
+
             news_status: dict[str, Any] = {"status": "unknown", "age_seconds": None}
             if news_heartbeat is not None:
                 news_time = news_heartbeat.last_heartbeat_at

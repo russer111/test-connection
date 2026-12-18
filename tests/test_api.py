@@ -629,6 +629,44 @@ def test_system_status_does_not_let_fresh_samples_mask_degraded_stream_heartbeat
     assert aggtrade["status"] == "degraded"
 
 
+def test_system_status_reports_configured_eth_orderbook_and_aggregate_trade_streams():
+    class ConfiguredEthStreamStore(MarketStore):
+        async def get_latest_order_book_sample(self, symbol):
+            if symbol == "ETHUSDT":
+                return SimpleNamespace(
+                    observed_at=datetime.now(UTC) - timedelta(seconds=2),
+                    data_status="sequence_synchronised",
+                    last_update_id=456,
+                )
+            return None
+
+        async def get_order_book_samples(self, symbol, hours=1, limit=240):
+            return []
+
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            if symbol == "ETHUSDT" and limit == 1:
+                return [SimpleNamespace(event_time=datetime.now(UTC) - timedelta(seconds=2))]
+            return []
+
+        async def get_service_heartbeat(self, service_name):
+            if service_name in {"orderbook_ethusdt", "aggtrade_ethusdt"}:
+                return SimpleNamespace(
+                    status="healthy",
+                    last_heartbeat_at=datetime.now(UTC),
+                    last_success_at=datetime.now(UTC),
+                    last_error=None,
+                )
+            return None
+
+    with make_client(store=ConfiguredEthStreamStore("sqlite+aiosqlite:///:memory:")) as client:
+        body = client.get("/v1/system/status").json()
+
+    assert body["stream_health"]["orderbook_ethusdt"]["status"] == "healthy"
+    assert body["stream_health"]["orderbook_ethusdt"]["sample"]["status"] == "healthy"
+    assert body["stream_health"]["aggtrade_ethusdt"]["status"] == "healthy"
+    assert body["stream_health"]["aggtrade_ethusdt"]["sample"]["status"] == "healthy"
+
+
 def test_market_collector_degradation_does_not_contaminate_fresh_btc_candle():
     class DegradedGlobalCollectorStore(MarketStore):
         async def get_latest_btc_candle(self, symbol="BTCUSDT", interval="1m"):
