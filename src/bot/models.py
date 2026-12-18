@@ -37,3 +37,4 @@ class TradeProposal:
     estimated_fee: Decimal = Decimal("0")
     estimated_slippage_bps: Decimal = Decimal("0")
     rationale: str = ""
+    risk_event_key: str | None = None

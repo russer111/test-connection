@@ -192,3 +192,8 @@ The platform-owned `PaperBroker.simulate` now requires three inputs: a trade pro
 A successful simulated fill carries the risk event ID and risk state so that paper accounting can link the fill to its authorizing audit record. This broker is simulation-only and has no venue client, wallet, signing key or live-order path. The guarded broker tests cover successful paper simulation and rejection of missing audit, DEFENSIVE state, stale market data and market identity mismatch.
 
 This is a guarded broker boundary, not a complete running strategy engine: no autonomous strategy currently submits proposals to it. The next controller integration must create and persist a fresh risk decision for each order intent, call this broker, and reconcile every accepted simulated fill against balances and PnL. Any live trading path remains out of scope and disabled.
+
+
+### Audit-to-order binding
+
+Every `TradeProposal` now carries a `risk_event_key` identifying its unique order intent. The persisted runtime result carries the normalized strategy ID and event key that were actually journaled. `PaperBroker` requires both values to match the proposal before simulating a fill. A risk event from another strategy or another order intent is rejected, even when its portfolio state is NORMAL. This prevents accidental reuse of a previously persisted approval across unrelated proposals.

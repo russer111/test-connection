@@ -50,6 +50,12 @@ class PaperBroker:
         event_id = risk_evaluation.audit_event_id
         if isinstance(event_id, bool) or not isinstance(event_id, int) or event_id <= 0:
             reasons.append("risk_audit_event_id_missing")
+        if not proposal.risk_event_key:
+            reasons.append("risk_event_key_missing")
+        elif proposal.risk_event_key != risk_evaluation.event_key:
+            reasons.append("risk_event_intent_mismatch")
+        if risk_evaluation.strategy_id != proposal.strategy:
+            reasons.append("risk_event_strategy_mismatch")
 
         decision = getattr(
             getattr(risk_evaluation, "report", None), "decision", None
@@ -95,7 +101,7 @@ class PaperBroker:
             raise PaperOrderRejected(market_decision.reasons)
 
         notional = proposal.quantity * proposal.reference_price
-        if notional <= 0 or notional.is_finite():
+        if notional <= 0 or not notional.is_finite():
             raise PaperOrderRejected(("invalid_order_notional",))
         return PaperFill(
             proposal=proposal,

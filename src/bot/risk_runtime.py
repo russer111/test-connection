@@ -23,6 +23,8 @@ class RiskRuntimeResult:
     audit_persisted: bool
     audit_event_id: int | None
     audit_error: str | None
+    event_key: str
+    strategy_id: str
 
 
 def _safe_number(value: object) -> float | None:
@@ -154,6 +156,8 @@ async def evaluate_and_record_risk_decision(
             audit_persisted=False,
             audit_event_id=None,
             audit_error=f"risk_event_persistence_failed:{type(exc).__name__}",
+            event_key=normalized_key,
+            strategy_id=normalized_strategy,
         )
 
     return RiskRuntimeResult(
@@ -161,4 +165,6 @@ async def evaluate_and_record_risk_decision(
         audit_persisted=True,
         audit_event_id=event_id,
         audit_error=journal_probe_error,
+        event_key=normalized_key,
+        strategy_id=normalized_strategy,
     )

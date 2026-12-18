@@ -15,7 +15,7 @@ from bot.strategy_performance import EquityPoint
 PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
 
 
-def make_order(now):
+def make_order(now, risk_event_key="paper-order-001"):
     proposal = TradeProposal(
         strategy="thorchain-btc-accumulator",
         venue="paper",
@@ -26,6 +26,7 @@ def make_order(now):
         created_at=now,
         estimated_fee=Decimal("0.06"),
         estimated_slippage_bps=Decimal("5"),
+        risk_event_key=risk_event_key,
     )
     market = MarketObservation(
         venue="paper",
@@ -96,7 +97,9 @@ async def test_paper_broker_rejects_defensive_portfolio_state():
     risk_result = await make_risk_result(
         store, [100.0, 110.0, 105.0], event_key="paper-order-defensive"
     )
-    proposal, market = make_order(datetime.now(UTC))
+    proposal, market = make_order(
+        datetime.now(UTC), risk_event_key="paper-order-defensive"
+    )
 
     assert risk_result.report.decision.state is RiskState.DEFENSIVE
     with pytest.raises(PaperOrderRejected) as exc:
@@ -133,4 +136,35 @@ async def test_paper_broker_rejects_proposal_market_mismatch():
         PaperBroker().simulate(proposal, mismatched_market, risk_result)
 
     assert "proposal_market_identity_mismatch" in exc.value.reasons
+    await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_paper_broker_rejects_risk_event_from_another_strategy():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    risk_result = await make_risk_result(store, [100.0, 101.0])
+    proposal, market = make_order(datetime.now(UTC))
+    other_strategy = replace(proposal, strategy="different-strategy")
+
+    with pytest.raises(PaperOrderRejected) as exc:
+        PaperBroker().simulate(other_strategy, market, risk_result)
+
+    assert "risk_event_strategy_mismatch" in exc.value.reasons
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_broker_rejects_risk_event_from_another_order_intent():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    risk_result = await make_risk_result(store, [100.0, 101.0])
+    proposal, market = make_order(datetime.now(UTC))
+    other_intent = replace(proposal, risk_event_key="different-intent")
+
+    with pytest.raises(PaperOrderRejected) as exc:
+        PaperBroker().simulate(other_intent, market, risk_result)
+
+    assert "risk_event_intent_mismatch" in exc.value.reasons
     await store.close()

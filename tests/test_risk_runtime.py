@@ -46,6 +46,8 @@ async def test_runtime_persists_decision_and_returns_event_id():
     events = await store.get_risk_events(limit=10)
 
     assert result.audit_persisted is True
+    assert result.event_key == "paper-btc-001"
+    assert result.strategy_id == "thorchain-btc-accumulator"
     assert result.audit_event_id == events[0].id
     assert result.report.decision.state is RiskState.NORMAL
     assert result.report.decision.allow_new_simulated_entries is True
