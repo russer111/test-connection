@@ -158,3 +158,15 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - CI evidence: 523 tests passed, Ruff passed, shell/portal JavaScript syntax passed, encrypted backup and isolated restore passed, Docker Compose validation and build/start smoke test passed.
 - Latest tested code commit: `a69ca17d74b4ef6f9d44a8042c0e718bc54efe6a`; README and audit documentation updates follow separately.
 - Important remaining work: wire trusted production market-data providers and supervised scheduling, conduct long-duration paper observation, add portfolio-wide NAV/LP/derivatives/oracle/stablecoin protections, and collect statistically meaningful strategy results. No live execution is implemented or authorized.
+
+
+## 12. Implementation update — 2026-12-18 (CoinGecko-backed Paper Observer integration)
+
+- Added `src/bot/paper_observer_scheduler.py`: explicit environment settings, one-to-one pinned CoinGecko ID mapping, public read-only mark adapter, and persistent run create/resume.
+- The adapter only accepts non-stale CoinGecko responses with complete ID coverage, exact asset-symbol identity, finite positive USD prices, timezone-aware provider timestamps, and bounded quote age. Missing mappings, stale cache, malformed/partial responses, symbol mismatches and old/future quotes fail closed; the observer records a blocked cycle.
+- The FastAPI lifespan now supervises the observer task and cancels/awaits it during shutdown. Observer and legacy valuation schedulers are mutually exclusive to prevent duplicate equity snapshot streams.
+- New `PAPER_OBSERVER_*` settings are disabled by default. Enabling requires explicit strategy ID, durable run ID and exact asset-ID mapping. The adapter does not infer provider IDs.
+- Added adapter/configuration tests for fresh quote mapping, stale data, wrong symbols, stale timestamps, missing mappings and default-disabled behavior.
+- This remains read-only DEMO observation. No venue order client, wallet, signing or live execution path is added.
+- CI run #1005 was triggered by the integration commits; its result must be checked before this change is treated as validated.
+- Remaining: verify CI, run an opt-in controlled paper observer against an existing ACTIVE virtual portfolio, then perform a long-duration soak with restart and database-failure injection. External independent Git backup and portfolio-wide capital protection remain outstanding.
