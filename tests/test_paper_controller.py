@@ -155,7 +155,7 @@ async def test_controller_rejects_adapter_strategy_identity_mismatch():
     )
 
     assert result.status == "rejected"
-    assert result.rejection_reasons == ("paper_ledger_write_failed:ValueError",)
+    assert result.rejection_reasons == ("accounting_unreconciled",)
     portfolio = await store.get_paper_portfolio(STRATEGY)
     assert Decimal(portfolio["cash_balance"]) == Decimal("1000")
     await store.close()
