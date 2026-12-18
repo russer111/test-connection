@@ -2777,3 +2777,18 @@ Important limits and next work:
 - Added tests for success, one-source failure, and both-source failure. CI #1087 (run ID 50382936933) passed: 603 tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation, isolated DEMO smoke, and full Compose smoke.
 - Remaining gate: bind this evidence to the exact venue/symbol/quote, bid/ask, source timestamp and observation identity used by the strategy; then run a supervised read-only DEMO soak.
 - No Railway deployment, collector activation, Paper Observer run, market-data soak, or real-money execution was performed.
+
+
+
+
+## 2026-12-18 — Exact market-observation binding and CI #1096 / #1097
+
+- Continued the market-data quality integration after CI #1095 passed. Bound the BTCUSDT quality report to the exact Paper market observation and the underlying Binance Spot quote: venue/provider, strategy instrument, source symbol, USDT quote currency, bid/ask, local capture time, and exchange event time.
+- Added strict revalidation at bind/use time. Missing or stale/future timestamps, source/provider/symbol mismatch, quote-currency mismatch, changed bid/ask, changed capture/event time, wrong report symbol, and observation reuse all fail closed.
+- The complete market observation receives a canonical SHA-256 fingerprint covering venue, symbol, observed timestamp, bid/ask/last, and metadata. This is a deterministic integrity binding, not an exchange-authenticity signature.
+- Risk Runtime retains and journals the bound evidence. PaperBroker requires that evidence to match the exact market argument; the paper-ledger bridge reaches the same broker guard before persisting a fill.
+- CI #1096 (run ID 50387969782) passed with 606 tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- A follow-up review added a hard BTCUSDT report-symbol check and regression. CI #1097 (run ID 50388631133) also passed with 606 tests and all workflow stages.
+- The isolated full-stack CI smoke attempted Binance WebSocket connections but the GitHub runner received HTTP 451; the health API correctly showed degraded/unknown streams. This is not a successful live-feed soak and does not prove access from Railway or the user's network.
+- No Railway deployment/configuration was changed. No persistent collectors or Paper Observer were activated. No real-money execution occurred.
+- Next: review the persisted observation evidence, then implement a supervised read-only DEMO observation/soak path that records source health/rejections without fills. Do not start it on Railway or activate Paper Observer without separate approval.

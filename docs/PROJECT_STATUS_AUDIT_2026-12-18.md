@@ -455,3 +455,24 @@ Next: define a typed, fail-closed market-data evidence contract for PaperExecuti
 ### Remaining gate
 - Bind the typed report to the exact market observation used by the strategy: venue/provider, symbol and quote currency, bid/ask, source capture time, exchange event time, and observation identity. A healthy feed report alone does not prove that the separate `MarketObservation` price came from that feed.
 - After identity binding, add a read-only supervised DEMO soak that records source health and rejected/missing evidence without creating fills. Keep execution disabled until this is reviewed.
+
+
+## 33. Exact market-observation evidence binding — CI #1096 / #1097 verified
+
+### Binding contract
+- MarketDataQualityReport now validates the report against the exact MarketObservation before it can be bound. It requires the supported BTCUSDT report, Paper instrument (paper, BTC/USD), Binance Spot underlying source (binance, BTCUSDT, binance_spot_diff_depth), USDT source quote currency, exact bid/ask, exact local sample-capture timestamp, and exact exchange event timestamp.
+- The capture and exchange clocks are independently checked against the report's checked_at; missing, stale, or future-dated values fail closed.
+- The canonical observation fingerprint covers venue, symbol, observed timestamp, bid, ask, last, and the complete metadata mapping. is_bound_to revalidates the source evidence and recomputes both the candidate and stored-observation fingerprints, so changing/reusing a report with another quote fails closed.
+- The fingerprint is a deterministic integrity binding, not a cryptographic signature from Binance. It prevents accidental or internal substitution after report construction; it does not independently authenticate upstream exchange messages.
+- Risk Runtime derives its market-data gate from a healthy report bound to the exact observation and persists the evidence/fingerprint in the risk event. PaperBroker.simulate rejects if the risk result's evidence is not bound to the exact market argument. simulate_and_record_paper_fill calls the guarded broker before writing the fill, so the direct ledger bridge does not bypass this gate.
+
+### Regression coverage and verification
+- Added mismatch cases for venue, symbol, capture timestamp, bid, ask, source name, source venue, source symbol, quote currency, exchange event timestamp, and a report whose own symbol is not BTCUSDT.
+- CI #1096 (run ID 50387969782) SUCCESS: 606 tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- Follow-up review added an explicit BTCUSDT report-symbol guard and regression. CI #1097 (run ID 50388631133) SUCCESS with the same 606-test suite and all workflow stages.
+- During the isolated full-stack CI smoke, public Binance WebSocket connections returned HTTP 451 from the GitHub runner. The collector/API health correctly reported degraded/unknown rather than healthy. This is a runner-network restriction/observation, not a completed live-feed soak and not proof of connectivity from Railway or the user's location.
+- No Railway configuration/deployment changed, no persistent collectors or Paper Observer were started, and no real-money execution occurred.
+
+### Remaining gate
+- The evidence provider is still an injected adapter; no production strategy automatically fetches both payloads and binds the report to a strategy observation.
+- Next implement a supervised, read-only DEMO observation/soak path with durable diagnostics and zero fills. Before any run, confirm the intended network/API route can access Binance and verify that the mode cannot create orders or ledger fills. Do not activate it on Railway or start Paper Observer without separate approval.

@@ -270,3 +270,16 @@ Next gate: build a read-only evidence-provider adapter that fetches the system-s
 - If either fetch fails, the adapter still attempts the other source and returns a blocked report with explicit fetch-failure reason codes. It never substitutes cached/empty data as healthy.
 - Added tests for successful sequential fetch, each-source failure, and both-source failure. CI #1087 (run ID `50382936933`) passed with 603 tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
 - Remaining gate: bind the quality report to the exact `MarketObservation` identity, quote source, bid/ask and observation timestamp; then use the provider in a controlled DEMO soak. No live source activation or strategy execution yet.
+
+
+### Exact market-observation evidence binding — CI #1096 / #1097 verified
+
+- Bound the healthy BTCUSDT quality report to the exact Paper MarketObservation: paper instrument identity (paper, BTC/USD), underlying Binance Spot source identity (binance, BTCUSDT, binance_spot_diff_depth), USDT quote currency, exact bid/ask, local sample-capture timestamp, and exchange event timestamp.
+- Added a canonical SHA-256 fingerprint over the complete observation identity/snapshot (including venue, symbol, observed time, bid/ask/last and metadata). The fingerprint detects quote substitution or reuse against a different observation; it is an integrity binding, not a cryptographic proof of exchange authenticity.
+- Binding now independently rechecks source identity and timestamp freshness and rejects wrong report symbols, missing timestamps, stale/future clocks, quote changes, provider/source changes, and instrument/quote mismatches. Risk Runtime persists the report and fingerprint; PaperBroker requires the same evidence to match the exact market passed for simulation; the ledger delegates through that guarded broker path.
+- Added regression coverage for venue, symbol, capture time, bid, ask, source, source venue, source symbol, quote currency, exchange event time, and report-symbol mismatch.
+- CI #1096 (run ID 50387969782) and #1097 (run ID 50388631133) both completed SUCCESS. Each ran 606 tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- CI full-stack smoke attempted public Binance WebSocket connections but the GitHub runner received HTTP 451 responses; stream health correctly remained degraded/unknown. This is not a successful live-feed test and does not establish that the feed is reachable from Railway or the user's region.
+- No Railway deployment/configuration was changed, no persistent collector or Paper Observer was activated, and no real-money execution occurred.
+
+Next gate: review the binding and persisted risk-event snapshot, then implement a supervised read-only DEMO observation/soak path that records source health and rejects without fills. Do not start it on Railway or activate Paper Observer without separate approval.
