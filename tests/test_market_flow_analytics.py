@@ -21,7 +21,11 @@ def book(at, *, status="sequence_synchronised", spread="2.5", imbalance="0.2"):
     return SimpleNamespace(
         observed_at=at,
         data_status=status,
-        payload={"spread_bps": spread, "depth_imbalance": imbalance},
+        payload={
+            "spread_bps": spread,
+            "depth_imbalance": imbalance,
+            "last_exchange_event_time_ms": int(at.timestamp() * 1000),
+        },
     )
 
 
@@ -109,6 +113,7 @@ def test_derives_spread_and_quote_depth_imbalance_from_persisted_l2_levels():
         payload={
             "bids": [["99.9", "2"], ["99.5", "1"], ["99.4", "1"]],
             "asks": [["100.1", "1"], ["100.5", "1"], ["100.6", "1"]],
+            "last_exchange_event_time_ms": int(datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC).timestamp() * 1000),
         },
     )
     result = analyze_flow_liquidity([trade(1, at)], [sample], now=now)
@@ -147,6 +152,7 @@ def test_reads_imbalance_from_actual_persisted_orderbook_metrics():
         payload={
             "spread_bps": 3.25,
             "depth_usd": {"0.5": {"bid_usd": 1200.0, "ask_usd": 800.0, "imbalance": 0.2}},
+            "last_exchange_event_time_ms": int(datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC).timestamp() * 1000),
         },
     )
     result = analyze_flow_liquidity([trade(1, at)], [sample], now=now)
@@ -214,3 +220,53 @@ def test_rejects_non_integer_aggregate_trade_ids(invalid_id):
     now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
     with pytest.raises(ValueError, match="non-negative integers"):
         analyze_flow_liquidity([trade(invalid_id, now - timedelta(seconds=1))], [], now=now)
+
+
+
+def test_book_bucket_alignment_uses_exchange_event_time_not_local_sample_time():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    trade_at = datetime(2026, 12, 18, 12, 0, 55, tzinfo=UTC)
+    # Local sample arrives just after the bucket boundary, but its last Binance
+    # depth event belongs before the boundary and is therefore valid context.
+    sample = SimpleNamespace(
+        observed_at=datetime(2026, 12, 18, 12, 1, 2, tzinfo=UTC),
+        data_status="sequence_synchronised",
+        payload={
+            "spread_bps": "2.0",
+            "depth_imbalance": "0.1",
+            "last_exchange_event_time_ms": int(datetime(2026, 12, 18, 12, 0, 59, tzinfo=UTC).timestamp() * 1000),
+        },
+    )
+    result = analyze_flow_liquidity([trade(1, trade_at)], [sample], now=now)
+    context = result["data"][0]["orderbook_context"]
+    assert context["status"] == "fresh"
+    assert context["alignment_basis"] == "binance_exchange_event_time"
+    assert context["exchange_event_time"] == "2026-12-18T12:00:59+00:00"
+
+
+def test_book_event_after_bucket_end_is_not_used_even_if_local_sample_is_earlier():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    trade_at = datetime(2026, 12, 18, 12, 0, 55, tzinfo=UTC)
+    sample = SimpleNamespace(
+        observed_at=datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC),
+        data_status="sequence_synchronised",
+        payload={
+            "spread_bps": "2.0",
+            "depth_imbalance": "0.1",
+            "last_exchange_event_time_ms": int(datetime(2026, 12, 18, 12, 1, 1, tzinfo=UTC).timestamp() * 1000),
+        },
+    )
+    result = analyze_flow_liquidity([trade(1, trade_at)], [sample], now=now)
+    assert result["data"][0]["orderbook_context"]["status"] == "unknown"
+
+
+def test_book_without_exchange_event_timestamp_is_not_joined_to_trade_bucket():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    trade_at = datetime(2026, 12, 18, 12, 0, 55, tzinfo=UTC)
+    sample = SimpleNamespace(
+        observed_at=datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC),
+        data_status="sequence_synchronised",
+        payload={"spread_bps": "2.0", "depth_imbalance": "0.1"},
+    )
+    result = analyze_flow_liquidity([trade(1, trade_at)], [sample], now=now)
+    assert result["data"][0]["orderbook_context"]["status"] == "unknown"

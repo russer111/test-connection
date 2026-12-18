@@ -32,6 +32,20 @@ def _get(row: Any, name: str) -> Any:
     return row.get(name) if isinstance(row, dict) else getattr(row, name)
 
 
+def _book_exchange_event_time(sample: Any) -> datetime | None:
+    """Return Binance depth event time; local sample time is a different clock."""
+    payload = _get(sample, "payload")
+    if not isinstance(payload, dict):
+        return None
+    value = payload.get("last_exchange_event_time_ms")
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(value / 1000, UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def _book_metrics(payload: Any) -> tuple[str | None, str | None]:
     """Derive top-of-book spread and 0.5%-band quote-notional depth imbalance from stored L2."""
     if not isinstance(payload, dict):
@@ -132,9 +146,12 @@ def analyze_flow_liquidity(
     books = []
     for sample in book_samples:
         sample_time = _utc(_get(sample, "observed_at"))
-        if sample_time <= observed_now:
-            books.append((sample_time, sample))
-    books.sort(key=lambda item: item[0])
+        exchange_time = _book_exchange_event_time(sample)
+        # Sample capture time is local; trade_time and depth event time are
+        # exchange-clock timestamps. Never compare the two clocks for bucket joins.
+        if sample_time <= observed_now and exchange_time is not None and exchange_time <= observed_now:
+            books.append((exchange_time, sample_time, sample))
+    books.sort(key=lambda item: (item[0], item[1]))
 
     ordered_ids = [
         (_aggregate_trade_id(_get(row, "aggregate_trade_id")), key)
@@ -176,9 +193,9 @@ def analyze_flow_liquidity(
         effective_end = min(nominal_end, observed_now)
 
         eligible = [
-            (sample_time, sample)
-            for sample_time, sample in books
-            if sample_time <= effective_end
+            (exchange_time, sample_time, sample)
+            for exchange_time, sample_time, sample in books
+            if exchange_time <= effective_end
         ]
         book_context: dict[str, Any] = {
             "status": "unknown",
@@ -189,8 +206,8 @@ def analyze_flow_liquidity(
             "data_status": "unknown",
         }
         if eligible:
-            sample_time, sample = eligible[-1]
-            age = max(0.0, (effective_end - sample_time).total_seconds())
+            exchange_time, sample_time, sample = eligible[-1]
+            age = (effective_end - exchange_time).total_seconds()
             sample_status = str(_get(sample, "data_status"))
             status = (
                 "fresh"
@@ -202,6 +219,8 @@ def analyze_flow_liquidity(
             book_context = {
                 "status": status,
                 "observed_at": sample_time.isoformat(),
+                "exchange_event_time": exchange_time.isoformat(),
+                "alignment_basis": "binance_exchange_event_time",
                 "age_seconds": round(age, 3),
                 "spread_bps": spread_bps,
                 "depth_imbalance": depth_imbalance,
