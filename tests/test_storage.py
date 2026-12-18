@@ -1523,7 +1523,9 @@ async def test_aggregate_trade_storage_is_idempotent_and_rejects_conflicting_rep
         "aggressor_side": "buy",
         "source": "binance_spot_aggtrade",
     }
+    assert await store.get_latest_aggregate_trade_id("BTCUSDT") is None
     assert await store.save_aggregate_trades([event]) == 1
+    assert await store.get_latest_aggregate_trade_id("BTCUSDT") == 123
     assert await store.save_aggregate_trades([event]) == 0
     rows = await store.get_aggregate_trades("BTCUSDT")
     assert len(rows) == 1

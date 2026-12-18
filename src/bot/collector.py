@@ -204,24 +204,46 @@ async def run_aggregate_trade_symbol(
         raise ValueError("Invalid aggregate-trade symbol")
     service_name = "aggtrade_" + market.lower()
     queue: asyncio.Queue[AggregateTrade | None] = asyncio.Queue(maxsize=queue_maxsize)
-    flow = TradeFlowWindow(window_seconds=300, max_events=100_000)
+    last_saved_id = await store.get_latest_aggregate_trade_id(market)
+    flow = TradeFlowWindow(
+        window_seconds=300,
+        max_events=100_000,
+        last_aggregate_trade_id=last_saved_id,
+    )
     await store.update_service_heartbeat(service_name, "starting", started=True)
 
     async def persist_batch(batch: list[AggregateTrade]) -> None:
         if not batch:
             return
         saved = await store.save_aggregate_trades(batch)
+        quality = flow.snapshot()
+        coverage = quality["coverage"]
+        if coverage == "observed_contiguous":
+            status = "healthy"
+            last_error = None
+        elif coverage == "incomplete":
+            status = "degraded"
+            last_error = (
+                "aggregate_trade_coverage_incomplete:"
+                f"gaps={quality['gap_count']},"
+                f"out_of_order={quality['out_of_order_count']},"
+                f"dropped={quality['dropped_count']}"
+            )
+        else:
+            status = "starting"
+            last_error = "aggregate_trade_sequence_baseline_pending"
         await store.update_service_heartbeat(
             service_name,
-            "healthy",
-            mark_success=True,
+            status,
+            last_error=last_error,
+            mark_success=coverage == "observed_contiguous",
         )
         logger.debug(
             "Aggregate-trade batch persisted for %s: received=%d inserted=%d flow=%s",
             market,
             len(batch),
             saved,
-            flow.snapshot(),
+            quality,
         )
 
     async def writer() -> None:

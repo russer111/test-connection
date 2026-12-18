@@ -114,6 +114,10 @@ async def test_aggregate_trade_collector_flushes_queued_trade_on_cancellation():
             self.saved = []
             self.heartbeats = []
 
+        async def get_latest_aggregate_trade_id(self, symbol):
+            assert symbol == "BTCUSDT"
+            return 0
+
         async def save_aggregate_trades(self, trades):
             self.saved.extend(trades)
             return len(trades)
@@ -165,3 +169,49 @@ def test_orderbook_symbol_parser_normalizes_and_deduplicates():
 def test_orderbook_symbol_parser_rejects_malformed_symbols():
     with pytest.raises(ValueError, match="Invalid order-book symbol"):
         parse_orderbook_symbols("BTCUSDT,ETH/USDT")
+
+
+
+@pytest.mark.asyncio
+async def test_aggregate_trade_collector_marks_restart_sequence_gap_degraded():
+    class FakeStore:
+        def __init__(self):
+            self.heartbeats = []
+
+        async def get_latest_aggregate_trade_id(self, symbol):
+            return 10
+
+        async def save_aggregate_trades(self, trades):
+            return len(trades)
+
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            self.heartbeats.append((status, kwargs))
+
+    class GapThenCancel:
+        async def run_once(self, symbol, on_trade):
+            for trade_id in (11, 13):
+                await on_trade(normalize_aggregate_trade({
+                    "e": "aggTrade",
+                    "E": 1000 + trade_id,
+                    "s": symbol,
+                    "a": trade_id,
+                    "p": "100",
+                    "q": "1",
+                    "T": 1000 + trade_id,
+                    "m": False,
+                }))
+            raise asyncio.CancelledError
+
+    store = FakeStore()
+    with pytest.raises(asyncio.CancelledError):
+        await run_aggregate_trade_symbol(
+            "BTCUSDT",
+            GapThenCancel(),
+            store,
+            batch_size=1,
+            flush_interval_seconds=0.01,
+        )
+    assert any(
+        status == "degraded" and "gaps=1" in (kwargs.get("last_error") or "")
+        for status, kwargs in store.heartbeats
+    )

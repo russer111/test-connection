@@ -139,3 +139,34 @@ def test_aggregate_trade_stream_rejects_large_trade_event_delay():
     stream = BinanceAggregateTradeStream(max_trade_event_delay_seconds=5)
     with pytest.raises(TradeStreamError, match="delay"):
         stream._validate_freshness(trade, now=now_ms / 1000)
+
+
+
+def test_trade_flow_requires_sequence_confirmation_before_contiguous_coverage():
+    flow = TradeFlowWindow()
+    first = normalize_aggregate_trade(payload(10))
+    second = normalize_aggregate_trade(payload(11, time_ms=2000))
+    assert flow.add(first) == "accepted"
+    assert flow.snapshot()["coverage"] == "warming_up"
+    assert flow.add(second) == "accepted"
+    assert flow.snapshot()["coverage"] == "observed_contiguous"
+
+
+def test_trade_flow_resumes_from_persisted_id_and_detects_restart_gap():
+    flow = TradeFlowWindow(last_aggregate_trade_id=100)
+    assert flow.snapshot()["coverage"] == "warming_up"
+    assert flow.add(normalize_aggregate_trade(payload(101))) == "accepted"
+    assert flow.snapshot()["coverage"] == "observed_contiguous"
+
+    gap_flow = TradeFlowWindow(last_aggregate_trade_id=100)
+    assert gap_flow.add(normalize_aggregate_trade(payload(103))) == "accepted"
+    snapshot = gap_flow.snapshot()
+    assert snapshot["gap_count"] == 1
+    assert snapshot["coverage"] == "incomplete"
+
+
+def test_trade_flow_validates_persisted_sequence_baseline():
+    with pytest.raises(ValueError, match="last_aggregate_trade_id"):
+        TradeFlowWindow(last_aggregate_trade_id=True)
+    with pytest.raises(ValueError, match="last_aggregate_trade_id"):
+        TradeFlowWindow(last_aggregate_trade_id=-1)

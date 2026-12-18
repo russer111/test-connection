@@ -1213,6 +1213,16 @@ class MarketStore:
                     saved += 1
         return saved
 
+    async def get_latest_aggregate_trade_id(self, symbol: str) -> int | None:
+        """Return the persisted high-water aggregate ID for safe stream resumption."""
+        async with self.sessions() as session:
+            value = await session.scalar(
+                select(func.max(AggregateTradeRecord.aggregate_trade_id)).where(
+                    AggregateTradeRecord.symbol == symbol.upper()
+                )
+            )
+            return int(value) if value is not None else None
+
     async def get_aggregate_trades(
         self, symbol: str, *, start: datetime | None = None, limit: int = 5000
     ) -> list[AggregateTradeRecord]:

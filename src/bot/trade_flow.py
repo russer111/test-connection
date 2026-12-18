@@ -94,15 +94,27 @@ def normalize_aggregate_trade(payload: dict[str, Any], expected_symbol: str | No
 class TradeFlowWindow:
     """Bounded event-time window for observed aggressor flow; gaps remain explicit."""
 
-    def __init__(self, window_seconds: int = 300, max_events: int = 100_000) -> None:
+    def __init__(
+        self,
+        window_seconds: int = 300,
+        max_events: int = 100_000,
+        last_aggregate_trade_id: int | None = None,
+    ) -> None:
         if isinstance(window_seconds, bool) or not isinstance(window_seconds, int) or window_seconds < 1:
             raise ValueError("window_seconds must be a positive integer")
         if isinstance(max_events, bool) or not isinstance(max_events, int) or max_events < 1:
             raise ValueError("max_events must be a positive integer")
+        if last_aggregate_trade_id is not None and (
+            isinstance(last_aggregate_trade_id, bool)
+            or not isinstance(last_aggregate_trade_id, int)
+            or last_aggregate_trade_id < 0
+        ):
+            raise ValueError("last_aggregate_trade_id must be a non-negative integer")
         self.window_seconds = window_seconds
         self.max_events = max_events
         self._events: deque[AggregateTrade] = deque()
-        self._last_id: int | None = None
+        self._last_id: int | None = last_aggregate_trade_id
+        self._sequence_confirmed = last_aggregate_trade_id is not None
         self._gap_count = 0
         self._duplicate_count = 0
         self._dropped_count = 0
@@ -118,6 +130,8 @@ class TradeFlowWindow:
                 return "duplicate"
             if trade.aggregate_trade_id != self._last_id + 1:
                 self._gap_count += 1
+            elif self._gap_count == 0:
+                self._sequence_confirmed = True
         self._last_id = trade.aggregate_trade_id
         self._events.append(trade)
         if len(self._events) > self.max_events:
@@ -139,7 +153,7 @@ class TradeFlowWindow:
                 "buy_quote_volume": "0",
                 "sell_quote_volume": "0",
                 "cvd_quote": "0",
-                "coverage": "unknown",
+                "coverage": "warming_up" if self._last_id is not None else "unknown",
                 "gap_count": self._gap_count,
                 "duplicate_count": self._duplicate_count,
                 "dropped_count": self._dropped_count,
@@ -148,7 +162,12 @@ class TradeFlowWindow:
             }
         buy = sum((item.quote_quantity for item in self._events if not item.buyer_is_maker), Decimal("0"))
         sell = sum((item.quote_quantity for item in self._events if item.buyer_is_maker), Decimal("0"))
-        coverage = "incomplete" if self._gap_count or self._dropped_count or self._out_of_order_count else "observed_contiguous"
+        if self._gap_count or self._dropped_count or self._out_of_order_count:
+            coverage = "incomplete"
+        elif not self._sequence_confirmed:
+            coverage = "warming_up"
+        else:
+            coverage = "observed_contiguous"
         return {
             "window_seconds": self.window_seconds,
             "trade_count": len(self._events),
