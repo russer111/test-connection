@@ -62,6 +62,8 @@ Unknown metrics must render as unknown, never as zero. The dashboard is observat
 
 The pure calculation, policy and equity-integration modules are implemented with unit tests. `risk_integration.py` derives current drawdown from the observed equity curve and creates the mandatory `risk_limits` strategy hard gate from the authoritative policy decision; callers cannot supply or override that gate. Invalid equity history is BLOCKED. Daily loss and exposure remain explicit inputs and are not guessed from the equity curve.
 
-These pure modules are not yet wired to persisted paper-trading events, a database-backed risk profile, the central order-intent gateway or a portal Risk Dashboard. Those integrations require a versioned schema, authenticated internal service contract, durable audit events and end-to-end tests.
+Risk decisions can now be persisted through `MarketStore.record_risk_event` into the append-only `risk_audit_events` table. Event keys are idempotent; reusing a key with different state/profile/payload is rejected. Payloads must be finite JSON. Migration `0019_risk_audit_events` adds the production PostgreSQL schema, and SQLite test initialization includes the table. The authenticated operator endpoint `GET /v1/admin/risk/events` exposes the recorded history with no-store headers.
+
+The storage and authenticated read path are implemented, but decision production is not yet automatically wired to a running paper engine or central order-intent gateway. A database-backed risk profile and visual portal Risk Dashboard also remain integration tasks.
 
 No wallet seed, private key, funded exchange credential or production order endpoint is required or permitted for this work.
