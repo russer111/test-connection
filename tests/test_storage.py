@@ -135,13 +135,15 @@ async def test_news_source_health_preserves_last_success_after_failed_poll():
     rows = await store.get_news_source_health()
     assert len(rows) == 1
     row = rows[0]
+    def as_utc(value):
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
     assert row.last_status == "error"
-    assert row.last_attempt_at == failure.attempted_at
-    assert row.last_success_at == success.attempted_at
-    assert row.last_error_at == failure.attempted_at
+    assert as_utc(row.last_attempt_at) == failure.attempted_at
+    assert as_utc(row.last_success_at) == success.attempted_at
+    assert as_utc(row.last_error_at) == failure.attempted_at
     assert row.last_http_status == 503
     assert row.last_success_item_count == 5
-    assert row.latest_published_at == latest_published
+    assert as_utc(row.latest_published_at) == latest_published
     assert row.last_error_code == "HTTPStatusError"
     await store.close()
 
