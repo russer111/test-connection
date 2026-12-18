@@ -418,6 +418,29 @@ async def collect_hyperliquid_once(
         )
     return result
 
+async def _heartbeat_keepalive() -> None:
+    """Keep process liveness visible between scheduled collection cycles."""
+    while True:
+        store = MarketStore()
+        try:
+            if store.is_sqlite:
+                await store.initialize()
+            else:
+                await store.check_ready()
+            record = await store.get_service_heartbeat("hyperliquid_collector")
+            if record is not None:
+                await store.update_service_heartbeat(
+                    "hyperliquid_collector",
+                    record.status,
+                    last_error=record.last_error,
+                )
+        except Exception:
+            logger.exception("Hyperliquid heartbeat refresh failed")
+        finally:
+            await store.close()
+        await asyncio.sleep(30)
+
+
 async def run_collection() -> dict[str, int]:
     accounts = parse_configured_accounts()
     if not accounts:
@@ -439,11 +462,33 @@ async def run_collection() -> dict[str, int]:
             await store.initialize()
         else:
             await store.check_ready()
-        async with httpx.AsyncClient(timeout=15.0) as http_client:
-            client = RateLimitedHyperliquidClient(client=http_client)
-            return await collect_hyperliquid_once(
-                store, client, accounts=accounts, lookback_days=lookback, max_pages=pages
+        await store.update_service_heartbeat(
+            "hyperliquid_collector", "starting", started=True
+        )
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as http_client:
+                client = RateLimitedHyperliquidClient(client=http_client)
+                result = await collect_hyperliquid_once(
+                    store, client, accounts=accounts, lookback_days=lookback, max_pages=pages
+                )
+            degraded = result["source_failures"] > 0 or result["audit_failures"] > 0
+            await store.update_service_heartbeat(
+                "hyperliquid_collector",
+                "degraded" if degraded else "healthy",
+                last_error=(
+                    f'{result["source_failures"]} source failures; '
+                    f'{result["audit_failures"]} audit failures'
+                ) if degraded else None,
+                mark_success=not degraded,
             )
+            return result
+        except Exception as exc:
+            await store.update_service_heartbeat(
+                "hyperliquid_collector",
+                "degraded",
+                last_error=f"{type(exc).__name__}: {exc}",
+            )
+            raise
     finally:
         await store.close()
 
@@ -458,12 +503,25 @@ def main() -> None:
         name="HYPERLIQUID_REFRESH_INTERVAL_SECONDS", minimum=900, maximum=86400,
     )
     async def loop() -> None:
-        while True:
-            try:
-                logger.info("Hyperliquid collection result: %s", await run_collection())
-            except Exception:
-                logger.exception("Hyperliquid scheduled collection failed")
-            await asyncio.sleep(interval)
+        heartbeat_task = (
+            asyncio.create_task(_heartbeat_keepalive())
+            if os.getenv("HYPERLIQUID_ACCOUNTS", "").strip()
+            else None
+        )
+        try:
+            while True:
+                try:
+                    logger.info("Hyperliquid collection result: %s", await run_collection())
+                except Exception:
+                    logger.exception("Hyperliquid scheduled collection failed")
+                await asyncio.sleep(interval)
+        finally:
+            if heartbeat_task is not None:
+                heartbeat_task.cancel()
+                try:
+                    await heartbeat_task
+                except asyncio.CancelledError:
+                    pass
     asyncio.run(loop())
 
 

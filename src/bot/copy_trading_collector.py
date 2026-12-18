@@ -78,16 +78,47 @@ def get_refresh_interval_seconds(raw: str | None = None) -> int:
     return interval
 
 
+async def _heartbeat_keepalive() -> None:
+    """Keep process liveness visible between scheduled collection cycles."""
+    while True:
+        store = MarketStore()
+        try:
+            if store.is_sqlite:
+                await store.initialize()
+            else:
+                await store.check_ready()
+            record = await store.get_service_heartbeat("okx_copy_trading_collector")
+            if record is not None:
+                await store.update_service_heartbeat(
+                    "okx_copy_trading_collector",
+                    record.status,
+                    last_error=record.last_error,
+                )
+        except Exception:
+            logger.exception("OKX copy-trading heartbeat refresh failed")
+        finally:
+            await store.close()
+        await asyncio.sleep(30)
+
+
 async def run_collection_loop() -> None:
-    """Refresh the shared trader cache on a conservative fixed schedule."""
+    """Refresh the shared trader cache and publish liveness between cycles."""
     interval = get_refresh_interval_seconds()
     logger.info("Copy-trading scheduled refresh enabled; interval=%s seconds", interval)
-    while True:
+    heartbeat_task = asyncio.create_task(_heartbeat_keepalive())
+    try:
+        while True:
+            try:
+                await run_collection()
+            except Exception:
+                logger.exception("Copy-trading scheduled refresh failed")
+            await asyncio.sleep(interval)
+    finally:
+        heartbeat_task.cancel()
         try:
-            await run_collection()
-        except Exception:
-            logger.exception("Copy-trading scheduled refresh failed")
-        await asyncio.sleep(interval)
+            await heartbeat_task
+        except asyncio.CancelledError:
+            pass
 
 
 async def run_collection() -> None:
@@ -105,15 +136,33 @@ async def run_collection() -> None:
             await store.initialize()
         else:
             await store.check_ready()
-        result = await collect_copy_traders_once(
-            store,
-            OKXCopyTradingPublicClient(),
-            markets=markets,
-            per_market=per_market,
-            min_lead_days=min_lead_days,
-            last_days=last_days,
+        await store.update_service_heartbeat(
+            "okx_copy_trading_collector", "starting", started=True
         )
-        logger.info("Copy-trading discovery completed: %s", result)
+        try:
+            result = await collect_copy_traders_once(
+                store,
+                OKXCopyTradingPublicClient(),
+                markets=markets,
+                per_market=per_market,
+                min_lead_days=min_lead_days,
+                last_days=last_days,
+            )
+            degraded = result["failed"] > 0
+            await store.update_service_heartbeat(
+                "okx_copy_trading_collector",
+                "degraded" if degraded else "healthy",
+                last_error=f'{result["failed"]} profile/leaderboard collection failures' if degraded else None,
+                mark_success=not degraded,
+            )
+            logger.info("Copy-trading discovery completed: %s", result)
+        except Exception as exc:
+            await store.update_service_heartbeat(
+                "okx_copy_trading_collector",
+                "degraded",
+                last_error=f"{type(exc).__name__}: {exc}",
+            )
+            raise
     finally:
         await store.close()
 

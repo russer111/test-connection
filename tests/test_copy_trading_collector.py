@@ -5,6 +5,7 @@ import pytest
 from bot.copy_trading_collector import (
     collect_copy_traders_once,
     get_refresh_interval_seconds,
+    run_collection,
 )
 from bot.providers.okx_copytrading import OKXLeadTrader, OKXLeaderboardPage
 from bot.storage import MarketStore
@@ -80,3 +81,36 @@ def test_copy_trading_refresh_interval_defaults_to_six_hours():
 def test_copy_trading_refresh_interval_rejects_unsafe_values(value):
     with pytest.raises(ValueError):
         get_refresh_interval_seconds(value)
+
+
+
+@pytest.mark.asyncio
+async def test_copy_trading_run_collection_marks_partial_results_degraded(monkeypatch):
+    class HeartbeatStore:
+        is_sqlite = True
+
+        def __init__(self):
+            self.heartbeats = []
+
+        async def initialize(self):
+            return None
+
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            self.heartbeats.append((service_name, status, kwargs))
+
+        async def close(self):
+            return None
+
+    store = HeartbeatStore()
+    monkeypatch.setattr("bot.copy_trading_collector.MarketStore", lambda: store)
+    monkeypatch.setattr("bot.copy_trading_collector.OKXCopyTradingPublicClient", lambda: object())
+
+    async def partial_result(*args, **kwargs):
+        return {"discovered": 2, "snapshots_saved": 1, "failed": 1}
+
+    monkeypatch.setattr("bot.copy_trading_collector.collect_copy_traders_once", partial_result)
+    await run_collection()
+
+    assert [item[1] for item in store.heartbeats] == ["starting", "degraded"]
+    assert store.heartbeats[-1][2]["mark_success"] is False
+    assert "1 profile/leaderboard" in store.heartbeats[-1][2]["last_error"]

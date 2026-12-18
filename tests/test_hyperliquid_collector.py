@@ -7,6 +7,7 @@ from bot.providers.hyperliquid import HyperliquidUserVaultEquities, HyperliquidV
 from bot.hyperliquid_collector import (
     collect_hyperliquid_once,
     parse_configured_accounts,
+    run_collection,
 )
 
 ROOT = "0x" + "1" * 40
@@ -305,3 +306,37 @@ async def test_family_cap_never_excludes_explicit_root_when_provider_orders_it_l
     cycle = next(call for call in store.calls if call[0] == "cycle_finish")
     assert cycle[4]["accounts"][0]["account"] == ROOT
     assert cycle[2] == "partial"
+
+
+
+@pytest.mark.asyncio
+async def test_hyperliquid_run_collection_marks_partial_results_degraded(monkeypatch):
+    class HeartbeatStore:
+        is_sqlite = True
+
+        def __init__(self):
+            self.heartbeats = []
+
+        async def initialize(self):
+            return None
+
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            self.heartbeats.append((service_name, status, kwargs))
+
+        async def close(self):
+            return None
+
+    store = HeartbeatStore()
+    monkeypatch.setenv("HYPERLIQUID_ACCOUNTS", ROOT)
+    monkeypatch.setattr("bot.hyperliquid_collector.MarketStore", lambda: store)
+
+    async def partial_result(*args, **kwargs):
+        return {"source_failures": 1, "audit_failures": 2}
+
+    monkeypatch.setattr("bot.hyperliquid_collector.collect_hyperliquid_once", partial_result)
+    result = await run_collection()
+
+    assert result["source_failures"] == 1
+    assert [item[1] for item in store.heartbeats] == ["starting", "degraded"]
+    assert store.heartbeats[-1][2]["mark_success"] is False
+    assert "1 source failures" in store.heartbeats[-1][2]["last_error"]

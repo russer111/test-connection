@@ -1908,3 +1908,42 @@ def test_market_trade_flow_rejects_future_dated_collector_heartbeat():
     assert body["trade_freshness"] == "fresh"
     assert body["freshness"] == "stale"
     assert body["heartbeat_future_dated"] is True
+
+
+
+def test_system_status_reports_auxiliary_collector_health_and_configuration(monkeypatch):
+    monkeypatch.setenv("COPY_TRADING_LOOP", "1")
+    monkeypatch.setenv("COPY_TRADING_REFRESH_INTERVAL_SECONDS", "21600")
+    monkeypatch.setenv("HYPERLIQUID_ACCOUNTS", "0x" + "1" * 40)
+    monkeypatch.setenv("HYPERLIQUID_REFRESH_INTERVAL_SECONDS", "21600")
+
+    class AuxiliaryHeartbeatStore(MarketStore):
+        async def get_service_heartbeat(self, service_name):
+            if service_name in {"okx_copy_trading_collector", "hyperliquid_collector"}:
+                now = datetime.now(UTC)
+                return SimpleNamespace(
+                    status="healthy",
+                    last_heartbeat_at=now,
+                    last_success_at=now,
+                    last_error=None,
+                )
+            return None
+
+    with make_client(store=AuxiliaryHeartbeatStore("sqlite+aiosqlite:///:memory:")) as client:
+        body = client.get("/v1/system/status").json()
+
+    auxiliary = body["auxiliary_collectors"]
+    assert auxiliary["okx_copy_trading"]["status"] == "healthy"
+    assert auxiliary["okx_copy_trading"]["refresh_interval_seconds"] == 21600
+    assert auxiliary["hyperliquid"]["status"] == "healthy"
+    assert auxiliary["hyperliquid"]["configured"] is True
+
+
+def test_system_status_marks_unconfigured_hyperliquid_explicitly(monkeypatch):
+    monkeypatch.setenv("COPY_TRADING_LOOP", "0")
+    monkeypatch.delenv("HYPERLIQUID_ACCOUNTS", raising=False)
+    with make_client(store=MarketStore("sqlite+aiosqlite:///:memory:")) as client:
+        body = client.get("/v1/system/status").json()
+
+    assert body["auxiliary_collectors"]["okx_copy_trading"]["status"] == "disabled"
+    assert body["auxiliary_collectors"]["hyperliquid"]["status"] == "not_configured"

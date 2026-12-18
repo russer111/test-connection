@@ -335,6 +335,43 @@ def create_app(
                         "last_success_at": success_time.isoformat() if success_time else None,
                         "last_error": record.last_error}
 
+            copy_loop_enabled = os.getenv("COPY_TRADING_LOOP", "1").strip().lower() in {"1", "true", "yes"}
+            try:
+                copy_refresh_interval = max(900, min(86400, int(os.getenv("COPY_TRADING_REFRESH_INTERVAL_SECONDS", "21600"))))
+            except ValueError:
+                copy_refresh_interval = 21600
+            try:
+                hyperliquid_refresh_interval = max(900, min(86400, int(os.getenv("HYPERLIQUID_REFRESH_INTERVAL_SECONDS", "21600"))))
+            except ValueError:
+                hyperliquid_refresh_interval = 21600
+            if copy_loop_enabled:
+                copy_heartbeat = await stream_heartbeat_report("okx_copy_trading_collector", 90)
+                copy_collector_status = {
+                    **copy_heartbeat, "configured": True,
+                    "refresh_interval_seconds": copy_refresh_interval,
+                }
+            else:
+                copy_collector_status = {
+                    "status": "disabled", "configured": False,
+                    "refresh_interval_seconds": copy_refresh_interval,
+                    "age_seconds": None, "future_dated": False,
+                    "last_heartbeat_at": None, "last_success_at": None, "last_error": None,
+                }
+            hyperliquid_configured = bool(os.getenv("HYPERLIQUID_ACCOUNTS", "").strip())
+            if hyperliquid_configured:
+                hyper_heartbeat = await stream_heartbeat_report("hyperliquid_collector", 90)
+                hyperliquid_collector_status = {
+                    **hyper_heartbeat, "configured": True,
+                    "refresh_interval_seconds": hyperliquid_refresh_interval,
+                }
+            else:
+                hyperliquid_collector_status = {
+                    "status": "not_configured", "configured": False,
+                    "refresh_interval_seconds": hyperliquid_refresh_interval,
+                    "age_seconds": None, "future_dated": False,
+                    "last_heartbeat_at": None, "last_success_at": None, "last_error": None,
+                }
+
             orderbook_btc_heartbeat = await stream_heartbeat_report("orderbook_btcusdt", 30)
             orderbook_rune_heartbeat = await stream_heartbeat_report("orderbook_runeusdt", 30)
             aggtrade_btc_heartbeat = await stream_heartbeat_report("aggtrade_btcusdt", 30)
@@ -602,6 +639,10 @@ def create_app(
             "live_execution_enabled": False,
             "storage": storage_status,
             "collector": collector_status,
+            "auxiliary_collectors": {
+                "okx_copy_trading": copy_collector_status if storage_status == "ready" else {"status": "unavailable", "configured": copy_loop_enabled},
+                "hyperliquid": hyperliquid_collector_status if storage_status == "ready" else {"status": "unavailable", "configured": hyperliquid_configured},
+            },
             "news_collector": news_status if storage_status == "ready" else {"status": "unavailable", "age_seconds": None},
             "stablecoins": stablecoin_status if storage_status == "ready" else {"status": "unavailable", "age_seconds": None},
             "protocol_incidents": protocol_incident_status if storage_status == "ready" else {"status": "unavailable"},
