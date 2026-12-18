@@ -2188,3 +2188,14 @@ Collector пока не включён в Railway и не получает ре�
 - DeFiLlama Research and Coin Metrics remain enabled as editorial/analytics sources. SEC and CFTC regulator feeds remain disabled; SEC requires an operator-identifying compliant User-Agent and CFTC availability must be rechecked.
 - Feed URLs were configured but not confirmed by live feed retrieval in this work session. Source provenance does not change risk thresholds or enable trading.
 
+## 2026-12-18 — Hyperliquid vault coverage in immutable reconciliation audits (PR #26 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/26
+- CI run `50196706704` passed on exact head `93adf56b9bac02c0be68ce40b47a8736550a7a33`: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation and Docker build/smoke test.
+- Earlier test iterations caught a fixture mismatch: the collector test fake returned an untyped vault object without the real `equities` structure; the fixture was replaced with typed `HyperliquidVaultDiscovery` / `HyperliquidUserVaultEquities` data and the family-account assertions were corrected to validate both accounts.
+- Squash merge commit: `03f39d57bd577791f16543b2b56b1effce73cbcc`.
+- Each stored reconciliation audit now includes a separate `vault_coverage` object built from the same collection cycle's non-funding ledger and vault-discovery results.
+- The object records current user vault equity, position count, detail completeness/user matches and vault event/current-position coverage. Current-position matching is not historical proof; vault event amounts are not reconciled to equity movements.
+- Vault event reconciliation, verified returns and trader ranking remain explicitly false. Missing data stays visible; no substitution with later snapshots occurs.
+- No live Hyperliquid account addresses are configured; no production collection, deployment, APK or capital operations.
+
