@@ -136,7 +136,7 @@ def analyze_order_book(payload: dict[str, Any], *, symbol: str, observed_at: str
 
 
 def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) -> dict[str, Any]:
-    """Describe depth regime, wall persistence and vanished visible walls; heuristics only."""
+    """Describe depth regime and visible-wall changes; qualify alerts only on dense, ordered history."""
     selected = samples[-max_samples:]
     if len(selected) < 4:
         return {
@@ -166,26 +166,33 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
         if isinstance(stamp, datetime):
             stamp = stamp.replace(tzinfo=UTC) if stamp.tzinfo is None else stamp.astimezone(UTC)
             timestamps.append(stamp)
-    history_quality = {"timestamp_coverage": "unavailable"}
-    history_qualified = len(selected) >= 4
+    history_quality = {"timestamp_coverage": "missing", "sample_timestamps": 0}
+    history_qualified = False
     if len(timestamps) == len(selected) and len(timestamps) >= 2:
-        span_seconds = max(0, (timestamps[-1] - timestamps[0]).total_seconds())
-        gaps = [
+        raw_gaps = [
             (right - left).total_seconds()
             for left, right in zip(timestamps, timestamps[1:])
         ]
+        monotonic = all(gap > 0 for gap in raw_gaps)
+        span_seconds = (timestamps[-1] - timestamps[0]).total_seconds()
+        gaps = [gap for gap in raw_gaps if gap > 0]
         max_gap = max(gaps, default=0)
         expected_intervals = max(1.0, span_seconds / 15.0)
-        coverage_pct = min(100.0, (len(timestamps) - 1) / expected_intervals * 100)
+        coverage_pct = (
+            min(100.0, (len(timestamps) - 1) / expected_intervals * 100)
+            if span_seconds > 0 else 0.0
+        )
         history_qualified = (
             len(timestamps) >= 200
             and span_seconds >= 2700
+            and monotonic
             and max_gap <= 45
             and coverage_pct >= 75
         )
         history_quality = {
             "timestamp_coverage": "checked",
-            "window_span_seconds": int(span_seconds),
+            "timestamp_order": "strictly_increasing" if monotonic else "invalid",
+            "window_span_seconds": max(0, int(span_seconds)),
             "max_sample_gap_seconds": int(max_gap),
             "expected_15s_sampling_coverage_pct": round(coverage_pct, 2),
             "minimum_samples": 200,
@@ -193,8 +200,11 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
             "maximum_gap_seconds": 45,
         }
     elif timestamps:
-        history_qualified = False
-        history_quality = {"timestamp_coverage": "incomplete", "sample_timestamps": len(timestamps)}
+        history_quality = {
+            "timestamp_coverage": "incomplete",
+            "sample_timestamps": len(timestamps),
+            "expected_timestamps": len(selected),
+        }
     current = payload_of(selected[-1])
     previous = payload_of(selected[-2])
     sides: dict[str, Any] = {}
