@@ -26,6 +26,45 @@ def _get(row: Any, name: str) -> Any:
     return row.get(name) if isinstance(row, dict) else getattr(row, name)
 
 
+def _book_metrics(payload: Any) -> tuple[str | None, str | None]:
+    """Derive top-of-book spread and quote-notional depth imbalance from stored L2."""
+    if not isinstance(payload, dict):
+        return None, None
+    try:
+        bids = payload.get("bids")
+        asks = payload.get("asks")
+        if isinstance(bids, list) and isinstance(asks, list) and bids and asks:
+            def levels(rows: list[Any], *, reverse: bool) -> list[tuple[Decimal, Decimal]]:
+                parsed = []
+                for row in rows[:5000]:
+                    if not isinstance(row, (list, tuple)) or len(row) < 2:
+                        raise ValueError("Malformed order-book level")
+                    price, quantity = _decimal(row[0]), _decimal(row[1])
+                    if price <= 0 or quantity <= 0:
+                        raise ValueError("Invalid order-book level")
+                    parsed.append((price, quantity))
+                return sorted(parsed, key=lambda item: item[0], reverse=reverse)
+            bid_levels = levels(bids, reverse=True)
+            ask_levels = levels(asks, reverse=False)
+            best_bid, best_ask = bid_levels[0][0], ask_levels[0][0]
+            if best_bid >= best_ask:
+                return None, None
+            midpoint = (best_bid + best_ask) / Decimal(2)
+            spread_bps = (best_ask - best_bid) / midpoint * Decimal(10000)
+            bid_quote = sum((price * qty for price, qty in bid_levels[:20]), Decimal(0))
+            ask_quote = sum((price * qty for price, qty in ask_levels[:20]), Decimal(0))
+            total = bid_quote + ask_quote
+            imbalance = (bid_quote - ask_quote) / total if total > 0 else None
+            return str(spread_bps), str(imbalance) if imbalance is not None else None
+        # Preserve explicitly supplied normalized metrics for older stored samples.
+        spread = payload.get("spread_bps")
+        imbalance = payload.get("depth_imbalance")
+        return (str(spread) if spread is not None else None,
+                str(imbalance) if imbalance is not None else None)
+    except (ArithmeticError, TypeError, ValueError):
+        return None, None
+
+
 def analyze_flow_liquidity(
     trades: list[Any],
     book_samples: list[Any],
@@ -128,12 +167,13 @@ def analyze_flow_liquidity(
                 else "stale"
             )
             payload = _get(sample, "payload") or {}
+            spread_bps, depth_imbalance = _book_metrics(payload)
             book_context = {
                 "status": status,
                 "observed_at": sample_time.isoformat(),
                 "age_seconds": age,
-                "spread_bps": payload.get("spread_bps"),
-                "depth_imbalance": payload.get("depth_imbalance"),
+                "spread_bps": spread_bps,
+                "depth_imbalance": depth_imbalance,
                 "data_status": sample_status,
             }
 

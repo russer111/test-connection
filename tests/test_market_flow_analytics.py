@@ -84,3 +84,43 @@ def test_rejects_naive_timestamps_and_unknown_aggressor_side():
         analyze_flow_liquidity([trade(1, datetime(2026, 12, 18, 12, 0))], [], now=now)
     with pytest.raises(ValueError):
         analyze_flow_liquidity([trade(1, now, "unknown")], [], now=now)
+
+
+
+def test_derives_spread_and_quote_depth_imbalance_from_persisted_l2_levels():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    at = datetime(2026, 12, 18, 12, 0, 55, tzinfo=UTC)
+    sample = SimpleNamespace(
+        observed_at=datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC),
+        data_status="sequence_synchronised",
+        payload={
+            "bids": [["99", "2"], ["98", "1"]],
+            "asks": [["101", "1"], ["102", "1"]],
+        },
+    )
+    result = analyze_flow_liquidity([trade(1, at)], [sample], now=now)
+    context = result["data"][0]["orderbook_context"]
+    assert context["status"] == "fresh"
+    assert Decimal(context["spread_bps"]) == Decimal("20000") / Decimal("100000")
+    bid_quote = Decimal("99") * 2 + Decimal("98")
+    ask_quote = Decimal("101") + Decimal("102")
+    assert Decimal(context["depth_imbalance"]) == (bid_quote - ask_quote) / (bid_quote + ask_quote)
+
+
+def test_malformed_or_crossed_l2_keeps_derived_metrics_unknown():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    at = datetime(2026, 12, 18, 12, 0, 55, tzinfo=UTC)
+    for payload in (
+        {"bids": [["bad", "2"]], "asks": [["101", "1"]]},
+        {"bids": [["102", "2"]], "asks": [["101", "1"]]},
+    ):
+        sample = SimpleNamespace(
+            observed_at=datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC),
+            data_status="sequence_synchronised",
+            payload=payload,
+        )
+        result = analyze_flow_liquidity([trade(1, at)], [sample], now=now)
+        context = result["data"][0]["orderbook_context"]
+        assert context["status"] == "fresh"
+        assert context["spread_bps"] is None
+        assert context["depth_imbalance"] is None
