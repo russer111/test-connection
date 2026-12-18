@@ -639,13 +639,17 @@ def create_app(
         if not normalized.isalnum() or len(normalized) > 20:
             raise HTTPException(status_code=400, detail="Invalid market symbol.")
         try:
-            rows = await market_store.get_order_book_samples(normalized, hours=hours, limit=limit)
+            rows = await market_store.get_order_book_samples(normalized, hours=hours, limit=limit + 1)
+            truncated = len(rows) > limit
+            rows = rows[:limit]
             analysis_rows = await market_store.get_order_book_samples(normalized, hours=min(hours, 1), limit=240)
         except SQLAlchemyError as exc:
             raise HTTPException(status_code=503, detail="Order-book history storage is unavailable.") from exc
         return {
             "symbol": normalized,
             "count": len(rows),
+            "limit": limit,
+            "truncated": truncated,
             "hours": hours,
             "source": "Binance Spot diff-depth WebSocket + REST snapshot bridge",
             "data": [

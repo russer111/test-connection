@@ -282,6 +282,37 @@ def test_market_trade_flow_marks_id_gaps_and_rejects_bad_symbols():
     assert invalid.status_code == 400
 
 
+def test_orderbook_history_endpoint_marks_limited_results_as_truncated():
+    class FakeOrderBookHistoryStore(MarketStore):
+        async def get_order_book_samples(self, symbol, hours=24, limit=5000):
+            if limit != 2:
+                return []
+            now = datetime.now(UTC)
+            return [
+                SimpleNamespace(
+                    observed_at=now - timedelta(seconds=15),
+                    last_update_id=100,
+                    data_status="sequence_synchronised",
+                    payload={"spread_bps": 2.0, "depth_usd": {}, "visible_large_orders": []},
+                ),
+                SimpleNamespace(
+                    observed_at=now,
+                    last_update_id=101,
+                    data_status="sequence_synchronised",
+                    payload={"spread_bps": 2.1, "depth_usd": {}, "visible_large_orders": []},
+                ),
+            ]
+
+    with make_client(store=FakeOrderBookHistoryStore("sqlite+aiosqlite:///:memory:")) as client:
+        response = client.get("/v1/market/orderbook/BTCUSDT/history?limit=1")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 1
+    assert body["limit"] == 1
+    assert body["truncated"] is True
+    assert len(body["data"]) == 1
+
+
 def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
     requested_book_history = []
 

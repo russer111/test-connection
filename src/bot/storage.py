@@ -1077,7 +1077,7 @@ class MarketStore:
                     OrderBookSample.observed_at >= cutoff,
                 )
                 .order_by(OrderBookSample.observed_at.desc())
-                .limit(max(1, min(limit, 20000)))
+                .limit(max(1, min(limit, 20001)))
             )
             rows = list(reversed(result.all()))
             # SQLite returns naive datetimes for DateTime(timezone=True); these were stored as UTC.
