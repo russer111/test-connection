@@ -208,6 +208,10 @@ def test_market_search_includes_dex_pairs_with_chain_and_contract_identity():
     assert len(dex_rows) == 1
     assert dex_rows[0]["chain_id"] == "solana"
     assert dex_rows[0]["token_address"] == "mint-pepe"
+    assert dex_rows[0]["dex_pair_count"] == 1
+    assert dex_rows[0]["dex_pairs"][0]["dex_id"] == "raydium"
+    assert body["dex_token_count"] == 1
+    assert body["dex_pair_count"] == 1
     assert body["sources"]["dex_screener"] == "fresh"
 
 
