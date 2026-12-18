@@ -54,15 +54,15 @@ The starter validates configuration and starts a safe paper-mode process. For lo
 
 ## Verified status (2026-12-18)
 
-The current working branch is `foundation/modular-bot`. The latest audited commit before this status update passed Python CI run 962, including SQLite/PostgreSQL tests, lint, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, and Compose build/start smoke tests.
+The current working branch is `foundation/modular-bot`. Commit `49f914f0655753b694a36627b8b67b48f21387b4` passed Python CI run 980, including SQLite/PostgreSQL tests, lint, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, and Compose build/start smoke tests.
 
 Implemented areas include read-only market providers and collection, THORChain/BTC history, Binance synchronized order-book and trade-flow analytics, news ingestion and durable Telegram notification delivery, read-only Hyperliquid account-family and reconciliation research, API/portal, PostgreSQL migrations, paper accounting primitives, and fail-closed risk components.
 
 Important limits:
 - No Freqtrade or Hummingbot engine has been installed or run in this repository.
-- The guarded PaperBroker is simulation-only; no autonomous strategy currently submits proposals through a complete controller-to-ledger workflow.
+- A deterministic strategy-to-paper controller now runs the adapter, persisted risk decision, guarded PaperBroker and ledger. It independently reconciles the complete paper event journal against stored cash and positions before allowing a new simulated entry; discrepancies fail closed. The controller remains simulation-only and does not provide production-grade strategy automation.
 - Portfolio-wide capital protection remains incomplete because key portfolio, LP, derivatives, oracle and stablecoin reserve inputs are missing or unvalidated.
-- No live order execution is implemented or authorized.
+- No live order execution is implemented or authorized. Long-duration paper observation, strategy profitability evidence, and full portfolio-wide capital protection remain outstanding.
 - An independent off-site Git mirror/archive has not yet been connected and verified.
 
 The working branch and `main` have diverged. Do not merge or rebase blindly; preserve the differing chat transcript histories and reconcile the branch-only commits deliberately. See the [full verified audit and priority plan](docs/PROJECT_STATUS_AUDIT_2026-12-18.md).
