@@ -2326,3 +2326,12 @@ Collector пока не включён в Railway и не получает ре�
 - CI №940, run ID `50286553107`, завершился `success` на точном HEAD `73d7becde3bba97215f71b8740e7244d9a0b1fb6`; job `test` — `success`, failed steps отсутствуют.
 - Ссылка: https://github.com/russer111/test-connection/actions/runs/50286553107
 - Следующий этап: продолжить интеграционный аудит collector → storage → analytics → API и проверку edge cases качества данных. Метрики остаются read-only; live execution выключен.
+
+
+## 2026-12-18 — CI №942 success
+
+- Журнальный коммит `94971ec7ed4ff52e5d00bbe57e547d69050757d6` прошёл CI №942: run ID `50287178835`, exact HEAD `94971ec7ed4ff52e5d00bbe57e547d69050757d6`, conclusion `success`; job `test` завершился успешно, failed steps отсутствуют.
+- В CI выполнены тесты на SQLite/PostgreSQL, проверка конфигурации Docker Compose и build/smoke-test Compose stack.
+- Интеграционный обзор collector → storage → analytics → API подтверждает последовательную запись sequence-synchronised order-book summaries, идемпотентную запись aggregate trades и point-in-time отбор L2 snapshot без look-ahead. Это обзор кода, не отдельное runtime-испытание live-коллектора.
+- Продолжить API edge-case tests: ограничение истории и truncation, пустые выборки, дубли/конфликтующие replay payloads, future timestamps и некорректные quote quantities. Метрики остаются read-only; live execution выключен.
+- CI: https://github.com/russer111/test-connection/actions/runs/50287178835
