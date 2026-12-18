@@ -1927,8 +1927,8 @@ def create_app(
         dependencies=[Depends(require_admin_token)],
     )
     async def paper_observer_status(
+        response: Response,
         run_id: str = APIPath(min_length=1, max_length=64),
-        response: Response = None,
     ) -> dict[str, Any]:
         """Return a bounded operational summary for an authenticated paper observer run."""
         response.headers["Cache-Control"] = "no-store, private"
