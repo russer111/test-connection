@@ -1506,3 +1506,49 @@ async def test_risk_audit_events_reject_invalid_states_and_non_finite_payloads()
             event_key="risk-test-004", state="BLOCKED", payload={"metric": float("nan")}
         )
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_aggregate_trade_storage_is_idempotent_and_rejects_conflicting_replay():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    event = {
+        "symbol": "BTCUSDT",
+        "aggregate_trade_id": 123,
+        "price": Decimal("65000.25"),
+        "quantity": Decimal("0.01"),
+        "quote_quantity": Decimal("650.0025"),
+        "trade_time": datetime(2026, 12, 18, 10, 0, tzinfo=UTC),
+        "event_time": datetime(2026, 12, 18, 10, 0, 1, tzinfo=UTC),
+        "aggressor_side": "buy",
+        "source": "binance_spot_aggtrade",
+    }
+    assert await store.save_aggregate_trades([event]) == 1
+    assert await store.save_aggregate_trades([event]) == 0
+    rows = await store.get_aggregate_trades("BTCUSDT")
+    assert len(rows) == 1
+    assert rows[0].aggregate_trade_id == 123
+    assert rows[0].quote_quantity == Decimal("650.002500000000")
+    with pytest.raises(ValueError, match="conflicting payload"):
+        await store.save_aggregate_trades([{**event, "quantity": Decimal("0.02")}])
+    assert len(await store.get_aggregate_trades("BTCUSDT")) == 1
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_aggregate_trade_storage_validates_and_filters_by_symbol_and_time():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    event = {
+        "symbol": "ETHUSDT", "aggregate_trade_id": 1,
+        "price": "2000", "quantity": "0.5", "quote_quantity": "1000",
+        "trade_time": datetime(2026, 12, 18, 10, 0, tzinfo=UTC),
+        "event_time": datetime(2026, 12, 18, 10, 0, 1, tzinfo=UTC),
+        "aggressor_side": "sell",
+    }
+    assert await store.save_aggregate_trades([event]) == 1
+    assert await store.get_aggregate_trades("BTCUSDT") == []
+    assert len(await store.get_aggregate_trades("ETHUSDT", start=datetime(2026, 12, 18, 9, 0, tzinfo=UTC))) == 1
+    with pytest.raises(ValueError, match="Invalid normalized"):
+        await store.save_aggregate_trades([{**event, "aggressor_side": "unknown", "aggregate_trade_id": 2}])
+    await store.close()
