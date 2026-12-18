@@ -208,7 +208,83 @@ async function loadPaperPortfolioDetail(strategyId) {
       eventBody.appendChild(row);
     }
     events.appendChild(eventBody);
-    panel.replaceChildren(heading, positions, eventsHeading, events);
+
+    const equitySection = document.createElement("section");
+    equitySection.className = "paper-equity-history";
+    const equityHeading = document.createElement("h3");
+    equityHeading.textContent = "Кривая капитала и просадка";
+    equitySection.appendChild(equityHeading);
+    const equityNote = document.createElement("p");
+    equityNote.className = "table-note";
+    equityNote.textContent = "Загрузка неизменяемых снимков оценки…";
+    equitySection.appendChild(equityNote);
+    const equityResponse = await fetch(
+      "/v1/admin/paper/portfolios/" + encodeURIComponent(strategyId) + "/equity?limit=500",
+      { cache: "no-store", headers: { Authorization: "Bearer " + riskAdminToken } }
+    );
+    if (equityResponse.status === 401) {
+      riskAdminToken = "";
+      byId("risk-admin-token").value = "";
+      throw new Error("Доступ отклонён. Токен очищен из памяти.");
+    }
+    if (!equityResponse.ok) throw new Error("Paper equity history API returned " + equityResponse.status);
+    const equityData = await equityResponse.json();
+    if (equityData.source !== "internal_paper_equity_snapshots" ||
+        !equityData.history || !Array.isArray(equityData.history.points)) {
+      throw new Error("Неизвестный формат истории стоимости виртуального портфеля.");
+    }
+    const history = equityData.history;
+    const points = history.points.map((point) => ({
+      observedAt: point.observed_at,
+      equity: Number(point.equity_usd),
+      drawdown: Number(point.drawdown_pct),
+    })).filter((point) => Number.isFinite(point.equity) && point.equity >= 0);
+    if (!points.length) {
+      equityNote.textContent = "Снимков пока нет. Сборщик переоценки ещё не запущен или не сохранил полную свежую оценку.";
+    } else {
+      const values = points.map((point) => point.equity);
+      const minValue = Math.min(...values);
+      const maxValue = Math.max(...values);
+      const range = maxValue - minValue || Math.max(maxValue * 0.01, 1);
+      const coords = points.map((point, index) => {
+        const x = points.length === 1 ? 320 : 24 + index * 592 / (points.length - 1);
+        const y = 150 - ((point.equity - minValue) / range) * 126;
+        return x.toFixed(2) + "," + y.toFixed(2);
+      });
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 640 180");
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "История стоимости виртуального портфеля в долларах США");
+      svg.setAttribute("width", "100%");
+      svg.setAttribute("height", "180");
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+      line.setAttribute("points", coords.join(" "));
+      line.setAttribute("fill", "none");
+      line.setAttribute("stroke", "currentColor");
+      line.setAttribute("stroke-width", "3");
+      line.setAttribute("stroke-linecap", "round");
+      line.setAttribute("stroke-linejoin", "round");
+      svg.appendChild(line);
+      if (points.length === 1) {
+        const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        dot.setAttribute("cx", "320");
+        dot.setAttribute("cy", "150");
+        dot.setAttribute("r", "5");
+        dot.setAttribute("fill", "currentColor");
+        svg.appendChild(dot);
+      }
+      equitySection.appendChild(svg);
+      const lastPoint = points[points.length - 1];
+      const lastDate = lastPoint.observedAt ? new Date(lastPoint.observedAt) : null;
+      const dateLabel = lastDate && Number.isFinite(lastDate.getTime())
+        ? lastDate.toLocaleString() : "время неизвестно";
+      equityNote.textContent = "Снимков: " + points.length +
+        " · Максимальная просадка: " + (Number.isFinite(Number(history.max_drawdown_pct))
+          ? Number(history.max_drawdown_pct).toFixed(2) + "%" : "—") +
+        " · Последняя оценка: " + dateLabel +
+        " · Текущая стоимость: $" + lastPoint.equity.toFixed(2);
+    }
+    panel.replaceChildren(heading, positions, equitySection, eventsHeading, events);
   } catch (problem) {
     panel.replaceChildren();
     error.textContent = problem instanceof Error ? problem.message : String(problem);
