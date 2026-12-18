@@ -62,7 +62,7 @@ services:
     command: ["python", "-m", "bot.copy_trading_collector"]
     environment:
       DATABASE_URL: postgresql+asyncpg://portal:${POSTGRES_PASSWORD}@db:5432/portal
-      COPY_TRADING_LOOP: "1"
+      COPY_TRADING_LOOP: ${COPY_TRADING_LOOP:-1}
       COPY_TRADING_REFRESH_INTERVAL_SECONDS: ${COPY_TRADING_REFRESH_INTERVAL_SECONDS:-21600}
       COPY_TRADING_MARKETS: ${COPY_TRADING_MARKETS:-SWAP,SPOT}
       COPY_TRADING_DISCOVERY_LIMIT: ${COPY_TRADING_DISCOVERY_LIMIT:-5}

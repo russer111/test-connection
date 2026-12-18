@@ -307,6 +307,8 @@ def create_app(
         stablecoin_status: dict[str, Any] = {"status": "unknown", "age_seconds": None}
         protocol_incident_status: dict[str, Any] = {"status": "unknown"}
         portfolio_status: dict[str, Any] = {"status": "unknown"}
+        copy_loop_enabled = os.getenv("COPY_TRADING_LOOP", "1").strip().lower() in {"1", "true", "yes"}
+        hyperliquid_configured = bool(os.getenv("HYPERLIQUID_ACCOUNTS", "").strip())
         try:
             await market_store.check_ready()
             storage_status = "ready"
