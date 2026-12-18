@@ -1,6 +1,22 @@
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
+
+from bot.models import MarketObservation
+from bot.paper_controller import (
+    DeterministicMockPaperEngine,
+    PaperExecutionController,
+    PaperRiskContext,
+)
+from bot.paper_observer import (
+    get_paper_run_status,
+    run_paper_observer_loop,
+    start_paper_run,
+)
+from bot.risk_policy import RiskProfile
+from bot.storage import MarketStore
+from bot.strategy_performance import EquityPoint
 
 from bot.paper_observer_scheduler import (
     PaperObserverSettings,
@@ -120,3 +136,96 @@ async def test_coingecko_adapter_never_guesses_missing_mapping():
     )
     with pytest.raises(ValueError, match="mapping_missing"):
         await provider("observer-adapter-test")
+
+
+
+@pytest.mark.asyncio
+async def test_coingecko_paper_observer_cycle_persists_and_recovers_from_database_restart(tmp_path):
+    database_url = f"sqlite+aiosqlite:///{tmp_path / 'coingecko-observer.sqlite3'}"
+    strategy_id = "coingecko-observer-e2e"
+    run_id = "coingecko-observer-e2e-run"
+    store = MarketStore(database_url)
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=strategy_id,
+        initial_cash="1000",
+        event_key="coingecko-observer-e2e-deposit",
+    )
+
+    at = datetime.now(UTC)
+    market = MarketObservation(
+        venue="paper",
+        symbol="BTC/USD",
+        observed_at=at,
+        bid=Decimal("64999"),
+        ask=Decimal("65001"),
+    )
+    risk_context = PaperRiskContext(
+        profile=RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0),
+        profile_version="coingecko-observer-e2e-v1",
+        equity_observations=(
+            EquityPoint(at - timedelta(hours=1), 1000.0),
+            EquityPoint(at, 1000.0),
+        ),
+        daily_loss_pct=0.0,
+        max_asset_exposure_pct=10.0,
+        market_data_fresh=True,
+        risk_gateway_healthy=True,
+        accounting_reconciled=True,
+    )
+    execution = await PaperExecutionController(store).execute_once(
+        adapter=DeterministicMockPaperEngine(
+            strategy_id=strategy_id,
+            quantity=Decimal("0.001"),
+            estimated_fee=Decimal("0.06"),
+        ),
+        market=market,
+        risk_context=risk_context,
+        intent_key="coingecko-observer-e2e-risk",
+        fill_event_key="coingecko-observer-e2e-fill",
+    )
+    assert execution.status == "filled"
+
+    quotes = FakeQuotes(
+        updated_at=(datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+    )
+    provider = build_coingecko_mark_provider(
+        store=store,
+        quote_client=quotes,
+        asset_ids={"BTC": "bitcoin"},
+        max_mark_age_seconds=180,
+    )
+    await start_paper_run(
+        store,
+        run_id=run_id,
+        strategy_id=strategy_id,
+        config={
+            "provider": "coingecko_public_api",
+            "asset_ids": {"BTC": "bitcoin"},
+            "live_execution_enabled": False,
+        },
+    )
+    loop_result = await run_paper_observer_loop(
+        store,
+        run_id=run_id,
+        mark_provider=provider,
+        interval_seconds=15,
+        max_mark_age_seconds=30,
+        max_cycles=1,
+    )
+    assert loop_result["cycles_this_process"] == 1
+    assert loop_result["run"]["complete_count"] == 1
+    history = await store.get_paper_equity_history(strategy_id)
+    assert history["snapshot_count"] == 1
+    assert Decimal(history["points"][0]["equity_usd"]) > Decimal("0")
+    await store.close()
+
+    recovered = MarketStore(database_url)
+    await recovered.initialize()
+    status = await get_paper_run_status(recovered, run_id=run_id)
+    assert status["status"] == "RUNNING"
+    assert status["observations_count"] == 1
+    assert status["complete_count"] == 1
+    recovered_history = await recovered.get_paper_equity_history(strategy_id)
+    assert recovered_history["snapshot_count"] == 1
+    await recovered.close()
