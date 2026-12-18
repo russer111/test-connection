@@ -148,6 +148,7 @@ async function loadBTC() {
 let marketSearchActive = false;
 
 function formatMarketPrice(value) {
+  if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
   if (!Number.isFinite(number)) return "—";
   return new Intl.NumberFormat("en-US", {
@@ -158,6 +159,7 @@ function formatMarketPrice(value) {
 }
 
 function formatMarketPercent(value) {
+  if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
   if (!Number.isFinite(number)) return "—";
   return (number > 0 ? "+" : "") + number.toFixed(2) + "%";
