@@ -1045,3 +1045,46 @@ def test_admin_notification_outbox_endpoint_exposes_status_but_not_message_conte
             headers={"Authorization": f"Bearer {token}"},
         )
         assert invalid.status_code == 422
+
+
+def test_market_search_keeps_base_token_quote_when_deepest_pool_matches_quote_side():
+    class QuoteSideFirstDexClient:
+        async def search_pairs(self, query, *, limit=20):
+            now = datetime.now(UTC).isoformat()
+            common = {
+                "id": "dex:ethereum:target-token",
+                "symbol": "TGT", "name": "Target", "market_cap_rank": None,
+                "chain_id": "ethereum", "token_address": "target-token",
+                "source": "DEX Screener",
+            }
+            return {
+                "data": [
+                    {
+                        **common, "dex_id": "uniswap", "pair_address": "quote-deep",
+                        "pair_url": "https://dexscreener.com/ethereum/quote-deep",
+                        "liquidity_usd": 100000, "total_volume": 50000,
+                        "current_price": None, "matched_token_role": "quote",
+                    },
+                    {
+                        **common, "dex_id": "sushiswap", "pair_address": "base-shallow",
+                        "pair_url": "https://dexscreener.com/ethereum/base-shallow",
+                        "liquidity_usd": 25000, "total_volume": 10000,
+                        "current_price": 0.25, "market_cap": 250000,
+                        "price_change_percentage_1h": 1.5,
+                        "price_change_percentage_24h": 4.0,
+                        "matched_token_role": "base",
+                    },
+                ],
+                "source": "DEX Screener", "status": "fresh", "stale": False,
+                "age_seconds": 0, "observed_at": now,
+            }
+
+    with make_client(dex_search_client=QuoteSideFirstDexClient()) as client:
+        response = client.get("/v1/market/search?q=target-token")
+
+    assert response.status_code == 200
+    token = next(row for row in response.json()["data"] if row.get("source") == "DEX Screener")
+    assert token["liquidity_usd"] == 100000
+    assert token["current_price"] == 0.25
+    assert token["price_change_percentage_24h"] == 4.0
+    assert token["dex_pair_count"] == 2
