@@ -170,3 +170,13 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - This remains read-only DEMO observation. No venue order client, wallet, signing or live execution path is added.
 - CI run #1005 was triggered by the integration commits; its result must be checked before this change is treated as validated.
 - Remaining: verify CI, run an opt-in controlled paper observer against an existing ACTIVE virtual portfolio, then perform a long-duration soak with restart and database-failure injection. External independent Git backup and portfolio-wide capital protection remain outstanding.
+
+
+## 13. Verified update — 2026-12-18 (CoinGecko Paper Observer CI)
+
+- CI run #1009 completed successfully: 532 tests passed across SQLite and PostgreSQL; Ruff, operational shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation and Docker build/start smoke checks all passed.
+- The smoke-tested API reported `mode=read_only_paper` and `live_execution_enabled=false`. Its sample environment had no portfolio configuration, so this is not evidence of an active named paper portfolio or a completed live CoinGecko observer cycle.
+- The adapter's explicit ID mapping and stale/identity/timestamp checks are covered by automated tests. Closed paper positions are deleted from the position table, so the adapter's position scan represents open positions.
+- One upstream Starlette/httpx deprecation warning remains non-blocking.
+- A controlled persistent observer run and long-duration soak have NOT yet been performed. They require a dedicated ACTIVE virtual portfolio and a persistent DEMO runtime/database. Do not enable the scheduler against an unknown portfolio.
+- No live execution, wallet, signing or venue order path is enabled. Capital protection and independent off-site Git backup remain outstanding.
