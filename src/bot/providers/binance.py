@@ -247,8 +247,11 @@ class BinanceMarketDataClient:
                 raw = await fetch(client)
         if not isinstance(raw, dict) or not isinstance(raw.get("bids"), list) or not isinstance(raw.get("asks"), list):
             raise ValueError("Unexpected Binance order-book response")
+        raw_update_id = raw.get("lastUpdateId")
+        if type(raw_update_id) is not int or raw_update_id < 0:
+            raise ValueError("Invalid Binance order-book snapshot update ID")
         return {
-            "lastUpdateId": int(raw.get("lastUpdateId", 0)),
+            "lastUpdateId": raw_update_id,
             "bids": raw["bids"],
             "asks": raw["asks"],
         }

@@ -126,3 +126,20 @@ async def test_binance_rejects_non_finite_or_negative_volume():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         with pytest.raises(ValueError, match="volume"):
             await BinanceMarketDataClient(client=http).get_klines(interval="1m", limit=1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("update_id", [True, False, 123.5, "123", -1, None])
+async def test_binance_rejects_malformed_order_book_snapshot_update_id(update_id):
+    payload = {
+        "lastUpdateId": update_id,
+        "bids": [["65000.0", "1.5"]],
+        "asks": [["65001.0", "2.0"]],
+    }
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        with pytest.raises(ValueError, match="Invalid Binance order-book snapshot update ID"):
+            await BinanceMarketDataClient(client=http).get_order_book()
