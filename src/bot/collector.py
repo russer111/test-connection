@@ -10,7 +10,7 @@ import time
 
 from bot.news import NewsAggregator, load_news_sources
 from bot.notifications import TelegramNotifier
-from bot.providers.binance import BinanceMarketDataClient
+from bot.providers.binance import BinanceMarketDataClient, analyze_kline_continuity
 from bot.orderbook_stream import BinanceOrderBookStream
 from bot.trade_flow import AggregateTrade, BinanceAggregateTradeStream, TradeFlowWindow, TradeStreamError
 from bot.market_liquidity import analyze_order_book
@@ -92,13 +92,19 @@ async def collect_once(
             candles = await bitcoin.get_klines(
                 symbol=symbol, interval="1m", limit=3
             )
+            quality = analyze_kline_continuity(candles)
             saved = await store.save_btc_candles(candles)
+            status = "ok" if quality["coverage"] == "contiguous" else "degraded"
             if symbol == "BTCUSDT":
                 results["btc_candles"] = saved
-                source_status["bitcoin"] = "ok"
+                source_status["bitcoin"] = status
             else:
                 results["portfolio_candles"][symbol] = saved
-                source_status[f"binance_{symbol.lower()}"] = "ok"
+                source_status[f"binance_{symbol.lower()}"] = status
+            if quality["gap_count"]:
+                errors.append(
+                    f"{symbol.lower()}: kline_gaps={quality['gap_count']}"
+                )
         except Exception as exc:
             status_key = "bitcoin" if symbol == "BTCUSDT" else f"binance_{symbol.lower()}"
             source_status[status_key] = "error"

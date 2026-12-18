@@ -3,11 +3,53 @@ from __future__ import annotations
 
 import asyncio
 import random
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import httpx
+
+
+_FIXED_INTERVALS = {
+    "1m": timedelta(minutes=1),
+    "5m": timedelta(minutes=5),
+    "15m": timedelta(minutes=15),
+    "30m": timedelta(minutes=30),
+    "1h": timedelta(hours=1),
+    "4h": timedelta(hours=4),
+    "1d": timedelta(days=1),
+    "1w": timedelta(weeks=1),
+}
+
+
+def _next_kline_open(open_time: datetime, interval: str) -> datetime:
+    if interval == "1M":
+        year = open_time.year + (1 if open_time.month == 12 else 0)
+        month = 1 if open_time.month == 12 else open_time.month + 1
+        return open_time.replace(year=year, month=month, day=1)
+    return open_time + _FIXED_INTERVALS[interval]
+
+
+def _parse_nonnegative_decimal(value: Any, field: str) -> Decimal:
+    try:
+        parsed = Decimal(str(value))
+    except Exception as exc:
+        raise ValueError(f"Invalid Binance kline {field}") from exc
+    if not parsed.is_finite() or parsed < 0:
+        raise ValueError(f"Invalid Binance kline {field}")
+    return parsed
+
+
+def analyze_kline_continuity(candles: list[dict[str, Any]]) -> dict[str, int | str]:
+    """Describe gaps in an ordered kline batch without treating gaps as valid coverage."""
+    gaps = 0
+    for previous, current in zip(candles, candles[1:]):
+        expected = _next_kline_open(previous["open_time"], previous["interval"])
+        if current["open_time"] < expected:
+            raise ValueError("Binance klines overlap or are out of order")
+        if current["open_time"] > expected:
+            gaps += 1
+    return {"coverage": "incomplete" if gaps else "contiguous", "gap_count": gaps}
 
 
 class BinanceMarketDataClient:
@@ -66,21 +108,69 @@ class BinanceMarketDataClient:
         if not isinstance(raw, list):
             raise ValueError("Unexpected Binance klines response")
         candles = []
+        previous_open: datetime | None = None
         for item in raw:
             if not isinstance(item, list) or len(item) < 7:
                 raise ValueError("Malformed Binance kline row")
+            try:
+                open_ms, close_ms = item[0], item[6]
+                if (
+                    isinstance(open_ms, bool) or isinstance(close_ms, bool)
+                    or int(open_ms) != float(open_ms)
+                    or int(close_ms) != float(close_ms)
+                    or int(open_ms) < 0 or int(close_ms) < 0
+                ):
+                    raise ValueError
+                open_time = datetime.fromtimestamp(int(open_ms) / 1000, tz=UTC)
+                close_time = datetime.fromtimestamp(int(close_ms) / 1000, tz=UTC)
+            except (TypeError, ValueError, OverflowError, OSError) as exc:
+                raise ValueError("Invalid Binance kline timestamps") from exc
+            if open_time != open_time.replace(second=0, microsecond=0):
+                raise ValueError("Binance kline open time is not minute-aligned")
+            if interval == "1M":
+                aligned = open_time.day == 1 and open_time.hour == 0 and open_time.minute == 0
+            elif interval == "1w":
+                aligned = open_time.weekday() == 0 and open_time.hour == 0 and open_time.minute == 0
+            else:
+                duration_ms = int(_FIXED_INTERVALS[interval].total_seconds() * 1000)
+                aligned = int(open_ms) % duration_ms == 0
+            if not aligned:
+                raise ValueError("Binance kline open time is not interval-aligned")
+            expected_close = _next_kline_open(open_time, interval) - timedelta(milliseconds=1)
+            if close_time != expected_close:
+                raise ValueError("Binance kline close time does not match interval")
+            if previous_open is not None and open_time <= previous_open:
+                raise ValueError("Binance klines are duplicated or out of order")
+            previous_open = open_time
+            open_price = _parse_nonnegative_decimal(item[1], "open")
+            high = _parse_nonnegative_decimal(item[2], "high")
+            low = _parse_nonnegative_decimal(item[3], "low")
+            close = _parse_nonnegative_decimal(item[4], "close")
+            volume = _parse_nonnegative_decimal(item[5], "volume")
+            if min(open_price, high, low, close) <= 0 or high < max(open_price, close) or low > min(open_price, close) or high < low:
+                raise ValueError("Binance kline OHLC values are inconsistent")
+            quote_volume = _parse_nonnegative_decimal(item[7], "quote volume") if len(item) > 7 else None
+            trades = None
+            if len(item) > 8:
+                raw_trades = item[8]
+                try:
+                    trades = int(raw_trades)
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise ValueError("Invalid Binance kline trade count") from exc
+                if isinstance(raw_trades, bool) or trades < 0 or trades != float(raw_trades):
+                    raise ValueError("Invalid Binance kline trade count")
             candles.append({
                 "symbol": symbol.upper(),
                 "interval": interval,
-                "open_time": datetime.fromtimestamp(int(item[0]) / 1000, tz=UTC),
-                "close_time": datetime.fromtimestamp(int(item[6]) / 1000, tz=UTC),
-                "open": Decimal(str(item[1])),
-                "high": Decimal(str(item[2])),
-                "low": Decimal(str(item[3])),
-                "close": Decimal(str(item[4])),
-                "volume": Decimal(str(item[5])),
-                "quote_volume": Decimal(str(item[7])) if len(item) > 7 else None,
-                "trades": int(item[8]) if len(item) > 8 else None,
+                "open_time": open_time,
+                "close_time": close_time,
+                "open": open_price,
+                "high": high,
+                "low": low,
+                "close": close,
+                "volume": volume,
+                "quote_volume": quote_volume,
+                "trades": trades,
                 "source": "binance_spot_public",
             })
         return candles

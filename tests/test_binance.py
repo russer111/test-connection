@@ -3,7 +3,7 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from bot.providers.binance import BinanceMarketDataClient
+from bot.providers.binance import BinanceMarketDataClient, analyze_kline_continuity
 
 
 @pytest.mark.asyncio
@@ -66,3 +66,63 @@ async def test_binance_order_book_snapshot_parser():
         result = await BinanceMarketDataClient(client=http).get_order_book()
     assert result["lastUpdateId"] == 123
     assert result["bids"] == payload["bids"]
+
+
+def _valid_kline(open_ms: int, interval_ms: int = 60_000):
+    return [
+        open_ms, "100", "110", "90", "105", "2",
+        open_ms + interval_ms - 1, "210", 5, "1", "105", "0",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_binance_rejects_inconsistent_ohlcv_values():
+    payload = [_valid_kline(1797379200000)]
+    payload[0][2] = "99"
+    async def handler(request):
+        return httpx.Response(200, json=payload)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        with pytest.raises(ValueError, match="OHLC"):
+            await BinanceMarketDataClient(client=http).get_klines(interval="1m", limit=1)
+
+
+@pytest.mark.asyncio
+async def test_binance_rejects_wrong_close_time_and_duplicate_open_time():
+    wrong_close = [_valid_kline(1797379200000)]
+    wrong_close[0][6] -= 1
+    async def handler(request):
+        return httpx.Response(200, json=wrong_close)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        with pytest.raises(ValueError, match="close time"):
+            await BinanceMarketDataClient(client=http).get_klines(interval="1m", limit=1)
+
+    duplicate = [_valid_kline(1797379200000), _valid_kline(1797379200000)]
+    async def duplicate_handler(request):
+        return httpx.Response(200, json=duplicate)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(duplicate_handler)) as http:
+        with pytest.raises(ValueError, match="duplicated"):
+            await BinanceMarketDataClient(client=http).get_klines(interval="1m", limit=2)
+
+
+def test_kline_continuity_reports_gaps_and_rejects_overlap():
+    from datetime import UTC, datetime, timedelta
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    rows = [
+        {"open_time": start, "interval": "1m"},
+        {"open_time": start + timedelta(minutes=2), "interval": "1m"},
+    ]
+    assert analyze_kline_continuity(rows) == {"coverage": "incomplete", "gap_count": 1}
+    rows[1]["open_time"] = start + timedelta(seconds=30)
+    with pytest.raises(ValueError, match="overlap"):
+        analyze_kline_continuity(rows)
+
+
+@pytest.mark.asyncio
+async def test_binance_rejects_non_finite_or_negative_volume():
+    payload = [_valid_kline(1797379200000)]
+    payload[0][5] = "-1"
+    async def handler(request):
+        return httpx.Response(200, json=payload)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        with pytest.raises(ValueError, match="volume"):
+            await BinanceMarketDataClient(client=http).get_klines(interval="1m", limit=1)
