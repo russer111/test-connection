@@ -145,6 +145,8 @@ async function loadBTC() {
   drawBTCChart(candles);
 }
 
+let marketSearchActive = false;
+
 function formatMarketPrice(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return "—";
@@ -224,6 +226,7 @@ async function loadMarketAssets() {
 
 async function searchMarketAssets() {
   const query = byId("market-asset-query").value.trim();
+  marketSearchActive = Boolean(query);
   if (!query) {
     byId("market-assets-error").textContent = "Введите название или тикер монеты.";
     byId("market-assets-error").hidden = false;
@@ -968,7 +971,11 @@ async function refreshDashboard() {
 byId("refresh-button").addEventListener("click", refreshDashboard);
 byId("market-asset-search").addEventListener("click", searchMarketAssets);
 byId("market-asset-query").addEventListener("keydown", (event) => { if (event.key === "Enter") searchMarketAssets(); });
-byId("market-assets-reset").addEventListener("click", () => { byId("market-asset-query").value = ""; loadMarketAssets(); });
+byId("market-assets-reset").addEventListener("click", () => { marketSearchActive = false; byId("market-asset-query").value = ""; loadMarketAssets(); });
+setInterval(() => {
+  if (marketSearchActive) searchMarketAssets();
+  else loadMarketAssets().catch(() => {});
+}, 60000);
 byId("research-days").addEventListener("change", () => { refreshHistoricalResearch(); refreshThorchainResearch(); });
 byId("orderbook-symbol").addEventListener("change", refreshOrderBook);
 byId("copy-trading-refresh").addEventListener("click", refreshCopyTrading);
