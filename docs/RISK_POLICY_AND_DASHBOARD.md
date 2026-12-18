@@ -67,3 +67,12 @@ Risk decisions can now be persisted through `MarketStore.record_risk_event` into
 The storage and authenticated read path are implemented, but decision production is not yet automatically wired to a running paper engine or central order-intent gateway. A database-backed risk profile and visual portal Risk Dashboard also remain integration tasks.
 
 No wallet seed, private key, funded exchange credential or production order endpoint is required or permitted for this work.
+
+
+## Runtime decision journaling adapter
+
+`bot.risk_runtime.evaluate_and_record_risk_decision` is the fail-closed entry point for a paper controller to evaluate one equity/risk snapshot and append its decision. It performs a journal read probe before evaluation, passes the result into the policy health gates, and then persists the decision with strategy ID, profile version, reason codes, equity drawdown metrics, exposure/loss inputs and health flags.
+
+If the journal probe fails, the resulting decision is BLOCKED even if a subsequent append happens to recover. If the append fails or returns an invalid event ID, the adapter downgrades the returned decision to BLOCKED, disallows new simulated entries, requests a strategy stop and requires human review. The event payload excludes credentials and private keys and uses null for invalid numeric measurements.
+
+The adapter is covered by SQLite persistence tests and failure-injection tests for read and write outages. It is an integration boundary ready for a paper controller; it is not yet invoked by a running trading engine, and it does not itself enforce strategy stops or submit/cancel orders. The future central paper Risk Gateway must call this adapter before accepting each simulated order intent and must independently reject entries when the returned decision is not NORMAL or `audit_persisted` is false.

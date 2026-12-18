@@ -1,0 +1,120 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from bot.risk_policy import RiskProfile, RiskState
+from bot.risk_runtime import evaluate_and_record_risk_decision
+from bot.storage import MarketStore
+from bot.strategy_performance import EquityPoint
+
+
+PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
+
+
+def equity_curve(values):
+    start = datetime(2026, 12, 1, tzinfo=UTC)
+    return [
+        EquityPoint(start + timedelta(hours=index), value)
+        for index, value in enumerate(values)
+    ]
+
+
+def runtime_args(**overrides):
+    args = {
+        "event_key": "paper-btc-001",
+        "strategy_id": "thorchain-btc-accumulator",
+        "profile_version": "capital-first-v1",
+        "profile": PROFILE,
+        "observations": equity_curve([100.0, 101.0, 102.0]),
+        "daily_loss_pct": 0.5,
+        "max_asset_exposure_pct": 20.0,
+        "market_data_fresh": True,
+        "risk_gateway_healthy": True,
+        "accounting_reconciled": True,
+    }
+    args.update(overrides)
+    return args
+
+
+@pytest.mark.asyncio
+async def test_runtime_persists_decision_and_returns_event_id():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    result = await evaluate_and_record_risk_decision(
+        store=store, **runtime_args()
+    )
+    events = await store.get_risk_events(limit=10)
+
+    assert result.audit_persisted is True
+    assert result.audit_event_id == events[0].id
+    assert result.report.decision.state is RiskState.NORMAL
+    assert result.report.decision.allow_new_simulated_entries is True
+    assert events[0].state == "NORMAL"
+    assert events[0].profile_version == "capital-first-v1"
+    assert events[0].payload["strategy_id"] == "thorchain-btc-accumulator"
+    assert events[0].payload["decision"]["reasons"] == []
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_unhealthy_journal_probe_forces_block_even_if_append_recovers():
+    class RecoveringStore:
+        async def get_risk_events(self, *, limit):
+            raise RuntimeError("database read unavailable")
+
+        async def record_risk_event(self, **kwargs):
+            assert kwargs["state"] == "BLOCKED"
+            return 7
+
+    result = await evaluate_and_record_risk_decision(
+        store=RecoveringStore(), **runtime_args()
+    )
+
+    assert result.audit_persisted is True
+    assert result.audit_event_id == 7
+    assert result.audit_error == "journal_preflight_failed:RuntimeError"
+    assert result.report.decision.state is RiskState.BLOCKED
+    assert result.report.decision.allow_new_simulated_entries is False
+    assert "event_journal_unhealthy" in result.report.decision.reasons
+
+
+@pytest.mark.asyncio
+async def test_append_failure_downgrades_normal_decision_to_blocked():
+    class FailingAppendStore:
+        async def get_risk_events(self, *, limit):
+            return []
+
+        async def record_risk_event(self, **kwargs):
+            raise RuntimeError("database write unavailable")
+
+    result = await evaluate_and_record_risk_decision(
+        store=FailingAppendStore(), **runtime_args()
+    )
+
+    assert result.audit_persisted is False
+    assert result.audit_event_id is None
+    assert result.audit_error == "risk_event_persistence_failed:RuntimeError"
+    assert result.report.decision.state is RiskState.BLOCKED
+    assert result.report.decision.allow_new_simulated_entries is False
+    assert result.report.decision.stop_strategy is True
+    assert "risk_event_persistence_failed" in result.report.decision.reasons
+
+
+@pytest.mark.asyncio
+async def test_defensive_equity_curve_is_recorded_as_non_permissive():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    result = await evaluate_and_record_risk_decision(
+        store=store,
+        **runtime_args(
+            event_key="paper-btc-defensive",
+            observations=equity_curve([100.0, 110.0, 105.0]),
+        ),
+    )
+    events = await store.get_risk_events(limit=10)
+
+    assert result.audit_persisted is True
+    assert result.report.decision.state is RiskState.DEFENSIVE
+    assert result.report.decision.allow_new_simulated_entries is False
+    assert events[0].state == "DEFENSIVE"
+    await store.close()
