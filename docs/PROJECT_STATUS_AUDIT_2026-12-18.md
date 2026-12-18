@@ -262,3 +262,13 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - API service deployment `a0813f06-68a6-4b34-9d35-562331365369` reached `SUCCESS` for repository `russer111/test-connection`, branch `foundation/modular-bot`, commit `8b6e3ac74af6093d338771f68a84e11d403e762d`. Runtime logs confirm migrations through `0023_durable_paper_runs`, application startup completion and Uvicorn listening on the Railway-provided port. Railway reports API `Online` and no current service warnings/failures.
 - Paper Observer remains explicitly disabled. No active virtual portfolio or market-data mapping has been configured; no long-duration soak, feed-ingestion test or trade execution has begun. No public domain was created, so the API is not exposed through a public Railway URL.
 - Remaining gates: verify actual readiness and database connectivity through a controlled internal check; define and verify a backup/restore policy for the new persistent database; configure only read-only market-data observation; provision a named paper portfolio only after data-quality checks; then begin controlled soak testing. Independent off-site Git backup remains outstanding.
+
+
+## 21. Market-liquidity history qualification hardening — CI pending
+
+- Tightened `analyze_order_book_history`: anomaly evidence (depth collapse and visible-wall disappearance) may still be reported descriptively, but it is not promoted to `review_required` unless the sample window has complete, strictly increasing timestamps and meets the existing minimum density requirements (at least 200 samples, at least 45 minutes, no gap over 45 seconds, and at least 75% expected 15-second sampling coverage).
+- Previously, four untimestamped samples could accidentally qualify for an alert because the fallback treated sample count alone as sufficient. Missing, incomplete, duplicate or out-of-order timestamps now remain `warming_up` and cannot promote an anomaly alert.
+- Added regression tests for missing timestamps, short timestamped windows, duplicate/out-of-order timestamps, and preserving descriptive wall-disappearance evidence while withholding alert qualification.
+- This is a data-quality guard, not a spoofing/manipulation classifier. Visible-order disappearance remains an anomaly only; it does not prove intent.
+- Code commit: `fcb62e636e56ec0c0dba90a42aed828dbe72918e`. CI verification is pending.
+- The Railway DEMO database currently has no paper portfolio or market observations, and no volume backups/schedules are configured. The observer remains disabled; no market collector has been started in that hosted environment.
