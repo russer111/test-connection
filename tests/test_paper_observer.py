@@ -13,6 +13,7 @@ from bot.paper_observer import (
     PaperMarketMark,
     get_paper_run_status,
     record_paper_observation,
+    run_paper_observer_loop,
     start_paper_run,
     stop_paper_run,
 )
@@ -118,11 +119,23 @@ async def test_observer_records_provenance_mark_and_equity_atomically():
     assert replay["replayed"] is True
     assert replay["payload_hash"] == result["payload_hash"]
 
+    second_cycle_time = datetime.now(UTC)
+    second = await record_paper_observation(
+        store,
+        run_id="observer-run-complete",
+        observation_key="cycle-0002",
+        marks=[btc_mark(second_cycle_time - timedelta(seconds=1), price="60000")],
+        observed_at=second_cycle_time,
+    )
+    assert second["status"] == "COMPLETE"
     status = await get_paper_run_status(store, run_id="observer-run-complete")
-    assert status["observations_count"] == 1
-    assert status["complete_count"] == 1
+    assert status["observations_count"] == 2
+    assert status["complete_count"] == 2
+    assert status["equity_snapshot_count"] == 2
+    assert Decimal(status["max_drawdown_pct"]) > 0
+    assert Decimal(status["period_return_pct"]) < 0
     history = await store.get_paper_equity_history(STRATEGY)
-    assert history["snapshot_count"] == 1
+    assert history["snapshot_count"] == 2
     assert Decimal(history["points"][0]["equity_usd"]) == Decimal("1000.94")
     await store.close()
 
@@ -260,4 +273,58 @@ async def test_observer_requires_complete_marks_and_rejects_changed_replay():
             observed_at=second_cycle_time,
         )
     assert first["status"] == "COMPLETE"
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduled_observer_loop_persists_a_cycle_and_can_resume():
+    store, at = await populated_store()
+    await start_paper_run(
+        store,
+        run_id="observer-run-loop",
+        strategy_id=STRATEGY,
+        config={"interval_seconds": 1},
+        started_at=at,
+    )
+
+    async def provider(strategy_id):
+        assert strategy_id == STRATEGY
+        return [btc_mark(datetime.now(UTC))]
+
+    result = await run_paper_observer_loop(
+        store,
+        run_id="observer-run-loop",
+        mark_provider=provider,
+        interval_seconds=1,
+        max_cycles=1,
+    )
+    assert result["cycles_this_process"] == 1
+    assert result["run"]["status"] == "RUNNING"
+    assert result["run"]["complete_count"] == 1
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduled_observer_records_provider_failures_as_blocked_cycles():
+    store, at = await populated_store()
+    await start_paper_run(
+        store,
+        run_id="observer-run-provider-error",
+        strategy_id=STRATEGY,
+        config={"interval_seconds": 1},
+        started_at=at,
+    )
+
+    async def broken_provider(strategy_id):
+        raise RuntimeError("provider credentials or network must not be persisted")
+
+    result = await run_paper_observer_loop(
+        store,
+        run_id="observer-run-provider-error",
+        mark_provider=broken_provider,
+        max_cycles=1,
+    )
+    assert result["cycles_this_process"] == 1
+    assert result["run"]["blocked_count"] == 1
+    assert result["run"]["complete_count"] == 0
     await store.close()
