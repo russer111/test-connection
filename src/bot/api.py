@@ -1669,6 +1669,40 @@ def create_app(
             ),
         }
 
+    @app.get(
+        "/v1/admin/paper/portfolios/{strategy_id}/equity",
+        tags=["admin", "paper"],
+        dependencies=[Depends(require_admin_token)],
+    )
+    async def paper_portfolio_equity_history(
+        response: Response,
+        strategy_id: str = APIPath(min_length=1, max_length=80),
+        limit: int = Query(default=500, ge=1, le=5000),
+    ) -> dict[str, Any]:
+        """Return the latest bounded, chronological paper equity history."""
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
+        try:
+            history = await market_store.get_paper_equity_history(
+                strategy_id, limit=limit
+            )
+        except (SQLAlchemyError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Paper equity history is unavailable.",
+            ) from exc
+        if history is None:
+            raise HTTPException(status_code=404, detail="Paper portfolio not found.")
+        return {
+            "schema_version": "1",
+            "source": "internal_paper_equity_snapshots",
+            "history": history,
+            "notice": (
+                "Immutable virtual portfolio valuation history. This is not a live "
+                "exchange balance and cannot authorize or execute real orders."
+            ),
+        }
+
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir():
         @app.get("/", include_in_schema=False)
