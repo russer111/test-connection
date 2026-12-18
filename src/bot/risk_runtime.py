@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from typing import Iterable
+from typing import Any, Iterable
 
 from bot.risk_integration import IntegratedRiskReport, evaluate_equity_risk
 from bot.risk_policy import RiskDecision, RiskProfile, RiskState
@@ -55,6 +55,7 @@ async def evaluate_and_record_risk_decision(
     risk_gateway_healthy: bool,
     accounting_reconciled: bool,
     intent_fingerprint: str | None = None,
+    market_data_evidence: dict[str, Any] | None = None,
 ) -> RiskRuntimeResult:
     """Evaluate one paper-risk snapshot and durably journal its decision.
 
@@ -130,6 +131,7 @@ async def evaluate_and_record_risk_decision(
         },
         "health": {
             "market_data_fresh": _safe_boolean(market_data_fresh),
+            "market_data_evidence": market_data_evidence if isinstance(market_data_evidence, dict) else None,
             "risk_gateway_healthy": _safe_boolean(risk_gateway_healthy),
             "event_journal_healthy": journal_healthy,
             "accounting_reconciled": _safe_boolean(accounting_reconciled),

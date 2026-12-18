@@ -12,6 +12,7 @@ from decimal import Decimal
 from typing import Protocol, Sequence
 
 from bot.models import MarketObservation, Side, TradeProposal
+from bot.market_data_quality import MarketDataQualityReport
 from bot.paper import PaperBroker, PaperFill, PaperOrderRejected
 from bot.paper_ledger import simulate_and_record_paper_fill
 from bot.paper_reconciliation import reconcile_paper_portfolio
@@ -41,7 +42,7 @@ class PaperRiskContext:
     equity_observations: Sequence[EquityPoint]
     daily_loss_pct: float
     max_asset_exposure_pct: float
-    market_data_fresh: bool
+    market_data_quality: MarketDataQualityReport | None
     risk_gateway_healthy: bool
     accounting_reconciled: bool
 
@@ -189,7 +190,15 @@ class PaperExecutionController:
                 observations=risk_context.equity_observations,
                 daily_loss_pct=risk_context.daily_loss_pct,
                 max_asset_exposure_pct=risk_context.max_asset_exposure_pct,
-                market_data_fresh=risk_context.market_data_fresh is True,
+                market_data_fresh=(
+                    isinstance(risk_context.market_data_quality, MarketDataQualityReport)
+                    and risk_context.market_data_quality.is_healthy is True
+                ),
+                market_data_evidence=(
+                    risk_context.market_data_quality.to_payload()
+                    if isinstance(risk_context.market_data_quality, MarketDataQualityReport)
+                    else {"status": "blocked", "reasons": ["market_data_evidence_missing"], "execution_authorized": False}
+                ),
                 risk_gateway_healthy=risk_context.risk_gateway_healthy is True,
                 accounting_reconciled=accounting_reconciled,
                 intent_fingerprint=_intent_fingerprint(proposal, market, fill_key),
