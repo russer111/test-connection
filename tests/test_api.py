@@ -1647,6 +1647,9 @@ def test_admin_paper_observer_status_is_authenticated_bounded_and_read_only(monk
         assert body["run"]["status"] == "RUNNING"
         assert body["run"]["observations_count"] == 0
         assert body["run"]["recent_observations"] == []
+        assert body["run"]["recent_observations_limit"] == 50
+        assert body["run"]["scheduler_health"]["status"] == "awaiting_first_cycle"
+        assert body["run"]["quote_freshness"]["status"] == "unknown"
         assert body["run"]["live_execution_enabled"] is False
         missing = client.get(
             "/v1/admin/paper/observer/unknown",
