@@ -2335,3 +2335,10 @@ Collector пока не включён в Railway и не получает ре�
 - Интеграционный обзор collector → storage → analytics → API подтверждает последовательную запись sequence-synchronised order-book summaries, идемпотентную запись aggregate trades и point-in-time отбор L2 snapshot без look-ahead. Это обзор кода, не отдельное runtime-испытание live-коллектора.
 - Продолжить API edge-case tests: ограничение истории и truncation, пустые выборки, дубли/конфликтующие replay payloads, future timestamps и некорректные quote quantities. Метрики остаются read-only; live execution выключен.
 - CI: https://github.com/russer111/test-connection/actions/runs/50287178835
+
+## 2026-12-18 — Strict aggregate trade ID validation
+- CI #944 completed successfully on exact HEAD `dd935d38b1d2296a19c2775189b9c3501992ae6c` (run 50288577218).
+- `normalize_aggregate_trade` now rejects non-integer aggregate IDs (floats, booleans, and strings) instead of silently coercing them.
+- `MarketStore.save_aggregate_trades` independently validates IDs to prevent bypassing the normalizer.
+- Regression tests cover malformed IDs in both the stream normalizer and direct storage API.
+- Live execution remains disabled; changes are limited to validation and tests.
