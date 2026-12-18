@@ -62,6 +62,30 @@ class FakeBTCClient:
         }]
 
 
+
+class FakeMarketCatalogClient:
+    async def get_top_assets(self, *, per_page=100, page=1):
+        return {
+            "data": [{
+                "id": "bitcoin", "symbol": "BTC", "name": "Bitcoin",
+                "current_price": 65000, "market_cap": 1_000_000,
+                "market_cap_rank": 1, "total_volume": 1000,
+                "price_change_percentage_24h": 2.5,
+            }][:per_page],
+            "source": "CoinGecko public API", "status": "fresh",
+            "stale": False, "age_seconds": 0, "observed_at": datetime.now(UTC).isoformat(),
+        }
+
+    async def search_assets(self, query, *, limit=10):
+        return {
+            "data": [{
+                "id": "ethereum", "symbol": "ETH", "name": "Ethereum",
+                "current_price": 3000, "market_cap_rank": 2,
+            }][:limit] if query.lower() in {"eth", "ethereum"} else [],
+            "source": "CoinGecko public API search", "status": "fresh",
+            "stale": False, "age_seconds": 0, "observed_at": datetime.now(UTC).isoformat(),
+        }
+
 class FakeOKXCopyTradingClient:
     def __init__(self):
         self.profile_calls = 0
@@ -113,14 +137,38 @@ class FakeOKXCopyTradingClient:
         )
 
 
-def make_client(okx_client=None, store=None):
+def make_client(okx_client=None, store=None, market_catalog_client=None):
     app = create_app(
         FakeThorchainClient(),
         FakeBTCClient(),
         store or MarketStore("sqlite+aiosqlite:///:memory:"),
         okx_client or FakeOKXCopyTradingClient(),
+        market_catalog_client or FakeMarketCatalogClient(),
     )
     return TestClient(app)
+
+
+
+def test_market_assets_endpoint_returns_top_ranked_quotes():
+    with make_client() as client:
+        response = client.get("/v1/market/assets")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ranking"] == "market_cap_desc"
+    assert body["count"] == 1
+    assert body["data"][0]["symbol"] == "BTC"
+    assert body["stale"] is False
+
+
+def test_market_search_returns_quote_and_handles_no_match():
+    with make_client() as client:
+        found = client.get("/v1/market/search?q=ETH")
+        missing = client.get("/v1/market/search?q=not-a-real-coin")
+        blank = client.get("/v1/market/search?q=%20%20")
+    assert found.status_code == 200
+    assert found.json()["data"][0]["id"] == "ethereum"
+    assert missing.status_code == 200 and missing.json()["count"] == 0
+    assert blank.status_code == 422
 
 
 def test_health_endpoint():
