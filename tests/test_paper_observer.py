@@ -502,7 +502,7 @@ async def test_observer_streams_full_equity_history_for_metrics_beyond_recent_wi
     )
     equities = [
         Decimal("1000.94"),
-        Decimal("999.94"),
+        Decimal("989.94"),
         Decimal("1001.94"),
         Decimal("1002.94"),
         Decimal("1003.94"),
