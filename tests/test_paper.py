@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 
+from bot.market_data_quality import MarketDataQualityReport
 from bot.models import MarketObservation, Side, TradeProposal
 from bot.paper import PaperBroker, PaperOrderRejected
 from bot.risk_policy import RiskProfile, RiskState
@@ -38,6 +39,26 @@ def make_order(now, risk_event_key="paper-order-001"):
     return proposal, market
 
 
+def healthy_market_data_report():
+    now = datetime.now(UTC)
+    return MarketDataQualityReport(
+        symbol="BTCUSDT",
+        checked_at=now,
+        status="healthy",
+        reasons=(),
+        candle_status="healthy",
+        aggregate_trade_stream_status="healthy",
+        orderbook_stream_status="healthy",
+        flow_trade_status="fresh",
+        flow_orderbook_status="healthy",
+        trade_coverage="contiguous_in_sample",
+        trade_age_seconds=1.0,
+        trade_heartbeat_age_seconds=1.0,
+        book_sample_age_seconds=1.0,
+        book_heartbeat_age_seconds=1.0,
+    )
+
+
 async def make_risk_result(store, values, event_key="paper-order-001"):
     start = datetime.now(UTC) - timedelta(hours=len(values))
     observations = [
@@ -53,7 +74,7 @@ async def make_risk_result(store, values, event_key="paper-order-001"):
         observations=observations,
         daily_loss_pct=0.5,
         max_asset_exposure_pct=20.0,
-        market_data_fresh=True,
+        market_data_evidence=healthy_market_data_report(),
         risk_gateway_healthy=True,
         accounting_reconciled=True,
     )

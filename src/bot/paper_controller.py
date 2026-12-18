@@ -190,15 +190,7 @@ class PaperExecutionController:
                 observations=risk_context.equity_observations,
                 daily_loss_pct=risk_context.daily_loss_pct,
                 max_asset_exposure_pct=risk_context.max_asset_exposure_pct,
-                market_data_fresh=(
-                    isinstance(risk_context.market_data_quality, MarketDataQualityReport)
-                    and risk_context.market_data_quality.is_healthy is True
-                ),
-                market_data_evidence=(
-                    risk_context.market_data_quality.to_payload()
-                    if isinstance(risk_context.market_data_quality, MarketDataQualityReport)
-                    else {"status": "blocked", "reasons": ["market_data_evidence_missing"], "execution_authorized": False}
-                ),
+                market_data_evidence=risk_context.market_data_quality,
                 risk_gateway_healthy=risk_context.risk_gateway_healthy is True,
                 accounting_reconciled=accounting_reconciled,
                 intent_fingerprint=_intent_fingerprint(proposal, market, fill_key),

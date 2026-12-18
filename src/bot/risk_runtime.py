@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import math
 from typing import Any, Iterable
 
+from bot.market_data_quality import MarketDataQualityReport
 from bot.risk_integration import IntegratedRiskReport, evaluate_equity_risk
 from bot.risk_policy import RiskDecision, RiskProfile, RiskState
 from bot.storage import MarketStore
@@ -51,11 +52,10 @@ async def evaluate_and_record_risk_decision(
     observations: Iterable[EquityPoint],
     daily_loss_pct: float,
     max_asset_exposure_pct: float,
-    market_data_fresh: bool,
+    market_data_evidence: MarketDataQualityReport | None,
     risk_gateway_healthy: bool,
     accounting_reconciled: bool,
     intent_fingerprint: str | None = None,
-    market_data_evidence: dict[str, Any] | None = None,
 ) -> RiskRuntimeResult:
     """Evaluate one paper-risk snapshot and durably journal its decision.
 
@@ -90,6 +90,19 @@ async def evaluate_and_record_risk_decision(
         journal_healthy = False
         journal_probe_error = f"journal_preflight_failed:{type(exc).__name__}"
 
+    market_data_fresh = (
+        isinstance(market_data_evidence, MarketDataQualityReport)
+        and market_data_evidence.is_healthy is True
+    )
+    market_data_evidence_payload = (
+        market_data_evidence.to_payload()
+        if isinstance(market_data_evidence, MarketDataQualityReport)
+        else {
+            "status": "blocked",
+            "reasons": ["market_data_evidence_missing_or_invalid"],
+            "execution_authorized": False,
+        }
+    )
     report = evaluate_equity_risk(
         profile=profile,
         observations=observations,
@@ -131,7 +144,7 @@ async def evaluate_and_record_risk_decision(
         },
         "health": {
             "market_data_fresh": _safe_boolean(market_data_fresh),
-            "market_data_evidence": market_data_evidence if isinstance(market_data_evidence, dict) else None,
+            "market_data_evidence": market_data_evidence_payload,
             "risk_gateway_healthy": _safe_boolean(risk_gateway_healthy),
             "event_journal_healthy": journal_healthy,
             "accounting_reconciled": _safe_boolean(accounting_reconciled),

@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from bot.market_data_quality import MarketDataQualityReport
 from bot.risk_policy import RiskProfile, RiskState
 from bot.risk_runtime import evaluate_and_record_risk_decision
 from bot.storage import MarketStore
@@ -19,6 +20,26 @@ def equity_curve(values):
     ]
 
 
+def healthy_market_data_report():
+    now = datetime.now(UTC)
+    return MarketDataQualityReport(
+        symbol="BTCUSDT",
+        checked_at=now,
+        status="healthy",
+        reasons=(),
+        candle_status="healthy",
+        aggregate_trade_stream_status="healthy",
+        orderbook_stream_status="healthy",
+        flow_trade_status="fresh",
+        flow_orderbook_status="healthy",
+        trade_coverage="contiguous_in_sample",
+        trade_age_seconds=1.0,
+        trade_heartbeat_age_seconds=1.0,
+        book_sample_age_seconds=1.0,
+        book_heartbeat_age_seconds=1.0,
+    )
+
+
 def runtime_args(**overrides):
     args = {
         "event_key": "paper-btc-001",
@@ -28,7 +49,7 @@ def runtime_args(**overrides):
         "observations": equity_curve([100.0, 101.0, 102.0]),
         "daily_loss_pct": 0.5,
         "max_asset_exposure_pct": 20.0,
-        "market_data_fresh": True,
+        "market_data_evidence": healthy_market_data_report(),
         "risk_gateway_healthy": True,
         "accounting_reconciled": True,
     }
@@ -55,6 +76,24 @@ async def test_runtime_persists_decision_and_returns_event_id():
     assert events[0].profile_version == "capital-first-v1"
     assert events[0].payload["strategy_id"] == "thorchain-btc-accumulator"
     assert events[0].payload["decision"]["reasons"] == []
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_missing_market_data_evidence_forces_block_and_is_audited():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    result = await evaluate_and_record_risk_decision(
+        store=store,
+        **runtime_args(market_data_evidence=None),
+    )
+    events = await store.get_risk_events(limit=5)
+    assert result.report.decision.state is RiskState.BLOCKED
+    assert "market_data_stale" in result.report.decision.reasons
+    assert events[0].payload["health"]["market_data_fresh"] is False
+    assert events[0].payload["health"]["market_data_evidence"]["reasons"] == [
+        "market_data_evidence_missing_or_invalid"
+    ]
     await store.close()
 
 
