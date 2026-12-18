@@ -220,13 +220,22 @@ async def run_collector() -> None:
                     try:
                         news_result = await news.fetch_all()
                         await store.save_news_items(list(news_result.items))
+                        health_persist_error = None
+                        try:
+                            await store.save_news_source_health(list(news_result.source_results))
+                        except Exception as health_exc:
+                            health_persist_error = type(health_exc).__name__
+                            logger.exception("News source health persistence failed")
                         alerts_sent = await send_news_alerts(store, telegram)
-                        news_status = "healthy" if not news_result.errors else "degraded"
+                        news_errors = list(news_result.errors)
+                        if health_persist_error:
+                            news_errors.append(f"source_health_persist: {health_persist_error}")
+                        news_status = "healthy" if not news_errors else "degraded"
                         await store.update_service_heartbeat(
                             "news_collector",
                             news_status,
-                            last_error="; ".join(news_result.errors) if news_result.errors else None,
-                            mark_success=not news_result.errors,
+                            last_error="; ".join(news_errors) if news_errors else None,
+                            mark_success=not news_errors,
                         )
                         logger.info(
                             "News ingestion completed: items=%d errors=%d",
