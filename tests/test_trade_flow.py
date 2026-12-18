@@ -46,6 +46,11 @@ def test_normalize_aggtrade_maps_maker_flag_to_aggressor_side():
     {"a": "1"},
     {"a": "1.5"},
     {"T": -1},
+    {"T": 1000.5},
+    {"E": 1000.5},
+    {"T": "1000"},
+    {"E": "1000"},
+    {"E": True},
 ])
 def test_normalizer_rejects_malformed_or_unsafe_payload(changes):
     raw = payload()

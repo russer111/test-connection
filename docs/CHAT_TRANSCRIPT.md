@@ -2371,3 +2371,12 @@ Collector пока не включён в Railway и не получает ре�
 - Исправление ограничено преобразованием price/quantity/quote_quantity: `InvalidOperation`, `TypeError`, `ValueError` нормализуются в `ValueError("Invalid normalized aggregate trade")`; добавлены 6 параметризованных regression cases для всех трёх полей.
 - Торговая логика и live execution не менялись; live execution выключен.
 - CI: https://github.com/russer111/test-connection/actions/runs/50293009358
+
+
+## 2026-12-18 — CI №950 success и строгая проверка временных меток Binance
+
+- CI №950, run ID `50294070096`, завершился `success` на точном HEAD `17782f2a194aebe9d9b4cdcd09fb26adef849dbd`; все шаги job `test` успешны, включая SQLite/PostgreSQL, lint, shell/portal syntax, encrypted backup/isolated restore и Docker Compose validation/build/smoke test.
+- Последующий аудит обнаружил небезопасное преобразование timestamp в `normalize_aggregate_trade`: `int(value)` принимал строки и усекал дробные миллисекунды, что могло незаметно исказить event-time/trade-time.
+- `_event_datetime` теперь принимает только неотрицательные целые миллисекунды (bool, float и строки отклоняются); добавлены регрессионные случаи для обоих timestamp-полей.
+- Изменение ограничено валидацией входящих публичных рыночных данных; storage, стратегии и торговое исполнение не менялись. Live execution выключен.
+- CI: https://github.com/russer111/test-connection/actions/runs/50294070096

@@ -49,14 +49,13 @@ def _positive_decimal(value: Any, field: str) -> Decimal:
 
 
 def _event_datetime(value: Any, field: str) -> datetime:
-    if isinstance(value, bool):
+    # Binance JSON encodes event/trade timestamps as integer milliseconds.
+    # Reject strings and floats rather than silently coercing/truncating them.
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ValueError(f"Invalid aggregate-trade {field}")
     try:
-        milliseconds = int(value)
-        if milliseconds < 0:
-            raise ValueError
-        return datetime.fromtimestamp(milliseconds / 1000, tz=UTC)
-    except (TypeError, ValueError, OverflowError, OSError) as exc:
+        return datetime.fromtimestamp(value / 1000, tz=UTC)
+    except (OverflowError, OSError, ValueError) as exc:
         raise ValueError(f"Invalid aggregate-trade {field}") from exc
 
 
