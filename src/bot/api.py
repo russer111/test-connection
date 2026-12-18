@@ -462,10 +462,28 @@ def create_app(
             raw_age = int((now - latest_time).total_seconds())
             age_seconds = max(0, raw_age)
             future_dated = raw_age < -1
-        freshness = "unknown" if latest is None else (
+        trade_freshness = "unknown" if latest is None else (
             "stale" if future_dated or age_seconds is None or age_seconds > 30 else "fresh"
         )
         heartbeat_status = getattr(heartbeat, "status", None) if heartbeat is not None else None
+        heartbeat_age_seconds = None
+        if heartbeat is not None:
+            heartbeat_time = getattr(heartbeat, "last_heartbeat_at", None)
+            if heartbeat_time is not None:
+                heartbeat_time = heartbeat_time.replace(tzinfo=UTC) if heartbeat_time.tzinfo is None else heartbeat_time.astimezone(UTC)
+                heartbeat_age_seconds = max(0, int((now - heartbeat_time).total_seconds()))
+        if heartbeat is None or heartbeat_age_seconds is None:
+            freshness = "unknown"
+        elif heartbeat_age_seconds > 30:
+            freshness = "stale"
+        elif heartbeat_status == "degraded":
+            freshness = "degraded"
+        elif heartbeat_status == "starting":
+            freshness = "warming_up"
+        elif heartbeat_status != "healthy":
+            freshness = "unknown"
+        else:
+            freshness = trade_freshness
         coverage = "unknown" if not rows else (
             "incomplete" if gap_count else "contiguous_in_sample"
         )
@@ -485,7 +503,9 @@ def create_app(
             "last_trade_time": latest.trade_time.isoformat() if latest else None,
             "last_event_time": latest_time.isoformat() if latest_time else None,
             "age_seconds": age_seconds,
+            "trade_freshness": trade_freshness,
             "freshness": freshness,
+            "heartbeat_age_seconds": heartbeat_age_seconds,
             "collector_heartbeat": heartbeat_status or "unknown",
             "interpretation": "Observed public trade flow only; sample continuity does not prove complete market coverage or predict price direction.",
         }

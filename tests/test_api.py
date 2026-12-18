@@ -244,6 +244,55 @@ def test_market_trade_flow_endpoints_return_read_only_cvd_and_quality():
     assert [row["aggregate_trade_id"] for row in trades.json()["data"]] == [100, 101]
 
 
+def test_market_trade_flow_fails_closed_when_collector_heartbeat_is_degraded():
+    class DegradedTradeStore(MarketStore):
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            now = datetime.now(UTC)
+            return [SimpleNamespace(
+                aggregate_trade_id=301, price=Decimal("100"), quantity=Decimal("1"),
+                quote_quantity=Decimal("100"), aggressor_side="buy",
+                trade_time=now - timedelta(seconds=1), event_time=now - timedelta(seconds=1),
+            )]
+
+        async def get_service_heartbeat(self, service_name):
+            return SimpleNamespace(status="degraded", last_heartbeat_at=datetime.now(UTC))
+
+        async def get_latest_order_book_sample(self, symbol):
+            return None
+
+    with make_client(store=DegradedTradeStore("sqlite+aiosqlite:///:memory:")) as client:
+        body = client.get("/v1/market/trade-flow/BTCUSDT").json()
+    assert body["trade_freshness"] == "fresh"
+    assert body["freshness"] == "degraded"
+    assert body["collector_heartbeat"] == "degraded"
+
+
+def test_market_trade_flow_marks_old_collector_heartbeat_stale():
+    class StaleTradeStore(MarketStore):
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            now = datetime.now(UTC)
+            return [SimpleNamespace(
+                aggregate_trade_id=401, price=Decimal("100"), quantity=Decimal("1"),
+                quote_quantity=Decimal("100"), aggressor_side="buy",
+                trade_time=now - timedelta(seconds=1), event_time=now - timedelta(seconds=1),
+            )]
+
+        async def get_service_heartbeat(self, service_name):
+            return SimpleNamespace(
+                status="healthy",
+                last_heartbeat_at=datetime.now(UTC) - timedelta(seconds=31),
+            )
+
+        async def get_latest_order_book_sample(self, symbol):
+            return None
+
+    with make_client(store=StaleTradeStore("sqlite+aiosqlite:///:memory:")) as client:
+        body = client.get("/v1/market/trade-flow/BTCUSDT").json()
+    assert body["trade_freshness"] == "fresh"
+    assert body["freshness"] == "stale"
+    assert body["heartbeat_age_seconds"] >= 31
+
+
 def test_market_trade_flow_marks_id_gaps_and_rejects_bad_symbols():
     class FakeTradeStore(MarketStore):
         async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
