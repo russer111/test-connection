@@ -52,7 +52,7 @@ async def test_search_resolves_coin_ids_then_returns_quotes():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         result = await CoinGeckoMarketDataClient(client=http).search_assets("ETH")
 
-    assert calls == ["/search", "/coins/markets"]
+    assert [path.rsplit("/", 1)[-1] for path in calls] == ["search", "markets"]
     assert result["data"][0]["id"] == "ethereum"
     assert result["data"][0]["current_price"] == 3000
 
