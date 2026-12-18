@@ -331,14 +331,32 @@ def create_app(
             portfolio_status = await build_portfolio_snapshot(now=now)
             btc_latest = await market_store.get_latest_btc_candle(interval="1m")
             pool_latest = await market_store.get_latest_pool_snapshot()
-            btc_age = (
-                max(0, int((now - (btc_latest.close_time.replace(tzinfo=UTC) if btc_latest.close_time.tzinfo is None else btc_latest.close_time)).total_seconds()))
-                if btc_latest else None
-            )
+            # A Binance kline's close_time is the scheduled interval boundary,
+            # which is normally in the future while the current candle is open.
+            # Measure source age from open_time and expose closed/open separately.
+            btc_open_time = btc_latest.open_time if btc_latest else None
+            if btc_open_time is not None and btc_open_time.tzinfo is None:
+                btc_open_time = btc_open_time.replace(tzinfo=UTC)
+            elif btc_open_time is not None:
+                btc_open_time = btc_open_time.astimezone(UTC)
+            btc_raw_age = (now - btc_open_time).total_seconds() if btc_open_time else None
+            btc_age = max(0, int(btc_raw_age)) if btc_raw_age is not None else None
+            btc_future_dated = btc_raw_age is not None and btc_raw_age < -1
+            btc_close_time = btc_latest.close_time if btc_latest else None
+            if btc_close_time is not None and btc_close_time.tzinfo is None:
+                btc_close_time = btc_close_time.replace(tzinfo=UTC)
+            elif btc_close_time is not None:
+                btc_close_time = btc_close_time.astimezone(UTC)
+            btc_candle_closed = btc_close_time <= now if btc_close_time else None
+
             pool_time = pool_latest.observed_at if pool_latest else None
             if pool_time is not None and pool_time.tzinfo is None:
                 pool_time = pool_time.replace(tzinfo=UTC)
-            pool_age = max(0, int((now - pool_time).total_seconds())) if pool_time else None
+            elif pool_time is not None:
+                pool_time = pool_time.astimezone(UTC)
+            pool_raw_age = (now - pool_time).total_seconds() if pool_time else None
+            pool_age = max(0, int(pool_raw_age)) if pool_raw_age is not None else None
+            pool_future_dated = pool_raw_age is not None and pool_raw_age < -1
             orderbook_latest = await market_store.get_latest_order_book_sample("BTCUSDT")
             orderbook_rune_latest = await market_store.get_latest_order_book_sample("RUNEUSDT")
             orderbook_rune_history = await market_store.get_order_book_samples("RUNEUSDT", hours=1, limit=240)
@@ -388,13 +406,23 @@ def create_app(
                     "last_update_id": orderbook_rune_latest.last_update_id if orderbook_rune_latest else None,
                 },
                 "bitcoin_1m": {
-                    "status": "unknown" if btc_age is None else ("stale" if btc_age > 180 else "healthy"),
+                    "status": "unknown" if btc_age is None else (
+                        "stale" if btc_future_dated or btc_age > 180 else "healthy"
+                    ),
                     "age_seconds": btc_age,
-                    "last_observed_at": btc_latest.close_time.isoformat() if btc_latest else None,
+                    "future_dated": btc_future_dated,
+                    "freshness_basis": "candle_open_time",
+                    "last_candle_open_time": btc_open_time.isoformat() if btc_open_time else None,
+                    "last_candle_close_time": btc_close_time.isoformat() if btc_close_time else None,
+                    "candle_closed": btc_candle_closed,
+                    "last_observed_at": btc_close_time.isoformat() if btc_close_time else None,
                 },
                 "thorchain_pools": {
-                    "status": "unknown" if pool_age is None else ("stale" if pool_age > 180 else "healthy"),
+                    "status": "unknown" if pool_age is None else (
+                        "stale" if pool_future_dated or pool_age > 180 else "healthy"
+                    ),
                     "age_seconds": pool_age,
+                    "future_dated": pool_future_dated,
                     "last_observed_at": pool_time.isoformat() if pool_time else None,
                 },
             }
@@ -403,10 +431,13 @@ def create_app(
                 news_time = news_heartbeat.last_heartbeat_at
                 if news_time.tzinfo is None:
                     news_time = news_time.replace(tzinfo=UTC)
-                news_age = max(0, int((now - news_time).total_seconds()))
+                news_raw_age = (now - news_time).total_seconds()
+                news_age = max(0, int(news_raw_age))
+                news_future_dated = news_raw_age < -1
                 news_status = {
-                    "status": "stale" if news_age > 600 else news_heartbeat.status,
+                    "status": "stale" if news_future_dated or news_age > 600 else news_heartbeat.status,
                     "age_seconds": news_age,
+                    "future_dated": news_future_dated,
                     "last_heartbeat_at": news_time.isoformat(),
                     "last_success_at": news_heartbeat.last_success_at.isoformat() if news_heartbeat.last_success_at else None,
                     "last_error": news_heartbeat.last_error,
@@ -415,11 +446,14 @@ def create_app(
                 last_heartbeat = heartbeat.last_heartbeat_at
                 if last_heartbeat.tzinfo is None:
                     last_heartbeat = last_heartbeat.replace(tzinfo=UTC)
-                age_seconds = max(0, int((datetime.now(UTC) - last_heartbeat).total_seconds()))
+                heartbeat_raw_age = (now - last_heartbeat).total_seconds()
+                age_seconds = max(0, int(heartbeat_raw_age))
+                heartbeat_future_dated = heartbeat_raw_age < -1
                 collector_status = {
-                    "status": "stale" if age_seconds > 180 else heartbeat.status,
+                    "status": "stale" if heartbeat_future_dated or age_seconds > 180 else heartbeat.status,
                     "last_heartbeat_at": last_heartbeat.isoformat(),
                     "age_seconds": age_seconds,
+                    "future_dated": heartbeat_future_dated,
                     "last_success_at": heartbeat.last_success_at.isoformat() if heartbeat.last_success_at else None,
                     "last_error": heartbeat.last_error,
                 }
@@ -467,14 +501,17 @@ def create_app(
         )
         heartbeat_status = getattr(heartbeat, "status", None) if heartbeat is not None else None
         heartbeat_age_seconds = None
+        heartbeat_future_dated = False
         if heartbeat is not None:
             heartbeat_time = getattr(heartbeat, "last_heartbeat_at", None)
             if heartbeat_time is not None:
                 heartbeat_time = heartbeat_time.replace(tzinfo=UTC) if heartbeat_time.tzinfo is None else heartbeat_time.astimezone(UTC)
-                heartbeat_age_seconds = max(0, int((now - heartbeat_time).total_seconds()))
+                heartbeat_raw_age = (now - heartbeat_time).total_seconds()
+                heartbeat_age_seconds = max(0, int(heartbeat_raw_age))
+                heartbeat_future_dated = heartbeat_raw_age < -1
         if heartbeat is None or heartbeat_age_seconds is None:
             freshness = "unknown"
-        elif heartbeat_age_seconds > 30:
+        elif heartbeat_future_dated or heartbeat_age_seconds > 30:
             freshness = "stale"
         elif heartbeat_status == "degraded":
             freshness = "degraded"
@@ -506,6 +543,7 @@ def create_app(
             "trade_freshness": trade_freshness,
             "freshness": freshness,
             "heartbeat_age_seconds": heartbeat_age_seconds,
+            "heartbeat_future_dated": heartbeat_future_dated,
             "collector_heartbeat": heartbeat_status or "unknown",
             "interpretation": "Observed public trade flow only; sample continuity does not prove complete market coverage or predict price direction.",
         }

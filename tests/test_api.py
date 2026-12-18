@@ -1713,3 +1713,91 @@ def test_admin_paper_observer_status_is_authenticated_bounded_and_read_only(monk
             f"/v1/admin/paper/observer/{run_id}?extra=1",
             headers={"Authorization": f"Bearer {token}"},
         ).status_code == 200
+
+
+
+def test_system_status_rejects_future_dated_market_data_and_collector_heartbeat():
+    class FutureTimestampStore(MarketStore):
+        def __init__(self, database_url):
+            super().__init__(database_url)
+            self.future = datetime.now(UTC) + timedelta(minutes=5)
+
+        async def get_latest_btc_candle(self, symbol="BTCUSDT", interval="1m"):
+            return SimpleNamespace(
+                open_time=self.future,
+                close_time=self.future + timedelta(minutes=1) - timedelta(milliseconds=1),
+            )
+
+        async def get_latest_pool_snapshot(self, pool=None):
+            return SimpleNamespace(observed_at=self.future)
+
+        async def get_service_heartbeat(self, service_name):
+            if service_name == "market_collector":
+                return SimpleNamespace(
+                    status="healthy",
+                    last_heartbeat_at=self.future,
+                    last_success_at=self.future,
+                    last_error=None,
+                )
+            return None
+
+    with make_client(store=FutureTimestampStore("sqlite+aiosqlite:///:memory:")) as client:
+        body = client.get("/v1/system/status").json()
+
+    assert body["market_data"]["bitcoin_1m"]["status"] == "stale"
+    assert body["market_data"]["bitcoin_1m"]["future_dated"] is True
+    assert body["market_data"]["bitcoin_1m"]["age_seconds"] == 0
+    assert body["market_data"]["thorchain_pools"]["status"] == "stale"
+    assert body["market_data"]["thorchain_pools"]["future_dated"] is True
+    assert body["collector"]["status"] == "stale"
+    assert body["collector"]["future_dated"] is True
+
+
+def test_system_status_uses_candle_open_time_when_current_kline_close_is_in_future():
+    class CurrentOpenCandleStore(MarketStore):
+        async def get_latest_btc_candle(self, symbol="BTCUSDT", interval="1m"):
+            now = datetime.now(UTC)
+            return SimpleNamespace(
+                open_time=now - timedelta(seconds=30),
+                close_time=now + timedelta(seconds=29),
+            )
+
+    with make_client(store=CurrentOpenCandleStore("sqlite+aiosqlite:///:memory:")) as client:
+        body = client.get("/v1/system/status").json()
+
+    btc = body["market_data"]["bitcoin_1m"]
+    assert btc["status"] == "healthy"
+    assert btc["future_dated"] is False
+    assert btc["candle_closed"] is False
+    assert btc["freshness_basis"] == "candle_open_time"
+
+
+def test_market_trade_flow_rejects_future_dated_collector_heartbeat():
+    class FutureHeartbeatStore(MarketStore):
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            now = datetime.now(UTC)
+            return [SimpleNamespace(
+                aggregate_trade_id=901,
+                price=Decimal("100"),
+                quantity=Decimal("1"),
+                quote_quantity=Decimal("100"),
+                aggressor_side="buy",
+                trade_time=now - timedelta(seconds=1),
+                event_time=now - timedelta(seconds=1),
+            )]
+
+        async def get_service_heartbeat(self, service_name):
+            return SimpleNamespace(
+                status="healthy",
+                last_heartbeat_at=datetime.now(UTC) + timedelta(minutes=5),
+            )
+
+        async def get_latest_order_book_sample(self, symbol):
+            return None
+
+    with make_client(store=FutureHeartbeatStore("sqlite+aiosqlite:///:memory:")) as client:
+        body = client.get("/v1/market/trade-flow/BTCUSDT").json()
+
+    assert body["trade_freshness"] == "fresh"
+    assert body["freshness"] == "stale"
+    assert body["heartbeat_future_dated"] is True
