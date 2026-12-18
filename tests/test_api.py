@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from decimal import Decimal
@@ -12,6 +13,7 @@ from bot.api import (
     create_app,
 )
 from bot.storage import MarketStore
+from bot.paper_observer import start_paper_run
 from bot.providers.okx_copytrading import OKXLeadTrader, OKXLeaderboardPage
 
 
@@ -1608,3 +1610,50 @@ def test_admin_paper_portfolio_endpoints_require_auth_and_return_virtual_account
         )
         assert invalid_limit.status_code == 422
 
+
+
+
+def test_admin_paper_observer_status_is_authenticated_bounded_and_read_only(monkeypatch):
+    token = "admin-paper-observer-token-0123456789"
+    monkeypatch.setenv("ADMIN_API_TOKEN", token)
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    strategy_id = "observer-api-test"
+    run_id = "observer-api-test-run"
+    asyncio.run(store.initialize())
+    asyncio.run(store.open_paper_portfolio(
+        strategy_id=strategy_id,
+        initial_cash="1000",
+        event_key="observer-api-test-deposit",
+    ))
+    asyncio.run(start_paper_run(
+        store,
+        run_id=run_id,
+        strategy_id=strategy_id,
+        config={"provider": "test", "live_execution_enabled": False},
+    ))
+
+    with make_client(store=store) as client:
+        unauthorized = client.get(f"/v1/admin/paper/observer/{run_id}")
+        assert unauthorized.status_code == 401
+        response = client.get(
+            f"/v1/admin/paper/observer/{run_id}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store, private"
+        assert response.headers["pragma"] == "no-cache"
+        body = response.json()
+        assert body["source"] == "internal_paper_observer"
+        assert body["run"]["status"] == "RUNNING"
+        assert body["run"]["observations_count"] == 0
+        assert body["run"]["recent_observations"] == []
+        assert body["run"]["live_execution_enabled"] is False
+        missing = client.get(
+            "/v1/admin/paper/observer/unknown",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert missing.status_code == 404
+        assert client.get(
+            f"/v1/admin/paper/observer/{run_id}?extra=1",
+            headers={"Authorization": f"Bearer {token}"},
+        ).status_code == 200
