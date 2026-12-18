@@ -88,3 +88,10 @@ The virtual portfolio ledger is exposed through authenticated, read-only operato
 Both routes require the same strong `ADMIN_API_TOKEN` Bearer credential as the risk audit endpoint and set `Cache-Control: no-store, private`. Responses explicitly identify the data as virtual accounting and never imply live exchange balances or execution.
 
 Accounting currently supports USD-quoted pairs and weighted-average cost. Cash, quantities, fees, and realized PnL are persisted transactionally. Fresh mark-to-market valuation, unrealized PnL, equity snapshots, and multi-currency conversion are not yet implemented; until then the API must not present cash balance as total portfolio equity. The endpoints are read-only and cannot create portfolios, submit orders, or enable live trading.
+
+
+## Paper portfolio mark-to-market calculation boundary
+
+The pure valuation service `bot.paper_valuation.value_paper_positions` calculates USD position value and unrealized PnL only when every open position has exactly one fresh CoinGecko quote matched through an explicit ticker-to-CoinGecko-ID mapping. It rejects missing mappings, duplicate provider IDs, symbol mismatches, invalid/non-positive prices, stale quotes, future timestamps and naive timestamps. A partial valuation may show individually valued positions for diagnosis, but aggregate market value, unrealized PnL and total equity remain null until every position is valued. It does not infer a provider asset identity from a ticker symbol. Buy fees are already included in weighted-average cost basis and are not deducted a second time.
+
+This is the calculation layer only: persistence of immutable valuation/equity snapshots, authenticated API exposure, scheduled quote collection, and dashboard charts remain subsequent integration work. No sample or synthetic quote is used in production, and no live execution is enabled.
