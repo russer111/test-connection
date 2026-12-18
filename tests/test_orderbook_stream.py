@@ -195,6 +195,50 @@ async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first_id", "final_id"),
+    [
+        (True, 101),
+        (101, False),
+        (101.5, 102),
+        (101, 102.5),
+        ("101", 102),
+        (101, "102"),
+        (-1, 101),
+        (101, -1),
+    ],
+)
+async def test_websocket_snapshot_bridge_rejects_malformed_update_identity(
+    monkeypatch, first_id, final_id
+):
+    from bot import orderbook_stream
+    import time
+
+    event = {
+        "e": "depthUpdate",
+        "U": first_id,
+        "u": final_id,
+        "E": int(time.time() * 1000),
+        "b": [],
+        "a": [],
+    }
+    monkeypatch.setattr(
+        orderbook_stream.websockets,
+        "connect",
+        lambda *args, **kwargs: FakeWebSocket([event]),
+    )
+    received = []
+
+    async def on_sample(payload):
+        received.append(payload)
+
+    stream = orderbook_stream.BinanceOrderBookStream(FakeSnapshotClient())
+    with pytest.raises(ValueError, match="Invalid depth update ID range"):
+        await stream.run_once("BTCUSDT", on_sample, sample_interval_seconds=0.01)
+    assert received == []
+
+
+@pytest.mark.asyncio
 async def test_orderbook_stream_rejects_stale_depth_events():
     from bot.orderbook_stream import BinanceOrderBookStream
 

@@ -59,18 +59,21 @@ class LocalOrderBook:
             parsed.append((price, quantity))
         return parsed
 
-    def apply_event(self, event: dict[str, Any]) -> str:
+    @staticmethod
+    def _depth_update_ids(event: dict[str, Any]) -> tuple[int, int]:
         raw_first_id, raw_final_id = event.get("U"), event.get("u")
         if (
             type(raw_first_id) is not int
             or type(raw_final_id) is not int
             or raw_first_id < 0
             or raw_final_id < 0
+            or raw_first_id > raw_final_id
         ):
             raise ValueError("Invalid depth update ID range")
-        first_id, final_id = raw_first_id, raw_final_id
-        if first_id > final_id:
-            raise ValueError("Invalid depth update ID range")
+        return raw_first_id, raw_final_id
+
+    def apply_event(self, event: dict[str, Any]) -> str:
+        first_id, final_id = self._depth_update_ids(event)
         if final_id <= self.last_update_id:
             return "duplicate"
         if first_id > self.last_update_id + 1:
@@ -213,11 +216,12 @@ class BinanceOrderBookStream:
                 last_event_time: int | None = None
                 while not synced:
                     event = pending.pop(0) if pending else await self._next_event(queue, timeout=10)
-                    if int(event["u"]) <= book.last_update_id:
+                    first_id, final_id = LocalOrderBook._depth_update_ids(event)
+                    if final_id <= book.last_update_id:
                         continue
-                    if int(event["U"]) > book.last_update_id + 1:
+                    if first_id > book.last_update_id + 1:
                         raise OrderBookSequenceError("Snapshot is older than buffered stream window")
-                    if int(event["U"]) <= book.last_update_id + 1 <= int(event["u"]):
+                    if first_id <= book.last_update_id + 1 <= final_id:
                         last_event_time = self._validate_event_time(event)
                         book.apply_event(event)
                         synced = True
