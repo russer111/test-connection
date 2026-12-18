@@ -2352,3 +2352,13 @@ Collector пока не включён в Railway и не получает ре�
 - Ссылка: https://github.com/russer111/test-connection/actions/runs/50290631299
 - Метрики остаются read-only исследовательскими; live execution выключен.
 - Следующий этап: продолжить интеграционный аудит API и сохранённых market-flow данных, в особенности truncation/limit, пустые выборки и валидацию quote quantities.
+
+
+## 2026-12-18 — API market-flow regression tests and CI №948
+
+- Пользователь подтвердил продолжение работы («ок»).
+- Коммит `cad3f3719dcd45318de7a0c4afba7fe6afb77f5c` добавил regression tests: API сообщает `trades_truncated=true` и `trade_coverage=incomplete` при выборке, достигшей лимита; пустая история возвращает `trade_coverage=unknown`; storage отклоняет нулевые, отрицательные, NaN и Infinity для normalized quote quantity.
+- CI №948, run ID `50291740577`, завершился `success` на точном HEAD `cad3f3719dcd45318de7a0c4afba7fe6afb77f5c`. Job `test` завершился успешно; подтверждены SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation и Docker Compose build/smoke test.
+- Дополнительный code review: trade history запрашивается от нижней границы окна включительно, сортируется в хронологическом порядке после выборки последних записей; будущие сделки и будущие L2 samples не используются в исторических расчётах. Новых дефектов в проверенном участке не выявлено.
+- Live execution выключен. Метрики остаются read-only исследовательскими.
+- CI: https://github.com/russer111/test-connection/actions/runs/50291740577
