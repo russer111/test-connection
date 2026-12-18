@@ -1170,3 +1170,52 @@ def test_market_search_suppresses_cross_dex_spread_when_source_is_stale():
     assert token["cross_dex_price_spread_pct"] is None
     assert token["cross_dex_venue_count"] == 0
     assert token["cross_dex_quote_quality"] == "stale_source"
+
+
+def test_admin_risk_audit_endpoint_requires_auth_and_returns_no_store_history(monkeypatch):
+    from types import SimpleNamespace
+
+    class RiskAuditStore:
+        is_sqlite = True
+
+        async def initialize(self):
+            return None
+
+        async def close(self):
+            return None
+
+        async def get_risk_events(self, *, limit=100):
+            return [
+                SimpleNamespace(
+                    id=7,
+                    event_key="risk-event-7",
+                    state="PROTECT",
+                    profile_version="paper-v1",
+                    created_at=datetime(2026, 12, 18, tzinfo=UTC),
+                    payload_hash="a" * 64,
+                    payload={
+                        "reasons": ["protect_drawdown_threshold_reached"],
+                        "current_drawdown_pct": 6.25,
+                        "new_entries_blocked": True,
+                    },
+                )
+            ][:limit]
+
+    token = "admin-risk-test-token-0123456789-abcdef"
+    monkeypatch.setenv("ADMIN_API_TOKEN", token)
+    with make_client(store=RiskAuditStore()) as client:
+        unauthorized = client.get("/v1/admin/risk/events")
+        assert unauthorized.status_code == 401
+        response = client.get(
+            "/v1/admin/risk/events?limit=10",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store, private"
+        body = response.json()
+        assert body["count"] == 1
+        event = body["events"][0]
+        assert event["state"] == "PROTECT"
+        assert event["profile_version"] == "paper-v1"
+        assert event["payload"]["current_drawdown_pct"] == 6.25
+        assert event["payload"]["new_entries_blocked"] is True
