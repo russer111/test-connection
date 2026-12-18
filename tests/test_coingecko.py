@@ -91,3 +91,38 @@ async def test_invalid_queries_and_pagination_are_rejected():
         await client.get_top_assets(per_page=101)
     with pytest.raises(ValueError):
         await client.search_assets("  ")
+
+
+@pytest.mark.asyncio
+async def test_get_assets_by_ids_requests_only_explicit_pinned_ids():
+    requests = []
+
+    async def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json=[{
+            "id": "bitcoin", "symbol": "btc", "name": "Bitcoin",
+            "current_price": 65000,
+            "last_updated": "2026-12-18T10:00:00Z",
+        }])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        result = await CoinGeckoMarketDataClient(client=http).get_assets_by_ids(
+            ["bitcoin", "bitcoin"]
+        )
+
+    assert result["status"] == "fresh"
+    assert result["source"] == "CoinGecko public API pinned asset IDs"
+    assert result["data"][0]["id"] == "bitcoin"
+    assert requests[0].url.params["ids"] == "bitcoin"
+    assert requests[0].url.params["vs_currency"] == "usd"
+
+
+@pytest.mark.asyncio
+async def test_get_assets_by_ids_rejects_empty_or_oversized_input():
+    client = CoinGeckoMarketDataClient()
+    with pytest.raises(ValueError):
+        await client.get_assets_by_ids([])
+    with pytest.raises(ValueError):
+        await client.get_assets_by_ids([f"asset-{i}" for i in range(101)])
+    with pytest.raises(ValueError):
+        await client.get_assets_by_ids(["bitcoin,ethereum"])
