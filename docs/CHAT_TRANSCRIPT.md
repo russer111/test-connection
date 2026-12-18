@@ -2439,3 +2439,9 @@ Collector пока не включён в Railway и не получает ре�
 - Дополнительная проверка кода analytics: сортировка сделок и дедупликация используют строгий aggregate trade ID; будущие сделки исключаются; order-book sample допускается только если его timestamp не позже конца соответствующего bucket (для незавершённого bucket — не позже текущего времени). Это подтверждение по коду и CI, не утверждение о полноте исходных рыночных данных.
 - Live execution остаётся выключенным.
 - CI №956: https://github.com/russer111/test-connection/actions/runs/50301244341
+
+## 2026-12-18 — CI №958: order-book history truncation visibility
+- CI run `50307323742` completed successfully for exact commit `25dee80e4e86e6ecf32577ab07af539b014ffade`; all 16 job steps passed, including SQLite/PostgreSQL tests, lint, encrypted backup/isolated restore, Docker Compose validation and build/smoke test.
+- The order-book history endpoint now fetches one extra row beyond the requested limit, reports `truncated` and `limit`, and returns only the requested number of rows. Storage permits the extra probe row while retaining the 20,000-row cap plus probe.
+- Added API regression coverage confirming that a result exceeding the requested limit is marked truncated and response data remains capped.
+- This metadata signals possible truncation; it does not itself provide pagination or guarantee complete historical coverage. Further work should add cursor/time-range pagination before consumers rely on long-range history.
