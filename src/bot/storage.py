@@ -3138,12 +3138,15 @@ class MarketStore:
         async with self.sessions() as session:
             if await session.get(PaperPortfolio, strategy) is None:
                 return None
+            # Select the newest bounded window, then restore chronological order
+            # before calculating peak equity and drawdown.
             rows = list(await session.scalars(
                 select(PaperEquitySnapshot)
                 .where(PaperEquitySnapshot.strategy_id == strategy)
-                .order_by(PaperEquitySnapshot.observed_at.asc(), PaperEquitySnapshot.id.asc())
+                .order_by(PaperEquitySnapshot.observed_at.desc(), PaperEquitySnapshot.id.desc())
                 .limit(limit)
             ))
+            rows.reverse()
         peak = Decimal("0")
         max_drawdown = Decimal("0")
         points = []
