@@ -278,6 +278,33 @@
         </article>
       </section>
 
+      <section id="risk-audit" class="panel risk-audit-panel">
+        <div class="panel-heading">
+          <div><div class="eyebrow">RISK ENGINE · AUDIT TRAIL</div><h2>Журнал решений защиты</h2><p>История сохранённых решений Risk Engine · только просмотр</p></div>
+          <span id="risk-audit-status" class="provider-pill pending">ТРЕБУЕТСЯ ДОСТУП</span>
+        </div>
+        <div class="risk-audit-access">
+          <label for="risk-admin-token">Административный токен</label>
+          <input id="risk-admin-token" type="password" autocomplete="off" spellcheck="false" maxlength="512" placeholder="Введите ADMIN_API_TOKEN">
+          <button id="risk-audit-load" class="refresh-button" type="button">Загрузить журнал</button>
+          <button id="risk-audit-clear" class="secondary-button" type="button">Очистить токен</button>
+        </div>
+        <p id="risk-audit-message" class="table-note">Токен хранится только в памяти текущей вкладки и не записывается в localStorage или cookies.</p>
+        <div id="risk-audit-error" class="error-box" hidden></div>
+        <div class="risk-audit-summary" aria-live="polite">
+          <div><span>ЗАПИСЕЙ</span><strong id="risk-audit-count">—</strong></div>
+          <div><span>ПОСЛЕДНЕЕ СОСТОЯНИЕ</span><strong id="risk-audit-latest">—</strong></div>
+          <div><span>ИСТОЧНИК</span><strong id="risk-audit-source">—</strong></div>
+        </div>
+        <div class="table-wrap">
+          <table class="risk-audit-table">
+            <thead><tr><th>ВРЕМЯ UTC</th><th>СОСТОЯНИЕ</th><th>ПРОФИЛЬ</th><th>КЛЮЧ СОБЫТИЯ</th><th>ДЕТАЛИ</th></tr></thead>
+            <tbody id="risk-audit-table"><tr><td colspan="5" class="empty-state">Журнал ещё не загружен.</td></tr></tbody>
+          </table>
+        </div>
+        <p class="risk-footnote">Аудит отражает только события, фактически записанные в БД. Пустой журнал не означает, что риск равен нулю. Просмотр не запускает стратегии и не разрешает реальные сделки.</p>
+      </section>
+
       <footer>THORCHAIN BTC ACCUMULATOR <span>•</span> Prototype 0.1.0 <span>•</span> Read-only data</footer>
     </main>
   </div>
