@@ -264,11 +264,21 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - Remaining gates: verify actual readiness and database connectivity through a controlled internal check; define and verify a backup/restore policy for the new persistent database; configure only read-only market-data observation; provision a named paper portfolio only after data-quality checks; then begin controlled soak testing. Independent off-site Git backup remains outstanding.
 
 
-## 21. Market-liquidity history qualification hardening — CI pending
+## 21. Market-liquidity history qualification hardening — CI #1045 verified
 
 - Tightened `analyze_order_book_history`: anomaly evidence (depth collapse and visible-wall disappearance) may still be reported descriptively, but it is not promoted to `review_required` unless the sample window has complete, strictly increasing timestamps and meets the existing minimum density requirements (at least 200 samples, at least 45 minutes, no gap over 45 seconds, and at least 75% expected 15-second sampling coverage).
 - Previously, four untimestamped samples could accidentally qualify for an alert because the fallback treated sample count alone as sufficient. Missing, incomplete, duplicate or out-of-order timestamps now remain `warming_up` and cannot promote an anomaly alert.
 - Added regression tests for missing timestamps, short timestamped windows, duplicate/out-of-order timestamps, and preserving descriptive wall-disappearance evidence while withholding alert qualification.
 - This is a data-quality guard, not a spoofing/manipulation classifier. Visible-order disappearance remains an anomaly only; it does not prove intent.
-- Code commit: `fcb62e636e56ec0c0dba90a42aed828dbe72918e`. CI verification is pending.
+- Code commit: `fcb62e636e56ec0c0dba90a42aed828dbe72918e`; follow-up documentation commit `aa1bad0156cba52facb73a9bbc6ce6312f96c32e` passed CI #1045 (`50354639373`). The subsequent full CI also passed on later commits.
 - The Railway DEMO database currently has no paper portfolio or market observations, and no volume backups/schedules are configured. The observer remains disabled; no market collector has been started in that hosted environment.
+
+
+## 22. Aggregate-trade sequence continuity across restarts — CI #1048 verified
+
+- Added a database query for the highest persisted Binance aggregate-trade ID per symbol. Each collector startup now uses that value as its sequence baseline, so trades missed during a process outage are detected when the stream resumes instead of silently establishing a fresh baseline.
+- A new stream without any persisted baseline remains `warming_up` until two consecutive aggregate IDs are observed. A restart with a known baseline becomes healthy only after the next expected ID arrives. Missing IDs, out-of-order events, or in-memory event drops keep the service heartbeat `degraded` and include explicit counters in the heartbeat error field.
+- Added regression tests for baseline validation, first-stream warm-up, restart continuity, restart gaps, heartbeat degradation, and persisted high-water ID lookup. Existing immutable/idempotent trade storage is unchanged; no migration was needed.
+- CI #1048 (run ID `50360291520`) passed for commit `af8c8bbc393e094ec222e4deeec619ee249a3d6c`: 555 tests passed across SQLite/PostgreSQL; Ruff, operational shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation, isolated DEMO smoke test, and full Compose build/start smoke test all passed. One upstream Starlette/httpx deprecation warning remains non-blocking.
+- This is deterministic automated verification, not a live Binance connectivity test or long-duration feed soak. The Railway collector has not been started; Paper Observer remains disabled; no real trades or live execution are enabled.
+- Next data-quality gate: harden Binance kline parsing and verify candle timestamp alignment, OHLCV invariants, missing intervals, and consistency against the trade/depth streams. Do not start Railway ingestion until that work and its tests are complete.

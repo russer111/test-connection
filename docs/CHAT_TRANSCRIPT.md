@@ -2615,3 +2615,15 @@ Added tests for adapter identity, freshness, stale response, missing mapping and
 - API uses repository `russer111/test-connection`, branch `foundation/modular-bot`, commit `8b6e3ac74af6093d338771f68a84e11d403e762d`. Runtime logs show Alembic upgrades through `0023_durable_paper_runs`, FastAPI startup completion and Uvicorn listening on the assigned port.
 - Paper Observer is disabled. No ACTIVE virtual portfolio, market-data ID mapping, long-duration soak or trading execution has been started. No public domain was created; API public access is intentionally not enabled yet.
 - Next: verify health/readiness and DB connectivity through an appropriate controlled check; establish and test a backup/restore policy for this new persistent DB; keep data collection read-only; only then configure a named virtual portfolio and commence a controlled soak. Independent off-site Git backup remains outstanding.
+
+
+## 2026-12-18 — Binance aggregate-trade continuity hardening and CI #1048
+
+- Reviewed the existing Binance Spot aggregate-trade collector, normalizer, bounded flow window, and immutable trade storage; no second collector was created.
+- Found that sequence gaps were tracked only in process memory and did not survive collector restarts or reliably affect the service heartbeat.
+- Added `get_latest_aggregate_trade_id(symbol)` and resume the in-memory sequence check from the highest persisted ID. A gap across a restart is now detected on the first new event.
+- New streams without a persisted baseline remain `warming_up` until sequential IDs confirm continuity. Missing IDs, out-of-order events, or dropped in-memory events mark the collector heartbeat `degraded`; a healthy heartbeat is emitted only after sequence continuity is established.
+- Added regression tests for warm-up, restart continuity/gaps, invalid persisted baselines, heartbeat degradation, and storage high-water lookup.
+- Commit: `af8c8bbc393e094ec222e4deeec619ee249a3d6c`. CI #1048 (run ID `50360291520`) passed: 555 tests on SQLite/PostgreSQL, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke. One upstream Starlette/httpx deprecation warning remains non-blocking.
+- Verification boundary: deterministic tests and disposable CI containers only. No live Binance feed soak was run, Railway market collectors remain off, Paper Observer remains disabled, and real-money execution remains disabled.
+- Next: harden Binance kline parsing and validate candle timestamp/order/gaps/OHLCV consistency before enabling any persistent market ingestion.
