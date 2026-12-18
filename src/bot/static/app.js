@@ -221,10 +221,10 @@ async function loadNews() {
       match.textContent = "Совпадающий заголовок найден в " + item.headline_match_source_count
         + " источниках" + (names ? ": " + names : "")
         + ". Это не подтверждение достоверности события.";
-      article.append(match);
     }
 
     article.append(meta, title, summary, footer);
+    if (typeof match !== "undefined") article.append(match);
     host.append(article);
   }
 }
