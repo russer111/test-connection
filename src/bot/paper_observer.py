@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Sequence, Awaitable, Callable
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from bot.paper_reconciliation import reconcile_paper_portfolio
 from bot.storage import (
@@ -388,36 +388,107 @@ async def stop_paper_run(
             }
 
 
-async def get_paper_run_status(store: MarketStore, *, run_id: str) -> dict[str, Any] | None:
+async def get_paper_run_status(
+    store: MarketStore,
+    *,
+    run_id: str,
+    recent_observation_limit: int = 50,
+) -> dict[str, Any] | None:
+    """Return full-run aggregates with only a bounded, chronological observation window."""
+    if (
+        isinstance(recent_observation_limit, bool)
+        or not isinstance(recent_observation_limit, int)
+        or not 1 <= recent_observation_limit <= 200
+    ):
+        raise ValueError("recent_observation_limit must be between 1 and 200")
     async with store.sessions() as session:
         run = await session.get(PaperTradingRun, str(run_id or "").strip())
         if run is None:
             return None
-        rows = list((await session.scalars(
+        complete_count = await session.scalar(
+            select(func.count()).select_from(PaperRunObservation).where(
+                PaperRunObservation.run_id == run.run_id,
+                PaperRunObservation.status == "COMPLETE",
+            )
+        )
+        recent_rows = list((await session.scalars(
             select(PaperRunObservation)
             .where(PaperRunObservation.run_id == run.run_id)
-            .order_by(PaperRunObservation.observed_at.asc(), PaperRunObservation.id.asc())
+            .order_by(PaperRunObservation.observed_at.desc(), PaperRunObservation.id.desc())
+            .limit(recent_observation_limit)
         )).all())
-        snapshot_keys = [row.equity_snapshot_key for row in rows if row.equity_snapshot_key]
-        snapshots = []
-        if snapshot_keys:
-            snapshots = list((await session.scalars(
-                select(PaperEquitySnapshot)
-                .where(PaperEquitySnapshot.snapshot_key.in_(snapshot_keys))
-                .order_by(PaperEquitySnapshot.observed_at.asc(), PaperEquitySnapshot.id.asc())
-            )).all())
+        recent_rows.reverse()
+        snapshot_count = await session.scalar(
+            select(func.count()).select_from(PaperEquitySnapshot).where(
+                PaperEquitySnapshot.strategy_id == run.strategy_id,
+                PaperEquitySnapshot.snapshot_key.in_(
+                    select(PaperRunObservation.equity_snapshot_key).where(
+                        PaperRunObservation.run_id == run.run_id,
+                        PaperRunObservation.equity_snapshot_key.is_not(None),
+                    )
+                ),
+            )
+        )
+        snapshots = list((await session.scalars(
+            select(PaperEquitySnapshot)
+            .where(
+                PaperEquitySnapshot.snapshot_key.in_(
+                    select(PaperRunObservation.equity_snapshot_key).where(
+                        PaperRunObservation.run_id == run.run_id,
+                        PaperRunObservation.equity_snapshot_key.is_not(None),
+                    )
+                )
+            )
+            .order_by(PaperEquitySnapshot.observed_at.asc(), PaperEquitySnapshot.id.asc())
+        )).all())
+        config = run.config if isinstance(run.config, dict) else {}
+        interval_seconds = config.get("interval_seconds", 15)
+        if isinstance(interval_seconds, bool) or not isinstance(interval_seconds, int) or not 1 <= interval_seconds <= 3600:
+            interval_seconds = 15
+        max_mark_age_seconds = config.get("max_mark_age_seconds", 30)
+        if isinstance(max_mark_age_seconds, bool) or not isinstance(max_mark_age_seconds, int) or not 1 <= max_mark_age_seconds <= 3600:
+            max_mark_age_seconds = 30
+        now = datetime.now(UTC)
+        last_observed = _utc(run.last_observed_at) if run.last_observed_at else None
+        heartbeat_age = max(0, int((now - last_observed).total_seconds())) if last_observed else None
+        if run.status != "RUNNING":
+            scheduler_status = "stopped"
+        elif heartbeat_age is None:
+            scheduler_status = "awaiting_first_cycle"
+        elif heartbeat_age > interval_seconds * 2:
+            scheduler_status = "late"
+        else:
+            scheduler_status = "healthy"
+        latest_complete = next((row for row in reversed(recent_rows) if row.status == "COMPLETE"), None)
+        mark_ages = []
+        if latest_complete is not None:
+            for mark in (latest_complete.payload or {}).get("marks", []):
+                age = mark.get("age_seconds") if isinstance(mark, dict) else None
+                if isinstance(age, (int, float)) and not isinstance(age, bool):
+                    mark_ages.append(float(age))
+        quote_freshness = {
+            "status": "unknown" if latest_complete is None else (
+                "stale" if not mark_ages or max(mark_ages) > max_mark_age_seconds else "fresh"
+            ),
+            "latest_complete_observation_at": (
+                _utc(latest_complete.observed_at).isoformat() if latest_complete else None
+            ),
+            "max_mark_age_seconds": max(mark_ages) if mark_ages else None,
+            "mark_count": len(mark_ages),
+            "configured_max_mark_age_seconds": max_mark_age_seconds,
+        }
         result = {
             "run_id": run.run_id,
             "strategy_id": run.strategy_id,
             "status": run.status,
             "started_at": _utc(run.started_at).isoformat(),
-            "last_observed_at": _utc(run.last_observed_at).isoformat() if run.last_observed_at else None,
+            "last_observed_at": last_observed.isoformat() if last_observed else None,
             "ended_at": _utc(run.ended_at).isoformat() if run.ended_at else None,
             "observations_count": run.observations_count,
             "blocked_count": run.blocked_count,
-            "complete_count": sum(row.status == "COMPLETE" for row in rows),
+            "complete_count": int(complete_count or 0),
             "last_reconciliation_status": run.last_reconciliation_status,
-            "observations": [
+            "recent_observations": [
                 {
                     "observation_key": row.observation_key,
                     "observed_at": _utc(row.observed_at).isoformat(),
@@ -425,13 +496,22 @@ async def get_paper_run_status(store: MarketStore, *, run_id: str) -> dict[str, 
                     "reconciliation_status": row.reconciliation_status,
                     "payload_hash": row.payload_hash,
                     "equity_snapshot_key": row.equity_snapshot_key,
+                    "block_reasons": (row.payload or {}).get("block_reasons", []),
                 }
-                for row in rows
+                for row in recent_rows
             ],
-            "equity_snapshot_count": len(snapshots),
+            "recent_observations_limit": recent_observation_limit,
+            "equity_snapshot_count": int(snapshot_count or 0),
             "max_drawdown_pct": "0",
             "period_return_pct": None,
             "latest_equity_usd": str(snapshots[-1].equity_usd) if snapshots else None,
+            "scheduler_health": {
+                "status": scheduler_status,
+                "last_cycle_age_seconds": heartbeat_age,
+                "expected_interval_seconds": interval_seconds,
+                "late_after_seconds": interval_seconds * 2,
+            },
+            "quote_freshness": quote_freshness,
             "live_execution_enabled": False,
         }
         if snapshots:
