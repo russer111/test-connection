@@ -22,8 +22,8 @@ PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
 STRATEGY = "paper-reconciliation-test"
 
 
-def healthy_market_data_report(at):
-    return MarketDataQualityReport(
+def healthy_market_data_report(at, market):
+    report = MarketDataQualityReport(
         symbol="BTCUSDT",
         checked_at=at,
         status="healthy",
@@ -38,11 +38,18 @@ def healthy_market_data_report(at):
         trade_heartbeat_age_seconds=1.0,
         book_sample_age_seconds=1.0,
         book_heartbeat_age_seconds=1.0,
+        book_sample_observed_at=market.observed_at,
+        book_best_bid=str(market.bid),
+        book_best_ask=str(market.ask),
+        book_sample_symbol=market.metadata["source_symbol"],
+        book_sample_venue=market.metadata["source_venue"],
+        book_sample_source=market.metadata["source"],
+        book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
     )
+    return report.bind_market_observation(market)
 
 
-def risk_context():
-    now = datetime.now(UTC)
+def risk_context(now, market):
     return PaperRiskContext(
         profile=PROFILE,
         profile_version="reconciliation-test-v1",
@@ -52,7 +59,7 @@ def risk_context():
         ),
         daily_loss_pct=0.0,
         max_asset_exposure_pct=10.0,
-        market_data_quality=healthy_market_data_report(now),
+        market_data_quality=healthy_market_data_report(now, market),
         risk_gateway_healthy=True,
         accounting_reconciled=True,
     )
@@ -66,6 +73,13 @@ def market():
         observed_at=now,
         bid=Decimal("59999"),
         ask=Decimal("60001"),
+        metadata={
+            "source": "binance_spot_diff_depth",
+            "source_venue": "binance",
+            "source_symbol": "BTCUSDT",
+            "quote_currency": "USDT",
+            "exchange_event_time": now.isoformat(),
+        },
     )
 
 
@@ -75,6 +89,7 @@ async def populated_store():
     await store.open_paper_portfolio(
         strategy_id=STRATEGY, initial_cash="1000", event_key="reconcile-deposit"
     )
+    observation = market()
     result = await PaperExecutionController(store).execute_once(
         adapter=DeterministicMockPaperEngine(
             strategy_id=STRATEGY,
@@ -82,8 +97,8 @@ async def populated_store():
             estimated_fee=Decimal("0.06"),
             estimated_slippage_bps=Decimal("5"),
         ),
-        market=market(),
-        risk_context=risk_context(),
+        market=observation,
+        risk_context=risk_context(observation.observed_at, observation),
         intent_key="reconcile-risk",
         fill_event_key="reconcile-fill",
     )

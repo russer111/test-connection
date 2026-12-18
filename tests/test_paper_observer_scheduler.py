@@ -194,8 +194,8 @@ async def test_coingecko_adapter_never_guesses_missing_mapping():
 
 
 
-def healthy_market_data_report(at):
-    return MarketDataQualityReport(
+def healthy_market_data_report(at, market):
+    report = MarketDataQualityReport(
         symbol="BTCUSDT",
         checked_at=at,
         status="healthy",
@@ -233,6 +233,13 @@ async def test_coingecko_paper_observer_cycle_persists_and_recovers_from_databas
         observed_at=at,
         bid=Decimal("64999"),
         ask=Decimal("65001"),
+        metadata={
+            "source": "binance_spot_diff_depth",
+            "source_venue": "binance",
+            "source_symbol": "BTCUSDT",
+            "quote_currency": "USDT",
+            "exchange_event_time": at.isoformat(),
+        },
     )
     risk_context = PaperRiskContext(
         profile=RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0),
@@ -243,7 +250,7 @@ async def test_coingecko_paper_observer_cycle_persists_and_recovers_from_databas
         ),
         daily_loss_pct=0.0,
         max_asset_exposure_pct=10.0,
-        market_data_quality=healthy_market_data_report(at),
+        market_data_quality=healthy_market_data_report(at, market),
         risk_gateway_healthy=True,
         accounting_reconciled=True,
     )

@@ -28,8 +28,8 @@ STRATEGY = "paper-observer-test"
 PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
 
 
-def healthy_market_data(at: datetime) -> MarketDataQualityReport:
-    return MarketDataQualityReport(
+def healthy_market_data(at: datetime, market: MarketObservation) -> MarketDataQualityReport:
+    report = MarketDataQualityReport(
         symbol="BTCUSDT",
         checked_at=at,
         status="healthy",
@@ -44,10 +44,18 @@ def healthy_market_data(at: datetime) -> MarketDataQualityReport:
         trade_heartbeat_age_seconds=1.0,
         book_sample_age_seconds=1.0,
         book_heartbeat_age_seconds=1.0,
+        book_sample_observed_at=market.observed_at,
+        book_best_bid=str(market.bid),
+        book_best_ask=str(market.ask),
+        book_sample_symbol=market.metadata["source_symbol"],
+        book_sample_venue=market.metadata["source_venue"],
+        book_sample_source=market.metadata["source"],
+        book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
     )
+    return report.bind_market_observation(market)
 
 
-def context(at: datetime) -> PaperRiskContext:
+def context(at: datetime, market: MarketObservation) -> PaperRiskContext:
     return PaperRiskContext(
         profile=PROFILE,
         profile_version="observer-test-v1",
@@ -57,7 +65,7 @@ def context(at: datetime) -> PaperRiskContext:
         ),
         daily_loss_pct=0.0,
         max_asset_exposure_pct=10.0,
-        market_data_quality=healthy_market_data(at),
+        market_data_quality=healthy_market_data(at, market),
         risk_gateway_healthy=True,
         accounting_reconciled=True,
     )
@@ -78,6 +86,13 @@ async def populated_store(database_url="sqlite+aiosqlite:///:memory:"):
         observed_at=at,
         bid=Decimal("59999"),
         ask=Decimal("60001"),
+        metadata={
+            "source": "binance_spot_diff_depth",
+            "source_venue": "binance",
+            "source_symbol": "BTCUSDT",
+            "quote_currency": "USDT",
+            "exchange_event_time": at.isoformat(),
+        },
     )
     result = await PaperExecutionController(store).execute_once(
         adapter=DeterministicMockPaperEngine(
@@ -86,7 +101,7 @@ async def populated_store(database_url="sqlite+aiosqlite:///:memory:"):
             estimated_fee=Decimal("0.06"),
         ),
         market=market,
-        risk_context=context(at),
+        risk_context=context(at, market),
         intent_key="observer-risk-fill",
         fill_event_key="observer-paper-fill",
     )
