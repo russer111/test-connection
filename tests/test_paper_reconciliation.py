@@ -140,3 +140,34 @@ async def test_reconciliation_reports_missing_portfolio_as_blocked():
     assert report["status"] == "BLOCKED"
     assert report["issues"] == ["portfolio_missing"]
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_controller_blocks_new_paper_entry_when_independent_reconciliation_fails():
+    store = await populated_store()
+    async with store.sessions() as session:
+        async with session.begin():
+            portfolio = await session.get(PaperPortfolio, STRATEGY)
+            portfolio.cash_balance = Decimal("999")
+
+    result = await PaperExecutionController(store).execute_once(
+        adapter=DeterministicMockPaperEngine(
+            strategy_id=STRATEGY,
+            quantity=Decimal("0.001"),
+            estimated_fee=Decimal("0.06"),
+            estimated_slippage_bps=Decimal("5"),
+        ),
+        market=market(),
+        risk_context=risk_context(),
+        intent_key="reconcile-blocked-risk",
+        fill_event_key="reconcile-blocked-fill",
+    )
+    assert result.status == "rejected"
+    assert result.fill is None
+    assert result.risk is not None
+    assert result.risk.report.decision.allow_new_simulated_entries is False
+    report = await reconcile_paper_portfolio(store, STRATEGY)
+    assert report["status"] == "BLOCKED"
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert len([event for event in portfolio["events"] if event["event_type"] == "FILL"]) == 1
+    await store.close()
