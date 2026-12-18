@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from typing import Any, Iterable
+from typing import Iterable
 
 from bot.market_data_quality import MarketDataQualityReport
 from bot.risk_integration import IntegratedRiskReport, evaluate_equity_risk
