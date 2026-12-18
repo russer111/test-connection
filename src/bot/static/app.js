@@ -233,6 +233,13 @@ function renderMarketAssets(rows) {
         }
       } else {
         cell.textContent = String(value);
+        if (index === 11 && Array.isArray(asset.market_data_warnings)
+            && asset.market_data_warnings.length) {
+          const warning = document.createElement("small");
+          warning.className = "market-data-warning";
+          warning.textContent = asset.market_data_warnings.join(" ");
+          cell.append(warning);
+        }
       }
       if (index >= 3 && index <= 5) {
         const numeric = Number(index === 3 ? asset.price_change_percentage_1h
