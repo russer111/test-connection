@@ -230,10 +230,23 @@ def test_market_data_report_rejects_market_observation_quote_or_identity_mismatc
     )
     bound = report.bind_market_observation(market)
     assert bound.is_bound_to(market)
-    changed_price = replace(market, bid=Decimal("59998"))
-    assert bound.is_bound_to(changed_price) is False
-    with pytest.raises(ValueError, match="does not match"):
-        report.bind_market_observation(changed_price)
+    changed_observations = [
+        replace(market, venue="binance"),
+        replace(market, symbol="ETH/USD"),
+        replace(market, observed_at=market.observed_at.replace(microsecond=(market.observed_at.microsecond + 1) % 1000000)),
+        replace(market, bid=Decimal("59998")),
+        replace(market, ask=Decimal("60002")),
+        replace(market, metadata={**market.metadata, "source": "other"}),
+        replace(market, metadata={**market.metadata, "source_venue": "other"}),
+        replace(market, metadata={**market.metadata, "source_symbol": "ETHUSDT"}),
+        replace(market, metadata={**market.metadata, "quote_currency": "USD"}),
+        replace(market, metadata={**market.metadata, "exchange_event_time": "2026-12-18T00:00:00+00:00"}),
+    ]
+    for changed in changed_observations:
+        assert bound.is_bound_to(changed) is False
+        with pytest.raises(ValueError, match="does not match"):
+            report.bind_market_observation(changed)
+    assert bound.is_bound_to(market) is True
 
 
 def test_market_data_report_blocks_missing_or_untrusted_l2_quote_identity():
