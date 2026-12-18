@@ -586,6 +586,75 @@ def test_system_status_is_read_only_by_default():
         assert body["market_data"]["thorchain_pools"]["status"] == "unknown"
 
 
+def test_system_status_does_not_let_fresh_samples_mask_degraded_stream_heartbeats():
+    class DegradedStreamStore(MarketStore):
+        async def get_latest_order_book_sample(self, symbol):
+            if symbol != "BTCUSDT":
+                return None
+            return SimpleNamespace(
+                observed_at=datetime.now(UTC),
+                data_status="sequence_synchronised",
+                last_update_id=123,
+            )
+
+        async def get_order_book_samples(self, symbol, hours=1, limit=240):
+            return []
+
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            if limit == 1:
+                now = datetime.now(UTC)
+                return [SimpleNamespace(event_time=now - timedelta(seconds=1))]
+            return []
+
+        async def get_service_heartbeat(self, service_name):
+            if service_name in {"orderbook_btcusdt", "aggtrade_btcusdt"}:
+                return SimpleNamespace(
+                    status="degraded",
+                    last_heartbeat_at=datetime.now(UTC),
+                    last_success_at=datetime.now(UTC),
+                    last_error="sequence gap",
+                )
+            return None
+
+    with make_client(store=DegradedStreamStore("sqlite+aiosqlite:///:memory:")) as client:
+        body = client.get("/v1/system/status").json()
+
+    orderbook = body["stream_health"]["orderbook_btcusdt"]
+    assert orderbook["sample"]["status"] == "healthy"
+    assert orderbook["heartbeat"]["status"] == "degraded"
+    assert orderbook["status"] == "degraded"
+    aggtrade = body["stream_health"]["aggtrade_btcusdt"]
+    assert aggtrade["sample"]["status"] == "healthy"
+    assert aggtrade["heartbeat"]["status"] == "degraded"
+    assert aggtrade["status"] == "degraded"
+
+
+def test_market_collector_degradation_does_not_contaminate_fresh_btc_candle():
+    class DegradedGlobalCollectorStore(MarketStore):
+        async def get_latest_btc_candle(self, symbol="BTCUSDT", interval="1m"):
+            now = datetime.now(UTC)
+            return SimpleNamespace(
+                open_time=now - timedelta(seconds=30),
+                close_time=now + timedelta(seconds=29),
+            )
+
+        async def get_service_heartbeat(self, service_name):
+            if service_name == "market_collector":
+                return SimpleNamespace(
+                    status="degraded",
+                    last_heartbeat_at=datetime.now(UTC),
+                    last_success_at=datetime.now(UTC),
+                    last_error="unrelated source unavailable",
+                )
+            return None
+
+    with make_client(store=DegradedGlobalCollectorStore("sqlite+aiosqlite:///:memory:")) as client:
+        body = client.get("/v1/system/status").json()
+
+    assert body["collector"]["status"] == "degraded"
+    assert body["market_data"]["bitcoin_1m"]["status"] == "healthy"
+
+
 def test_thorchain_pools_are_persisted_and_history_is_available():
     with make_client() as client:
         response = client.get("/v1/thorchain/pools?status=available")
