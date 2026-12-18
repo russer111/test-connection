@@ -145,6 +145,107 @@ async function loadBTC() {
   drawBTCChart(candles);
 }
 
+function formatMarketPrice(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "—";
+  return new Intl.NumberFormat("en-US", {
+    style: "currency", currency: "USD",
+    minimumFractionDigits: number > 0 && number < 1 ? 4 : 2,
+    maximumFractionDigits: number > 0 && number < 1 ? 8 : 2
+  }).format(number);
+}
+
+function formatMarketPercent(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "—";
+  return (number > 0 ? "+" : "") + number.toFixed(2) + "%";
+}
+
+function renderMarketAssets(rows) {
+  const table = byId("market-assets-table");
+  table.replaceChildren();
+  if (!rows.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 8;
+    cell.className = "empty-state";
+    cell.textContent = "Совпадений не найдено. Проверьте название или тикер.";
+    row.append(cell);
+    table.append(row);
+    return;
+  }
+  for (const asset of rows) {
+    const row = document.createElement("tr");
+    const values = [
+      asset.market_cap_rank ?? "—",
+      (asset.name || asset.id) + " (" + String(asset.symbol || "").toUpperCase() + ")",
+      formatMarketPrice(asset.current_price),
+      formatMarketPercent(asset.price_change_percentage_1h),
+      formatMarketPercent(asset.price_change_percentage_24h),
+      formatMarketPercent(asset.price_change_percentage_7d),
+      formatRaw(asset.market_cap),
+      formatRaw(asset.total_volume)
+    ];
+    values.forEach((value, index) => {
+      const cell = document.createElement("td");
+      cell.textContent = String(value);
+      if (index >= 3 && index <= 5) {
+        const numeric = Number(index === 3 ? asset.price_change_percentage_1h
+          : index === 4 ? asset.price_change_percentage_24h
+          : asset.price_change_percentage_7d);
+        if (Number.isFinite(numeric)) cell.className = numeric >= 0 ? "positive" : "negative";
+      }
+      if (index === 1) cell.className = "market-asset-name";
+      row.append(cell);
+    });
+    table.append(row);
+  }
+}
+
+function updateMarketAssetsStatus(result, label) {
+  const status = byId("market-assets-status");
+  const stale = Boolean(result.stale);
+  status.className = "provider-pill " + (stale ? "pending" : "ok");
+  status.textContent = stale ? "COINGECKO · УСТАРЕВШИЙ КЭШ" : "COINGECKO · АКТУАЛЬНО";
+  const age = Number(result.age_seconds);
+  const ageText = Number.isFinite(age) ? " · возраст кэша: " + age + " сек." : "";
+  byId("market-assets-meta").textContent = label + " · " + (result.source || "CoinGecko")
+    + " · получено " + new Date(result.observed_at).toLocaleString() + ageText;
+}
+
+async function loadMarketAssets() {
+  const response = await fetch("/v1/market/assets?per_page=100", { cache: "no-store" });
+  if (!response.ok) throw new Error("Market catalogue returned HTTP " + response.status);
+  const result = await response.json();
+  renderMarketAssets(result.data || []);
+  updateMarketAssetsStatus(result, "Топ-100 по капитализации · " + (result.count || 0) + " активов");
+  byId("market-assets-error").hidden = true;
+}
+
+async function searchMarketAssets() {
+  const query = byId("market-asset-query").value.trim();
+  if (!query) {
+    byId("market-assets-error").textContent = "Введите название или тикер монеты.";
+    byId("market-assets-error").hidden = false;
+    return;
+  }
+  const button = byId("market-asset-search");
+  button.disabled = true;
+  byId("market-assets-error").hidden = true;
+  try {
+    const response = await fetch("/v1/market/search?q=" + encodeURIComponent(query) + "&limit=15", { cache: "no-store" });
+    if (!response.ok) throw new Error("Coin search returned HTTP " + response.status);
+    const result = await response.json();
+    renderMarketAssets(result.data || []);
+    updateMarketAssetsStatus(result, "Результаты поиска: " + query + " · " + (result.count || 0));
+  } catch (problem) {
+    byId("market-assets-error").textContent = "Поиск временно недоступен: " + (problem instanceof Error ? problem.message : String(problem));
+    byId("market-assets-error").hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function formatNewsTimestamp(item) {
   const value = item.published_at || item.fetched_at;
   const date = value ? new Date(value) : null;
@@ -789,6 +890,12 @@ async function refreshDashboard() {
   try {
     await loadStatus();
     const results = await Promise.allSettled([loadBTC(), loadPools(), loadNews(), loadProtection(), loadHistoricalResearch(), loadThorchainResearch(), loadOrderBook(), loadCopyTrading(), loadNewsSourceHealth()]);
+    try { await loadMarketAssets(); } catch (problem) {
+      byId("market-assets-status").className = "provider-pill error";
+      byId("market-assets-status").textContent = "COINGECKO НЕДОСТУПЕН";
+      byId("market-assets-error").textContent = "Рыночный каталог недоступен: " + (problem instanceof Error ? problem.message : String(problem));
+      byId("market-assets-error").hidden = false;
+    }
     const failures = [];
     if (results[0].status === "rejected") {
       byId("btc-source-status").className = "provider-pill error";
@@ -859,6 +966,9 @@ async function refreshDashboard() {
 }
 
 byId("refresh-button").addEventListener("click", refreshDashboard);
+byId("market-asset-search").addEventListener("click", searchMarketAssets);
+byId("market-asset-query").addEventListener("keydown", (event) => { if (event.key === "Enter") searchMarketAssets(); });
+byId("market-assets-reset").addEventListener("click", () => { byId("market-asset-query").value = ""; loadMarketAssets(); });
 byId("research-days").addEventListener("change", () => { refreshHistoricalResearch(); refreshThorchainResearch(); });
 byId("orderbook-symbol").addEventListener("change", refreshOrderBook);
 byId("copy-trading-refresh").addEventListener("click", refreshCopyTrading);
