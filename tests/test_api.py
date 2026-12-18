@@ -309,6 +309,35 @@ def test_news_source_health_endpoint_returns_empty_contract():
         assert response.json()["stale_after_seconds"] == 900
 
 
+def test_news_source_health_endpoint_reports_first_poll_failure_as_degraded(tmp_path):
+    import asyncio
+    from bot.news import NewsSourceResult
+
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'news-health.db'}")
+    failed_poll = NewsSourceResult(
+        source_id="sec", source_name="SEC", source_type="regulator_primary",
+        trust_tier="primary", status="error", attempted_at=datetime.now(UTC),
+        http_status=503, item_count=0, latest_published_at=None,
+        error_code="HTTPStatusError",
+    )
+
+    async def seed():
+        await store.initialize()
+        await store.save_news_source_health([failed_poll])
+        await store.close()
+
+    asyncio.run(seed())
+    with make_client(store=store) as client:
+        response = client.get("/v1/news/sources")
+        assert response.status_code == 200
+        source = response.json()["data"][0]
+        assert source["source_id"] == "sec"
+        assert source["last_status"] == "error"
+        assert source["availability"] == "degraded"
+        assert source["last_http_status"] == 503
+        assert source["last_error_code"] == "HTTPStatusError"
+
+
 def test_protection_portfolio_endpoint_withholds_nav_without_private_config():
     with make_client() as client:
         response = client.get("/v1/protection/portfolio")
