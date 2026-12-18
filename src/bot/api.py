@@ -1011,36 +1011,50 @@ def create_app(
             token["dex_pairs"].sort(
                 key=lambda item: item.get("liquidity_usd") or 0, reverse=True
             )
-            # Indicative cross-DEX quote dispersion only: compare distinct venues,
-            # base-side USD quotes, and pools with at least $50k reported liquidity.
-            eligible_quotes = [
-                pair for pair in token["dex_pairs"]
-                if (
-                    pair.get("current_price") is not None
-                    and (pair.get("liquidity_usd") or 0) >= 50_000
-                    and pair.get("dex_id")
+            # Never derive a current-looking comparison from stale fallback data.
+            # A stale provider response remains visible as a token listing, but its
+            # cross-venue spread is suppressed until a fresh observation is available.
+            dex_source_stale = bool(
+                dex_result and (
+                    dex_result.get("stale")
+                    or dex_result.get("status") == "stale"
                 )
-            ]
-            venue_quotes: dict[str, tuple[float, float]] = {}
-            for pair in eligible_quotes:
-                venue = str(pair["dex_id"]).casefold()
-                price = pair["current_price"]
-                liquidity = pair.get("liquidity_usd") or 0
-                if price > 0 and (
-                    venue not in venue_quotes or liquidity > venue_quotes[venue][0]
-                ):
-                    venue_quotes[venue] = (liquidity, price)
-            venue_prices = [item[1] for item in venue_quotes.values()]
-            if len(venue_prices) >= 2:
-                low = min(venue_prices)
-                high = max(venue_prices)
-                token["cross_dex_price_spread_pct"] = round((high / low - 1) * 100, 6)
-                token["cross_dex_venue_count"] = len(venue_quotes)
-                token["cross_dex_quote_quality"] = "indicative"
-            else:
+            )
+            if dex_source_stale:
                 token["cross_dex_price_spread_pct"] = None
-                token["cross_dex_venue_count"] = len(venue_quotes)
-                token["cross_dex_quote_quality"] = "insufficient_liquid_venues"
+                token["cross_dex_venue_count"] = 0
+                token["cross_dex_quote_quality"] = "stale_source"
+            else:
+                # Indicative quote dispersion only: distinct venues, base-side USD
+                # quotes, and pools with at least $50k reported liquidity.
+                eligible_quotes = [
+                    pair for pair in token["dex_pairs"]
+                    if (
+                        pair.get("current_price") is not None
+                        and (pair.get("liquidity_usd") or 0) >= 50_000
+                        and pair.get("dex_id")
+                    )
+                ]
+                venue_quotes: dict[str, tuple[float, float]] = {}
+                for pair in eligible_quotes:
+                    venue = str(pair["dex_id"]).casefold()
+                    price = pair["current_price"]
+                    liquidity = pair.get("liquidity_usd") or 0
+                    if price > 0 and (
+                        venue not in venue_quotes or liquidity > venue_quotes[venue][0]
+                    ):
+                        venue_quotes[venue] = (liquidity, price)
+                venue_prices = [item[1] for item in venue_quotes.values()]
+                if len(venue_prices) >= 2:
+                    low = min(venue_prices)
+                    high = max(venue_prices)
+                    token["cross_dex_price_spread_pct"] = round((high / low - 1) * 100, 6)
+                    token["cross_dex_venue_count"] = len(venue_quotes)
+                    token["cross_dex_quote_quality"] = "indicative"
+                else:
+                    token["cross_dex_price_spread_pct"] = None
+                    token["cross_dex_venue_count"] = len(venue_quotes)
+                    token["cross_dex_quote_quality"] = "insufficient_liquid_venues"
         return {
             "data": coin_rows + dex_tokens,
             "count": len(coin_rows) + len(dex_tokens),
