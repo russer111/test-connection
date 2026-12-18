@@ -41,6 +41,7 @@ def make_order(now, *, risk_event_key="paper-intent-001", symbol="BTC/USD"):
             "source_venue": "binance",
             "source_symbol": "BTCUSDT",
             "quote_currency": "USDT",
+            "source_update_id": "12345",
             "exchange_event_time": now.isoformat(),
         },
     )
@@ -67,6 +68,7 @@ def healthy_market_data_report(market):
         book_sample_observed_at=market.observed_at,
         book_best_bid=str(market.bid),
         book_best_ask=str(market.ask),
+        book_sample_update_id=12345,
         book_sample_symbol=market.metadata["source_symbol"],
         book_sample_venue=market.metadata["source_venue"],
         book_sample_source=market.metadata["source"],
