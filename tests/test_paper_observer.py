@@ -472,3 +472,50 @@ async def test_observer_rolls_back_when_equity_snapshot_insert_fails():
     history = await store.get_paper_equity_history(STRATEGY)
     assert history["snapshot_count"] == 0
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_observer_streams_full_equity_history_for_metrics_beyond_recent_window():
+    store, at = await populated_store()
+    run_id = "observer-run-streamed-equity-history"
+    await start_paper_run(
+        store,
+        run_id=run_id,
+        strategy_id=STRATEGY,
+        config={"interval_seconds": 15},
+        started_at=at,
+    )
+    prices = ["61000", "50000", "62000", "63000", "64000"]
+    for index, price in enumerate(prices):
+        cycle_time = datetime.now(UTC) + timedelta(seconds=index + 1)
+        result = await record_paper_observation(
+            store,
+            run_id=run_id,
+            observation_key=f"cycle-streamed-{index}",
+            marks=[btc_mark(cycle_time - timedelta(milliseconds=100), price=price)],
+            observed_at=cycle_time,
+        )
+        assert result["status"] == "COMPLETE"
+
+    status = await get_paper_run_status(
+        store, run_id=run_id, recent_observation_limit=2
+    )
+    equities = [
+        Decimal("1000.94"),
+        Decimal("999.94"),
+        Decimal("1001.94"),
+        Decimal("1002.94"),
+        Decimal("1003.94"),
+    ]
+    expected_drawdown = (
+        (max(equities[:2]) - equities[1]) / max(equities[:2]) * Decimal("100")
+    )
+    expected_return = (
+        (equities[-1] - equities[0]) / equities[0] * Decimal("100")
+    )
+    assert len(status["recent_observations"]) == 2
+    assert status["equity_snapshot_count"] == 5
+    assert Decimal(status["latest_equity_usd"]) == equities[-1]
+    assert Decimal(status["max_drawdown_pct"]) == expected_drawdown
+    assert Decimal(status["period_return_pct"]) == expected_return
+    await store.close()
