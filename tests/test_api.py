@@ -284,7 +284,7 @@ def test_market_trade_flow_marks_id_gaps_and_rejects_bad_symbols():
 
 def test_orderbook_history_endpoint_marks_limited_results_as_truncated():
     class FakeOrderBookHistoryStore(MarketStore):
-        async def get_order_book_samples(self, symbol, hours=24, limit=5000):
+        async def get_order_book_samples(self, symbol, hours=24, limit=5000, window_start=None):
             if limit != 2:
                 return []
             now = datetime.now(UTC)
@@ -316,7 +316,7 @@ def test_orderbook_history_endpoint_marks_limited_results_as_truncated():
 
 def test_orderbook_history_cursor_paginates_without_duplicates_or_gaps():
     class CursorOrderBookHistoryStore(MarketStore):
-        async def get_order_book_samples(self, symbol, hours=24, limit=5000, before=None):
+        async def get_order_book_samples(self, symbol, hours=24, limit=5000, before=None, window_start=None):
             if limit != 3:
                 return []
             now = datetime.now(UTC)
@@ -346,6 +346,7 @@ def test_orderbook_history_cursor_paginates_without_duplicates_or_gaps():
         first = client.get("/v1/market/orderbook/BTCUSDT/history?limit=2")
         assert first.status_code == 200
         first_body = first.json()
+        assert first_body["window_start"]
         assert [row["last_update_id"] for row in first_body["data"]] == [101, 102]
         assert first_body["truncated"] is True
         cursor = first_body["next_before"]
@@ -353,7 +354,7 @@ def test_orderbook_history_cursor_paginates_without_duplicates_or_gaps():
 
         second = client.get(
             "/v1/market/orderbook/BTCUSDT/history",
-            params={"limit": 2, "before": cursor},
+            params={"limit": 2, "before": cursor, "window_start": first_body["window_start"]},
         )
         assert second.status_code == 200
         second_body = second.json()

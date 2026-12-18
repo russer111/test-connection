@@ -1071,12 +1071,17 @@ class MarketStore:
         hours: int = 24,
         limit: int = 5000,
         before: datetime | None = None,
+        window_start: datetime | None = None,
     ) -> list[OrderBookSample]:
         if before is not None:
             if not isinstance(before, datetime) or before.tzinfo is None or before.utcoffset() is None:
                 raise ValueError("order-book history cursor must be timezone-aware")
             before = _utc(before)
-        cutoff = datetime.now(UTC) - timedelta(hours=max(1, min(hours, 720)))
+        if window_start is not None:
+            if not isinstance(window_start, datetime) or window_start.tzinfo is None or window_start.utcoffset() is None:
+                raise ValueError("order-book history window start must be timezone-aware")
+            window_start = _utc(window_start)
+        cutoff = window_start or (datetime.now(UTC) - timedelta(hours=max(1, min(hours, 720))))
         conditions = [
             OrderBookSample.symbol == symbol.upper(),
             OrderBookSample.observed_at >= cutoff,

@@ -1677,6 +1677,27 @@ async def test_order_book_history_cursor_returns_strictly_older_chronological_pa
 
 
 @pytest.mark.asyncio
+async def test_order_book_history_cursor_pins_original_window_start():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    old_sample = datetime.now(UTC) - timedelta(hours=2)
+    await store.save_order_book_sample("BTCUSDT", {
+        "sampled_at": old_sample.isoformat(),
+        "last_update_id": 77,
+        "data_status": "sequence_synchronised",
+    })
+    with pytest.raises(ValueError, match="window start must be timezone-aware"):
+        await store.get_order_book_samples(
+            "BTCUSDT", hours=1, limit=10, window_start=datetime.now()
+        )
+    rows = await store.get_order_book_samples(
+        "BTCUSDT", hours=1, limit=10, window_start=datetime.now(UTC) - timedelta(hours=3)
+    )
+    assert [row.last_update_id for row in rows] == [77]
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_order_book_sample_storage_restores_utc_timezone_on_sqlite_reads():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()

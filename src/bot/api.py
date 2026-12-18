@@ -634,8 +634,9 @@ def create_app(
         hours: int = Query(default=24, ge=1, le=720),
         limit: int = Query(default=2000, ge=1, le=20000),
         before: datetime | None = Query(default=None),
+        window_start: datetime | None = Query(default=None),
     ) -> dict[str, Any]:
-        """Return a chronological page of persisted order-book samples."""
+        """Return a chronological page pinned to the first page's time window."""
         normalized = symbol.upper()
         if not normalized.isalnum() or len(normalized) > 20:
             raise HTTPException(status_code=400, detail="Invalid market symbol.")
@@ -643,13 +644,22 @@ def create_app(
             if before.tzinfo is None or before.utcoffset() is None:
                 raise HTTPException(status_code=422, detail="The before cursor must include a timezone.")
             before = before.astimezone(UTC)
+        if window_start is not None:
+            if window_start.tzinfo is None or window_start.utcoffset() is None:
+                raise HTTPException(status_code=422, detail="The window_start must include a timezone.")
+            window_start = window_start.astimezone(UTC)
+            if window_start > datetime.now(UTC):
+                raise HTTPException(status_code=422, detail="The window_start cannot be in the future.")
+        else:
+            window_start = datetime.now(UTC) - timedelta(hours=hours)
         try:
-            if before is None:
-                rows = await market_store.get_order_book_samples(normalized, hours=hours, limit=limit + 1)
-            else:
-                rows = await market_store.get_order_book_samples(
-                    normalized, hours=hours, limit=limit + 1, before=before
-                )
+            rows = await market_store.get_order_book_samples(
+                normalized,
+                hours=hours,
+                limit=limit + 1,
+                **({"before": before} if before is not None else {}),
+                window_start=window_start,
+            )
             truncated = len(rows) > limit
             # Storage returns ascending rows from the newest bounded window. Keep the
             # newest requested page; its first timestamp is the strict next-page cursor.
@@ -664,6 +674,7 @@ def create_app(
             "limit": limit,
             "truncated": truncated,
             "next_before": next_before,
+            "window_start": window_start.isoformat(),
             "hours": hours,
             "source": "Binance Spot diff-depth WebSocket + REST snapshot bridge",
             "data": [

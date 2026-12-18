@@ -2462,3 +2462,11 @@ Collector пока не включён в Railway и не получает ре�
 - Passed: dependency installation, SQLite/PostgreSQL test suite, lint, operational shell syntax, portal JavaScript syntax, encrypted backup and isolated restore, Docker Compose validation, and Docker Compose build/smoke test.
 - Cursor pagination changes and regression tests are therefore CI-verified on the exact commit. The endpoint remains read-only; no trading execution was enabled.
 - CI: https://github.com/russer111/test-connection/actions/runs/50310303674
+
+
+## 2026-12-18 — Pin order-book history pagination window
+
+- Follow-up review found that recalculating the rolling `hours` cutoff on every page could move the lower boundary while a client paginated, potentially excluding samples near that boundary.
+- Added a timezone-aware `window_start` parameter to storage and the history API. The first response returns the fixed UTC `window_start`; clients should send it unchanged with every subsequent `before` cursor. Storage validates it and uses it as the stable lower time bound.
+- Added API coverage for returning/preserving the window token and storage coverage that reads older rows against an explicitly pinned window and rejects naive timestamps.
+- Retention pruning remains authoritative: a pinned window cannot restore samples already removed by the configured 30-day retention process. Read-only behavior unchanged.
