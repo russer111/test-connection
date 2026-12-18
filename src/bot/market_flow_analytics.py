@@ -104,14 +104,26 @@ def analyze_flow_liquidity(
         key=lambda row: (_utc(_get(row, "trade_time")), int(_get(row, "aggregate_trade_id"))),
     )
     buckets: dict[int, list[Any]] = defaultdict(list)
+    bucket_duplicate_counts: dict[int, int] = defaultdict(int)
     future_dated = 0
+    duplicate_trade_id_count = 0
+    seen_trade_ids: set[int] = set()
     for trade in ordered:
         event_time = _utc(_get(trade, "trade_time"))
         if event_time > observed_now:
             future_dated += 1
             continue
+        trade_id = int(_get(trade, "aggregate_trade_id"))
+        if trade_id < 0:
+            raise ValueError("Aggregate trade IDs must be non-negative")
         epoch = int(event_time.timestamp())
-        buckets[(epoch // bucket_seconds) * bucket_seconds].append(trade)
+        bucket_key = (epoch // bucket_seconds) * bucket_seconds
+        if trade_id in seen_trade_ids:
+            duplicate_trade_id_count += 1
+            bucket_duplicate_counts[bucket_key] += 1
+            continue
+        seen_trade_ids.add(trade_id)
+        buckets[bucket_key].append(trade)
 
     books = []
     for sample in book_samples:
@@ -204,13 +216,14 @@ def analyze_flow_liquidity(
             "last_price": str(last_price),
             "price_change_bps": str(price_change_bps),
             "trade_id_gap_count": bucket_gaps,
-            "trade_coverage": "incomplete" if bucket_gaps else "contiguous_in_sample",
+            "trade_coverage": "incomplete" if bucket_gaps or bucket_duplicate_counts[bucket_start] else "contiguous_in_sample",
+            "duplicate_trade_id_count": bucket_duplicate_counts[bucket_start],
             "orderbook_context": book_context,
             "interpretation": "Observed trades and prior sampled L2 context; price change is descriptive, not causal market impact.",
         })
 
     coverage = "unknown" if not all_ids else (
-        "incomplete" if total_gap_count or trades_truncated or future_dated else "contiguous_in_sample"
+        "incomplete" if total_gap_count or duplicate_trade_id_count or trades_truncated or future_dated else "contiguous_in_sample"
     )
     return {
         "algorithm_version": ALGORITHM_VERSION,
@@ -219,6 +232,7 @@ def analyze_flow_liquidity(
         "trade_count": len(all_ids),
         "trade_coverage": coverage,
         "trade_id_gap_count": total_gap_count,
+        "duplicate_trade_id_count": duplicate_trade_id_count,
         "trades_truncated": trades_truncated,
         "future_dated_trade_count": future_dated,
         "buy_aggressor_quote_volume": str(total_buy),

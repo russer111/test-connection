@@ -172,3 +172,25 @@ def test_selects_latest_eligible_book_from_unsorted_samples_without_lookahead():
     assert context["status"] == "fresh"
     assert context["observed_at"] == latest_eligible.observed_at.isoformat()
     assert context["spread_bps"] == "2.0"
+
+
+def test_duplicate_trade_ids_are_not_double_counted_and_mark_coverage_incomplete():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    at = datetime(2026, 12, 18, 12, 0, 20, tzinfo=UTC)
+    original = trade(42, at, "buy", "100", "100")
+    replay = trade(42, at + timedelta(seconds=1), "buy", "100", "100")
+    next_trade = trade(43, at + timedelta(seconds=2), "sell", "40", "99")
+    result = analyze_flow_liquidity([original, replay, next_trade], [], now=now)
+    assert result["trade_count"] == 2
+    assert result["duplicate_trade_id_count"] == 1
+    assert result["trade_coverage"] == "incomplete"
+    assert result["buy_aggressor_quote_volume"] == "100"
+    assert result["sell_aggressor_quote_volume"] == "40"
+    assert result["data"][0]["duplicate_trade_id_count"] == 1
+    assert result["data"][0]["trade_coverage"] == "incomplete"
+
+
+def test_rejects_negative_aggregate_trade_ids():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    with pytest.raises(ValueError, match="non-negative"):
+        analyze_flow_liquidity([trade(-1, now - timedelta(seconds=1))], [], now=now)
