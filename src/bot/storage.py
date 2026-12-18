@@ -503,6 +503,23 @@ class HyperliquidCollectionCycle(Base):
     cycle_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
+class RiskAuditEvent(Base):
+    """Append-only, idempotent audit record for risk decisions."""
+
+    __tablename__ = "risk_audit_events"
+    __table_args__ = (
+        UniqueConstraint("event_key", name="uq_risk_audit_events_event_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_key: Mapped[str] = mapped_column(String(64), index=True)
+    state: Mapped[str] = mapped_column(String(20), index=True)
+    profile_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class MarketStore:
     """Small async repository. Defaults to local SQLite; accepts PostgreSQL URLs."""
 
@@ -545,7 +562,7 @@ class MarketStore:
             "hyperliquid_user_vault_equity_snapshots", "hyperliquid_vault_details_snapshots",
             "hyperliquid_vault_discovery_ingestions", "hyperliquid_reconciliation_runs",
             "hyperliquid_collection_source_snapshots", "hyperliquid_collection_cycles",
-            "watchdog_alert_state", "notification_outbox",
+            "watchdog_alert_state", "notification_outbox", "risk_audit_events",
         }
         missing = required - tables
         if missing:
@@ -2601,3 +2618,65 @@ class MarketStore:
                 .limit(limit)
             )
             return list(result.all())
+
+    async def record_risk_event(
+        self,
+        *,
+        event_key: str,
+        state: str,
+        payload: dict[str, Any],
+        profile_version: str | None = None,
+        created_at: datetime | None = None,
+    ) -> int:
+        """Persist a risk decision once; replays are idempotent, key reuse is checked."""
+        key = str(event_key or "").strip()
+        normalized_state = str(state or "").strip().upper()
+        if not key or len(key) > 64:
+            raise ValueError("event_key must contain 1 to 64 characters")
+        if normalized_state not in {"NORMAL", "DEFENSIVE", "PROTECT", "EMERGENCY", "BLOCKED"}:
+            raise ValueError("unsupported risk state")
+        if not isinstance(payload, dict):
+            raise ValueError("risk event payload must be an object")
+        if profile_version is not None and len(profile_version) > 40:
+            raise ValueError("profile_version cannot exceed 40 characters")
+        try:
+            canonical = json.dumps(
+                payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("risk event payload must be finite JSON data") from exc
+        payload_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        timestamp = _utc(created_at or datetime.now(UTC))
+        async with self.sessions() as session:
+            async with session.begin():
+                existing = await session.scalar(
+                    select(RiskAuditEvent).where(RiskAuditEvent.event_key == key)
+                )
+                if existing is not None:
+                    if existing.payload_hash != payload_hash or existing.state != normalized_state:
+                        raise ValueError("event_key already exists with different risk event content")
+                    return existing.id
+                record = RiskAuditEvent(
+                    event_key=key,
+                    state=normalized_state,
+                    profile_version=profile_version,
+                    created_at=timestamp,
+                    payload_hash=payload_hash,
+                    payload=payload,
+                )
+                session.add(record)
+                await session.flush()
+                return record.id
+
+    async def get_risk_events(self, *, limit: int = 100) -> list[RiskAuditEvent]:
+        """Return newest immutable risk decisions for the risk console."""
+        if not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(RiskAuditEvent)
+                .order_by(RiskAuditEvent.created_at.desc(), RiskAuditEvent.id.desc())
+                .limit(limit)
+            )
+            return list(result.all())
+
