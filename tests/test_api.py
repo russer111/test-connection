@@ -323,6 +323,50 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
     assert any(bucket["orderbook_context"]["status"] == "fresh" for bucket in body["data"])
 
 
+def test_market_flow_analytics_marks_limit_sized_history_as_truncated():
+    class LimitedFlowStore(MarketStore):
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            now = datetime.now(UTC)
+            return [SimpleNamespace(
+                aggregate_trade_id=501,
+                price=Decimal("100"),
+                quantity=Decimal("1"),
+                quote_quantity=Decimal("100"),
+                aggressor_side="buy",
+                trade_time=now - timedelta(seconds=10),
+                event_time=now - timedelta(seconds=10),
+            )][:limit]
+
+        async def get_order_book_samples(self, symbol, hours=24, limit=5000):
+            return []
+
+    with make_client(store=LimitedFlowStore("sqlite+aiosqlite:///:memory:")) as client:
+        response = client.get("/v1/market/flow-analytics/BTCUSDT?limit=1")
+    assert response.status_code == 200
+    analytics = response.json()["data"]
+    assert analytics["trade_count"] == 1
+    assert analytics["trades_truncated"] is True
+    assert analytics["trade_coverage"] == "incomplete"
+
+
+def test_market_flow_analytics_empty_history_has_unknown_coverage():
+    class EmptyFlowStore(MarketStore):
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            return []
+
+        async def get_order_book_samples(self, symbol, hours=24, limit=5000):
+            return []
+
+    with make_client(store=EmptyFlowStore("sqlite+aiosqlite:///:memory:")) as client:
+        response = client.get("/v1/market/flow-analytics/BTCUSDT")
+    assert response.status_code == 200
+    analytics = response.json()["data"]
+    assert analytics["trade_count"] == 0
+    assert analytics["bucket_count"] == 0
+    assert analytics["trade_coverage"] == "unknown"
+    assert analytics["data"] == []
+
+
 def test_market_flow_analytics_rejects_invalid_symbol():
     with make_client() as client:
         response = client.get("/v1/market/flow-analytics/BTC-USDT")
