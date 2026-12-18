@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 
 from bot.providers.binance import BinanceMarketDataClient
+from bot.providers.coingecko import CoinGeckoMarketDataClient
 from bot.risk_snapshot import (
     build_risk_snapshot,
     calculate_btc_risk_metrics,
@@ -134,12 +135,14 @@ def create_app(
     btc_client: BinanceMarketDataClient | None = None,
     store: MarketStore | None = None,
     okx_client: OKXCopyTradingPublicClient | None = None,
+    market_catalog_client: CoinGeckoMarketDataClient | None = None,
 ) -> FastAPI:
     """Create the API; clients and storage can be injected for deterministic tests."""
     thorchain = thorchain_client or ThorchainClient()
     bitcoin = btc_client or BinanceMarketDataClient()
     market_store = store or MarketStore()
     copy_trading_source = okx_client or OKXCopyTradingPublicClient()
+    market_catalog = market_catalog_client or CoinGeckoMarketDataClient()
     # Process-local shared caches prevent a burst of page views from fan-out to OKX.
     leaderboard_cache: dict[tuple[Any, ...], tuple[float, Any]] = {}
     profile_cache: dict[tuple[Any, ...], tuple[float, Any]] = {}
@@ -893,6 +896,50 @@ def create_app(
                 }
                 for item in candles
             ],
+        }
+
+    @app.get("/v1/market/assets", tags=["market-data"])
+    async def market_assets(
+        per_page: int = Query(default=100, ge=1, le=100),
+        page: int = Query(default=1, ge=1, le=10),
+    ) -> dict[str, Any]:
+        """Return the CoinGecko market-cap ranked catalogue; stale fallback is explicit."""
+        try:
+            result = await market_catalog.get_top_assets(per_page=per_page, page=page)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="CoinGecko market catalogue is unavailable and no cached result exists.",
+            ) from exc
+        return {
+            **result,
+            "count": len(result["data"]),
+            "ranking": "market_cap_desc",
+            "currency": "USD",
+            "notice": "Public market data; quote freshness is provider-reported and may be delayed.",
+        }
+
+    @app.get("/v1/market/search", tags=["market-data"])
+    async def market_asset_search(
+        q: str = Query(min_length=1, max_length=80),
+        limit: int = Query(default=10, ge=1, le=20),
+    ) -> dict[str, Any]:
+        """Search any CoinGecko-catalogued asset by name or ticker, then resolve its quote."""
+        if not q.strip():
+            raise HTTPException(status_code=422, detail="Search query must not be blank.")
+        try:
+            result = await market_catalog.search_assets(q, limit=limit)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="CoinGecko search is unavailable and no cached result exists.",
+            ) from exc
+        return {
+            **result,
+            "count": len(result["data"]),
+            "query": q.strip(),
+            "currency": "USD",
+            "notice": "Search covers CoinGecko's catalogue; DEX-only tokens may require a separate on-chain search provider.",
         }
 
     @app.get("/v1/research/thorchain/btc-pool", tags=["historical-research"])
