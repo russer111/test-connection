@@ -444,6 +444,9 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
                 ),
             ][:limit]
 
+        async def get_service_heartbeat(self, service_name):
+            return SimpleNamespace(status="healthy", last_heartbeat_at=datetime.now(UTC))
+
         async def get_order_book_samples(self, symbol, hours=24, limit=5000):
             requested_book_history.append((symbol, hours, limit))
             now = datetime.now(UTC)
@@ -466,8 +469,62 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
     assert body["trade_coverage"] == "contiguous_in_sample"
     assert body["cvd_quote"] == "-1"
     assert body["live_execution_enabled"] is False
+    assert body["source_health"]["aggregate_trades"]["status"] == "fresh"
+    assert body["source_health"]["aggregate_trades"]["coverage"] == "contiguous_in_sample"
+    assert body["source_health"]["orderbook"]["status"] == "healthy"
     assert requested_book_history == [("BTCUSDT", 2, 500)]
     assert any(bucket["orderbook_context"]["status"] == "fresh" for bucket in body["data"])
+
+
+def test_market_flow_analytics_exposes_degraded_trade_and_unknown_book_health():
+    class DegradedFlowStore(MarketStore):
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            now = datetime.now(UTC)
+            return [SimpleNamespace(
+                aggregate_trade_id=801, price=Decimal("100"), quantity=Decimal("1"),
+                quote_quantity=Decimal("100"), aggressor_side="buy",
+                trade_time=now - timedelta(seconds=1), event_time=now - timedelta(seconds=1),
+            )]
+
+        async def get_service_heartbeat(self, service_name):
+            if service_name == "aggtrade_btcusdt":
+                return SimpleNamespace(status="degraded", last_heartbeat_at=datetime.now(UTC))
+            return None
+
+        async def get_order_book_samples(self, symbol, hours=24, limit=5000):
+            return []
+
+    with make_client(store=DegradedFlowStore("sqlite+aiosqlite:///:memory:")) as client:
+        response = client.get("/v1/market/flow-analytics/BTCUSDT")
+    assert response.status_code == 200
+    health = response.json()["data"]["source_health"]
+    assert health["aggregate_trades"]["status"] == "degraded"
+    assert health["aggregate_trades"]["trade_freshness"] == "fresh"
+    assert health["orderbook"]["status"] == "unknown"
+
+
+def test_market_flow_analytics_does_not_report_fresh_when_trade_history_is_truncated():
+    class TruncatedHealthyFlowStore(MarketStore):
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            now = datetime.now(UTC)
+            return [SimpleNamespace(
+                aggregate_trade_id=901, price=Decimal("100"), quantity=Decimal("1"),
+                quote_quantity=Decimal("100"), aggressor_side="buy",
+                trade_time=now - timedelta(seconds=1), event_time=now - timedelta(seconds=1),
+            )][:limit]
+
+        async def get_service_heartbeat(self, service_name):
+            return SimpleNamespace(status="healthy", last_heartbeat_at=datetime.now(UTC))
+
+        async def get_order_book_samples(self, symbol, hours=24, limit=5000):
+            return []
+
+    with make_client(store=TruncatedHealthyFlowStore("sqlite+aiosqlite:///:memory:")) as client:
+        response = client.get("/v1/market/flow-analytics/BTCUSDT?limit=1")
+    assert response.status_code == 200
+    health = response.json()["data"]["source_health"]
+    assert health["aggregate_trades"]["coverage"] == "incomplete"
+    assert health["aggregate_trades"]["status"] == "degraded"
 
 
 def test_market_flow_analytics_marks_limit_sized_history_as_truncated():

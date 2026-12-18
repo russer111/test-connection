@@ -786,6 +786,8 @@ def create_app(
         try:
             rows = await market_store.get_aggregate_trades(normalized, start=start, limit=limit)
             books = await market_store.get_order_book_samples(normalized, hours=2, limit=500)
+            trade_heartbeat = await market_store.get_service_heartbeat("aggtrade_" + normalized.lower())
+            book_heartbeat = await market_store.get_service_heartbeat("orderbook_" + normalized.lower())
             result = analyze_flow_liquidity(
                 rows,
                 books,
@@ -794,6 +796,72 @@ def create_app(
                 max_book_age_seconds=20,
                 trades_truncated=len(rows) >= limit,
             )
+
+            trade_health = _trade_flow_payload(normalized, rows, window_seconds, trade_heartbeat)
+            trade_status = trade_health["freshness"]
+            if result["trade_coverage"] == "unknown":
+                trade_status = "unknown"
+            elif result["trade_coverage"] == "incomplete" and trade_status == "fresh":
+                trade_status = "degraded"
+
+            def heartbeat_health(record: Any) -> dict[str, Any]:
+                if record is None or record.last_heartbeat_at is None:
+                    return {"status": "unknown", "age_seconds": None, "future_dated": False}
+                heartbeat_time = record.last_heartbeat_at
+                heartbeat_time = heartbeat_time.replace(tzinfo=UTC) if heartbeat_time.tzinfo is None else heartbeat_time.astimezone(UTC)
+                raw_age = (now - heartbeat_time).total_seconds()
+                age = max(0, int(raw_age))
+                future = raw_age < -1
+                status = "stale" if future or raw_age > 30 else record.status
+                if status not in {"healthy", "degraded", "starting", "stale"}:
+                    status = "unknown"
+                return {"status": status, "age_seconds": age, "future_dated": future}
+
+            book_heartbeat_health = heartbeat_health(book_heartbeat)
+            latest_book = books[-1] if books else None
+            if latest_book is None:
+                book_sample_health = {"status": "unknown", "age_seconds": None, "last_observed_at": None}
+            else:
+                sample_time = latest_book.observed_at
+                sample_time = sample_time.replace(tzinfo=UTC) if sample_time.tzinfo is None else sample_time.astimezone(UTC)
+                sample_age = (now - sample_time).total_seconds()
+                sample_status = (
+                    "stale" if sample_age < -1 or sample_age > 30
+                    else "healthy" if latest_book.data_status == "sequence_synchronised"
+                    else "degraded"
+                )
+                book_sample_health = {
+                    "status": sample_status,
+                    "age_seconds": round(max(0, sample_age), 3),
+                    "last_observed_at": sample_time.isoformat(),
+                }
+            book_status = book_heartbeat_health["status"]
+            if book_status == "healthy":
+                book_status = book_sample_health["status"]
+
+            result["source_health"] = {
+                "aggregate_trades": {
+                    "status": trade_status,
+                    "collector_heartbeat": trade_health["collector_heartbeat"],
+                    "heartbeat_age_seconds": trade_health["heartbeat_age_seconds"],
+                    "heartbeat_future_dated": trade_health["heartbeat_future_dated"],
+                    "trade_freshness": trade_health["trade_freshness"],
+                    "trade_age_seconds": trade_health["age_seconds"],
+                    "last_trade_time": trade_health["last_trade_time"],
+                    "coverage": result["trade_coverage"],
+                    "gap_count": result["trade_id_gap_count"],
+                    "duplicate_trade_id_count": result["duplicate_trade_id_count"],
+                    "trades_truncated": result["trades_truncated"],
+                },
+                "orderbook": {
+                    "status": book_status,
+                    "collector_heartbeat": book_heartbeat_health["status"],
+                    "heartbeat_age_seconds": book_heartbeat_health["age_seconds"],
+                    "heartbeat_future_dated": book_heartbeat_health["future_dated"],
+                    "sample": book_sample_health,
+                },
+                "note": "Freshness and collector liveness are separate from in-sample continuity; this report is observational and never authorizes execution.",
+            }
         except SQLAlchemyError as exc:
             raise HTTPException(status_code=503, detail="Market flow history storage is unavailable.") from exc
         return {
