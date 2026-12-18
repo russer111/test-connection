@@ -91,6 +91,23 @@ class NewsArticle(Base):
 
 
 
+class NewsSourceHealth(Base):
+    __tablename__ = "news_source_health"
+
+    source_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    source_name: Mapped[str] = mapped_column(String(120))
+    source_type: Mapped[str] = mapped_column(String(40))
+    trust_tier: Mapped[str] = mapped_column(String(30))
+    last_status: Mapped[str] = mapped_column(String(20), index=True)
+    last_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_success_item_count: Mapped[int] = mapped_column(Integer, default=0)
+    latest_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
+
 class ProtectionAuditEvent(Base):
     __tablename__ = "protection_audit_events"
     __table_args__ = (UniqueConstraint("snapshot_hash", name="uq_protection_audit_events_snapshot_hash"),)
@@ -1018,6 +1035,105 @@ class MarketStore:
                             setattr(existing, name, value)
                     saved += 1
         return saved
+
+
+    async def save_news_source_health(self, results: list[Any]) -> int:
+        """Persist the latest attempt and last known success independently per feed."""
+        saved = 0
+        async with self.sessions() as session:
+            async with session.begin():
+                for item in results:
+                    source_id = str(getattr(item, "source_id", "") or "").strip()
+                    status = getattr(item, "status", None)
+                    attempted_at = getattr(item, "attempted_at", None)
+                    if not source_id or len(source_id) > 80:
+                        raise ValueError("News source health requires a valid source_id")
+                    if status not in {"healthy", "error"}:
+                        raise ValueError("News source health status must be healthy or error")
+                    if (
+                        not isinstance(attempted_at, datetime)
+                        or attempted_at.tzinfo is None
+                        or attempted_at.utcoffset() is None
+                    ):
+                        raise ValueError("News source health attempted_at must be timezone-aware")
+                    http_status = getattr(item, "http_status", None)
+                    if http_status is not None and (
+                        isinstance(http_status, bool)
+                        or not isinstance(http_status, int)
+                        or not 100 <= http_status <= 599
+                    ):
+                        raise ValueError("News source health HTTP status is invalid")
+                    item_count = getattr(item, "item_count", None)
+                    if (
+                        isinstance(item_count, bool)
+                        or not isinstance(item_count, int)
+                        or item_count < 0
+                    ):
+                        raise ValueError("News source health item_count must be a non-negative integer")
+                    error_code = getattr(item, "error_code", None)
+                    if status == "healthy" and error_code is not None:
+                        raise ValueError("Healthy news source result cannot contain an error code")
+                    if status == "error" and (
+                        not isinstance(error_code, str) or not error_code or len(error_code) > 80
+                    ):
+                        raise ValueError("Failed news source result requires a bounded error code")
+                    source_name = str(getattr(item, "source_name", "") or "").strip()
+                    source_type = str(getattr(item, "source_type", "") or "").strip()
+                    trust_tier = str(getattr(item, "trust_tier", "") or "").strip()
+                    if not source_name or len(source_name) > 120 or not source_type or len(source_type) > 40 or not trust_tier or len(trust_tier) > 30:
+                        raise ValueError("News source health metadata is invalid")
+                    existing = await session.get(NewsSourceHealth, source_id)
+                    if existing is None:
+                        existing = NewsSourceHealth(
+                            source_id=source_id,
+                            source_name=source_name,
+                            source_type=source_type,
+                            trust_tier=trust_tier,
+                            last_status=status,
+                            last_attempt_at=_utc(attempted_at),
+                            last_success_at=None,
+                            last_error_at=None,
+                            last_http_status=http_status,
+                            last_success_item_count=0,
+                            latest_published_at=None,
+                            last_error_code=error_code,
+                        )
+                        session.add(existing)
+                    else:
+                        existing.source_name = source_name
+                        existing.source_type = source_type
+                        existing.trust_tier = trust_tier
+                        existing.last_status = status
+                        existing.last_attempt_at = _utc(attempted_at)
+                        existing.last_http_status = http_status
+                        existing.last_error_code = error_code
+                    if status == "healthy":
+                        existing.last_success_at = _utc(attempted_at)
+                        existing.last_success_item_count = item_count
+                        published_at = getattr(item, "latest_published_at", None)
+                        if published_at is not None:
+                            if (
+                                not isinstance(published_at, datetime)
+                                or published_at.tzinfo is None
+                                or published_at.utcoffset() is None
+                            ):
+                                raise ValueError("News source latest_published_at must be timezone-aware")
+                            existing.latest_published_at = _utc(published_at)
+                    else:
+                        existing.last_error_at = _utc(attempted_at)
+                    saved += 1
+        return saved
+
+    async def get_news_source_health(self, limit: int = 100) -> list[NewsSourceHealth]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+            raise ValueError("limit must be between 1 and 200")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(NewsSourceHealth)
+                .order_by(NewsSourceHealth.source_id.asc())
+                .limit(limit)
+            )
+            return list(result.all())
 
 
     async def get_recent_high_priority_news(
