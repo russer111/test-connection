@@ -948,9 +948,45 @@ def create_app(
             )
         coin_rows = coin_result["data"] if coin_result else []
         dex_rows = dex_result["data"] if dex_result else []
+
+        # A token is identified by chain + contract, never by ticker alone.
+        # Pair venues remain nested so one token appears once with all its markets.
+        grouped_tokens: dict[tuple[str, str], dict[str, Any]] = {}
+        for pair in dex_rows:
+            chain = str(pair.get("chain_id") or "").casefold()
+            address = str(pair.get("token_address") or "").casefold()
+            if not chain or not address:
+                continue
+            identity = (chain, address)
+            token = grouped_tokens.get(identity)
+            if token is None:
+                token = dict(pair)
+                token["dex_pairs"] = []
+                grouped_tokens[identity] = token
+            token["dex_pairs"].append({
+                "dex_id": pair.get("dex_id"),
+                "pair_address": pair.get("pair_address"),
+                "pair_url": pair.get("pair_url"),
+                "liquidity_usd": pair.get("liquidity_usd"),
+                "total_volume": pair.get("total_volume"),
+            })
+            if (pair.get("liquidity_usd") or 0) > (token.get("liquidity_usd") or 0):
+                for field in ("current_price", "market_cap", "total_volume",
+                              "price_change_percentage_1h", "price_change_percentage_24h",
+                              "liquidity_usd", "dex_id", "pair_address", "pair_url"):
+                    token[field] = pair.get(field)
+        dex_tokens = list(grouped_tokens.values())
+        for token in dex_tokens:
+            token["dex_pair_count"] = len(token["dex_pairs"])
+            token["dex_pairs"].sort(
+                key=lambda item: item.get("liquidity_usd") or 0, reverse=True
+            )
         return {
-            "data": coin_rows + dex_rows,
-            "count": len(coin_rows) + len(dex_rows),
+            "data": coin_rows + dex_tokens,
+            "count": len(coin_rows) + len(dex_tokens),
+            "coin_count": len(coin_rows),
+            "dex_token_count": len(dex_tokens),
+            "dex_pair_count": len(dex_rows),
             "query": q.strip(),
             "currency": "USD",
             "sources": {
@@ -966,7 +1002,7 @@ def create_app(
                 "dex_screener": dex_result.get("observed_at") if dex_result else None,
             },
             "source_errors": errors,
-            "notice": "CoinGecko results cover its indexed assets; DEX Screener results are individual trading pairs. Verify chain and token contract before trusting a token identity.",
+            "notice": "Search results list assets/tokens; DEX tokens are grouped by chain + contract and include separate links to every indexed DEX pair. Verify network and contract before trusting token identity.",
         }
 
     @app.get("/v1/research/thorchain/btc-pool", tags=["historical-research"])
