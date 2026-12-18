@@ -64,7 +64,7 @@ async def collect_paper_equity_snapshot(
             "age_seconds": response.get("age_seconds"),
             "observed_at": response.get("observed_at"),
         }
-        if response.get("stale") is not True and response.get("status") == "fresh":
+        if response.get("stale") is not True and response.get("status") in {"fresh", "cached"}:
             quotes = response["data"]
 
     valuation = value_paper_positions(
