@@ -207,3 +207,12 @@ Next gate: inspect system-level per-stream health reporting so each existing col
 - Code commits: `c7a22847d2b5a50b9b48508ecc20f15f38c3f72e`, `cc3e11c5cb1fbf1d6572b276ccca6e4a06824df8`, and `bea2cefb56cabd1c5507b0f5e95d397caa9b7318`.
 - CI #1066 (run ID `50369948125`) completed with SUCCESS. SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke all passed.
 - Verification boundary: deterministic CI only; no live feed soak, Railway collector, Paper Observer, or real-money execution was started.
+
+
+### Configured market-stream coverage — CI #1068
+
+- Extended `/v1/system/status` to enumerate order-book and aggregate-trade streams from the configured `ORDERBOOK_SYMBOLS` and `TRADE_FLOW_SYMBOLS` lists, while retaining the richer existing BTC/RUNE reports.
+- Added explicit `TRADE_FLOW_SYMBOLS` configuration to the example environment and passed both symbol lists into the API service through Docker Compose. Defaults match the existing configured collector symbols: BTCUSDT, ETHUSDT, RUNEUSDT.
+- Added a regression test confirming configured ETHUSDT order-book and aggregate-trade streams appear healthy when their heartbeats and samples are healthy.
+- Code commit: `c71191a71b69f2f281bd256c1091833e87dd5628`. CI #1068 (run ID `50371874228`) completed with SUCCESS.
+- Verification boundary: automated CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.

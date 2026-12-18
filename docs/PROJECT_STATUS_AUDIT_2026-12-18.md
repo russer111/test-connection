@@ -360,3 +360,12 @@ Next gate: expose per-stream collector heartbeats alongside underlying sample fr
 - Verification boundary: CI validation only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
 
 Next engineering gate: review coverage and naming of every configured collector/stream against the actual deployment configuration, then add missing streams only where they genuinely exist. Keep each stream independently observable and keep ingestion read-only.
+
+
+## 28. Configured market-stream coverage — CI #1068 verified
+
+- The system-health endpoint now reports all symbols listed in `ORDERBOOK_SYMBOLS` and `TRADE_FLOW_SYMBOLS`, rather than limiting the additional stream-health map to BTCUSDT/RUNEUSDT. Existing richer reports for BTC/RUNE are preserved.
+- Added `TRADE_FLOW_SYMBOLS` to the example environment and wired both symbol lists into the API container through Docker Compose. Defaults match the current collector configuration: BTCUSDT, ETHUSDT, RUNEUSDT.
+- Added regression coverage for configured ETHUSDT order-book and aggregate-trade streams with healthy heartbeat and sample data.
+- Code commit: `c71191a71b69f2f281bd256c1091833e87dd5628`. CI #1068 (run ID `50371874228`) completed SUCCESS.
+- Verification boundary: deterministic CI only; no live feed soak, Railway collector, Paper Observer, or real-money execution was started.

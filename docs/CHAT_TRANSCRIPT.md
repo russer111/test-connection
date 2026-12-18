@@ -2711,3 +2711,17 @@ Important limits and next work:
 - CI #1066 (run ID `50369948125`) completed SUCCESS. SQLite/PostgreSQL tests, Ruff, shell/portal syntax checks, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke all passed. Workflow: https://github.com/russer111/test-connection/actions/runs/50369948125.
 - Verification boundary: deterministic CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
 - Next: reconcile the list of health-reported streams with the actual configured collector set; add further stream entries only for collectors that really exist.
+
+
+
+## 2026-12-18 — Configured market-stream coverage and CI #1068
+
+- CI #1067 completed SUCCESS, validating the previous documentation update.
+- Reviewed the configured collector symbols and found the health map's BTCUSDT/RUNEUSDT-only coverage did not include ETHUSDT.
+- Updated `/v1/system/status` to enumerate order-book and aggregate-trade health from `ORDERBOOK_SYMBOLS` and `TRADE_FLOW_SYMBOLS`; preserved the detailed existing BTC/RUNE reporting. The default lists now explicitly match the existing collector configuration (BTCUSDT, ETHUSDT, RUNEUSDT).
+- Added `TRADE_FLOW_SYMBOLS` to `.env.example` and passed both lists to the API service via Docker Compose.
+- Added regression test for healthy configured ETHUSDT order-book and aggregate-trade samples/heartbeats.
+- Code commit: `c71191a71b69f2f281bd256c1091833e87dd5628`.
+- CI #1068 (run ID `50371874228`) completed SUCCESS. Workflow: https://github.com/russer111/test-connection/actions/runs/50371874228.
+- Verification boundary: deterministic CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
+- Next: check stream naming and configuration parity at the collector/service boundary, then proceed to longer-running DEMO data-quality validation only after all configured sources are accounted for.
