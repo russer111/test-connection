@@ -74,13 +74,14 @@ async def test_cached_top_assets_are_marked_stale_after_provider_failure():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         client = CoinGeckoMarketDataClient(client=http, cache_ttl_seconds=5)
         fresh = await client.get_top_assets(per_page=1)
-        client._cache["markets:usd:1:1"] = (client._cache["markets:usd:1:1"][0], 0, client._cache["markets:usd:1:1"][2])
+        client._cache["markets:usd:1:1"] = (client._cache["markets:usd:1:1"][0], 0, client._cache["markets:usd:1:1"][2], client._cache["markets:usd:1:1"][3])
         stale = await client.get_top_assets(per_page=1)
 
     assert fresh["stale"] is False
     assert stale["stale"] is True
     assert stale["status"] == "stale"
     assert stale["data"][0]["id"] == "bitcoin"
+    assert stale["observed_at"] == fresh["observed_at"]
 
 
 @pytest.mark.asyncio
