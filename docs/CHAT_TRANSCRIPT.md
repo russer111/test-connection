@@ -2684,3 +2684,16 @@ Important limits and next work:
 - Verification boundary: deterministic CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
 - Next: inspect stale/future timestamp handling in system health reporting and per-stream heartbeat/source quality. Continue keeping exchange event timestamps distinct from local receive/sample timestamps.
 
+
+
+## 2026-12-18 — Future-dated market health timestamps and CI #1062
+
+- Reviewed timestamp handling in `/v1/system/status` and the aggregate-trade flow API. Fixed BTC candle age to use `open_time`, because Binance `close_time` is a scheduled interval boundary that normally lies in the future for the current open candle. Added separate `last_candle_open_time`, `last_candle_close_time`, and `candle_closed` metadata; freshness basis is explicit.
+- Future-dated BTC candle opens and THORChain pool observations now report stale/future-dated rather than appearing fresh due to a clamped negative age. Market/news collector heartbeat and aggregate-trade heartbeat checks also reject timestamps more than one second in the future.
+- Aggregate-trade API adds `heartbeat_future_dated`; a fresh last trade cannot override an invalid future heartbeat.
+- Added tests for future BTC/pool/collector timestamps, a normal in-progress candle with a future scheduled close, and a fresh trade with a future heartbeat.
+- Code commit: `782b7ada557df121aaf4d4a1414150870a84beff`.
+- CI #1062 (run ID `50368446888`) completed with SUCCESS: 570 tests passed, Ruff and syntax checks passed, encrypted backup/isolated restore passed, Compose validation, isolated DEMO smoke, and full Compose build/start smoke passed. Workflow: https://github.com/russer111/test-connection/actions/runs/50368446888.
+- Verification boundary: deterministic CI only. No live market-feed soak, Railway collector, Paper Observer, or real-money execution was started.
+- Next: inspect system-level per-stream health reporting and ensure each collector heartbeat remains independently visible beside its sample freshness.
+

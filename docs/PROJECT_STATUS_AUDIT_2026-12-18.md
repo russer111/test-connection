@@ -334,3 +334,15 @@ Next engineering gate: inspect cross-stream temporal alignment and stale/degrade
 - This is deterministic automated verification, not a live feed soak. No Railway collector was started, Paper Observer remains disabled, and real-money execution remains disabled.
 
 Next gate: inspect future/stale timestamp handling in system-level health reporting and ensure each collector's heartbeat and source data quality are exposed independently. Preserve the distinction between local receive/sample time and exchange event time.
+
+
+## 26. Future-dated market timestamps and heartbeat fail-closed handling — CI #1062 verified
+
+- Corrected BTC 1-minute market-data age to use the candle `open_time`. Binance's `close_time` is the scheduled end of the interval and is naturally in the future while the current candle remains open; it is now exposed separately with `candle_closed` rather than being used as the age anchor.
+- A BTC candle whose `open_time` is more than one second in the future is now `stale` and reports `future_dated=true`. THORChain pool observation timestamps receive the same future-date guard.
+- Market collector and news collector heartbeat timestamps now fail closed as stale when future-dated beyond one second. Aggregate-trade flow API likewise exposes `heartbeat_future_dated` and reports overall freshness `stale` even if the latest trade itself is fresh.
+- Added regression tests for future-dated BTC candle, pool snapshot and market heartbeat; a valid in-progress candle with future scheduled close time; and fresh aggregate trade with future heartbeat.
+- Code commit: `782b7ada557df121aaf4d4a1414150870a84beff`. CI #1062 (run ID `50368446888`) completed with SUCCESS: 570 tests passed, Ruff passed, shell/portal syntax passed, encrypted PostgreSQL backup/isolated restore passed, Compose validation and both isolated DEMO/full-stack smoke checks passed.
+- Verification boundary: deterministic CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
+
+Next gate: expose per-stream collector heartbeats alongside underlying sample freshness in system status, so an otherwise recent sample cannot hide a degraded/stopped stream. Keep each stream independent and retain read-only collection.

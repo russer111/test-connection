@@ -67,7 +67,7 @@ The starter validates configuration and starts a safe paper-mode process. For lo
 
 ## Verified status (2026-12-18)
 
-The current working branch is `foundation/modular-bot`. Latest verified code commit: `5eb4443755027915339a11aadfdff75bbf67e639` (CI #1060, run `50367312022`). The full workflow passed: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, isolated DEMO smoke test, and full Compose build/start smoke test. One upstream Starlette/httpx deprecation warning remains non-blocking.
+The current working branch is `foundation/modular-bot`. Latest verified code commit: `782b7ada557df121aaf4d4a1414150870a84beff` (CI #1062, run `50368446888`). The full workflow passed: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, isolated DEMO smoke test, and full Compose build/start smoke test. One upstream Starlette/httpx deprecation warning remains non-blocking.
 
 Implemented areas include read-only market providers and collection, THORChain/BTC history, Binance synchronized order-book and trade-flow analytics, news ingestion and durable Telegram notification delivery, read-only Hyperliquid account-family and reconciliation research, API/portal, PostgreSQL migrations, paper accounting primitives, independent journal reconciliation, and fail-closed risk components.
 
@@ -184,3 +184,14 @@ Next gate: inspect cross-stream temporal alignment and propagation of stale/degr
 Verification boundary: deterministic CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
 
 Next gate: inspect stale/future timestamp handling in system-level source health and verify each stream's health independently. Keep local receive time distinct from exchange event time.
+
+
+### Future-dated market-health timestamp protection — CI #1062
+
+- System health now measures Binance 1-minute candle age from `open_time`, not scheduled `close_time`. The current open candle is reported separately through `candle_closed`; its expected future close boundary is not mistaken for a future observation.
+- Future-dated candle open times, THORChain pool observations, market/news collector heartbeats, and aggregate-trade collector heartbeats are explicitly marked `future_dated` and fail closed as `stale` beyond the 1-second tolerance.
+- Added regression coverage for future market timestamps/heartbeats, a valid current open candle, and a fresh trade paired with a future-dated heartbeat.
+- Code commit: `782b7ada557df121aaf4d4a1414150870a84beff`. CI #1062 (run ID `50368446888`) passed: 570 tests, lint, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- This is deterministic CI verification only; no live feed soak, Railway collector, Paper Observer, or real-money execution was started.
+
+Next gate: inspect system-level per-stream health reporting so each existing collector heartbeat and its underlying data freshness remain separately visible.
