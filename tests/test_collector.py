@@ -28,6 +28,9 @@ class FakeStore:
         self.pools = []
         self.stablecoins = []
 
+    async def get_latest_btc_candle(self, symbol="BTCUSDT", interval="1m"):
+        return None
+
     async def save_btc_candles(self, rows):
         self.candles.extend(rows)
         return len(rows)
@@ -215,3 +218,74 @@ async def test_aggregate_trade_collector_marks_restart_sequence_gap_degraded():
         status == "degraded" and "gaps=1" in (kwargs.get("last_error") or "")
         for status, kwargs in store.heartbeats
     )
+
+
+def _candle_at(minute: int, interval: str = "1m") -> dict:
+    open_time = datetime(2026, 12, 18, 12, minute, tzinfo=UTC)
+    return {
+        "symbol": "BTCUSDT",
+        "interval": interval,
+        "open_time": open_time,
+        "close_time": open_time.replace(second=59, microsecond=999000),
+        "open": "100",
+        "high": "101",
+        "low": "99",
+        "close": "100",
+        "volume": "1",
+    }
+
+
+@pytest.mark.asyncio
+async def test_collect_once_marks_gap_from_last_persisted_candle_degraded():
+    class GapBitcoin(FakeBitcoin):
+        async def get_klines(self, symbol="BTCUSDT", interval="1m", limit=3):
+            return [_candle_at(2), _candle_at(3), _candle_at(4)]
+
+    class StoreWithPrevious(FakeStore):
+        async def get_latest_btc_candle(self, symbol="BTCUSDT", interval="1m"):
+            return type("PersistedCandle", (), {
+                "open_time": _candle_at(0)["open_time"],
+                "interval": "1m",
+            })()
+
+    store = StoreWithPrevious()
+    result = await collect_once(GapBitcoin(), FakeThorchain(), store)
+    assert result["source_status"]["bitcoin"] == "degraded"
+    assert result["errors"] == ["btcusdt: kline_gaps=1"]
+
+
+@pytest.mark.asyncio
+async def test_collect_once_accepts_contiguous_overlap_with_persisted_candle():
+    class OverlapBitcoin(FakeBitcoin):
+        async def get_klines(self, symbol="BTCUSDT", interval="1m", limit=3):
+            return [_candle_at(0), _candle_at(1), _candle_at(2)]
+
+    class StoreWithPrevious(FakeStore):
+        async def get_latest_btc_candle(self, symbol="BTCUSDT", interval="1m"):
+            # SQLite may return a naive datetime; it is interpreted as UTC.
+            return type("PersistedCandle", (), {
+                "open_time": _candle_at(1)["open_time"].replace(tzinfo=None),
+                "interval": "1m",
+            })()
+
+    result = await collect_once(OverlapBitcoin(), FakeThorchain(), StoreWithPrevious())
+    assert result["source_status"]["bitcoin"] == "ok"
+    assert result["errors"] == []
+
+
+@pytest.mark.asyncio
+async def test_collect_once_rejects_stale_candle_batch_behind_persisted_data():
+    class StaleBitcoin(FakeBitcoin):
+        async def get_klines(self, symbol="BTCUSDT", interval="1m", limit=3):
+            return [_candle_at(0), _candle_at(1)]
+
+    class StoreWithPrevious(FakeStore):
+        async def get_latest_btc_candle(self, symbol="BTCUSDT", interval="1m"):
+            return type("PersistedCandle", (), {
+                "open_time": _candle_at(2)["open_time"],
+                "interval": "1m",
+            })()
+
+    result = await collect_once(StaleBitcoin(), FakeThorchain(), StoreWithPrevious())
+    assert result["source_status"]["bitcoin"] == "error"
+    assert any("older than persisted data" in error for error in result["errors"])

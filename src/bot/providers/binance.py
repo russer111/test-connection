@@ -40,15 +40,50 @@ def _parse_nonnegative_decimal(value: Any, field: str) -> Decimal:
     return parsed
 
 
-def analyze_kline_continuity(candles: list[dict[str, Any]]) -> dict[str, int | str]:
-    """Describe gaps in an ordered kline batch without treating gaps as valid coverage."""
+def analyze_kline_continuity(
+    candles: list[dict[str, Any]], previous_candle: Any | None = None
+) -> dict[str, int | str]:
+    """Describe gaps within a batch and across its persisted-candle boundary."""
     gaps = 0
     for previous, current in zip(candles, candles[1:]):
+        if previous["interval"] != current["interval"]:
+            raise ValueError("Binance kline intervals are inconsistent")
         expected = _next_kline_open(previous["open_time"], previous["interval"])
         if current["open_time"] < expected:
             raise ValueError("Binance klines overlap or are out of order")
         if current["open_time"] > expected:
             gaps += 1
+
+    if candles and previous_candle is not None:
+        previous_open = (
+            previous_candle["open_time"]
+            if isinstance(previous_candle, dict)
+            else previous_candle.open_time
+        )
+        previous_interval = (
+            previous_candle["interval"]
+            if isinstance(previous_candle, dict)
+            else previous_candle.interval
+        )
+        first = candles[0]
+        if previous_interval != first["interval"]:
+            raise ValueError("Persisted Binance kline interval does not match fetched data")
+        if previous_open.tzinfo is None:
+            # SQLite may return timezone-naive values for a UTC DateTime column.
+            previous_open = previous_open.replace(tzinfo=UTC)
+        else:
+            previous_open = previous_open.astimezone(UTC)
+        latest_fetched_open = candles[-1]["open_time"]
+        if previous_open > latest_fetched_open:
+            raise ValueError("Fetched Binance klines are older than persisted data")
+        first_open = first["open_time"]
+        if previous_open < first_open:
+            expected = _next_kline_open(previous_open, previous_interval)
+            if first_open < expected:
+                raise ValueError("Fetched Binance klines overlap persisted candle interval")
+            if first_open > expected:
+                gaps += 1
+
     return {"coverage": "incomplete" if gaps else "contiguous", "gap_count": gaps}
 
 

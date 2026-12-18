@@ -92,7 +92,10 @@ async def collect_once(
             candles = await bitcoin.get_klines(
                 symbol=symbol, interval="1m", limit=3
             )
-            quality = analyze_kline_continuity(candles)
+            previous_candle = await store.get_latest_btc_candle(
+                symbol=symbol, interval="1m"
+            )
+            quality = analyze_kline_continuity(candles, previous_candle=previous_candle)
             saved = await store.save_btc_candles(candles)
             status = "ok" if quality["coverage"] == "contiguous" else "degraded"
             if symbol == "BTCUSDT":
