@@ -2561,3 +2561,12 @@ Added tests for adapter identity, freshness, stale response, missing mapping and
 - CI #1028 (`50332679493`) passed for telemetry documentation/code commit `99fbdcf533c8dac1e97377d029e3118266c99ee9`.
 - SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation and Docker build/start smoke checks all passed.
 - No persistent DEMO observer or long-duration soak has been started. The next step is a dedicated isolated ACTIVE paper portfolio and persistent DEMO runtime, followed by controlled restart/data-gap/failure testing. Real execution remains disabled.
+
+
+## 2026-12-18 — Atomic Paper Observer rollback test and CI #1032
+
+- Added failure injection at the immutable equity snapshot insert boundary. The regression test confirms transaction atomicity: observation persistence, blocked-cycle counter update, and equity snapshot are all rolled back when snapshot insertion fails.
+- CI #1032 (`50334250849`) passed on commit `86ad973487726ee7a2e34533837836b5f1064b92`. SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, and Docker build/start smoke checks passed.
+- This also closes the earlier pending CI status for the Paper Observer telemetry documentation/code path. It does not demonstrate a persistent DEMO soak, real external-feed session, profitability, or production readiness.
+- Next step: prepare a separately isolated persistent DEMO runtime and named ACTIVE paper portfolio, then run controlled restart, data-gap, stale-feed, provider/database-failure soak tests. Do not enable the observer against an unknown portfolio. Live execution remains disabled.
+- Independent off-site Git backup remains outstanding and must be separately established and verified.

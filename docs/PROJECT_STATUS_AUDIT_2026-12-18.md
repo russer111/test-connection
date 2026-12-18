@@ -206,3 +206,13 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation, and Docker build/start smoke checks all completed successfully.
 - The CI run validates the bounded observation query and operational telemetry implementation in the automated test environment. It does not represent a persistent observer deployment, real-time external provider session, or long-duration soak.
 - Next gate: identify/provision a dedicated isolated ACTIVE paper portfolio and persistent DEMO database/runtime; then run controlled cycles and restart/data-gap/database-failure soak tests. Do not enable the scheduler against an unknown portfolio. Live execution remains disabled.
+
+
+## 18. Paper Observer atomic rollback regression — 2026-12-18 (CI #1032 verified)
+
+- Added `test_observer_rolls_back_when_equity_snapshot_insert_fails` in `tests/test_paper_observer.py`. The injected snapshot-insert exception verifies that the observation row, blocked-cycle counter update, and equity snapshot are not partially committed.
+- CI #1032 (`50334250849`) passed for commit `86ad973487726ee7a2e34533837836b5f1064b92`. All workflow jobs/steps passed: SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup with isolated restore, Docker Compose validation, and Docker build/start smoke checks.
+- This supersedes the earlier “CI pending” wording in section 16: the telemetry implementation and this rollback regression are now CI-verified on the subsequent commit.
+- Verification boundary: this is automated CI evidence, not a persistent DEMO deployment, long-duration soak, live CoinGecko session, profitability result, or production-readiness claim.
+- Next gate: prepare a dedicated persistent DEMO database/runtime and explicitly named ACTIVE virtual portfolio. Then run controlled cycles and restart, data-gap, stale-feed, provider-failure, and database-failure soak tests. Observer remains disabled by default; live execution remains disabled.
+- Independent off-site Git backup is still not connected or verified. Do not treat GitHub Actions' PostgreSQL backup as a substitute for an independent Git repository/archive backup.

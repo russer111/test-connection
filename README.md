@@ -85,7 +85,7 @@ This is repository and CI status, not proof of production availability or profit
 
 - Added database-limited recent observation retrieval (default 50, maximum 200) while retaining full-run completion counts and equity/drawdown aggregates.
 - Authenticated observer status now reports scheduler heartbeat health (awaiting_first_cycle, healthy, late, or stopped), configured interval, latest complete-cycle quote freshness, mark count/age, and recent blocked-cycle reasons.
-- Automated tests cover bounded history, heartbeat state, fresh quote telemetry, and the admin API's read-only/authenticated behavior. CI for this change is pending; do not treat it as validated until the latest run completes.
+- Automated tests cover bounded history, heartbeat state, fresh quote telemetry, and the admin API's read-only/authenticated behavior. This telemetry was subsequently validated by CI #1032 together with the atomic rollback regression test.
 - This is telemetry implementation only. No persistent DEMO observer has been enabled; no long-duration soak or live provider session has been performed. Real execution remains disabled.
 
 
@@ -94,3 +94,11 @@ This is repository and CI status, not proof of production availability or profit
 - CI run #1028 (`50332679493`) completed successfully for commit `99fbdcf533c8dac1e97377d029e3118266c99ee9`.
 - SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup with isolated restore, Docker Compose validation, and Docker build/start smoke checks all passed.
 - This verifies the telemetry code and CI environment only. No persistent DEMO observer or long-duration soak has been started; live execution remains disabled.
+
+
+### Paper Observer atomic rollback regression — CI #1032
+
+- Added a failure-injection test for an exception while inserting the immutable equity snapshot. It verifies the observation, blocked-count update, and equity snapshot are rolled back together.
+- CI run #1032 (`50334250849`) passed for commit `86ad973487726ee7a2e34533837836b5f1064b92`. The complete workflow passed: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup with isolated restore, Docker Compose validation, and Docker build/start smoke checks.
+- This is automated validation only. It does not establish a persistent DEMO soak, live provider reliability, strategy profitability, or production readiness. Live execution remains disabled.
+- Next engineering gate: prepare an isolated persistent DEMO runtime and named ACTIVE virtual portfolio, then perform controlled restart, data-gap, stale-feed, and database-failure soak tests. Do not enable the observer until that environment is explicitly configured and verified.
