@@ -212,8 +212,20 @@ async function loadNews() {
     const score = document.createElement("span");
     score.textContent = "Эвристический балл: " + item.impact_score + "/100";
     footer.append(tags, score);
+    let match = null;
+    if (Number.isInteger(item.headline_match_source_count) && item.headline_match_source_count > 1) {
+      match = document.createElement("p");
+      match.className = "news-headline-match";
+      const names = Array.isArray(item.headline_match_sources)
+        ? item.headline_match_sources.join(", ")
+        : "";
+      match.textContent = "Совпадающий заголовок найден в " + item.headline_match_source_count
+        + " источниках" + (names ? ": " + names : "")
+        + ". Это не подтверждение достоверности события.";
+    }
 
     article.append(meta, title, summary, footer);
+    if (match) article.append(match);
     host.append(article);
   }
 }

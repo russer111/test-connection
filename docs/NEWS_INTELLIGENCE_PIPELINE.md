@@ -85,3 +85,8 @@ A successful HTTP fetch with zero parsed entries is still a successful poll, not
 
 The portal's news section renders these per-feed states alongside the article list. If the health endpoint fails, the UI explicitly marks monitoring as unavailable and does not leave old healthy indicators displayed as current.
 
+## Cross-source headline matching
+
+The latest-news API compares each returned article's exact normalized-title fingerprint against the latest 500 stored articles and reports the number and names of distinct feeds carrying that same headline fingerprint. The portal labels this as a matching headline, not as independent factual confirmation.
+
+This is deliberately conservative: title variations and semantic duplicates are not matched yet; a shared headline can be copied from one original report; sources may depend on the same underlying witness or press release. The count is therefore a discovery signal only. It must not raise source trust, lower risk scores, change protection thresholds, or authorize a trade. The API explicitly scopes the match to the latest 500 stored articles, so absence of a match is not proof that no other source covered the event.

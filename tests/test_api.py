@@ -191,6 +191,8 @@ def test_portal_homepage_is_served():
         script = client.get("/assets/app.js")
         assert script.status_code == 200
         assert "/v1/news/latest" in script.text
+        assert "headline_match_source_count" in script.text
+        assert "Это не подтверждение достоверности события." in script.text
         assert 'id="news-source-health"' in response.text
         assert "/v1/news/sources" in script.text
         assert "/v1/protection/inputs" in script.text
@@ -297,9 +299,70 @@ def test_news_latest_endpoint_returns_persisted_feed_contract():
         assert response.status_code == 200
         assert response.json() == {
             "count": 0,
+            "headline_match_scope": "latest_500_stored_articles",
             "filters": {"severity": None, "tag": None},
             "data": [],
         }
+
+def test_news_latest_reports_exact_headline_matches_across_distinct_sources(tmp_path):
+    import asyncio
+    from bot.storage import NewsArticle
+
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'news-corroboration.db'}")
+    fingerprint = "a" * 64
+    fetched = datetime(2026, 12, 18, 8, tzinfo=UTC)
+
+    async def seed():
+        await store.initialize()
+        async with store.sessions() as session:
+            async with session.begin():
+                session.add_all([
+                    NewsArticle(
+                        fingerprint=fingerprint, source_id="primary_a",
+                        source_name="Protocol Blog", source_type="protocol_primary",
+                        trust_tier="primary", title="Protocol pauses swaps",
+                        url="https://example.com/a", summary="First report",
+                        published_at=fetched, fetched_at=fetched,
+                        timestamp_quality="publisher_timestamp", tags="|THORCHAIN|",
+                        severity="high_review", impact_score=80,
+                    ),
+                    NewsArticle(
+                        fingerprint=fingerprint, source_id="editorial_b",
+                        source_name="Crypto Desk", source_type="editorial",
+                        trust_tier="B", title="Protocol pauses swaps",
+                        url="https://example.com/b", summary="Second report",
+                        published_at=fetched, fetched_at=fetched,
+                        timestamp_quality="publisher_timestamp", tags="|THORCHAIN|",
+                        severity="high_review", impact_score=75,
+                    ),
+                    NewsArticle(
+                        fingerprint="b" * 64, source_id="other_source",
+                        source_name="Other Desk", source_type="editorial",
+                        trust_tier="B", title="Unrelated market note",
+                        url="https://example.com/c", summary="Separate report",
+                        published_at=fetched, fetched_at=fetched,
+                        timestamp_quality="publisher_timestamp", tags="|BTC|",
+                        severity="monitor", impact_score=40,
+                    ),
+                ])
+        await store.close()
+
+    asyncio.run(seed())
+    with make_client(store=store) as client:
+        response = client.get("/v1/news/latest?limit=10")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["headline_match_scope"] == "latest_500_stored_articles"
+        matches = [item for item in body["data"] if item["title"] == "Protocol pauses swaps"]
+        assert len(matches) == 2
+        for item in matches:
+            assert item["headline_match_source_count"] == 2
+            assert set(item["headline_match_sources"]) == {"Protocol Blog", "Crypto Desk"}
+        unrelated = next(item for item in body["data"] if item["title"] == "Unrelated market note")
+        assert unrelated["headline_match_source_count"] == 1
+        assert unrelated["headline_match_sources"] == ["Other Desk"]
+
+
 
 
 def test_news_source_health_endpoint_returns_empty_contract():
