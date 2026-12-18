@@ -53,10 +53,19 @@ def test_observer_settings_require_explicit_one_to_one_asset_mapping():
     assert settings.run_id == "run-a"
 
 
+def test_observer_normalizes_provider_ids_to_lowercase():
+    settings = PaperObserverSettings.from_env({
+        "PAPER_OBSERVER_ENABLED": "true",
+        "PAPER_OBSERVER_STRATEGY_ID": "strategy-a",
+        "PAPER_OBSERVER_RUN_ID": "run-a",
+        "PAPER_OBSERVER_ASSET_IDS": '{"BTC":"Bitcoin"}',
+    })
+    assert settings.asset_ids == {"BTC": "bitcoin"}
+
+
 @pytest.mark.parametrize("mapping", [
     "{}",
     '{"BTC":"bitcoin","XBT":"bitcoin"}',
-    '{"BTC":"Bitcoin"}',
     '{"BTC":""}',
 ])
 def test_observer_rejects_invalid_asset_mappings(mapping):
