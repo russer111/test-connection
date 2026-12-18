@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+import hashlib
+import json
 from decimal import Decimal
 from typing import Protocol, Sequence
 
@@ -94,6 +96,37 @@ class DeterministicMockPaperEngine:
         )
 
 
+def _intent_fingerprint(
+    proposal: TradeProposal, market: MarketObservation, fill_event_key: str
+) -> str:
+    """Bind one immutable risk authorization to exact order, quote and ledger key."""
+    payload = {
+        "strategy": proposal.strategy,
+        "venue": proposal.venue,
+        "symbol": proposal.symbol,
+        "side": proposal.side.value,
+        "quantity": str(proposal.quantity),
+        "reference_price": str(proposal.reference_price),
+        "estimated_fee": str(proposal.estimated_fee),
+        "estimated_slippage_bps": str(proposal.estimated_slippage_bps),
+        "risk_event_key": proposal.risk_event_key,
+        "fill_event_key": fill_event_key,
+        "market": {
+            "venue": market.venue,
+            "symbol": market.symbol,
+            "observed_at": market.observed_at.isoformat(),
+            "bid": str(market.bid) if market.bid is not None else None,
+            "ask": str(market.ask) if market.ask is not None else None,
+            "last": str(market.last) if market.last is not None else None,
+            "volume_24h": str(market.volume_24h) if market.volume_24h is not None else None,
+            "liquidity_usd": str(market.liquidity_usd) if market.liquidity_usd is not None else None,
+            "metadata": dict(sorted(market.metadata.items())),
+        },
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 class PaperExecutionController:
     """Run one proposal through risk audit, guarded broker and persistent paper ledger."""
 
@@ -153,6 +186,7 @@ class PaperExecutionController:
                 market_data_fresh=risk_context.market_data_fresh is True,
                 risk_gateway_healthy=risk_context.risk_gateway_healthy is True,
                 accounting_reconciled=risk_context.accounting_reconciled is True,
+                intent_fingerprint=_intent_fingerprint(proposal, market, fill_key),
             )
         except Exception as exc:
             return PaperExecutionResult(
