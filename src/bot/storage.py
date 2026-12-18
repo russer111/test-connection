@@ -576,6 +576,26 @@ class PaperLedgerEvent(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
+class PaperEquitySnapshot(Base):
+    """Immutable complete valuation snapshot for a virtual paper portfolio."""
+
+    __tablename__ = "paper_equity_snapshots"
+    __table_args__ = (
+        UniqueConstraint("snapshot_key", name="uq_paper_equity_snapshots_snapshot_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    snapshot_key: Mapped[str] = mapped_column(String(64), index=True)
+    strategy_id: Mapped[str] = mapped_column(String(80), index=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    equity_usd: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    cash_balance_usd: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    market_value_usd: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    unrealized_pnl_usd: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class MarketStore:
     """Small async repository. Defaults to local SQLite; accepts PostgreSQL URLs."""
 
@@ -619,7 +639,7 @@ class MarketStore:
             "hyperliquid_vault_discovery_ingestions", "hyperliquid_reconciliation_runs",
             "hyperliquid_collection_source_snapshots", "hyperliquid_collection_cycles",
             "watchdog_alert_state", "notification_outbox", "risk_audit_events",
-            "paper_portfolios", "paper_positions", "paper_ledger_events",
+            "paper_portfolios", "paper_positions", "paper_ledger_events", "paper_equity_snapshots",
         }
         missing = required - tables
         if missing:
@@ -3041,6 +3061,115 @@ class MarketStore:
                 "accounting_method": "weighted_average_cost",
                 "live_execution_enabled": False,
             }
+
+
+    async def record_paper_equity_snapshot(
+        self,
+        *,
+        strategy_id: str,
+        snapshot_key: str,
+        valuation: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Persist only complete, finite, identity-validated valuation snapshots.
+
+        A repeated key with identical content is idempotent; changed content is rejected.
+        Snapshots are append-only and never overwrite prior equity history.
+        """
+        strategy = str(strategy_id or "").strip()
+        key = str(snapshot_key or "").strip()
+        if not strategy or len(strategy) > 80 or not key or len(key) > 64:
+            raise ValueError("strategy_id and snapshot_key must contain 1 to 64/80 characters")
+        if valuation.get("status") != "complete" or valuation.get("base_currency") != "USD":
+            raise ValueError("only complete USD paper valuations can be persisted")
+        if valuation.get("live_execution_enabled") is not False:
+            raise ValueError("paper valuation must explicitly keep live execution disabled")
+        observed_at = _utc(datetime.fromisoformat(str(valuation["observed_at"]).replace("Z", "+00:00")))
+        values = {}
+        for field in ("equity_usd", "cash_balance_usd", "market_value_usd", "unrealized_pnl_usd"):
+            amount = Decimal(str(valuation[field]))
+            if not amount.is_finite():
+                raise ValueError("paper equity snapshot amounts must be finite")
+            if field in {"equity_usd", "cash_balance_usd", "market_value_usd"} and amount < 0:
+                raise ValueError("paper equity and asset values cannot be negative")
+            values[field] = amount
+        if values["equity_usd"] != values["cash_balance_usd"] + values["market_value_usd"]:
+            raise ValueError("equity must equal cash plus market value")
+        payload = {
+            "strategy_id": strategy,
+            "snapshot_key": key,
+            "observed_at": observed_at.isoformat(),
+            **{name: self._paper_decimal_string(value) for name, value in values.items()},
+            "valuation": valuation,
+        }
+        payload_hash = self._paper_event_hash(payload)
+        async with self.sessions() as session:
+            async with session.begin():
+                existing = await session.scalar(
+                    select(PaperEquitySnapshot).where(PaperEquitySnapshot.snapshot_key == key)
+                )
+                if existing is not None:
+                    if existing.payload_hash != payload_hash:
+                        raise ValueError("snapshot_key already exists with different content")
+                    return {"id": existing.id, "snapshot_key": key, "replayed": True}
+                if await session.get(PaperPortfolio, strategy) is None:
+                    raise ValueError("paper portfolio does not exist")
+                record = PaperEquitySnapshot(
+                    snapshot_key=key,
+                    strategy_id=strategy,
+                    observed_at=observed_at,
+                    equity_usd=values["equity_usd"],
+                    cash_balance_usd=values["cash_balance_usd"],
+                    market_value_usd=values["market_value_usd"],
+                    unrealized_pnl_usd=values["unrealized_pnl_usd"],
+                    payload_hash=payload_hash,
+                    payload=payload,
+                )
+                session.add(record)
+                await session.flush()
+                return {"id": record.id, "snapshot_key": key, "replayed": False}
+
+    async def get_paper_equity_history(
+        self, strategy_id: str, *, limit: int = 500
+    ) -> dict[str, Any] | None:
+        """Return persisted equity curve and peak-to-trough drawdown statistics."""
+        if not 1 <= limit <= 5000:
+            raise ValueError("limit must be between 1 and 5000")
+        strategy = str(strategy_id or "").strip()
+        async with self.sessions() as session:
+            if await session.get(PaperPortfolio, strategy) is None:
+                return None
+            rows = list(await session.scalars(
+                select(PaperEquitySnapshot)
+                .where(PaperEquitySnapshot.strategy_id == strategy)
+                .order_by(PaperEquitySnapshot.observed_at.asc(), PaperEquitySnapshot.id.asc())
+                .limit(limit)
+            ))
+        peak = Decimal("0")
+        max_drawdown = Decimal("0")
+        points = []
+        for row in rows:
+            equity = Decimal(row.equity_usd)
+            peak = max(peak, equity)
+            drawdown = (peak - equity) / peak * Decimal("100") if peak > 0 else Decimal("0")
+            max_drawdown = max(max_drawdown, drawdown)
+            points.append({
+                "id": row.id,
+                "snapshot_key": row.snapshot_key,
+                "observed_at": _utc(row.observed_at).isoformat(),
+                "equity_usd": str(equity),
+                "cash_balance_usd": str(row.cash_balance_usd),
+                "market_value_usd": str(row.market_value_usd),
+                "unrealized_pnl_usd": str(row.unrealized_pnl_usd),
+                "peak_equity_usd": str(peak),
+                "drawdown_pct": str(drawdown),
+            })
+        return {
+            "strategy_id": strategy,
+            "snapshot_count": len(points),
+            "max_drawdown_pct": str(max_drawdown),
+            "points": points,
+            "live_execution_enabled": False,
+        }
 
     async def get_paper_portfolios(self, *, limit: int = 100) -> list[dict[str, Any]]:
         if not 1 <= limit <= 500:
