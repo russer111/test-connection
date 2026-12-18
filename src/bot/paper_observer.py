@@ -16,7 +16,6 @@ from bot.storage import (
     MarketStore,
     PaperEquitySnapshot,
     PaperPortfolio,
-    PaperPosition,
     PaperRunObservation,
     PaperTradingRun,
 )
@@ -96,6 +95,8 @@ async def start_paper_run(
     config_payload = json.loads(json.dumps(config, sort_keys=True, allow_nan=False))
     config_hash = _canonical_hash(config_payload)
     timestamp = _input_utc(started_at or datetime.now(UTC))
+    if timestamp > datetime.now(UTC):
+        raise ValueError("paper run start timestamp cannot be in the future")
     reconciliation = await reconcile_paper_portfolio(store, strategy)
     if reconciliation.get("status") != "RECONCILED":
         raise ValueError("paper run cannot start while accounting is unreconciled")
