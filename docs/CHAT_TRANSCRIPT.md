@@ -2199,3 +2199,15 @@ Collector пока не включён в Railway и не получает ре�
 - Vault event reconciliation, verified returns and trader ranking remain explicitly false. Missing data stays visible; no substitution with later snapshots occurs.
 - No live Hyperliquid account addresses are configured; no production collection, deployment, APK or capital operations.
 
+## 2026-12-18 — Per-source news feed health and freshness (PR #27 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/27
+- CI run `50197965937` passed on exact head `687383a82321295702278467550c49b01857e2f1`, including SQLite/PostgreSQL tests, lint, migration-head assertion, shell/portal syntax, encrypted backup/restore and Docker Compose smoke test.
+- Squash merge commit: `b9f01bac45428782dfc7f7c827ac80f849869943`.
+- Added migration `0018_news_source_health` and per-enabled-feed poll records: attempt time, HTTP status, parsed item count, latest publisher timestamp and bounded error code.
+- A failed poll no longer erases the last successful timestamp, last successful item count or last observed publisher timestamp. Out-of-order delayed poll writes cannot regress newer source state.
+- Added `GET /v1/news/sources` with `healthy`, `degraded`, `stale` and `unknown` states; default freshness threshold 900 seconds, bounded to 60–86400 seconds.
+- Health persistence is isolated from article ingestion and Telegram delivery; if health persistence fails, alerts can still be delivered and the collector heartbeat is marked degraded.
+- Feed health measures retrieval/parsing availability only; it does not prove publisher truth, feed completeness or the absence of relevant news.
+- No production deploy, live Telegram, APK or capital operations.
+
