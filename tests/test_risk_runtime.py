@@ -130,6 +130,28 @@ async def test_missing_market_data_evidence_forces_block_and_is_audited():
 
 
 @pytest.mark.asyncio
+async def test_substituted_depth_update_id_forces_block_and_is_audited():
+    from dataclasses import replace
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    args = runtime_args()
+    args["market_observation"] = replace(
+        args["market_observation"],
+        metadata={**args["market_observation"].metadata, "source_update_id": "12346"},
+    )
+    result = await evaluate_and_record_risk_decision(store=store, **args)
+    events = await store.get_risk_events(limit=5)
+
+    assert result.report.decision.state is RiskState.BLOCKED
+    assert "market_data_stale" in result.report.decision.reasons
+    assert events[0].payload["health"]["market_observation_binding_valid"] is False
+    assert "market_observation_evidence_mismatch" in events[0].payload["health"]["market_data_evidence"]["reasons"]
+    assert events[0].payload["health"]["market_data_evidence"]["execution_authorized"] is False
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_unhealthy_journal_probe_forces_block_even_if_append_recovers():
     class RecoveringStore:
         async def get_risk_events(self, *, limit):

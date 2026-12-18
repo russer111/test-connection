@@ -163,6 +163,24 @@ async def test_paper_broker_rejects_stale_market_even_with_normal_portfolio_stat
 
 
 @pytest.mark.asyncio
+async def test_paper_broker_rejects_market_with_substituted_depth_update_id():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    proposal, market = make_order(datetime.now(UTC))
+    risk_result = await make_risk_result(store, [100.0, 101.0], market)
+    substituted_market = replace(
+        market,
+        metadata={**market.metadata, "source_update_id": "12346"},
+    )
+
+    with pytest.raises(PaperOrderRejected) as exc:
+        PaperBroker().simulate(proposal, substituted_market, risk_result)
+
+    assert "market_observation_evidence_mismatch" in exc.value.reasons
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_paper_broker_rejects_proposal_market_mismatch():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()

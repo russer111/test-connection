@@ -258,6 +258,7 @@ def test_market_data_report_rejects_market_observation_quote_or_identity_mismatc
         replace(market, metadata={**market.metadata, "source_venue": "other"}),
         replace(market, metadata={**market.metadata, "source_symbol": "ETHUSDT"}),
         replace(market, metadata={**market.metadata, "quote_currency": "USD"}),
+        replace(market, metadata={**market.metadata, "source_update_id": "12346"}),
         replace(market, metadata={**market.metadata, "exchange_event_time": "2026-12-18T00:00:00+00:00"}),
     ]
     for changed in changed_observations:
@@ -269,6 +270,10 @@ def test_market_data_report_rejects_market_observation_quote_or_identity_mismatc
     assert wrong_report_symbol.is_bound_to(market) is False
     with pytest.raises(ValueError, match="does not match"):
         wrong_report_symbol.bind_market_observation(market)
+    wrong_report_update_id = replace(bound, book_sample_update_id=12346)
+    assert wrong_report_update_id.is_bound_to(market) is False
+    with pytest.raises(ValueError, match="does not match"):
+        wrong_report_update_id.bind_market_observation(market)
 
 
 def test_market_data_report_blocks_missing_or_untrusted_l2_quote_identity():
