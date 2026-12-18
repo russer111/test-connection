@@ -283,6 +283,8 @@ def test_market_trade_flow_marks_id_gaps_and_rejects_bad_symbols():
 
 
 def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
+    requested_book_history = []
+
     class FakeFlowStore(MarketStore):
         async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
             now = datetime.now(UTC)
@@ -300,6 +302,7 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
             ][:limit]
 
         async def get_order_book_samples(self, symbol, hours=24, limit=5000):
+            requested_book_history.append((symbol, hours, limit))
             now = datetime.now(UTC)
             return [SimpleNamespace(
                 observed_at=now - timedelta(seconds=10),
@@ -316,6 +319,7 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
     assert body["trade_coverage"] == "contiguous_in_sample"
     assert body["cvd_quote"] == "-1"
     assert body["live_execution_enabled"] is False
+    assert requested_book_history == [("BTCUSDT", 2, 500)]
     assert any(bucket["orderbook_context"]["status"] == "fresh" for bucket in body["data"])
 
 

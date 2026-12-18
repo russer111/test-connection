@@ -531,7 +531,7 @@ def create_app(
         start = now - timedelta(seconds=window_seconds)
         try:
             rows = await market_store.get_aggregate_trades(normalized, start=start, limit=limit)
-            books = await market_store.get_order_book_samples(normalized, hours=1, limit=240)
+            books = await market_store.get_order_book_samples(normalized, hours=2, limit=500)
             result = analyze_flow_liquidity(
                 rows,
                 books,
