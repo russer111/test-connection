@@ -1640,8 +1640,8 @@ def create_app(
         dependencies=[Depends(require_admin_token)],
     )
     async def paper_portfolio_detail(
+        response: Response,
         strategy_id: str = APIPath(min_length=1, max_length=80),
-        response: Response = None,
         event_limit: int = Query(default=100, ge=1, le=500),
     ) -> dict[str, Any]:
         """Return one virtual portfolio, open positions and its ledger history."""
