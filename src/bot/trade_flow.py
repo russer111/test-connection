@@ -1,0 +1,194 @@
+"""Read-only Binance Spot aggregate-trade stream normalization and flow metrics."""
+from __future__ import annotations
+
+import asyncio
+import json
+from collections import deque
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+import websockets
+
+
+class TradeStreamError(RuntimeError):
+    """Raised when the public aggregate-trade stream cannot be consumed safely."""
+
+
+@dataclass(frozen=True, slots=True)
+class AggregateTrade:
+    symbol: str
+    aggregate_trade_id: int
+    price: Decimal
+    quantity: Decimal
+    quote_quantity: Decimal
+    trade_time: datetime
+    event_time: datetime
+    buyer_is_maker: bool
+    source: str = "binance_spot_aggtrade"
+
+    @property
+    def aggressor_side(self) -> str:
+        # Binance m=true means buyer was maker, so seller was the aggressor.
+        return "sell" if self.buyer_is_maker else "buy"
+
+    @property
+    def signed_quote_quantity(self) -> Decimal:
+        return -self.quote_quantity if self.buyer_is_maker else self.quote_quantity
+
+
+def _positive_decimal(value: Any, field: str) -> Decimal:
+    try:
+        parsed = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError(f"Invalid aggregate-trade {field}") from exc
+    if not parsed.is_finite() or parsed <= 0:
+        raise ValueError(f"Invalid aggregate-trade {field}")
+    return parsed
+
+
+def _event_datetime(value: Any, field: str) -> datetime:
+    if isinstance(value, bool):
+        raise ValueError(f"Invalid aggregate-trade {field}")
+    try:
+        milliseconds = int(value)
+        if milliseconds < 0:
+            raise ValueError
+        return datetime.fromtimestamp(milliseconds / 1000, tz=UTC)
+    except (TypeError, ValueError, OverflowError, OSError) as exc:
+        raise ValueError(f"Invalid aggregate-trade {field}") from exc
+
+
+def normalize_aggregate_trade(payload: dict[str, Any], expected_symbol: str | None = None) -> AggregateTrade:
+    """Validate Binance aggTrade payload; never infer aggressor side from price movement."""
+    if not isinstance(payload, dict) or payload.get("e") != "aggTrade":
+        raise ValueError("Unexpected Binance aggregate-trade event")
+    symbol = str(payload.get("s", "")).upper()
+    if not symbol.isalnum() or len(symbol) > 20:
+        raise ValueError("Invalid aggregate-trade symbol")
+    if expected_symbol and symbol != expected_symbol.upper():
+        raise ValueError("Aggregate-trade symbol mismatch")
+    trade_id = payload.get("a")
+    if isinstance(trade_id, bool):
+        raise ValueError("Invalid aggregate-trade ID")
+    try:
+        trade_id = int(trade_id)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid aggregate-trade ID") from exc
+    if trade_id < 0:
+        raise ValueError("Invalid aggregate-trade ID")
+    buyer_is_maker = payload.get("m")
+    if not isinstance(buyer_is_maker, bool):
+        raise ValueError("Invalid aggregate-trade maker flag")
+    price = _positive_decimal(payload.get("p"), "price")
+    quantity = _positive_decimal(payload.get("q"), "quantity")
+    return AggregateTrade(
+        symbol=symbol,
+        aggregate_trade_id=trade_id,
+        price=price,
+        quantity=quantity,
+        quote_quantity=price * quantity,
+        trade_time=_event_datetime(payload.get("T"), "trade time"),
+        event_time=_event_datetime(payload.get("E"), "event time"),
+        buyer_is_maker=buyer_is_maker,
+    )
+
+
+class TradeFlowWindow:
+    """Bounded event-time window for observed aggressor flow; gaps remain explicit."""
+
+    def __init__(self, window_seconds: int = 300, max_events: int = 100_000) -> None:
+        if isinstance(window_seconds, bool) or not isinstance(window_seconds, int) or window_seconds < 1:
+            raise ValueError("window_seconds must be a positive integer")
+        if isinstance(max_events, bool) or not isinstance(max_events, int) or max_events < 1:
+            raise ValueError("max_events must be a positive integer")
+        self.window_seconds = window_seconds
+        self.max_events = max_events
+        self._events: deque[AggregateTrade] = deque()
+        self._last_id: int | None = None
+        self._gap_count = 0
+        self._duplicate_count = 0
+        self._dropped_count = 0
+
+    def add(self, trade: AggregateTrade) -> str:
+        if self._last_id is not None:
+            if trade.aggregate_trade_id <= self._last_id:
+                self._duplicate_count += 1
+                return "duplicate"
+            if trade.aggregate_trade_id != self._last_id + 1:
+                self._gap_count += 1
+        self._last_id = trade.aggregate_trade_id
+        self._events.append(trade)
+        if len(self._events) > self.max_events:
+            self._events.popleft()
+            self._dropped_count += 1
+        self._prune(trade.trade_time)
+        return "accepted"
+
+    def _prune(self, latest: datetime) -> None:
+        cutoff = latest.timestamp() - self.window_seconds
+        while self._events and self._events[0].trade_time.timestamp() < cutoff:
+            self._events.popleft()
+
+    def snapshot(self) -> dict[str, Any]:
+        if not self._events:
+            return {
+                "window_seconds": self.window_seconds,
+                "trade_count": 0,
+                "buy_quote_volume": "0",
+                "sell_quote_volume": "0",
+                "cvd_quote": "0",
+                "coverage": "unknown",
+                "gap_count": self._gap_count,
+                "duplicate_count": self._duplicate_count,
+                "dropped_count": self._dropped_count,
+                "last_aggregate_trade_id": self._last_id,
+            }
+        buy = sum((item.quote_quantity for item in self._events if not item.buyer_is_maker), Decimal("0"))
+        sell = sum((item.quote_quantity for item in self._events if item.buyer_is_maker), Decimal("0"))
+        coverage = "incomplete" if self._gap_count or self._dropped_count else "observed_contiguous"
+        return {
+            "window_seconds": self.window_seconds,
+            "trade_count": len(self._events),
+            "buy_quote_volume": str(buy),
+            "sell_quote_volume": str(sell),
+            "cvd_quote": str(buy - sell),
+            "coverage": coverage,
+            "gap_count": self._gap_count,
+            "duplicate_count": self._duplicate_count,
+            "dropped_count": self._dropped_count,
+            "last_aggregate_trade_id": self._last_id,
+            "oldest_trade_time": self._events[0].trade_time.isoformat(),
+            "newest_trade_time": self._events[-1].trade_time.isoformat(),
+        }
+
+
+class BinanceAggregateTradeStream:
+    """Consume public Spot aggTrade events; this class cannot place orders."""
+
+    WS_BASE = "wss://stream.binance.com:9443/ws"
+
+    def __init__(self, *, ws_base: str = WS_BASE) -> None:
+        self.ws_base = ws_base.rstrip("/")
+
+    async def run_once(
+        self,
+        symbol: str,
+        on_trade: Callable[[AggregateTrade], Awaitable[None]],
+    ) -> None:
+        market = symbol.upper()
+        if not market.isalnum() or not 5 <= len(market) <= 20:
+            raise ValueError("Invalid Binance Spot symbol")
+        uri = f"{self.ws_base}/{market.lower()}@aggTrade"
+        async with websockets.connect(
+            uri, ping_interval=20, ping_timeout=60, close_timeout=5, max_queue=10000
+        ) as websocket:
+            async for raw in websocket:
+                try:
+                    payload = json.loads(raw)
+                    trade = normalize_aggregate_trade(payload, expected_symbol=market)
+                except (json.JSONDecodeError, ValueError) as exc:
+                    raise TradeStreamError("Invalid Binance aggregate-trade payload") from exc
+                await on_trade(trade)
