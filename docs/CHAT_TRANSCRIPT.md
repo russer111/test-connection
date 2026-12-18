@@ -2725,3 +2725,18 @@ Important limits and next work:
 - CI #1068 (run ID `50371874228`) completed SUCCESS. Workflow: https://github.com/russer111/test-connection/actions/runs/50371874228.
 - Verification boundary: deterministic CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
 - Next: check stream naming and configuration parity at the collector/service boundary, then proceed to longer-running DEMO data-quality validation only after all configured sources are accounted for.
+
+
+
+## 2026-12-18 — Auxiliary collector heartbeats and CI #1070 / #1072
+
+- Reviewed Compose configuration: OKX Copy Trading is enabled on a six-hour schedule by default; Hyperliquid also runs on a six-hour schedule but has no configured scope when HYPERLIQUID_ACCOUNTS is empty.
+- Added heartbeat lifecycle reporting to the existing OKX and Hyperliquid collectors. Both record **starting** before collection, **healthy** only after a fully clean cycle, and **degraded** for partial source/audit failures or exceptions. Last-success timestamps advance only on clean cycles.
+- Added a 30-second keepalive across the scheduled idle interval and during long collection runs. The API treats a heartbeat older than 90 seconds as stale. This prevents a six-hour scheduled interval from making an otherwise running service appear dead.
+- Added auxiliary_collectors to /v1/system/status, exposing configured/disabled/not-configured state, refresh interval, heartbeat age, last success, and last error for OKX and Hyperliquid. Hyperliquid without configured accounts is explicitly not_configured.
+- Wired collector configuration into the API container and aligned the OKX loop-enable flag across API and collector. Added tests for partial results, status reporting, unconfigured Hyperliquid, and unavailable storage.
+- Code commit 58574f13a0ba2d3c030202443d2a206f8b7c4da1 implemented the feature. CI #1070 (run ID 50375044206) passed all stages with 577 tests. The full-stack CI smoke observed OKX upstream request failures; the API correctly reported degraded, not healthy.
+- A follow-up test for database-unavailable status initially failed because its fake store lacked the is_sqlite attribute required by app startup (CI #1071). The test fixture was corrected to subclass MarketStore; no production-code failure was identified in that test result.
+- Follow-up commits c4de57374bde9a8fd4da1a31d1c128781be66c5a and f78a27401cb404b08e33b4eb504cc94a3eff29c2 hardened storage-unavailable status and corrected the fixture. CI #1072 (run ID 50375770210) completed SUCCESS: 578 tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke all passed.
+- No Railway deployment or live collector activation was performed. Hyperliquid remained not configured in the smoke environment. No Paper Observer, market-data soak, or real-money execution was started.
+- Next: inspect the auxiliary health payload and continue controlled DEMO data-quality checks; do not activate Railway collectors or Paper Observer without separate approval.

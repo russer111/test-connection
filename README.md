@@ -216,3 +216,18 @@ Next gate: inspect system-level per-stream health reporting so each existing col
 - Added a regression test confirming configured ETHUSDT order-book and aggregate-trade streams appear healthy when their heartbeats and samples are healthy.
 - Code commit: `c71191a71b69f2f281bd256c1091833e87dd5628`. CI #1068 (run ID `50371874228`) completed with SUCCESS.
 - Verification boundary: automated CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
+
+
+
+### Auxiliary collector health monitoring — CI #1070 / #1072
+
+- Added lifecycle heartbeats for the existing OKX Copy Trading and Hyperliquid collectors. Both publish **starting** at cycle start, then **healthy** only when the cycle completes without source/audit failures; exceptions and partial results are reported as **degraded**.
+- Added a 30-second heartbeat keepalive between scheduled cycles. This keeps a healthy/degraded service visible during its six-hour idle interval and refreshes liveness while a long collection is still running. The API treats a heartbeat older than 90 seconds as stale.
+- The /v1/system/status endpoint now exposes auxiliary_collectors.okx_copy_trading and auxiliary_collectors.hyperliquid, including configured/disabled/not-configured state, refresh interval, heartbeat age, last success, and last error. Hyperliquid with no configured accounts is explicitly not_configured.
+- Passed collector configuration into the API container and aligned the OKX loop-enable setting between API and collector. Added regression tests for healthy/partial collection, configured and unconfigured API status, and unavailable storage.
+- Code commits: 58574f13a0ba2d3c030202443d2a206f8b7c4da1, c4de57374bde9a8fd4da1a31d1c128781be66c5a, and f78a27401cb404b08e33b4eb504cc94a3eff29c2.
+- CI #1070 (run ID 50375044206) passed all workflow stages: 577 tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke. CI #1071 exposed a test-double setup issue in the new unavailable-storage regression; the fixture was corrected. CI #1072 (run ID 50375770210) then passed: 578 tests, Ruff, backup/restore, Compose validation, and both smoke tests.
+- During the CI full-stack smoke, OKX upstream requests returned failures and the API correctly surfaced the collector as degraded; this confirms failure propagation, not a successful live data collection.
+- Verification boundary: deterministic CI only. No Railway deployment, production collector activation, Paper Observer, or real-money execution was started.
+
+Next gate: review the API's auxiliary health output and collector heartbeat lifecycle, then continue source-quality validation. Do not start Railway collectors or Paper Observer until separately approved.

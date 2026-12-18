@@ -369,3 +369,20 @@ Next engineering gate: review coverage and naming of every configured collector/
 - Added regression coverage for configured ETHUSDT order-book and aggregate-trade streams with healthy heartbeat and sample data.
 - Code commit: `c71191a71b69f2f281bd256c1091833e87dd5628`. CI #1068 (run ID `50371874228`) completed SUCCESS.
 - Verification boundary: deterministic CI only; no live feed soak, Railway collector, Paper Observer, or real-money execution was started.
+
+
+
+## 29. Auxiliary OKX Copy Trading and Hyperliquid collector health — CI #1070 / #1072 verified
+
+- Inspected the existing Compose services and confirmed OKX Copy Trading runs on a six-hour schedule by default, while Hyperliquid runs on the same schedule but is effectively unconfigured when HYPERLIQUID_ACCOUNTS is empty.
+- Added heartbeat lifecycle updates to both existing collectors; no parallel collectors were created. At cycle start each records **starting**. A clean completed cycle records **healthy** and advances last_success_at. Partial OKX profile/leaderboard failures or Hyperliquid source/audit failures record **degraded**; unexpected exceptions also record **degraded** before being re-raised.
+- Added a 30-second keepalive during the scheduled loop. It refreshes the existing heartbeat between six-hour collection cycles and during long-running cycles without overwriting the collector's current status. API freshness threshold is 90 seconds; missing, stale, and future-dated heartbeat behavior remains fail-closed.
+- Added auxiliary_collectors to /v1/system/status: OKX can be **disabled** by configuration; Hyperliquid with no configured addresses is **not_configured**; configured services report heartbeat status, age, last success, last error, and configured refresh interval.
+- Passed COPY_TRADING_LOOP, refresh intervals, and HYPERLIQUID_ACCOUNTS into the API container so its configuration view matches the collector services. The OKX collector service now uses the same loop-enable environment variable as the API.
+- Added regression coverage for partial collection results, heartbeat lifecycle, configured healthy status, explicit Hyperliquid not-configured status, and storage-unavailable API fallback.
+- Code commits: 58574f13a0ba2d3c030202443d2a206f8b7c4da1 (collector/API/Compose heartbeat feature), c4de57374bde9a8fd4da1a31d1c128781be66c5a (storage-unavailable fallback and loop configuration parity), and f78a27401cb404b08e33b4eb504cc94a3eff29c2 (test fixture correction).
+- CI #1070 (run ID 50375044206) passed with 577 tests, Ruff, syntax checks, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke. CI #1071 failed only because the new test double omitted the is_sqlite attribute used by the app lifespan; the fixture was changed to subclass MarketStore. CI #1072 (run ID 50375770210) then completed SUCCESS with 578 tests and all remaining workflow stages passing.
+- During the CI full-stack smoke, the OKX upstream collection returned two failures; the new API correctly exposed degraded rather than healthy. Hyperliquid remained not_configured because no accounts were supplied. This is a CI environment smoke observation, not proof of live upstream data availability.
+- No Railway deployment or collector activation was performed. No Paper Observer, market-data soak, or real-money execution was started.
+
+Next gate: inspect auxiliary collector status and lifecycle under controlled DEMO conditions. Keep the existing collectors read-only, do not enable Railway services or Paper Observer without explicit approval, and preserve the distinction between deterministic CI success and live-source availability.
