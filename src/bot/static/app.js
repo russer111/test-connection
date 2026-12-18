@@ -213,7 +213,8 @@ function updateMarketAssetsStatus(result, label) {
   const status = byId("market-assets-status");
   const stale = Boolean(result.stale);
   status.className = "provider-pill " + (stale ? "pending" : "ok");
-  status.textContent = stale ? "COINGECKO · УСТАРЕВШИЙ КЭШ" : "COINGECKO · АКТУАЛЬНО";
+  const sourceLabel = result.sources ? "COINGECKO + DEX" : "COINGECKO";
+  status.textContent = stale ? sourceLabel + " · УСТАРЕВШИЙ КЭШ" : sourceLabel + " · ОБНОВЛЕНО";
   const age = Number(result.age_seconds);
   const ageText = Number.isFinite(age) ? " · возраст кэша: " + age + " сек." : "";
   const sourceText = result.sources
@@ -222,7 +223,9 @@ function updateMarketAssetsStatus(result, label) {
   const observed = typeof result.observed_at === "string" ? result.observed_at
     : result.observed_at && (result.observed_at.coingecko || result.observed_at.dex_screener);
   const timeText = observed ? " · получено " + new Date(observed).toLocaleString() : "";
-  byId("market-assets-meta").textContent = label + " · " + sourceText + timeText + ageText;
+  const errors = Array.isArray(result.source_errors) && result.source_errors.length
+    ? " · Ошибки источников: " + result.source_errors.join(", ") : "";
+  byId("market-assets-meta").textContent = label + " · " + sourceText + timeText + ageText + errors;
 }
 
 async function loadMarketAssets() {
