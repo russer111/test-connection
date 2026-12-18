@@ -1,0 +1,263 @@
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from bot.models import MarketObservation
+from bot.paper_controller import (
+    DeterministicMockPaperEngine,
+    PaperExecutionController,
+    PaperRiskContext,
+)
+from bot.paper_observer import (
+    PaperMarketMark,
+    get_paper_run_status,
+    record_paper_observation,
+    start_paper_run,
+    stop_paper_run,
+)
+from bot.risk_policy import RiskProfile
+from bot.storage import MarketStore, PaperPortfolio
+from bot.strategy_performance import EquityPoint
+
+
+STRATEGY = "paper-observer-test"
+PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
+
+
+def context(at: datetime) -> PaperRiskContext:
+    return PaperRiskContext(
+        profile=PROFILE,
+        profile_version="observer-test-v1",
+        equity_observations=(
+            EquityPoint(at - timedelta(hours=1), 1000.0),
+            EquityPoint(at, 1000.0),
+        ),
+        daily_loss_pct=0.0,
+        max_asset_exposure_pct=10.0,
+        market_data_fresh=True,
+        risk_gateway_healthy=True,
+        accounting_reconciled=True,
+    )
+
+
+async def populated_store(database_url="sqlite+aiosqlite:///:memory:"):
+    store = MarketStore(database_url)
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="1000",
+        event_key="observer-opening-deposit",
+    )
+    at = datetime.now(UTC)
+    market = MarketObservation(
+        venue="paper",
+        symbol="BTC/USD",
+        observed_at=at,
+        bid=Decimal("59999"),
+        ask=Decimal("60001"),
+    )
+    result = await PaperExecutionController(store).execute_once(
+        adapter=DeterministicMockPaperEngine(
+            strategy_id=STRATEGY,
+            quantity=Decimal("0.001"),
+            estimated_fee=Decimal("0.06"),
+        ),
+        market=market,
+        risk_context=context(at),
+        intent_key="observer-risk-fill",
+        fill_event_key="observer-paper-fill",
+    )
+    assert result.status == "filled"
+    return store, at
+
+
+def btc_mark(at: datetime, price="61000"):
+    return PaperMarketMark(
+        asset="BTC",
+        source="binance_spot_public",
+        venue="binance",
+        symbol="BTCUSDT",
+        observed_at=at,
+        mark_price=Decimal(price),
+        price_type="last",
+    )
+
+
+@pytest.mark.asyncio
+async def test_observer_records_provenance_mark_and_equity_atomically():
+    store, at = await populated_store()
+    started = await start_paper_run(
+        store,
+        run_id="observer-run-complete",
+        strategy_id=STRATEGY,
+        config={"interval_seconds": 15, "mark_max_age_seconds": 30},
+        started_at=at + timedelta(seconds=1),
+    )
+    assert started["status"] == "RUNNING"
+    cycle_time = at + timedelta(seconds=3)
+    mark = btc_mark(at + timedelta(seconds=2))
+    result = await record_paper_observation(
+        store,
+        run_id="observer-run-complete",
+        observation_key="cycle-0001",
+        marks=[mark],
+        observed_at=cycle_time,
+    )
+    assert result["status"] == "COMPLETE"
+    assert Decimal(result["equity_usd"]) == Decimal("1000.94")
+    assert Decimal(result["unrealized_pnl_usd"]) == Decimal("0.94")
+
+    replay = await record_paper_observation(
+        store,
+        run_id="observer-run-complete",
+        observation_key="cycle-0001",
+        marks=[mark],
+        observed_at=cycle_time,
+    )
+    assert replay["replayed"] is True
+    assert replay["payload_hash"] == result["payload_hash"]
+
+    status = await get_paper_run_status(store, run_id="observer-run-complete")
+    assert status["observations_count"] == 1
+    assert status["complete_count"] == 1
+    history = await store.get_paper_equity_history(STRATEGY)
+    assert history["snapshot_count"] == 1
+    assert Decimal(history["points"][0]["equity_usd"]) == Decimal("1000.94")
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_observer_persists_blocked_cycle_for_missing_or_stale_marks():
+    store, at = await populated_store()
+    await start_paper_run(
+        store,
+        run_id="observer-run-stale",
+        strategy_id=STRATEGY,
+        config={"interval_seconds": 15},
+        started_at=at + timedelta(seconds=1),
+    )
+    result = await record_paper_observation(
+        store,
+        run_id="observer-run-stale",
+        observation_key="cycle-stale",
+        marks=[btc_mark(at, price="61000")],
+        observed_at=at + timedelta(seconds=60),
+        max_mark_age_seconds=30,
+    )
+    assert result["status"] == "BLOCKED"
+    assert "stale_mark" in result["block_reasons"]
+    assert result["equity_usd"] is None
+    status = await get_paper_run_status(store, run_id="observer-run-stale")
+    assert status["blocked_count"] == 1
+    history = await store.get_paper_equity_history(STRATEGY)
+    assert history["snapshot_count"] == 0
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_observer_blocks_unreconciled_ledger_without_creating_equity():
+    store, at = await populated_store()
+    await start_paper_run(
+        store,
+        run_id="observer-run-corrupt",
+        strategy_id=STRATEGY,
+        config={},
+        started_at=at + timedelta(seconds=1),
+    )
+    async with store.sessions() as session:
+        async with session.begin():
+            portfolio = await session.get(PaperPortfolio, STRATEGY)
+            portfolio.cash_balance = Decimal("999")
+
+    result = await record_paper_observation(
+        store,
+        run_id="observer-run-corrupt",
+        observation_key="cycle-corrupt",
+        marks=[btc_mark(at + timedelta(seconds=2))],
+        observed_at=at + timedelta(seconds=3),
+    )
+    assert result["status"] == "BLOCKED"
+    assert "accounting_unreconciled" in result["block_reasons"]
+    assert result["equity_usd"] is None
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_observer_run_recovers_after_database_restart_and_can_stop(tmp_path):
+    database_url = f"sqlite+aiosqlite:///{tmp_path / 'observer.sqlite3'}"
+    store, at = await populated_store(database_url)
+    await start_paper_run(
+        store,
+        run_id="observer-run-restart",
+        strategy_id=STRATEGY,
+        config={"interval_seconds": 10},
+        started_at=at + timedelta(seconds=1),
+    )
+    result = await record_paper_observation(
+        store,
+        run_id="observer-run-restart",
+        observation_key="cycle-before-restart",
+        marks=[btc_mark(at + timedelta(seconds=2))],
+        observed_at=at + timedelta(seconds=3),
+    )
+    assert result["status"] == "COMPLETE"
+    await store.close()
+
+    recovered = MarketStore(database_url)
+    await recovered.initialize()
+    status = await get_paper_run_status(recovered, run_id="observer-run-restart")
+    assert status["status"] == "RUNNING"
+    assert status["observations_count"] == 1
+    assert status["complete_count"] == 1
+
+    stopped = await stop_paper_run(
+        recovered,
+        run_id="observer-run-restart",
+        ended_at=at + timedelta(minutes=1),
+    )
+    assert stopped["status"] == "STOPPED"
+    assert stopped["observations_count"] == 1
+    await recovered.close()
+
+
+@pytest.mark.asyncio
+async def test_observer_requires_complete_marks_and_rejects_changed_replay():
+    store, at = await populated_store()
+    await start_paper_run(
+        store,
+        run_id="observer-run-idempotency",
+        strategy_id=STRATEGY,
+        config={},
+        started_at=at + timedelta(seconds=1),
+    )
+    cycle_time = at + timedelta(seconds=3)
+    missing = await record_paper_observation(
+        store,
+        run_id="observer-run-idempotency",
+        observation_key="cycle-missing",
+        marks=[],
+        observed_at=cycle_time,
+    )
+    assert missing["status"] == "BLOCKED"
+    assert "missing_marks:BTC" in missing["block_reasons"]
+
+    first_mark = btc_mark(at + timedelta(seconds=2), price="61000")
+    first = await record_paper_observation(
+        store,
+        run_id="observer-run-idempotency",
+        observation_key="cycle-immutable",
+        marks=[first_mark],
+        observed_at=cycle_time,
+    )
+    changed = await record_paper_observation(
+        store,
+        run_id="observer-run-idempotency",
+        observation_key="cycle-immutable",
+        marks=[btc_mark(at + timedelta(seconds=2), price="62000")],
+        observed_at=cycle_time,
+    )
+    assert first["status"] == "COMPLETE"
+    assert changed["status"] == "COMPLETE"
+    assert changed["replayed"] is False
+    await store.close()
