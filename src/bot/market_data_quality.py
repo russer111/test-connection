@@ -63,8 +63,8 @@ class MarketDataQualityReport:
     def __post_init__(self) -> None:
         if not isinstance(self.checked_at, datetime) or self.checked_at.tzinfo is None or self.checked_at.utcoffset() is None:
             raise ValueError("checked_at must be timezone-aware")
-        if self.symbol != "BTCUSDT":
-            raise ValueError("this evidence contract currently supports BTCUSDT only")
+        if not self.symbol or not self.symbol.isalnum() or len(self.symbol) > 20:
+            raise ValueError("symbol must be a valid normalized market symbol")
         if self.status not in {"healthy", "blocked"}:
             raise ValueError("market-data quality status must be healthy or blocked")
         if not isinstance(self.reasons, tuple) or any(not isinstance(item, str) or not item for item in self.reasons):
