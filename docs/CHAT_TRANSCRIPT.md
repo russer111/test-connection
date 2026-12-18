@@ -2627,3 +2627,23 @@ Added tests for adapter identity, freshness, stale response, missing mapping and
 - Commit: `af8c8bbc393e094ec222e4deeec619ee249a3d6c`. CI #1048 (run ID `50360291520`) passed: 555 tests on SQLite/PostgreSQL, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke. One upstream Starlette/httpx deprecation warning remains non-blocking.
 - Verification boundary: deterministic tests and disposable CI containers only. No live Binance feed soak was run, Railway market collectors remain off, Paper Observer remains disabled, and real-money execution remains disabled.
 - Next: harden Binance kline parsing and validate candle timestamp/order/gaps/OHLCV consistency before enabling any persistent market ingestion.
+
+
+## 2026-12-18 — Binance kline quality validation and CI #1050
+
+User instruction: continue development after Binance aggregate-trade restart-continuity hardening.
+
+Work completed:
+- Inspected the existing Binance kline provider, collector integration and tests; retained the existing data path rather than adding a second candle collector.
+- Hardened candle parsing: validate integer-like nonnegative open/close timestamps (reject bool), interval alignment for minute/hour/day/week/month boundaries, exact close boundary, strict chronological ordering and unique open times.
+- Validate positive OHLC prices and internal high/low relationships; validate finite nonnegative base and quote volumes and nonnegative integer trade counts.
+- Added candle continuity analysis. Gaps are reported as incomplete coverage; overlaps and out-of-order sequences are rejected. The collector marks the candle source degraded and records a symbol-specific gap count.
+- Added regression tests for inconsistent OHLC, incorrect close time, duplicate opens, missing interval/overlap, and negative volume.
+- Code commit: `7575f57e325200d6dcf3ea8be321ca1fc01d1f90`.
+- CI #1050 run ID `50362307845` completed with SUCCESS: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, main and isolated DEMO Compose validation, isolated DEMO build/smoke test, and full Compose build/start smoke test all passed. [Workflow](https://github.com/russer111/test-connection/actions/runs/50362307845).
+- Updated README and project status audit to reflect the implementation and CI result.
+
+Important limits and next work:
+- This is deterministic automated verification, not a live Binance connection or long-duration soak. No Railway collector was started, Paper Observer remains disabled, and no real-money execution occurred.
+- Candle continuity currently evaluates the fetched batch. Before trusting persistent gap detection, compare incoming candles with the last persisted candle for the same symbol/interval and test batch-edge gaps, overlapping fetches and restart recovery.
+- Next inspect cross-stream temporal alignment between candles, aggregate trades and order-book samples, plus stale-feed/degraded-heartbeat propagation. Keep all collection read-only and preserve the capital-first, paper-only policy.
