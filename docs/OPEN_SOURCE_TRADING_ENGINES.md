@@ -6,6 +6,8 @@
 
 ## Executive decision
 
+All external engines, connectors, plugins, dependencies, images and updates are subject to the project-wide [Third-party software security and performance intake policy](THIRD_PARTY_SECURITY_INTAKE.md). No candidate may be installed or run until its exact version passes provenance, source, dependency, security, performance, isolation and license review. Approval is version-scoped; upgrades require re-review. If evidence is incomplete, the candidate stays untrusted and is not executed.
+
 Do not rewrite several trading bots in the main application and do not merge third-party source trees into the portal. Run selected engines as isolated, version-pinned services and integrate them through a narrow adapter contract. The portal remains the control plane, risk authority, audit log and unified reporting layer.
 
 Initial candidates:
