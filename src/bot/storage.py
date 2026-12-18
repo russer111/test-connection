@@ -1123,8 +1123,15 @@ class MarketStore:
                             raise ValueError("Aggregate trade ID replay has conflicting payload")
                         continue
                     session.add(AggregateTradeRecord(
-                        **{key: canonical[key] for key in ("symbol", "aggregate_trade_id", "trade_time", "event_time", "aggressor_side", "source")},
-                        price=price, quantity=quantity, quote_quantity=quote_quantity,
+                        symbol=symbol,
+                        aggregate_trade_id=trade_id,
+                        trade_time=trade_time,
+                        event_time=event_time,
+                        aggressor_side=side,
+                        source=source,
+                        price=price,
+                        quantity=quantity,
+                        quote_quantity=quote_quantity,
                         payload_hash=digest,
                     ))
                     saved += 1
