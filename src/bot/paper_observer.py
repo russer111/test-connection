@@ -1,0 +1,416 @@
+"""Durable, paper-only observation runs with fail-closed mark-to-market accounting."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any, Sequence
+
+from sqlalchemy import select
+
+from bot.paper_reconciliation import reconcile_paper_portfolio
+from bot.storage import (
+    MarketStore,
+    PaperEquitySnapshot,
+    PaperPortfolio,
+    PaperPosition,
+    PaperRunObservation,
+    PaperTradingRun,
+)
+
+
+ZERO = Decimal("0")
+
+
+@dataclass(frozen=True, slots=True)
+class PaperMarketMark:
+    """One explicit, timestamped USD mark supplied by a named read-only source."""
+
+    asset: str
+    source: str
+    venue: str
+    symbol: str
+    observed_at: datetime
+    mark_price: Decimal
+    price_type: str = "last"
+
+
+def _utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        raise ValueError("timestamps must be timezone-aware")
+    return value.astimezone(UTC)
+
+
+def _decimal(value: object, field: str) -> Decimal:
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError(f"invalid_{field}") from exc
+    if not amount.is_finite():
+        raise ValueError(f"non_finite_{field}")
+    return amount
+
+
+def _canonical_hash(payload: dict[str, Any]) -> str:
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _mark_payload(mark: PaperMarketMark) -> dict[str, str]:
+    return {
+        "asset": mark.asset.strip().upper(),
+        "source": mark.source.strip(),
+        "venue": mark.venue.strip(),
+        "symbol": mark.symbol.strip(),
+        "observed_at": _utc(mark.observed_at).isoformat(),
+        "mark_price": str(_decimal(mark.mark_price, "mark_price")),
+        "price_type": mark.price_type.strip(),
+    }
+
+
+async def start_paper_run(
+    store: MarketStore,
+    *,
+    run_id: str,
+    strategy_id: str,
+    config: dict[str, Any],
+    started_at: datetime | None = None,
+) -> dict[str, Any]:
+    """Create or idempotently recover a run only after independent ledger reconciliation."""
+    run_key = str(run_id or "").strip()
+    strategy = str(strategy_id or "").strip()
+    if not run_key or len(run_key) > 64 or not strategy or len(strategy) > 80:
+        raise ValueError("run_id and strategy_id are required and must fit storage limits")
+    if not isinstance(config, dict):
+        raise ValueError("run config must be a JSON object")
+    config_payload = json.loads(json.dumps(config, sort_keys=True, allow_nan=False))
+    config_hash = _canonical_hash(config_payload)
+    timestamp = _utc(started_at or datetime.now(UTC))
+    reconciliation = await reconcile_paper_portfolio(store, strategy)
+    if reconciliation.get("status") != "RECONCILED":
+        raise ValueError("paper run cannot start while accounting is unreconciled")
+
+    async with store.sessions() as session:
+        async with session.begin():
+            portfolio = await session.get(PaperPortfolio, strategy)
+            if portfolio is None or portfolio.status != "ACTIVE":
+                raise ValueError("an active paper portfolio is required")
+            existing = await session.get(PaperTradingRun, run_key)
+            if existing is not None:
+                if existing.strategy_id != strategy or existing.config_hash != config_hash:
+                    raise ValueError("run_id already exists with different identity or config")
+                return {
+                    "run_id": existing.run_id,
+                    "strategy_id": existing.strategy_id,
+                    "status": existing.status,
+                    "replayed": True,
+                    "live_execution_enabled": False,
+                }
+            session.add(PaperTradingRun(
+                run_id=run_key,
+                strategy_id=strategy,
+                status="RUNNING",
+                started_at=timestamp,
+                config_hash=config_hash,
+                config=config_payload,
+                observations_count=0,
+                blocked_count=0,
+                last_reconciliation_status="RECONCILED",
+            ))
+            await session.flush()
+    return {
+        "run_id": run_key,
+        "strategy_id": strategy,
+        "status": "RUNNING",
+        "replayed": False,
+        "live_execution_enabled": False,
+    }
+
+
+async def record_paper_observation(
+    store: MarketStore,
+    *,
+    run_id: str,
+    observation_key: str,
+    marks: Sequence[PaperMarketMark],
+    observed_at: datetime,
+    max_mark_age_seconds: int = 30,
+) -> dict[str, Any]:
+    """Persist one complete cycle; incomplete, stale or untrusted marks block valuation."""
+    run_key = str(run_id or "").strip()
+    key = str(observation_key or "").strip()
+    if not run_key or len(run_key) > 64 or not key or len(key) > 64:
+        raise ValueError("run_id and observation_key must contain 1 to 64 characters")
+    if isinstance(max_mark_age_seconds, bool) or not isinstance(max_mark_age_seconds, int) or not 1 <= max_mark_age_seconds <= 3600:
+        raise ValueError("max_mark_age_seconds must be between 1 and 3600")
+    cycle_time = _utc(observed_at)
+    reconciliation = await reconcile_paper_portfolio(store, "")
+    async with store.sessions() as session:
+        run = await session.get(PaperTradingRun, run_key)
+        if run is None:
+            raise ValueError("paper run does not exist")
+        if run.status != "RUNNING":
+            raise ValueError("paper run is not active")
+        strategy = run.strategy_id
+        existing = await session.scalar(select(PaperRunObservation).where(
+            PaperRunObservation.run_id == run_key,
+            PaperRunObservation.observation_key == key,
+        ))
+        if existing is not None:
+            return {
+                "run_id": run_key,
+                "observation_key": key,
+                "status": existing.status,
+                "replayed": True,
+                "payload_hash": existing.payload_hash,
+                "live_execution_enabled": False,
+            }
+
+    reconciliation = await reconcile_paper_portfolio(store, strategy)
+    portfolio_data = await store.get_paper_portfolio(strategy, event_limit=500)
+    if portfolio_data is None:
+        raise ValueError("paper portfolio disappeared during observation")
+    positions = {
+        item["asset"]: {
+            "quantity": _decimal(item["quantity"], "position_quantity"),
+            "cost_basis": _decimal(item["cost_basis"], "position_cost_basis"),
+        }
+        for item in portfolio_data["positions"]
+    }
+
+    reasons: list[str] = []
+    if reconciliation.get("status") != "RECONCILED":
+        reasons.append("accounting_unreconciled")
+    normalized_marks: dict[str, dict[str, str]] = {}
+    for mark in marks:
+        if not isinstance(mark, PaperMarketMark):
+            reasons.append("invalid_mark_contract")
+            continue
+        try:
+            item = _mark_payload(mark)
+            asset = item["asset"]
+            if not asset or not item["source"] or not item["venue"] or not item["symbol"] or not item["price_type"]:
+                raise ValueError("missing_mark_provenance")
+            price = _decimal(item["mark_price"], "mark_price")
+            if price <= ZERO:
+                raise ValueError("non_positive_mark_price")
+            mark_time = _utc(mark.observed_at)
+            age = (cycle_time - mark_time).total_seconds()
+            if age < 0:
+                raise ValueError("future_dated_mark")
+            if age > max_mark_age_seconds:
+                raise ValueError("stale_mark")
+            if asset in normalized_marks:
+                raise ValueError("duplicate_asset_mark")
+            normalized_marks[asset] = item
+        except ValueError as exc:
+            reasons.append(str(exc))
+
+    missing = sorted(set(positions) - set(normalized_marks))
+    extra = sorted(set(normalized_marks) - set(positions))
+    if missing:
+        reasons.append("missing_marks:" + ",".join(missing))
+    if extra:
+        reasons.append("unexpected_marks:" + ",".join(extra))
+
+    mark_details: list[dict[str, Any]] = []
+    market_value = ZERO
+    unrealized_pnl = ZERO
+    if not reasons:
+        for asset, position in sorted(positions.items()):
+            mark = normalized_marks[asset]
+            price = _decimal(mark["mark_price"], "mark_price")
+            value = position["quantity"] * price
+            pnl = value - position["cost_basis"]
+            market_value += value
+            unrealized_pnl += pnl
+            mark_details.append({
+                **mark,
+                "age_seconds": round((cycle_time - _utc(datetime.fromisoformat(mark["observed_at"]))).total_seconds(), 6),
+                "quantity": str(position["quantity"]),
+                "market_value_usd": str(value),
+                "unrealized_pnl_usd": str(pnl),
+            })
+
+    cash = _decimal(portfolio_data["cash_balance"], "cash_balance")
+    equity = cash + market_value
+    snapshot_key = hashlib.sha256(f"{run_key}:{key}".encode("utf-8")).hexdigest()[:64]
+    valuation = None
+    status = "BLOCKED" if reasons else "COMPLETE"
+    if not reasons:
+        valuation = {
+            "status": "complete",
+            "base_currency": "USD",
+            "live_execution_enabled": False,
+            "observed_at": cycle_time.isoformat(),
+            "equity_usd": str(equity),
+            "cash_balance_usd": str(cash),
+            "market_value_usd": str(market_value),
+            "unrealized_pnl_usd": str(unrealized_pnl),
+        }
+    payload = {
+        "run_id": run_key,
+        "observation_key": key,
+        "strategy_id": strategy,
+        "observed_at": cycle_time.isoformat(),
+        "status": status,
+        "reconciliation": {
+            "status": reconciliation.get("status"),
+            "events_checked": reconciliation.get("events_checked", 0),
+            "issues": reconciliation.get("issues", []),
+        },
+        "marks": mark_details if not reasons else list(normalized_marks.values()),
+        "valuation": valuation,
+        "block_reasons": reasons,
+        "live_execution_enabled": False,
+    }
+    payload_hash = _canonical_hash(payload)
+
+    async with store.sessions() as session:
+        async with session.begin():
+            run = await session.get(PaperTradingRun, run_key)
+            if run is None or run.status != "RUNNING":
+                raise ValueError("paper run is no longer active")
+            duplicate = await session.scalar(select(PaperRunObservation).where(
+                PaperRunObservation.run_id == run_key,
+                PaperRunObservation.observation_key == key,
+            ))
+            if duplicate is not None:
+                if duplicate.payload_hash != payload_hash:
+                    raise ValueError("observation key already exists with different content")
+                return {
+                    "run_id": run_key,
+                    "observation_key": key,
+                    "status": duplicate.status,
+                    "replayed": True,
+                    "payload_hash": duplicate.payload_hash,
+                    "live_execution_enabled": False,
+                }
+
+            if valuation is not None:
+                snapshot_payload = {
+                    "strategy_id": strategy,
+                    "snapshot_key": snapshot_key,
+                    "observed_at": cycle_time.isoformat(),
+                    "equity_usd": str(equity.normalize()),
+                    "cash_balance_usd": str(cash.normalize()),
+                    "market_value_usd": str(market_value.normalize()),
+                    "unrealized_pnl_usd": str(unrealized_pnl.normalize()),
+                    "valuation": valuation,
+                }
+                snapshot_hash = _canonical_hash(snapshot_payload)
+                existing_snapshot = await session.scalar(select(PaperEquitySnapshot).where(
+                    PaperEquitySnapshot.snapshot_key == snapshot_key
+                ))
+                if existing_snapshot is None:
+                    session.add(PaperEquitySnapshot(
+                        snapshot_key=snapshot_key,
+                        strategy_id=strategy,
+                        observed_at=cycle_time,
+                        equity_usd=equity,
+                        cash_balance_usd=cash,
+                        market_value_usd=market_value,
+                        unrealized_pnl_usd=unrealized_pnl,
+                        payload_hash=snapshot_hash,
+                        payload=snapshot_payload,
+                    ))
+                elif existing_snapshot.payload_hash != snapshot_hash:
+                    raise ValueError("equity snapshot key already exists with different content")
+
+            session.add(PaperRunObservation(
+                run_id=run_key,
+                observation_key=key,
+                strategy_id=strategy,
+                observed_at=cycle_time,
+                status=status,
+                reconciliation_status=str(reconciliation.get("status", "BLOCKED")),
+                equity_snapshot_key=snapshot_key if valuation is not None else None,
+                payload_hash=payload_hash,
+                payload=payload,
+            ))
+            run.observations_count += 1
+            if status != "COMPLETE":
+                run.blocked_count += 1
+            run.last_observed_at = cycle_time
+            run.last_reconciliation_status = str(reconciliation.get("status", "BLOCKED"))
+            await session.flush()
+
+    return {
+        "run_id": run_key,
+        "observation_key": key,
+        "status": status,
+        "block_reasons": reasons,
+        "equity_usd": str(equity) if valuation is not None else None,
+        "market_value_usd": str(market_value) if valuation is not None else None,
+        "unrealized_pnl_usd": str(unrealized_pnl) if valuation is not None else None,
+        "payload_hash": payload_hash,
+        "replayed": False,
+        "live_execution_enabled": False,
+    }
+
+
+async def stop_paper_run(
+    store: MarketStore, *, run_id: str, ended_at: datetime | None = None
+) -> dict[str, Any]:
+    run_key = str(run_id or "").strip()
+    timestamp = _utc(ended_at or datetime.now(UTC))
+    async with store.sessions() as session:
+        async with session.begin():
+            run = await session.get(PaperTradingRun, run_key)
+            if run is None:
+                raise ValueError("paper run does not exist")
+            if run.status == "RUNNING":
+                if timestamp < _utc(run.started_at):
+                    raise ValueError("run end timestamp precedes start")
+                if run.last_observed_at is not None and timestamp < _utc(run.last_observed_at):
+                    raise ValueError("run end timestamp precedes last observation")
+                run.status = "STOPPED"
+                run.ended_at = timestamp
+            return {
+                "run_id": run.run_id,
+                "strategy_id": run.strategy_id,
+                "status": run.status,
+                "observations_count": run.observations_count,
+                "blocked_count": run.blocked_count,
+                "last_observed_at": run.last_observed_at.isoformat() if run.last_observed_at else None,
+                "live_execution_enabled": False,
+            }
+
+
+async def get_paper_run_status(store: MarketStore, *, run_id: str) -> dict[str, Any] | None:
+    async with store.sessions() as session:
+        run = await session.get(PaperTradingRun, str(run_id or "").strip())
+        if run is None:
+            return None
+        rows = list((await session.scalars(
+            select(PaperRunObservation)
+            .where(PaperRunObservation.run_id == run.run_id)
+            .order_by(PaperRunObservation.observed_at.asc(), PaperRunObservation.id.asc())
+        )).all())
+        return {
+            "run_id": run.run_id,
+            "strategy_id": run.strategy_id,
+            "status": run.status,
+            "started_at": _utc(run.started_at).isoformat(),
+            "last_observed_at": _utc(run.last_observed_at).isoformat() if run.last_observed_at else None,
+            "ended_at": _utc(run.ended_at).isoformat() if run.ended_at else None,
+            "observations_count": run.observations_count,
+            "blocked_count": run.blocked_count,
+            "complete_count": sum(row.status == "COMPLETE" for row in rows),
+            "last_reconciliation_status": run.last_reconciliation_status,
+            "observations": [
+                {
+                    "observation_key": row.observation_key,
+                    "observed_at": _utc(row.observed_at).isoformat(),
+                    "status": row.status,
+                    "reconciliation_status": row.reconciliation_status,
+                    "payload_hash": row.payload_hash,
+                    "equity_snapshot_key": row.equity_snapshot_key,
+                }
+                for row in rows
+            ],
+            "live_execution_enabled": False,
+        }
