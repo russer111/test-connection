@@ -36,6 +36,7 @@ from bot.market_liquidity import analyze_order_book, analyze_order_book_history
 from bot.market_flow_analytics import analyze_flow_liquidity
 from bot.storage import MarketStore
 from bot.paper_valuation_scheduler import PaperValuationSettings, run_paper_valuation_scheduler
+from bot.paper_observer_scheduler import PaperObserverSettings, run_paper_observer_scheduler
 
 
 _INTERVAL_SECONDS = {
@@ -179,27 +180,40 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        scheduler_task: asyncio.Task[None] | None = None
+        scheduler_tasks: list[asyncio.Task[None]] = []
         if market_store.is_sqlite:
             await market_store.initialize()
         else:
             await market_store.check_ready()
         try:
             valuation_settings = PaperValuationSettings.from_env()
+            observer_settings = PaperObserverSettings.from_env()
+            if valuation_settings.enabled and observer_settings.enabled:
+                raise ValueError("PAPER_VALUATION_ENABLED and PAPER_OBSERVER_ENABLED cannot both be enabled")
             if valuation_settings.enabled:
-                scheduler_task = asyncio.create_task(
+                scheduler_tasks.append(asyncio.create_task(
                     run_paper_valuation_scheduler(
                         store=market_store,
                         quote_client=market_catalog,
                         settings=valuation_settings,
                     ),
                     name="paper-valuation-scheduler",
-                )
+                ))
+            if observer_settings.enabled:
+                scheduler_tasks.append(asyncio.create_task(
+                    run_paper_observer_scheduler(
+                        store=market_store,
+                        quote_client=market_catalog,
+                        settings=observer_settings,
+                    ),
+                    name="paper-observer-scheduler",
+                ))
             yield
         finally:
-            if scheduler_task is not None:
-                scheduler_task.cancel()
-                await asyncio.gather(scheduler_task, return_exceptions=True)
+            for task in scheduler_tasks:
+                task.cancel()
+            if scheduler_tasks:
+                await asyncio.gather(*scheduler_tasks, return_exceptions=True)
             await market_store.close()
 
     app = FastAPI(
