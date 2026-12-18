@@ -57,6 +57,7 @@ def payloads(now=None):
                         "source": "binance_spot_diff_depth",
                         "best_bid": "59999",
                         "best_ask": "60001",
+                        "last_update_id": 12345,
                         "exchange_event_time": timestamp,
                     },
                 },
@@ -225,6 +226,7 @@ def test_market_data_report_rejects_market_observation_quote_or_identity_mismatc
             "source_venue": "binance",
             "source_symbol": "BTCUSDT",
             "quote_currency": "USDT",
+            "source_update_id": str(report.book_sample_update_id),
             "exchange_event_time": report.book_exchange_event_time.isoformat(),
         },
     )
