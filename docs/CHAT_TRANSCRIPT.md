@@ -2221,3 +2221,34 @@ Collector пока не включён в Railway и не получает ре�
 - Publisher-controlled strings are rendered with DOM text nodes/textContent; no feed HTML is injected.
 - No risk threshold, kill-switch or trading behavior is affected.
 
+
+
+## 2026-12-18 — Исправление market-flow analytics, проверка CI №931
+
+### Результаты промежуточного CI
+- CI №930, run ID `50279803990`, commit `add9e2770210529a144c10af6d9a6ea8278d4a93`, завершился с `failure`.
+- Причина: один API-тест ожидал свежий order-book sample в первом бакете, хотя при переходе через минутную границу снимок корректно оказывался после конца исторического бакета и исключался правилом no-look-ahead. Остальные 454 теста прошли.
+- Это была ошибка тестовой фикстуры/ожидания, а не повод ослаблять временную проверку в production-коде.
+
+### Исправления, сохранённые в GitHub
+Коммит: `50d445fc3ca0a6d5862933f1ea1a2bbb98f01c0f`
+Файлы:
+- `src/bot/market_flow_analytics.py`
+- `tests/test_market_flow_analytics.py`
+- `tests/test_api.py`
+
+Изменения:
+1. Аналитика теперь извлекает imbalance из фактической структуры сохранённого order-book payload: `depth_usd["0.5"]["imbalance"]`, сохраняя поддержку прежнего нормализованного поля `depth_imbalance`.
+2. Значения spread/imbalance проходят проверку конечности; отрицательный spread и imbalance вне диапазона [-1, 1] не выдаются как валидные метрики.
+3. Возраст снимка сравнивается с порогом по точной дробной длительности, без прежнего усечения до целых секунд. В API возраст отображается с точностью до миллисекунд.
+4. Добавлены тесты реальной persisted-структуры глубины и точной границы freshness: ровно 20.000 секунд — fresh, 20.001 — stale.
+5. API-тест обновлён так, чтобы проверять согласованный свежий бакет, не предполагать, что первый бакет обязательно текущий, и использовать более ранний снимок, не создающий ложного look-ahead.
+
+### Проверка
+- CI №931, run ID `50280095836`, на точном HEAD `50d445fc3ca0a6d5862933f1ea1a2bbb98f01c0f`: `success`.
+- Успешны все шаги: SQLite/PostgreSQL tests, lint, shell syntax, portal JavaScript syntax, encrypted backup/isolated restore, Docker Compose validation и Docker Compose build/smoke test.
+- Все 16 шагов job `test` завершились с `success`.
+- Ссылка: https://github.com/russer111/test-connection/actions/runs/50280095836
+
+### Следующий этап аудита
+Продолжить проверку временных границ и качества выборки, пропусков trade IDs, пустой/будущей истории, устаревших и несинхронизированных L2-снимков, а также поведения API при неполных данных. Эти показатели остаются исследовательскими и не становятся торговыми сигналами автоматически. Live execution выключен.
