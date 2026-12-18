@@ -1,0 +1,130 @@
+# Project Status Audit — 2026-12-18
+
+**Repository:** `russer111/test-connection`  
+**Audited branch:** `foundation/modular-bot`  
+**Audited HEAD:** `5d45777891aee60e2d19b14b79191c90da1b01b9`  
+**Audit type:** read-only repository, CI, branch, documentation and implementation inventory.  
+**Safety boundary:** read-only data ingestion, historical research and paper simulation only. No live trading authorization.
+
+## Executive summary
+
+The repository is substantially more advanced than the original THORChain BTC accumulator scaffold. It now contains a modular market-data and research platform with BTC/THORChain data, synchronized Binance order-book ingestion, aggregate trade-flow analytics, news ingestion and delivery, Hyperliquid account-family/copy-trading research ingestion, paper-accounting primitives, risk-policy/runtime components, API/portal, PostgreSQL migrations, Docker Compose and CI coverage.
+
+However, this is **not yet an autonomous trading platform**. No Freqtrade or Hummingbot engine is installed or run in the repository. The guarded PaperBroker is a simulation-only boundary, and the engine acceptance policy explicitly says no autonomous strategy currently submits proposals to it. The capital-protection engine is also incomplete as an operational portfolio-wide gate: important inputs and integrations remain missing, so its status must remain fail-closed.
+
+The latest observed GitHub Actions run on the audited HEAD is Python CI run **962**, completed successfully. Its job passed tests against SQLite and PostgreSQL, lint, shell and portal JavaScript syntax checks, encrypted backup/isolated restore, Docker Compose validation, and Compose build/start smoke tests. This is repository CI evidence, not proof of long-running production availability or profitable strategy performance.
+
+## 1. Git and repository integrity
+
+- Working branch: `foundation/modular-bot`.
+- Audited working-branch HEAD: `5d45777891aee60e2d19b14b79191c90da1b01b9`.
+- Default branch `main` HEAD: `e0649cc4e61d8110c5c2f84368789b6ef7022127`.
+- GitHub compare reports the branches as **diverged**: working branch is 872 commits ahead and 6 commits behind `main`; common ancestor is `bb546a5590fb785913a46f071ca9df2b3a3041a6`.
+- The compare endpoint reports a transcript-file difference. The transcript exists on both branches but the contents differ materially (working branch version is newer/larger). Preserve both histories; do not overwrite or merge the transcript blindly.
+- There are 31 branches in the repository. Several feature branches correspond to changes already merged into `foundation/modular-bot`; the current open PR is #29, “Surface exact cross-source headline matches”, targeting the working branch.
+- Do not merge, rebase, force-push, delete branches, or change the default branch as part of routine implementation. First review the exact six main-only commits and transcript differences, then prepare a deliberate reconciliation plan.
+- The current branch is not protected according to the branch listing. Consider branch protection and required CI checks after repository reconciliation.
+
+## 2. Verified implementation inventory
+
+The audited tree contains 161 tracked files, including 43 Python source files under `src/`, 43 test modules under `tests/`, and 22 Alembic migration files.
+
+### Implemented code areas
+
+- Market providers: Binance, CoinGecko, DeFiLlama, DexScreener, Hyperliquid, OKX copy-trading data, and THORChain.
+- Market ingestion and history: BTC candles, THORChain pools/history, Binance sequence-synchronized order book, order-book history pagination, aggregate trades and trade-flow/CVD analytics.
+- News: RSS/Atom ingestion, provenance-labelled storage/API, source-health monitoring, deduplication/grouped alert delivery and durable Telegram notification outbox.
+- Hyperliquid research ingestion: bounded read-only account-family collection, fills/ledger/portfolio history, vault discovery/coverage, collection-cycle manifests and reconciliation audit records.
+- Paper/risk primitives: trade proposal contracts, guarded PaperBroker, paper ledger/valuation/equity snapshots, risk policy/runtime/snapshot/integration modules and strategy evaluation/performance metrics.
+- Application: FastAPI endpoints, mobile-responsive portal assets, watchdog, Dockerfile, Compose stack and PostgreSQL migrations.
+
+### Important limitations
+
+- PaperBroker simulates a proposal only when a matching market observation and a persisted, matching risk decision are supplied. It has no venue client, wallet, signing key or live-order path.
+- The engine policy explicitly states that no autonomous strategy currently submits proposals to PaperBroker. Controller/orchestration and end-to-end strategy-to-risk-to-paper-ledger reconciliation remain implementation work.
+- Strategy evaluation currently provides eligibility/scoring primitives; it does not itself calculate the full trading performance dataset or authorize live execution.
+- Hyperliquid code is read-only collection and reconciliation research, not copy-trade execution.
+- Market-data and risk coverage are not complete for every asset, venue, chain or portfolio position.
+
+## 3. Third-party trading engines
+
+The repository documentation selects Freqtrade as the first spot/backtest/dry-run candidate and Hummingbot as the first market-making/arbitrage candidate. The same documentation explicitly records that no third-party bot has yet been installed or run in this repository.
+
+Required next steps:
+1. Pin exact candidate versions and review provenance, license, dependencies, security advisories and resource requirements.
+2. Build platform-owned adapter contracts and mock-engine tests first.
+3. Run each engine in an isolated, version-pinned service; keep its API private.
+4. Verify the exact strategy/connector's supported backtest or paper mode. Do not infer paper support for every Hummingbot strategy from the existence of paper connectors.
+5. Route every intent through the platform's deterministic risk gateway and simulation-only broker.
+6. Compare engines on identical data, fees, slippage, virtual capital and risk limits.
+
+Current Freqtrade documentation describes backtesting and dry-run forward testing; its REST API can control the bot and must remain private/authenticated. Current Hummingbot documentation distinguishes strategies, scripts/controllers and connector-specific paper trading. These details reinforce the need for version- and strategy-specific acceptance tests rather than generic “paper mode” assumptions.
+
+## 4. Capital protection and strategy validation
+
+The capital-first policy is correctly documented: AI may interpret evidence but deterministic policy code controls permissions; stale, incomplete or conflicting data must fail closed; no signal or score authorizes execution.
+
+The protection module remains incomplete as a portfolio-wide operational service. Documented missing or unvalidated inputs include stablecoin reserve/redemption attestations, complete portfolio holdings and NAV reconciliation, LP composition/fees/liabilities, derivatives and broader cross-venue exposure, oracle divergence and protocol incident coverage. Some short-window market metrics and stablecoin price observations exist, but they are not calibrated risk limits.
+
+The strategy tournament policy requires hard eligibility gates, realistic fees/spread/slippage/funding/gas, chronological out-of-sample and walk-forward validation, and at least 90 consecutive calendar days of paper observation after the final material strategy/configuration change plus a suitable sample (normally at least 100 simulated trades). These are acceptance criteria, not evidence that any strategy has passed them.
+
+## 5. CI and operational evidence
+
+Latest observed run for the audited HEAD:
+- Workflow: Python CI, run 962.
+- Result: completed / success.
+- Passed steps: dependency installation; SQLite and PostgreSQL tests; lint; shell syntax; portal JavaScript syntax; encrypted backup and isolated restore; Docker Compose configuration validation; Compose build and smoke test.
+
+A prior failed run (#955) was followed by successful runs and the latest run #962 passed. Keep the failed run in historical CI evidence; do not describe the entire history as failure-free.
+
+CI backup/restore validates the configured test workflow. It does **not** prove an independent off-site repository mirror exists or that a production disaster-recovery drill has been completed.
+
+## 6. Backup and security status
+
+The backup policy document explicitly states that no external Git mirror or independent archive destination has been connected and verified. PostgreSQL backup/restore is tested in CI, but a second repository copy outside GitHub remains outstanding.
+
+Do not place exchange credentials, wallet secrets, seed phrases, Telegram tokens or production environment files in Git. Before any third-party engine is installed, complete its version-scoped security and license intake. Do not expose engine control APIs publicly.
+
+## 7. Priority implementation plan
+
+### P0 — Preserve and reconcile the repository
+- Review the six main-only commits and the differing chat transcript versions.
+- Keep `foundation/modular-bot` as the active development branch until reconciliation is complete.
+- Add branch protection / required CI after confirming the intended default-branch workflow.
+- Configure and verify an independent private Git mirror and encrypted repository archive; perform a restore/commit-parity test.
+
+### P1 — Complete the strategy-to-paper vertical slice
+- Define a typed platform-owned engine/strategy adapter contract and lifecycle.
+- Implement a controller that creates a fresh proposal, obtains a matching market observation, requests/persists a risk decision, invokes PaperBroker, and reconciles every simulated fill to balances, fees, equity and PnL.
+- Add idempotency, restart recovery, event journal, rejection reasons and end-to-end tests.
+- Keep all execution simulation-only.
+
+### P2 — Complete market-data quality and capital protection
+- Finish source freshness, gap, provenance and cross-source consistency controls.
+- Add the missing portfolio/LP/derivatives/oracle/stablecoin reserve inputs or explicitly mark them unavailable.
+- Keep incomplete snapshots blocked; do not manufacture a green/normal portfolio state.
+- Add historical replay and fault-injection for provider outage, stale/conflicting data, price gaps, depeg, chain halt and reconciliation mismatch.
+
+### P3 — Isolated engine pilots
+- Freqtrade first: version-pinned spot backtest/dry-run pilot with no funded credentials.
+- Hummingbot second: version-pinned paper pilot, with explicit connector/strategy acceptance.
+- Add adapters, telemetry, start/stop/status and kill-switch tests; never allow engines to bypass the risk gateway.
+
+### P4 — Evidence-based strategy research
+- Develop BTC accumulation first, then volatility/liquidity and arbitrage/LP research modules.
+- Use point-in-time datasets, fees, spread, slippage, funding/gas and latency assumptions.
+- Run walk-forward and out-of-sample tests, then the documented sustained paper period.
+- Rank strategies by capital preservation, drawdown, robustness, net performance, liquidity and operational reliability—not headline return alone.
+
+### P5 — Product and deployment hardening
+- Bring README status in line with implemented endpoints and remaining integration gaps.
+- Finish authenticated user-specific access, privacy boundaries, monitoring from an independent host, deployment hardening and restore drills.
+- Treat Android packaging, billing and external commercial access as later milestones after the internal product is reliable.
+
+## 8. Immediate next engineering task
+
+The next code milestone should be the **strategy-to-paper controller vertical slice**, not installation of several third-party bots at once. First add typed adapter contracts and a deterministic mock engine; prove the complete intent → persisted risk decision → PaperBroker → ledger/equity reconciliation path with failure injection. Only then begin the isolated Freqtrade pilot.
+
+## 9. Audit boundaries
+
+This audit is based on the GitHub tree, current documentation, selected implementation files, branch/PR metadata and the latest observed CI run. It is not a full manual security audit, production deployment inspection, independent profitability assessment, or proof that every configured external data provider is currently reachable.
