@@ -250,14 +250,13 @@ async def test_observer_requires_complete_marks_and_rejects_changed_replay():
         marks=[first_mark],
         observed_at=cycle_time,
     )
-    changed = await record_paper_observation(
-        store,
-        run_id="observer-run-idempotency",
-        observation_key="cycle-immutable",
-        marks=[btc_mark(at + timedelta(seconds=2), price="62000")],
-        observed_at=cycle_time,
-    )
+    with pytest.raises(ValueError, match="different content"):
+        await record_paper_observation(
+            store,
+            run_id="observer-run-idempotency",
+            observation_key="cycle-immutable",
+            marks=[btc_mark(at + timedelta(seconds=2), price="62000")],
+            observed_at=cycle_time,
+        )
     assert first["status"] == "COMPLETE"
-    assert changed["status"] == "COMPLETE"
-    assert changed["replayed"] is False
     await store.close()
