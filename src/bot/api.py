@@ -982,6 +982,28 @@ def create_app(
                     for field in ("current_price", "market_cap",
                                   "price_change_percentage_1h", "price_change_percentage_24h"):
                         token[field] = pair.get(field)
+        # Pick the quote only from base-side matches with a real token USD price.
+        # The deepest pool may be a quote-side match and must not hide a valid quote
+        # from a shallower base-side pool.
+        for identity, token in grouped_tokens.items():
+            priced_pairs = [
+                pair for pair in dex_rows
+                if (
+                    str(pair.get("chain_id") or "").casefold() == identity[0]
+                    and str(pair.get("token_address") or "").casefold() == identity[1]
+                    and pair.get("current_price") is not None
+                    and pair.get("matched_token_role", "base") == "base"
+                )
+            ]
+            if priced_pairs:
+                best_quote = max(
+                    priced_pairs, key=lambda pair: pair.get("liquidity_usd") or 0
+                )
+                for field in (
+                    "current_price", "market_cap",
+                    "price_change_percentage_1h", "price_change_percentage_24h",
+                ):
+                    token[field] = best_quote.get(field)
         dex_tokens = list(grouped_tokens.values())
         for token in dex_tokens:
             token["dex_pair_count"] = len(token["dex_pairs"])
