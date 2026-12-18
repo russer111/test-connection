@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-ALGORITHM_VERSION = "flow-liquidity-v1"
+ALGORITHM_VERSION = "flow-liquidity-v2"
 
 def _aggregate_trade_id(value: Any) -> int:
     if type(value) is not int or value < 0:

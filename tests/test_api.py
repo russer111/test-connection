@@ -450,7 +450,11 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
             return [SimpleNamespace(
                 observed_at=now - timedelta(seconds=10),
                 data_status="sequence_synchronised",
-                payload={"spread_bps": 2.0, "depth_imbalance": 0.1},
+                payload={
+                    "spread_bps": 2.0,
+                    "depth_imbalance": 0.1,
+                    "last_exchange_event_time_ms": int((now - timedelta(seconds=10)).timestamp() * 1000),
+                },
             )]
 
     with make_client(store=FakeFlowStore("sqlite+aiosqlite:///:memory:")) as client:
@@ -458,7 +462,7 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     body = response.json()["data"]
-    assert body["algorithm_version"] == "flow-liquidity-v1"
+    assert body["algorithm_version"] == "flow-liquidity-v2"
     assert body["trade_coverage"] == "contiguous_in_sample"
     assert body["cvd_quote"] == "-1"
     assert body["live_execution_enabled"] is False

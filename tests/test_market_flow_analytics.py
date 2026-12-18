@@ -129,8 +129,14 @@ def test_malformed_or_crossed_l2_keeps_derived_metrics_unknown():
     now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
     at = datetime(2026, 12, 18, 12, 0, 55, tzinfo=UTC)
     for payload in (
-        {"bids": [["bad", "2"]], "asks": [["101", "1"]]},
-        {"bids": [["102", "2"]], "asks": [["101", "1"]]},
+        {
+            "bids": [["bad", "2"]], "asks": [["101", "1"]],
+            "last_exchange_event_time_ms": int(datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC).timestamp() * 1000),
+        },
+        {
+            "bids": [["102", "2"]], "asks": [["101", "1"]],
+            "last_exchange_event_time_ms": int(datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC).timestamp() * 1000),
+        },
     ):
         sample = SimpleNamespace(
             observed_at=datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC),
