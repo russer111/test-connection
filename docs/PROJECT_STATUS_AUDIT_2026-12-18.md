@@ -142,3 +142,19 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - Final CI run #980: SUCCESS — https://github.com/russer111/test-connection/actions/runs/50320794493
 - Latest code commit under test: `49f914f0655753b694a36627b8b67b48f21387b4`; documentation and transcript updates follow separately.
 - This milestone does not prove strategy profitability, long-duration stability, complete portfolio NAV, or readiness for live trading. All execution remains paper-only.
+
+
+## 11. Verified update — 2026-12-18 (durable Paper Trading observation runner)
+
+- Added `PaperTradingRun` and `PaperRunObservation` persistence models and migration `0023_durable_paper_runs`.
+- Added `src/bot/paper_observer.py` with run creation/idempotent recovery, append-only observation cycles, graceful stop, persisted run status, and a resumable async polling loop driven by an injected read-only mark provider.
+- Every observation re-runs independent paper-ledger reconciliation. Missing, stale, future-dated, duplicate, unexpected, invalid or incomplete asset marks block valuation; provider failures are persisted as blocked cycles with exception type only, not exception messages.
+- Complete observations persist a provenance-bearing mark set and a matching immutable equity snapshot atomically. Marks include declared source, venue, symbol, price type and source timestamp. The source declaration is caller-supplied and is not yet independently authenticated.
+- Added per-run observation counts, blocked counts, complete counts, latest equity, period return and maximum drawdown metrics. Observation keys are idempotent and changed replay payloads are rejected; new cycles must be strictly chronological.
+- Restart behavior: a persisted RUNNING run can be resumed by calling the async loop again with the same run ID. It does not automatically start a new run, start live trading, or stop itself on process restart.
+- Added tests for complete and stale marks, missing coverage, corrupted accounting, immutable replay, restart recovery, stop behavior, scheduled-loop cycles, provider failure handling and drawdown metrics.
+- CI run #995 validated migration `0023_durable_paper_runs`, encrypted PostgreSQL backup/isolated restore, and Docker Compose smoke tests.
+- Final CI run #997: SUCCESS — https://github.com/russer111/test-connection/actions/runs/50325383827
+- CI evidence: 523 tests passed, Ruff passed, shell/portal JavaScript syntax passed, encrypted backup and isolated restore passed, Docker Compose validation and build/start smoke test passed.
+- Latest tested code commit: `a69ca17d74b4ef6f9d44a8042c0e718bc54efe6a`; README and audit documentation updates follow separately.
+- Important remaining work: wire trusted production market-data providers and supervised scheduling, conduct long-duration paper observation, add portfolio-wide NAV/LP/derivatives/oracle/stablecoin protections, and collect statistically meaningful strategy results. No live execution is implemented or authorized.
