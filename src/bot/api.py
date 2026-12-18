@@ -701,8 +701,16 @@ def create_app(
                     "tags": [tag for tag in item.tags.strip("|").split("|") if tag],
                     "severity": item.severity,
                     "impact_score": item.impact_score,
-                    "headline_match_source_count": len(headline_sources.get(item.fingerprint, {item.source_id: item.source_name})),
-                    "headline_match_sources": list(headline_sources.get(item.fingerprint, {item.source_id: item.source_name}).values()),
+                    "headline_match_source_count": len(
+                        headline_sources.get(
+                            item.fingerprint, {item.source_id: item.source_name}
+                        )
+                    ),
+                    "headline_match_sources": list(
+                        headline_sources.get(
+                            item.fingerprint, {item.source_id: item.source_name}
+                        ).values()
+                    ),
                     "alerted": item.alerted_at is not None,
                 }
                 for item in items
