@@ -1954,14 +1954,11 @@ def test_system_status_handles_unavailable_storage_for_auxiliary_collectors(monk
     monkeypatch.setenv("COPY_TRADING_LOOP", "1")
     monkeypatch.delenv("HYPERLIQUID_ACCOUNTS", raising=False)
 
-    class UnavailableStore:
+    class UnavailableStore(MarketStore):
         async def check_ready(self):
             raise RuntimeError("database unavailable")
 
-        async def close(self):
-            return None
-
-    with make_client(store=UnavailableStore()) as client:
+    with make_client(store=UnavailableStore("sqlite+aiosqlite:///:memory:")) as client:
         response = client.get("/v1/system/status")
 
     assert response.status_code == 200
