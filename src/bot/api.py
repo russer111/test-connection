@@ -1557,6 +1557,52 @@ def create_app(
             ),
         }
 
+    @app.get(
+        "/v1/admin/risk/events",
+        tags=["admin", "risk"],
+        dependencies=[Depends(require_admin_token)],
+    )
+    async def risk_audit_events(
+        response: Response,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        """Return persisted risk decisions to authenticated operators only."""
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
+        try:
+            events = await market_store.get_risk_events(limit=limit)
+        except (SQLAlchemyError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Risk audit storage is unavailable.",
+            ) from exc
+
+        def risk_event_timestamp(value: datetime) -> str:
+            normalized = value.replace(tzinfo=UTC) if value.tzinfo is None else value
+            return normalized.astimezone(UTC).isoformat()
+
+        return {
+            "schema_version": "1",
+            "source": "internal_risk_audit_events",
+            "count": len(events),
+            "events": [
+                {
+                    "id": event.id,
+                    "event_key": event.event_key,
+                    "state": event.state,
+                    "profile_version": event.profile_version,
+                    "created_at": risk_event_timestamp(event.created_at),
+                    "payload_hash": event.payload_hash,
+                    "payload": event.payload,
+                }
+                for event in events
+            ],
+            "notice": (
+                "Audit history only. This endpoint reports recorded decisions; it does "
+                "not execute orders or authorize live trading."
+            ),
+        }
+
     static_dir = Path(__file__).parent / "static"
     if static_dir.is_dir():
         @app.get("/", include_in_schema=False)
