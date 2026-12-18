@@ -799,7 +799,7 @@ def create_app(
 
             trade_health = _trade_flow_payload(normalized, rows, window_seconds, trade_heartbeat)
             trade_status = trade_health["freshness"]
-            if result["trade_coverage"] == "unknown":
+            if result["trade_coverage"] == "unknown" and trade_status == "fresh":
                 trade_status = "unknown"
             elif result["trade_coverage"] == "incomplete" and trade_status == "fresh":
                 trade_status = "degraded"

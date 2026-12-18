@@ -503,6 +503,27 @@ def test_market_flow_analytics_exposes_degraded_trade_and_unknown_book_health():
     assert health["orderbook"]["status"] == "unknown"
 
 
+def test_market_flow_analytics_preserves_degraded_heartbeat_when_no_trades_exist():
+    class EmptyDegradedFlowStore(MarketStore):
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            return []
+
+        async def get_service_heartbeat(self, service_name):
+            if service_name == "aggtrade_btcusdt":
+                return SimpleNamespace(status="degraded", last_heartbeat_at=datetime.now(UTC))
+            return None
+
+        async def get_order_book_samples(self, symbol, hours=24, limit=5000):
+            return []
+
+    with make_client(store=EmptyDegradedFlowStore("sqlite+aiosqlite:///:memory:")) as client:
+        response = client.get("/v1/market/flow-analytics/BTCUSDT")
+    assert response.status_code == 200
+    health = response.json()["data"]["source_health"]
+    assert health["aggregate_trades"]["coverage"] == "unknown"
+    assert health["aggregate_trades"]["status"] == "degraded"
+
+
 def test_market_flow_analytics_does_not_report_fresh_when_trade_history_is_truncated():
     class TruncatedHealthyFlowStore(MarketStore):
         async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
