@@ -60,3 +60,42 @@ def test_history_report_validates_horizons_and_train_split():
         analyze_price_history(_observations(), horizons=(0,))
     with pytest.raises(ValueError, match="train_fraction"):
         analyze_price_history(_observations(), train_fraction=1)
+
+
+
+def test_history_report_rejects_non_finite_close_prices():
+    rows = _observations(3)
+    for invalid in (float("nan"), float("inf"), float("-inf")):
+        bad_rows = [dict(row) for row in rows]
+        bad_rows[1]["close"] = invalid
+        with pytest.raises(ValueError, match="finite"):
+            analyze_price_history(bad_rows, horizons=(1,))
+
+
+def test_history_report_rejects_non_finite_calculated_returns():
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    rows = [
+        {"timestamp": start, "close": 1e-308},
+        {"timestamp": start + timedelta(minutes=1), "close": 1e308},
+    ]
+    with pytest.raises(ValueError, match="returns must be finite"):
+        analyze_price_history(rows, horizons=(1,))
+
+
+def test_daily_correlation_rejects_non_finite_pool_observations():
+    from bot.historical_research import correlate_daily_returns
+
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    btc = [
+        {"timestamp": start + timedelta(days=index), "close": 100 + index}
+        for index in range(4)
+    ]
+    pool = [
+        {
+            "timestamp": start + timedelta(days=index + 1),
+            "liquidity_usd": float("nan") if index == 2 else 1_000_000 + index,
+        }
+        for index in range(4)
+    ]
+    with pytest.raises(ValueError, match="liquidity_usd observations must be finite"):
+        correlate_daily_returns(btc, pool, pool_fields=("liquidity_usd",), min_samples=3)
