@@ -296,3 +296,14 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 Next data-quality gate:
 - Inspect the candle fetch window and persisted storage query. Compare incoming candles with the last persisted candle for the same symbol/interval, including restart and overlapping-fetch cases; add deterministic regression tests for boundary gaps, duplicate overlap and recovery.
 - Then verify temporal alignment among candle intervals, aggregate trades and order-book samples, including stale-feed and degraded-heartbeat propagation. Keep all ingestion read-only and do not activate the observer until these checks pass.
+
+
+## 2026-12-18 — Binance candle batch-boundary continuity and CI #1054
+
+- Extended `analyze_kline_continuity` to compare each fetched candle batch with the latest persisted candle for the same symbol and interval. The check handles SQLite naive UTC datetimes, valid overlapping fetch windows, gaps across the persisted/fetched boundary, and stale batches older than persisted data.
+- The collector now reads the latest stored candle before evaluating continuity; boundary gaps mark the relevant source `degraded`, while stale fetched batches mark the source `error`.
+- Added regression tests for a persisted-to-incoming boundary gap, contiguous overlapping batches with SQLite-style naive timestamps, and stale incoming batches.
+- Code commit: `c0d09e37b8d1467bb310598b387156aeac89760`.
+- CI #1054 (run ID `50364058171`) completed with SUCCESS. SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted backup/isolated restore, main and isolated DEMO Compose validation, isolated DEMO smoke, and full Compose build/start smoke all passed.
+- Verification boundary: deterministic tests and disposable CI containers only. No live Binance feed soak was run, no Railway collector was started, Paper Observer remains disabled, and real-money execution remains disabled.
+- Next engineering gate: inspect cross-stream temporal alignment and stale/degraded heartbeat propagation across candles, aggregate trades and synchronized order-book samples. Distinguish exchange event time from local receive/sample time; keep collection read-only.

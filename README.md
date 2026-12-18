@@ -154,3 +154,8 @@ This is repository and CI status, not proof of production availability or profit
 - Added candle continuity analysis: gaps are reported as incomplete coverage, while overlap/out-of-order data is rejected. The collector records gapped candle coverage as `degraded` with a symbol-specific gap count.
 - CI #1050 (run ID `50362307845`) completed successfully: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, main and isolated DEMO Compose validation, isolated DEMO build/smoke test, and full Compose build/start smoke test.
 - Verification boundary: no live Binance feed soak or production market ingestion was performed. The current continuity analyzer must still be checked against persisted candles across fetch-batch boundaries before relying on it for long-running gap detection. Railway collectors remain off, Paper Observer remains disabled, and real-money execution remains disabled.
+
+
+### Latest candle continuity verification — CI #1054
+
+The collector now checks candle continuity both within each Binance fetch batch and across the boundary with the latest persisted candle. It accepts valid overlapping windows, detects boundary gaps, and rejects fetched batches older than persisted data. Regression coverage includes SQLite naive-UTC timestamps. Code commit `c0d09e37b8d1467bb310598b387156aeac89760`; CI #1054 passed in full. This remains deterministic CI validation, not a live-feed soak. No Railway collector or Paper Observer was enabled; live execution remains disabled.
