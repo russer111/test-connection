@@ -198,3 +198,11 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - Added regression coverage for bounded history, heartbeat classification, quote freshness, and authenticated admin API output.
 - The latest CI run must complete before this implementation is considered verified. Earlier intermediate runs were cancelled by subsequent pushes under workflow concurrency.
 - No observer was enabled and no persistent runtime/soak was started. This change does not establish profitability or live-market reliability. Live execution remains disabled; independent off-site Git backup and complete portfolio-wide capital protection remain outstanding.
+
+
+## 17. Paper Observer telemetry CI verification — 2026-12-18
+
+- CI #1028 (`50332679493`) passed on commit `99fbdcf533c8dac1e97377d029e3118266c99ee9`.
+- SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation, and Docker build/start smoke checks all completed successfully.
+- The CI run validates the bounded observation query and operational telemetry implementation in the automated test environment. It does not represent a persistent observer deployment, real-time external provider session, or long-duration soak.
+- Next gate: identify/provision a dedicated isolated ACTIVE paper portfolio and persistent DEMO database/runtime; then run controlled cycles and restart/data-gap/database-failure soak tests. Do not enable the scheduler against an unknown portfolio. Live execution remains disabled.
