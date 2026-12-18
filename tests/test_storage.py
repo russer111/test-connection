@@ -1538,6 +1538,27 @@ async def test_aggregate_trade_storage_is_idempotent_and_rejects_conflicting_rep
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("invalid_id", [1.5, 1.0, True, "1", "1.5", -1])
+async def test_aggregate_trade_storage_rejects_non_integer_ids(invalid_id):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    event = {
+        "symbol": "BTCUSDT",
+        "aggregate_trade_id": invalid_id,
+        "price": "65000",
+        "quantity": "0.01",
+        "quote_quantity": "650",
+        "trade_time": datetime(2026, 12, 18, 10, 0, tzinfo=UTC),
+        "event_time": datetime(2026, 12, 18, 10, 0, 1, tzinfo=UTC),
+        "aggressor_side": "buy",
+    }
+    with pytest.raises(ValueError, match="Invalid normalized"):
+        await store.save_aggregate_trades([event])
+    assert await store.get_aggregate_trades("BTCUSDT") == []
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_aggregate_trade_storage_validates_and_filters_by_symbol_and_time():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()

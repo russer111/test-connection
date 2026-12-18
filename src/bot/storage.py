@@ -1105,7 +1105,10 @@ class MarketStore:
                     def value(name: str) -> Any:
                         return trade[name] if isinstance(trade, dict) else getattr(trade, name)
                     symbol = str(value("symbol")).upper()
-                    trade_id = int(value("aggregate_trade_id"))
+                    trade_id = value("aggregate_trade_id")
+                    if (isinstance(trade_id, bool) or not isinstance(trade_id, int)
+                        or trade_id < 0):
+                        raise ValueError("Invalid normalized aggregate trade")
                     price = Decimal(str(value("price")))
                     quantity = Decimal(str(value("quantity")))
                     quote_quantity = Decimal(str(value("quote_quantity")))

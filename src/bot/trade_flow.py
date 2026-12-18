@@ -70,13 +70,9 @@ def normalize_aggregate_trade(payload: dict[str, Any], expected_symbol: str | No
     if expected_symbol and symbol != expected_symbol.upper():
         raise ValueError("Aggregate-trade symbol mismatch")
     trade_id = payload.get("a")
-    if isinstance(trade_id, bool):
-        raise ValueError("Invalid aggregate-trade ID")
-    try:
-        trade_id = int(trade_id)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Invalid aggregate-trade ID") from exc
-    if trade_id < 0:
+    # Binance JSON encodes aggregate IDs as integers. Never coerce floats or
+    # strings: int(1.5) would silently truncate and corrupt deduplication.
+    if isinstance(trade_id, bool) or not isinstance(trade_id, int) or trade_id < 0:
         raise ValueError("Invalid aggregate-trade ID")
     buyer_is_maker = payload.get("m")
     if not isinstance(buyer_is_maker, bool):
