@@ -453,10 +453,10 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
             return [SimpleNamespace(
                 observed_at=now - timedelta(seconds=10),
                 data_status="sequence_synchronised",
+                last_update_id=12345,
                 payload={
                     "spread_bps": 2.0,
                     "depth_imbalance": 0.1,
-                    "lastUpdateId": 12345,
                     "bids": [["59999", "1"]],
                     "asks": [["60001", "1"]],
                     "last_exchange_event_time_ms": int((now - timedelta(seconds=10)).timestamp() * 1000),

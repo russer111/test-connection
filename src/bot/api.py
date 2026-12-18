@@ -855,7 +855,7 @@ def create_app(
                     "source": "binance_spot_diff_depth",
                     "best_bid": str(best_bid) if best_bid is not None else None,
                     "best_ask": str(best_ask) if best_ask is not None else None,
-                    "last_update_id": levels.get("lastUpdateId") if type(levels.get("lastUpdateId")) is int and levels.get("lastUpdateId") >= 0 else None,
+                    "last_update_id": latest_book.last_update_id if type(latest_book.last_update_id) is int and latest_book.last_update_id >= 0 else None,
                     "exchange_event_time": exchange_event_time,
                 }
             book_status = book_heartbeat_health["status"]
