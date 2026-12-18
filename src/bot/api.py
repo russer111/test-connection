@@ -1943,7 +1943,7 @@ def create_app(
         if status is None:
             raise HTTPException(status_code=404, detail="Paper observer run not found.")
         observations = status.pop("observations", [])
-        status["recent_observations"] = observations[-50:]
+        status["recent_observations"] = observations
         status["recent_observations_limit"] = 50
         return {
             "schema_version": "1",
