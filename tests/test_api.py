@@ -1088,3 +1088,46 @@ def test_market_search_keeps_base_token_quote_when_deepest_pool_matches_quote_si
     assert token["current_price"] == 0.25
     assert token["price_change_percentage_24h"] == 4.0
     assert token["dex_pair_count"] == 2
+
+
+def test_market_search_reports_only_liquid_distinct_venue_price_spread():
+    class CrossDexClient:
+        async def search_pairs(self, query, *, limit=20):
+            now = datetime.now(UTC).isoformat()
+            common = {
+                "id": "dex:ethereum:spread-token", "symbol": "SPR",
+                "name": "Spread Token", "market_cap_rank": None,
+                "chain_id": "ethereum", "token_address": "spread-token",
+                "source": "DEX Screener", "matched_token_role": "base",
+                "liquidity_status": "reported", "market_data_warnings": [],
+            }
+            def pair(dex_id, address, price, liquidity):
+                return {
+                    **common, "dex_id": dex_id, "pair_address": address,
+                    "pair_url": f"https://dexscreener.com/ethereum/{address}",
+                    "current_price": price, "market_cap": None,
+                    "price_change_percentage_1h": None,
+                    "price_change_percentage_24h": None,
+                    "liquidity_usd": liquidity, "total_volume": 10000,
+                }
+            return {
+                "data": [
+                    pair("uniswap", "pool-a", 1.00, 100000),
+                    pair("sushiswap", "pool-b", 1.04, 80000),
+                    pair("uniswap", "pool-c", 0.90, 200000),
+                    pair("thin-dex", "pool-thin", 1.20, 2000),
+                ],
+                "source": "DEX Screener", "status": "fresh", "stale": False,
+                "age_seconds": 0, "observed_at": now,
+            }
+
+    with make_client(dex_search_client=CrossDexClient()) as client:
+        response = client.get("/v1/market/search?q=spread-token")
+
+    assert response.status_code == 200
+    token = next(row for row in response.json()["data"] if row.get("source") == "DEX Screener")
+    # Same venue pools are collapsed for the comparison, and the low-liquidity
+    # venue is excluded from this indicative metric.
+    assert token["cross_dex_venue_count"] == 2
+    assert token["cross_dex_price_spread_pct"] == 4.0
+    assert token["cross_dex_quote_quality"] == "indicative"
