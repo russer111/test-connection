@@ -156,3 +156,30 @@ At policy creation:
 - no Freqtrade or Hummingbot container is enabled in the main Compose stack;
 - no exchange credentials or wallet secrets are required or authorized;
 - the next implementation step is a platform-owned adapter contract and mock engine tests, followed by isolated paper pilots.
+
+## 9. Sustained paper evidence and future micro-live pilot
+
+The paper observation period must be long enough to cover changing market conditions, not merely a short successful streak.
+
+Default minimum before a strategy can be considered for a separate live-pilot review:
+- at least 90 consecutive calendar days in paper mode after the final material strategy/configuration change;
+- at least 100 completed simulated trades where the strategy's intended frequency makes that sample realistic; if not, extend the observation period and document why the sample is sufficient;
+- results across more than one market regime, with no unresolved critical/high-severity safety or accounting defects;
+- complete event journal and reproducible reports for net-of-fee performance, drawdown, exposure, rejected orders, outages and risk stops;
+- no unexplained divergence between strategy signals, adapter events, simulated fills, balances and reported PnL.
+
+A material change to strategy logic, execution assumptions, risk limits or engine version resets the relevant paper observation clock unless a documented impact assessment and regression evidence justify otherwise. Paper results are evidence for review, not a guarantee of live performance.
+
+### Separate authorization required for any real-money pilot
+
+A future micro-live pilot is a new project phase and is not authorized by PAPER_ACCEPTED. Before it can begin, all of the following are mandatory:
+1. A separate written design and security review for the live execution path, credential custody, permissions, network boundaries, monitoring and incident response.
+2. Venue-specific terms, API permissions, jurisdictional/legal obligations and any product-specific restrictions reviewed.
+3. Explicit user approval of the exact venue, asset, strategy revision, maximum capital at risk, per-order limit, daily loss limit, drawdown stop and pilot duration.
+4. Dedicated, least-privilege trading credentials; withdrawals and transfers disabled wherever the venue permits. Secrets must be stored outside engine containers and never exposed to strategy code or logs.
+5. Independent live-order authorization gateway, pre-trade checks, idempotency, reconciliation against venue statements, immutable audit trail and tested emergency stop.
+6. A very small, pre-agreed amount that the user can afford to lose in full; no automatic top-ups, leverage, borrowing or increase in allocation.
+7. Initial operation under close human supervision, with automatic halt on stale data, reconciliation mismatch, unexpected order, risk-limit breach, service degradation or abnormal market conditions.
+8. A time-bounded pilot with explicit success, failure and rollback criteria. Any increase in capital or expansion to another asset/venue/strategy requires a new approval.
+
+Until every item is completed and separately approved, the platform remains read-only / backtest / paper / testnet only. No live credentials, funded accounts or production order endpoints are to be enabled as part of routine development or CI.
