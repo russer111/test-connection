@@ -1,0 +1,212 @@
+import asyncio
+from datetime import UTC, datetime
+from inspect import getsource
+
+import pytest
+
+from bot.market_data_soak import run_market_data_soak
+
+
+def healthy_payloads():
+    now = datetime.now(UTC)
+    timestamp = now.isoformat()
+    stream = {
+        "status": "healthy",
+        "heartbeat": {"status": "healthy", "age_seconds": 1, "future_dated": False},
+        "sample": {"status": "healthy", "age_seconds": 1, "future_dated": False},
+    }
+    system = {
+        "storage": "ready",
+        "live_execution_enabled": False,
+        "market_data": {
+            "bitcoin_1m": {"status": "healthy", "age_seconds": 30, "future_dated": False}
+        },
+        "stream_health": {
+            "aggtrade_btcusdt": stream,
+            "orderbook_btcusdt": stream,
+        },
+    }
+    flow = {
+        "symbol": "BTCUSDT",
+        "data": {
+            "trade_coverage": "contiguous_in_sample",
+            "trades_truncated": False,
+            "trade_id_gap_count": 0,
+            "duplicate_trade_id_count": 0,
+            "future_dated_trade_count": 0,
+            "source_health": {
+                "aggregate_trades": {
+                    "status": "fresh",
+                    "trade_freshness": "fresh",
+                    "heartbeat_future_dated": False,
+                    "heartbeat_age_seconds": 1,
+                    "trade_age_seconds": 1,
+                    "last_trade_time": timestamp,
+                },
+                "orderbook": {
+                    "status": "healthy",
+                    "collector_heartbeat": "healthy",
+                    "heartbeat_future_dated": False,
+                    "heartbeat_age_seconds": 1,
+                    "sample": {
+                        "status": "healthy",
+                        "age_seconds": 1,
+                        "last_observed_at": timestamp,
+                        "symbol": "BTCUSDT",
+                        "venue": "binance",
+                        "source": "binance_spot_diff_depth",
+                        "best_bid": "59999",
+                        "best_ask": "60001",
+                        "last_update_id": 12345,
+                        "exchange_event_time": timestamp,
+                    },
+                },
+            },
+            "data": [{"orderbook_context": {"status": "fresh"}}],
+        },
+    }
+    return system, flow, now
+
+
+@pytest.mark.asyncio
+async def test_soak_runs_bounded_healthy_cycles_and_only_fetches_read_only_evidence():
+    system, flow, now = healthy_payloads()
+    calls = []
+
+    async def fetch_system():
+        calls.append("system")
+        return system
+
+    async def fetch_flow(symbol):
+        calls.append(("flow", symbol))
+        return flow
+
+    summary = await run_market_data_soak(
+        fetch_system_status=fetch_system,
+        fetch_flow_analytics=fetch_flow,
+        cycles=3,
+        interval_seconds=0,
+        clock=lambda: now,
+    )
+
+    assert len(summary.cycles) == 3
+    assert summary.healthy_count == 3
+    assert summary.degraded_count == 0
+    assert summary.blocked_count == 0
+    assert summary.cancelled is False
+    assert calls == ["system", ("flow", "BTCUSDT")] * 3
+    assert summary.to_payload()["completed_cycles"] == 3
+
+
+@pytest.mark.asyncio
+async def test_soak_classifies_unhealthy_source_evidence_as_degraded():
+    system, flow, now = healthy_payloads()
+    system["market_data"]["bitcoin_1m"]["status"] = "stale"
+
+    async def fetch_system():
+        return system
+
+    async def fetch_flow(symbol):
+        return flow
+
+    summary = await run_market_data_soak(
+        fetch_system_status=fetch_system,
+        fetch_flow_analytics=fetch_flow,
+        cycles=1,
+        interval_seconds=0,
+        clock=lambda: now,
+    )
+
+    assert summary.degraded_count == 1
+    assert "bitcoin_candle_not_healthy" in summary.cycles[0].reason_codes
+
+
+@pytest.mark.asyncio
+async def test_soak_classifies_endpoint_failure_and_timeout_as_blocked():
+    _, flow, now = healthy_payloads()
+
+    async def failed_system():
+        raise RuntimeError("do not expose this provider error")
+
+    async def slow_flow(symbol):
+        await asyncio.sleep(1)
+        return flow
+
+    summary = await run_market_data_soak(
+        fetch_system_status=failed_system,
+        fetch_flow_analytics=slow_flow,
+        cycles=1,
+        interval_seconds=0,
+        request_timeout_seconds=0.1,
+        clock=lambda: now,
+    )
+
+    assert summary.blocked_count == 1
+    assert "system_status_fetch_failed" in summary.cycles[0].reason_codes
+    assert "flow_analytics_fetch_failed" in summary.cycles[0].reason_codes
+    assert "do not expose" not in repr(summary.to_payload())
+
+
+@pytest.mark.asyncio
+async def test_soak_cancellation_is_graceful_and_returns_partial_summary():
+    started = asyncio.Event()
+
+    async def waiting_system():
+        started.set()
+        await asyncio.Event().wait()
+
+    async def unused_flow(symbol):
+        raise AssertionError("flow fetch should not follow cancelled system fetch")
+
+    task = asyncio.create_task(
+        run_market_data_soak(
+            fetch_system_status=waiting_system,
+            fetch_flow_analytics=unused_flow,
+            cycles=5,
+            interval_seconds=0,
+            request_timeout_seconds=10,
+        )
+    )
+    await started.wait()
+    task.cancel()
+    summary = await task
+
+    assert summary.cancelled is True
+    assert summary.cycles == ()
+
+
+def test_soak_validates_cycle_interval_timeout_and_symbol_bounds():
+    async def empty_system():
+        return {}
+
+    async def empty_flow(symbol):
+        return {}
+
+    common = {
+        "fetch_system_status": empty_system,
+        "fetch_flow_analytics": empty_flow,
+        "interval_seconds": 0,
+    }
+    with pytest.raises(ValueError, match="cycles"):
+        asyncio.run(run_market_data_soak(**common, cycles=0))
+    with pytest.raises(ValueError, match="interval_seconds"):
+        asyncio.run(run_market_data_soak(**{**common, "interval_seconds": -1}, cycles=1))
+    with pytest.raises(ValueError, match="request_timeout_seconds"):
+        asyncio.run(run_market_data_soak(**common, cycles=1, request_timeout_seconds=31))
+    with pytest.raises(ValueError, match="symbol"):
+        asyncio.run(run_market_data_soak(**common, cycles=1, symbol="BTC-USDT"))
+
+
+def test_soak_module_has_no_paper_execution_or_live_order_dependencies():
+    import bot.market_data_soak as soak_module
+
+    source = getsource(soak_module)
+    forbidden = (
+        "PaperExecutionController",
+        "PaperBroker",
+        "paper_ledger",
+        "RiskRuntime",
+        "create_order",
+        "place_order",
+    )
+    assert all(name not in source for name in forbidden)
