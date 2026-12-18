@@ -239,6 +239,7 @@ async def test_collector_audit_references_exact_immutable_source_snapshot_ids(mo
 
     from types import SimpleNamespace
     expected_report = SimpleNamespace(flags=())
+    vault_accounts = []
 
     def build_report(**kwargs):
         assert kwargs["account_family"] is not None
@@ -253,7 +254,8 @@ async def test_collector_audit_references_exact_immutable_source_snapshot_ids(mo
         }
         assert all(isinstance(value, int) and value > 0 for value in source_snapshot_refs.values())
         assert vault_coverage is not None
-        assert vault_coverage.account == ROOT
+        assert vault_coverage.account in {ROOT, SUB}
+        vault_accounts.append(vault_coverage.account)
         assert vault_coverage.verified_return_available is False
         return {"source_snapshot_refs": dict(source_snapshot_refs)}
 
@@ -267,6 +269,7 @@ async def test_collector_audit_references_exact_immutable_source_snapshot_ids(mo
     client, store = FakeClient(), FakeStore()
     result = await collect_hyperliquid_once(store, client, accounts=(ROOT,))
     assert result["audit_runs_saved"] == 2
+    assert set(vault_accounts) == {ROOT, SUB}
     assert result["audit_failures"] == 0
     cycle_finishes = [call for call in store.calls if call[0] == "cycle_finish"]
     assert len(cycle_finishes) == 1
