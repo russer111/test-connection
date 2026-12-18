@@ -1529,6 +1529,8 @@ async def test_aggregate_trade_storage_is_idempotent_and_rejects_conflicting_rep
     assert len(rows) == 1
     assert rows[0].aggregate_trade_id == 123
     assert rows[0].quote_quantity == Decimal("650.002500000000")
+    assert rows[0].trade_time.tzinfo is UTC
+    assert rows[0].event_time.tzinfo is UTC
     with pytest.raises(ValueError, match="conflicting payload"):
         await store.save_aggregate_trades([{**event, "quantity": Decimal("0.02")}])
     assert len(await store.get_aggregate_trades("BTCUSDT")) == 1
@@ -1551,4 +1553,24 @@ async def test_aggregate_trade_storage_validates_and_filters_by_symbol_and_time(
     assert len(await store.get_aggregate_trades("ETHUSDT", start=datetime(2026, 12, 18, 9, 0, tzinfo=UTC))) == 1
     with pytest.raises(ValueError, match="Invalid normalized"):
         await store.save_aggregate_trades([{**event, "aggressor_side": "unknown", "aggregate_trade_id": 2}])
+    await store.close()
+
+@pytest.mark.asyncio
+async def test_order_book_sample_storage_restores_utc_timezone_on_sqlite_reads():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    sampled_at = datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC)
+    await store.save_order_book_sample("BTCUSDT", {
+        "sampled_at": sampled_at.isoformat(),
+        "lastUpdateId": 12345,
+        "data_status": "sequence_synchronised",
+        "spread_bps": 2.5,
+        "depth_usd": {"0.5": {"bid_usd": 1000, "ask_usd": 900, "imbalance": 0.0526}},
+    })
+    rows = await store.get_order_book_samples("BTCUSDT", hours=1, limit=10)
+    latest = await store.get_latest_order_book_sample("BTCUSDT")
+    assert len(rows) == 1
+    assert rows[0].observed_at.tzinfo is UTC
+    assert latest is not None and latest.observed_at.tzinfo is UTC
+    assert rows[0].observed_at == sampled_at
     await store.close()

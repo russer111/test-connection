@@ -1049,12 +1049,16 @@ class MarketStore:
 
     async def get_latest_order_book_sample(self, symbol: str) -> OrderBookSample | None:
         async with self.sessions() as session:
-            return await session.scalar(
+            row = await session.scalar(
                 select(OrderBookSample)
                 .where(OrderBookSample.symbol == symbol.upper())
                 .order_by(OrderBookSample.observed_at.desc(), OrderBookSample.id.desc())
                 .limit(1)
             )
+            if row is not None:
+                # SQLite drops tzinfo from DateTime(timezone=True); persisted values are UTC.
+                row.observed_at = _utc(row.observed_at)
+            return row
 
     async def get_order_book_samples(
         self, symbol: str, hours: int = 24, limit: int = 5000
@@ -1070,7 +1074,11 @@ class MarketStore:
                 .order_by(OrderBookSample.observed_at.desc())
                 .limit(max(1, min(limit, 20000)))
             )
-            return list(reversed(result.all()))
+            rows = list(reversed(result.all()))
+            # SQLite returns naive datetimes for DateTime(timezone=True); these were stored as UTC.
+            for row in rows:
+                row.observed_at = _utc(row.observed_at)
+            return rows
 
     async def prune_order_book_samples(self, retention_days: int = 30) -> int:
         from sqlalchemy import delete
@@ -1146,8 +1154,12 @@ class MarketStore:
             query = query.where(AggregateTradeRecord.trade_time >= _utc(start))
         query = query.order_by(AggregateTradeRecord.trade_time.desc(), AggregateTradeRecord.aggregate_trade_id.desc()).limit(max(1, min(limit, 20000)))
         async with self.sessions() as session:
-            rows = list((await session.scalars(query)).all())
-            return list(reversed(rows))
+            rows = list(reversed((await session.scalars(query)).all()))
+            # SQLite drops tzinfo on round-trip; writes normalize both timestamps to UTC.
+            for row in rows:
+                row.trade_time = _utc(row.trade_time)
+                row.event_time = _utc(row.event_time)
+            return rows
 
     async def get_service_heartbeat(self, service_name: str) -> ServiceHeartbeat | None:
         async with self.sessions() as session:

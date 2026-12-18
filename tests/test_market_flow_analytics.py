@@ -94,16 +94,16 @@ def test_derives_spread_and_quote_depth_imbalance_from_persisted_l2_levels():
         observed_at=datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC),
         data_status="sequence_synchronised",
         payload={
-            "bids": [["99", "2"], ["98", "1"]],
-            "asks": [["101", "1"], ["102", "1"]],
+            "bids": [["99.9", "2"], ["99.5", "1"], ["99.4", "1"]],
+            "asks": [["100.1", "1"], ["100.5", "1"], ["100.6", "1"]],
         },
     )
     result = analyze_flow_liquidity([trade(1, at)], [sample], now=now)
     context = result["data"][0]["orderbook_context"]
     assert context["status"] == "fresh"
-    assert Decimal(context["spread_bps"]) == Decimal("200")
-    bid_quote = Decimal("99") * 2 + Decimal("98")
-    ask_quote = Decimal("101") + Decimal("102")
+    assert Decimal(context["spread_bps"]) == Decimal("20")
+    bid_quote = Decimal("99.9") * 2 + Decimal("99.5")
+    ask_quote = Decimal("100.1") + Decimal("100.5")
     assert Decimal(context["depth_imbalance"]) == (bid_quote - ask_quote) / (bid_quote + ask_quote)
 
 

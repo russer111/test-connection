@@ -27,7 +27,7 @@ def _get(row: Any, name: str) -> Any:
 
 
 def _book_metrics(payload: Any) -> tuple[str | None, str | None]:
-    """Derive top-of-book spread and quote-notional depth imbalance from stored L2."""
+    """Derive top-of-book spread and 0.5%-band quote-notional depth imbalance from stored L2."""
     if not isinstance(payload, dict):
         return None, None
     try:
@@ -51,8 +51,11 @@ def _book_metrics(payload: Any) -> tuple[str | None, str | None]:
                 return None, None
             midpoint = (best_bid + best_ask) / Decimal(2)
             spread_bps = (best_ask - best_bid) / midpoint * Decimal(10000)
-            bid_quote = sum((price * qty for price, qty in bid_levels[:20]), Decimal(0))
-            ask_quote = sum((price * qty for price, qty in ask_levels[:20]), Decimal(0))
+            # Match market_liquidity's persisted depth_usd["0.5"] definition.
+            bid_edge = midpoint * Decimal("0.995")
+            ask_edge = midpoint * Decimal("1.005")
+            bid_quote = sum((price * qty for price, qty in bid_levels if price >= bid_edge), Decimal(0))
+            ask_quote = sum((price * qty for price, qty in ask_levels if price <= ask_edge), Decimal(0))
             total = bid_quote + ask_quote
             imbalance = (bid_quote - ask_quote) / total if total > 0 else None
             return str(spread_bps), str(imbalance) if imbalance is not None else None
