@@ -36,13 +36,20 @@ def make_order(now, *, risk_event_key="paper-intent-001", symbol="BTC/USD"):
         observed_at=now,
         bid=Decimal("9999"),
         ask=Decimal("10001"),
+        metadata={
+            "source": "binance_spot_diff_depth",
+            "source_venue": "binance",
+            "source_symbol": "BTCUSDT",
+            "quote_currency": "USDT",
+            "exchange_event_time": now.isoformat(),
+        },
     )
     return proposal, market
 
 
-def healthy_market_data_report():
+def healthy_market_data_report(market):
     now = datetime.now(UTC)
-    return MarketDataQualityReport(
+    report = MarketDataQualityReport(
         symbol="BTCUSDT",
         checked_at=now,
         status="healthy",
@@ -57,11 +64,20 @@ def healthy_market_data_report():
         trade_heartbeat_age_seconds=1.0,
         book_sample_age_seconds=1.0,
         book_heartbeat_age_seconds=1.0,
+        book_sample_observed_at=market.observed_at,
+        book_best_bid=str(market.bid),
+        book_best_ask=str(market.ask),
+        book_sample_symbol=market.metadata["source_symbol"],
+        book_sample_venue=market.metadata["source_venue"],
+        book_sample_source=market.metadata["source"],
+        book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
     )
+    return report.bind_market_observation(market)
 
 
-async def make_authorized_risk_event(store, event_key="paper-intent-001"):
+async def make_authorized_risk_event(store, event_key="paper-intent-001", market=None):
     now = datetime.now(UTC)
+    market = market or make_order(now)[1]
     result = await evaluate_and_record_risk_decision(
         store=store,
         event_key=event_key,
@@ -74,7 +90,8 @@ async def make_authorized_risk_event(store, event_key="paper-intent-001"):
         ],
         daily_loss_pct=0.1,
         max_asset_exposure_pct=10.0,
-        market_data_evidence=healthy_market_data_report(),
+        market_data_evidence=healthy_market_data_report(market),
+        market_observation=market,
         risk_gateway_healthy=True,
         accounting_reconciled=True,
     )
@@ -109,8 +126,8 @@ async def test_simulation_bridge_persists_fill_and_updates_virtual_cash():
     await store.open_paper_portfolio(
         strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-002"
     )
-    risk = await make_authorized_risk_event(store)
     proposal, market = make_order(datetime.now(UTC))
+    risk = await make_authorized_risk_event(store, market=market)
 
     fill = await simulate_and_record_paper_fill(
         store=store,
@@ -220,6 +237,7 @@ async def test_paper_ledger_rejects_risk_authorization_for_another_strategy():
         strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-006"
     )
     now = datetime.now(UTC)
+    market = make_order(now)[1]
     risk = await evaluate_and_record_risk_decision(
         store=store,
         event_key="foreign-risk-event",
@@ -232,7 +250,8 @@ async def test_paper_ledger_rejects_risk_authorization_for_another_strategy():
         ],
         daily_loss_pct=0.1,
         max_asset_exposure_pct=10.0,
-        market_data_evidence=healthy_market_data_report(),
+        market_data_evidence=healthy_market_data_report(market),
+        market_observation=market,
         risk_gateway_healthy=True,
         accounting_reconciled=True,
     )

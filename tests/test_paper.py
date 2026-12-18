@@ -16,7 +16,7 @@ from bot.strategy_performance import EquityPoint
 PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
 
 
-def make_order(now, risk_event_key="paper-order-001"):
+def make_order(now, risk_event_key="paper-order-001", market=None):
     proposal = TradeProposal(
         strategy="thorchain-btc-accumulator",
         venue="paper",
@@ -29,19 +29,27 @@ def make_order(now, risk_event_key="paper-order-001"):
         estimated_slippage_bps=Decimal("5"),
         risk_event_key=risk_event_key,
     )
-    market = MarketObservation(
+    market = market or MarketObservation(
         venue="paper",
         symbol="BTC/USD",
         observed_at=now,
         bid=Decimal("59999"),
         ask=Decimal("60001"),
+        metadata={
+            "source": "binance_spot_diff_depth",
+            "source_venue": "binance",
+            "source_symbol": "BTCUSDT",
+            "quote_currency": "USDT",
+            "exchange_event_time": now.isoformat(),
+        },
     )
+    proposal = replace(proposal, venue=market.venue, symbol=market.symbol)
     return proposal, market
 
 
-def healthy_market_data_report():
+def healthy_market_data_report(market):
     now = datetime.now(UTC)
-    return MarketDataQualityReport(
+    report = MarketDataQualityReport(
         symbol="BTCUSDT",
         checked_at=now,
         status="healthy",
@@ -56,10 +64,18 @@ def healthy_market_data_report():
         trade_heartbeat_age_seconds=1.0,
         book_sample_age_seconds=1.0,
         book_heartbeat_age_seconds=1.0,
+        book_sample_observed_at=market.observed_at,
+        book_best_bid=str(market.bid),
+        book_best_ask=str(market.ask),
+        book_sample_symbol=market.metadata["source_symbol"],
+        book_sample_venue=market.metadata["source_venue"],
+        book_sample_source=market.metadata["source"],
+        book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
     )
+    return report.bind_market_observation(market)
 
 
-async def make_risk_result(store, values, event_key="paper-order-001"):
+async def make_risk_result(store, values, market, event_key="paper-order-001"):
     start = datetime.now(UTC) - timedelta(hours=len(values))
     observations = [
         EquityPoint(start + timedelta(hours=index), value)
@@ -74,7 +90,8 @@ async def make_risk_result(store, values, event_key="paper-order-001"):
         observations=observations,
         daily_loss_pct=0.5,
         max_asset_exposure_pct=20.0,
-        market_data_evidence=healthy_market_data_report(),
+        market_data_evidence=healthy_market_data_report(market),
+        market_observation=market,
         risk_gateway_healthy=True,
         accounting_reconciled=True,
     )
@@ -84,8 +101,8 @@ async def make_risk_result(store, values, event_key="paper-order-001"):
 async def test_paper_broker_simulates_only_with_persisted_normal_risk_decision():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
-    risk_result = await make_risk_result(store, [100.0, 101.0])
     proposal, market = make_order(datetime.now(UTC))
+    risk_result = await make_risk_result(store, [100.0, 101.0], market)
 
     fill = PaperBroker().simulate(proposal, market, risk_result)
 
@@ -100,8 +117,8 @@ async def test_paper_broker_simulates_only_with_persisted_normal_risk_decision()
 async def test_paper_broker_rejects_missing_persisted_audit():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
-    risk_result = await make_risk_result(store, [100.0, 101.0])
     proposal, market = make_order(datetime.now(UTC))
+    risk_result = await make_risk_result(store, [100.0, 101.0], market)
     missing_audit = replace(risk_result, audit_persisted=False, audit_event_id=None)
 
     with pytest.raises(PaperOrderRejected) as exc:
@@ -115,11 +132,9 @@ async def test_paper_broker_rejects_missing_persisted_audit():
 async def test_paper_broker_rejects_defensive_portfolio_state():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
+    proposal, market = make_order(datetime.now(UTC), risk_event_key="paper-order-defensive")
     risk_result = await make_risk_result(
-        store, [100.0, 110.0, 105.0], event_key="paper-order-defensive"
-    )
-    proposal, market = make_order(
-        datetime.now(UTC), risk_event_key="paper-order-defensive"
+        store, [100.0, 110.0, 105.0], market, event_key="paper-order-defensive"
     )
 
     assert risk_result.report.decision.state is RiskState.DEFENSIVE
@@ -134,14 +149,14 @@ async def test_paper_broker_rejects_defensive_portfolio_state():
 async def test_paper_broker_rejects_stale_market_even_with_normal_portfolio_state():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
-    risk_result = await make_risk_result(store, [100.0, 101.0])
     proposal, market = make_order(datetime.now(UTC))
+    risk_result = await make_risk_result(store, [100.0, 101.0], market)
     stale_market = replace(market, observed_at=datetime.now(UTC) - timedelta(seconds=30))
 
     with pytest.raises(PaperOrderRejected) as exc:
         PaperBroker().simulate(proposal, stale_market, risk_result)
 
-    assert "market_data_stale_or_future_dated" in exc.value.reasons
+    assert "market_observation_evidence_mismatch" in exc.value.reasons
     await store.close()
 
 
@@ -149,8 +164,8 @@ async def test_paper_broker_rejects_stale_market_even_with_normal_portfolio_stat
 async def test_paper_broker_rejects_proposal_market_mismatch():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
-    risk_result = await make_risk_result(store, [100.0, 101.0])
     proposal, market = make_order(datetime.now(UTC))
+    risk_result = await make_risk_result(store, [100.0, 101.0], market)
     mismatched_market = replace(market, symbol="ETH/USD")
 
     with pytest.raises(PaperOrderRejected) as exc:
@@ -165,8 +180,8 @@ async def test_paper_broker_rejects_proposal_market_mismatch():
 async def test_paper_broker_rejects_risk_event_from_another_strategy():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
-    risk_result = await make_risk_result(store, [100.0, 101.0])
     proposal, market = make_order(datetime.now(UTC))
+    risk_result = await make_risk_result(store, [100.0, 101.0], market)
     other_strategy = replace(proposal, strategy="different-strategy")
 
     with pytest.raises(PaperOrderRejected) as exc:
@@ -180,8 +195,8 @@ async def test_paper_broker_rejects_risk_event_from_another_strategy():
 async def test_paper_broker_rejects_risk_event_from_another_order_intent():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
-    risk_result = await make_risk_result(store, [100.0, 101.0])
     proposal, market = make_order(datetime.now(UTC))
+    risk_result = await make_risk_result(store, [100.0, 101.0], market)
     other_intent = replace(proposal, risk_event_key="different-intent")
 
     with pytest.raises(PaperOrderRejected) as exc:
