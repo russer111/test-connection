@@ -59,8 +59,19 @@ def _book_metrics(payload: Any) -> tuple[str | None, str | None]:
         # Preserve explicitly supplied normalized metrics for older stored samples.
         spread = payload.get("spread_bps")
         imbalance = payload.get("depth_imbalance")
-        return (str(spread) if spread is not None else None,
-                str(imbalance) if imbalance is not None else None)
+        if imbalance is None:
+            depth = payload.get("depth_usd")
+            half_percent = depth.get("0.5") if isinstance(depth, dict) else None
+            if isinstance(half_percent, dict):
+                imbalance = half_percent.get("imbalance")
+        spread_value = _decimal(spread) if spread is not None else None
+        imbalance_value = _decimal(imbalance) if imbalance is not None else None
+        if spread_value is not None and spread_value < 0:
+            spread_value = None
+        if imbalance_value is not None and not Decimal("-1") <= imbalance_value <= Decimal("1"):
+            imbalance_value = None
+        return (str(spread_value) if spread_value is not None else None,
+                str(imbalance_value) if imbalance_value is not None else None)
     except (ArithmeticError, TypeError, ValueError):
         return None, None
 
@@ -159,7 +170,7 @@ def analyze_flow_liquidity(
         }
         if eligible:
             sample_time, sample = eligible[-1]
-            age = max(0, int((effective_end - sample_time).total_seconds()))
+            age = max(0.0, (effective_end - sample_time).total_seconds())
             sample_status = str(_get(sample, "data_status"))
             status = (
                 "fresh"
@@ -171,7 +182,7 @@ def analyze_flow_liquidity(
             book_context = {
                 "status": status,
                 "observed_at": sample_time.isoformat(),
-                "age_seconds": age,
+                "age_seconds": round(age, 3),
                 "spread_bps": spread_bps,
                 "depth_imbalance": depth_imbalance,
                 "data_status": sample_status,

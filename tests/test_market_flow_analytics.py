@@ -124,3 +124,33 @@ def test_malformed_or_crossed_l2_keeps_derived_metrics_unknown():
         assert context["status"] == "fresh"
         assert context["spread_bps"] is None
         assert context["depth_imbalance"] is None
+
+def test_reads_imbalance_from_actual_persisted_orderbook_metrics():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    at = datetime(2026, 12, 18, 12, 0, 55, tzinfo=UTC)
+    sample = SimpleNamespace(
+        observed_at=datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC),
+        data_status="sequence_synchronised",
+        payload={
+            "spread_bps": 3.25,
+            "depth_usd": {"0.5": {"bid_usd": 1200.0, "ask_usd": 800.0, "imbalance": 0.2}},
+        },
+    )
+    result = analyze_flow_liquidity([trade(1, at)], [sample], now=now)
+    context = result["data"][0]["orderbook_context"]
+    assert context["status"] == "fresh"
+    assert Decimal(context["spread_bps"]) == Decimal("3.25")
+    assert Decimal(context["depth_imbalance"]) == Decimal("0.2")
+
+
+def test_book_age_threshold_uses_fractional_seconds_without_truncation():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    at = datetime(2026, 12, 18, 12, 0, 55, tzinfo=UTC)
+    over_threshold = book(datetime(2026, 12, 18, 12, 0, 39, 999000, tzinfo=UTC))
+    exact_threshold = book(datetime(2026, 12, 18, 12, 0, 40, tzinfo=UTC))
+    stale = analyze_flow_liquidity([trade(1, at)], [over_threshold], now=now)
+    fresh = analyze_flow_liquidity([trade(1, at)], [exact_threshold], now=now)
+    assert stale["data"][0]["orderbook_context"]["status"] == "stale"
+    assert stale["data"][0]["orderbook_context"]["age_seconds"] == 20.001
+    assert fresh["data"][0]["orderbook_context"]["status"] == "fresh"
+    assert fresh["data"][0]["orderbook_context"]["age_seconds"] == 20.0

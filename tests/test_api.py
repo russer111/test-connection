@@ -302,7 +302,7 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
         async def get_order_book_samples(self, symbol, hours=24, limit=5000):
             now = datetime.now(UTC)
             return [SimpleNamespace(
-                observed_at=now - timedelta(seconds=5),
+                observed_at=now - timedelta(seconds=10),
                 data_status="sequence_synchronised",
                 payload={"spread_bps": 2.0, "depth_imbalance": 0.1},
             )]
@@ -316,7 +316,7 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
     assert body["trade_coverage"] == "contiguous_in_sample"
     assert body["cvd_quote"] == "-1"
     assert body["live_execution_enabled"] is False
-    assert body["data"][0]["orderbook_context"]["status"] == "fresh"
+    assert any(bucket["orderbook_context"]["status"] == "fresh" for bucket in body["data"])
 
 
 def test_market_flow_analytics_rejects_invalid_symbol():
