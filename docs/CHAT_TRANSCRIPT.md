@@ -2445,3 +2445,12 @@ Collector пока не включён в Railway и не получает ре�
 - The order-book history endpoint now fetches one extra row beyond the requested limit, reports `truncated` and `limit`, and returns only the requested number of rows. Storage permits the extra probe row while retaining the 20,000-row cap plus probe.
 - Added API regression coverage confirming that a result exceeding the requested limit is marked truncated and response data remains capped.
 - This metadata signals possible truncation; it does not itself provide pagination or guarantee complete historical coverage. Further work should add cursor/time-range pagination before consumers rely on long-range history.
+
+
+## 2026-12-18 — Order-book history cursor pagination
+
+- CI №959, run ID `50308142953`, завершился `success` на точном HEAD `b46a193baf3e642cb4e8167bd3c455bff1073afa`; все 16 шагов job `test` успешны, включая SQLite/PostgreSQL tests, lint, encrypted backup/isolated restore и Docker Compose build/smoke test.
+- В `get_order_book_samples` добавлен необязательный timezone-aware cursor `before`; выборка использует строгое условие `observed_at < before`, UTC-нормализацию и сохраняет хронологический порядок.
+- API истории стакана принимает ISO-8601 `before`, отклоняет naive timestamp с HTTP 422, возвращает `next_before` при наличии следующей страницы и выбирает самые новые записи первой страницы. Следующая страница строго старше cursor, поэтому записи не дублируются.
+- Добавлены storage/API regression tests для нескольких страниц, отсутствия дубликатов/пропусков и отказа от timezone-naive cursor. Временное окно `hours` остаётся скользящим; пагинация охватывает историю внутри этого окна и существующего retention.
+- Изменения read-only: торговое исполнение и стратегии не менялись; live execution остаётся выключенным.

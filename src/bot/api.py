@@ -633,15 +633,28 @@ def create_app(
         symbol: str,
         hours: int = Query(default=24, ge=1, le=720),
         limit: int = Query(default=2000, ge=1, le=20000),
+        before: datetime | None = Query(default=None),
     ) -> dict[str, Any]:
-        """Return persisted 15-second sequence-synchronised liquidity samples."""
+        """Return a chronological page of persisted order-book samples."""
         normalized = symbol.upper()
         if not normalized.isalnum() or len(normalized) > 20:
             raise HTTPException(status_code=400, detail="Invalid market symbol.")
+        if before is not None:
+            if before.tzinfo is None or before.utcoffset() is None:
+                raise HTTPException(status_code=422, detail="The before cursor must include a timezone.")
+            before = before.astimezone(UTC)
         try:
-            rows = await market_store.get_order_book_samples(normalized, hours=hours, limit=limit + 1)
+            if before is None:
+                rows = await market_store.get_order_book_samples(normalized, hours=hours, limit=limit + 1)
+            else:
+                rows = await market_store.get_order_book_samples(
+                    normalized, hours=hours, limit=limit + 1, before=before
+                )
             truncated = len(rows) > limit
-            rows = rows[:limit]
+            # Storage returns ascending rows from the newest bounded window. Keep the
+            # newest requested page; its first timestamp is the strict next-page cursor.
+            rows = rows[-limit:] if truncated else rows
+            next_before = rows[0].observed_at.isoformat() if truncated and rows else None
             analysis_rows = await market_store.get_order_book_samples(normalized, hours=min(hours, 1), limit=240)
         except SQLAlchemyError as exc:
             raise HTTPException(status_code=503, detail="Order-book history storage is unavailable.") from exc
@@ -650,6 +663,7 @@ def create_app(
             "count": len(rows),
             "limit": limit,
             "truncated": truncated,
+            "next_before": next_before,
             "hours": hours,
             "source": "Binance Spot diff-depth WebSocket + REST snapshot bridge",
             "data": [

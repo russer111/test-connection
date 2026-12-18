@@ -310,7 +310,67 @@ def test_orderbook_history_endpoint_marks_limited_results_as_truncated():
     assert body["count"] == 1
     assert body["limit"] == 1
     assert body["truncated"] is True
+    assert body["next_before"] == body["data"][0]["observed_at"]
     assert len(body["data"]) == 1
+
+
+def test_orderbook_history_cursor_paginates_without_duplicates_or_gaps():
+    class CursorOrderBookHistoryStore(MarketStore):
+        async def get_order_book_samples(self, symbol, hours=24, limit=5000, before=None):
+            if limit != 3:
+                return []
+            now = datetime.now(UTC)
+            samples = [
+                SimpleNamespace(
+                    observed_at=now - timedelta(minutes=3),
+                    last_update_id=100,
+                    data_status="sequence_synchronised",
+                    payload={"spread_bps": 2.0, "depth_usd": {}, "visible_large_orders": []},
+                ),
+                SimpleNamespace(
+                    observed_at=now - timedelta(minutes=2),
+                    last_update_id=101,
+                    data_status="sequence_synchronised",
+                    payload={"spread_bps": 2.1, "depth_usd": {}, "visible_large_orders": []},
+                ),
+                SimpleNamespace(
+                    observed_at=now - timedelta(minutes=1),
+                    last_update_id=102,
+                    data_status="sequence_synchronised",
+                    payload={"spread_bps": 2.2, "depth_usd": {}, "visible_large_orders": []},
+                ),
+            ]
+            return [row for row in samples if before is None or row.observed_at < before]
+
+    with make_client(store=CursorOrderBookHistoryStore("sqlite+aiosqlite:///:memory:")) as client:
+        first = client.get("/v1/market/orderbook/BTCUSDT/history?limit=2")
+        assert first.status_code == 200
+        first_body = first.json()
+        assert [row["last_update_id"] for row in first_body["data"]] == [101, 102]
+        assert first_body["truncated"] is True
+        cursor = first_body["next_before"]
+        assert cursor == first_body["data"][0]["observed_at"]
+
+        second = client.get(
+            "/v1/market/orderbook/BTCUSDT/history",
+            params={"limit": 2, "before": cursor},
+        )
+        assert second.status_code == 200
+        second_body = second.json()
+        assert [row["last_update_id"] for row in second_body["data"]] == [100]
+        assert second_body["truncated"] is False
+        assert second_body["next_before"] is None
+        assert set(row["last_update_id"] for row in first_body["data"]).isdisjoint(
+            row["last_update_id"] for row in second_body["data"]
+        )
+
+
+def test_orderbook_history_rejects_naive_cursor_timestamp():
+    with make_client() as client:
+        response = client.get(
+            "/v1/market/orderbook/BTCUSDT/history?before=2026-12-18T12:00:00"
+        )
+    assert response.status_code == 422
 
 
 def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():

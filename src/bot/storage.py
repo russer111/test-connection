@@ -1066,16 +1066,27 @@ class MarketStore:
             return row
 
     async def get_order_book_samples(
-        self, symbol: str, hours: int = 24, limit: int = 5000
+        self,
+        symbol: str,
+        hours: int = 24,
+        limit: int = 5000,
+        before: datetime | None = None,
     ) -> list[OrderBookSample]:
+        if before is not None:
+            if not isinstance(before, datetime) or before.tzinfo is None or before.utcoffset() is None:
+                raise ValueError("order-book history cursor must be timezone-aware")
+            before = _utc(before)
         cutoff = datetime.now(UTC) - timedelta(hours=max(1, min(hours, 720)))
+        conditions = [
+            OrderBookSample.symbol == symbol.upper(),
+            OrderBookSample.observed_at >= cutoff,
+        ]
+        if before is not None:
+            conditions.append(OrderBookSample.observed_at < before)
         async with self.sessions() as session:
             result = await session.scalars(
                 select(OrderBookSample)
-                .where(
-                    OrderBookSample.symbol == symbol.upper(),
-                    OrderBookSample.observed_at >= cutoff,
-                )
+                .where(*conditions)
                 .order_by(OrderBookSample.observed_at.desc())
                 .limit(max(1, min(limit, 20001)))
             )

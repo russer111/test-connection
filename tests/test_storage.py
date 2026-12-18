@@ -1647,6 +1647,36 @@ async def test_aggregate_trade_storage_validates_and_filters_by_symbol_and_time(
     await store.close()
 
 @pytest.mark.asyncio
+async def test_order_book_history_cursor_returns_strictly_older_chronological_pages():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    now = datetime.now(UTC)
+    timestamps = [now - timedelta(minutes=offset) for offset in (3, 2, 1)]
+    for index, sampled_at in enumerate(timestamps, start=1):
+        await store.save_order_book_sample("BTCUSDT", {
+            "sampled_at": sampled_at.isoformat(),
+            "last_update_id": 100 + index,
+            "data_status": "sequence_synchronised",
+        })
+
+    first_page = await store.get_order_book_samples("BTCUSDT", hours=1, limit=2)
+    assert [row.last_update_id for row in first_page] == [102, 103]
+    cursor = first_page[0].observed_at
+    second_page = await store.get_order_book_samples(
+        "BTCUSDT", hours=1, limit=2, before=cursor
+    )
+    assert [row.last_update_id for row in second_page] == [101]
+    assert all(row.observed_at < cursor for row in second_page)
+    assert set(row.id for row in first_page).isdisjoint(row.id for row in second_page)
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        await store.get_order_book_samples(
+            "BTCUSDT", hours=1, limit=2, before=datetime.now()
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_order_book_sample_storage_restores_utc_timezone_on_sqlite_reads():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
