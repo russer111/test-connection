@@ -19,6 +19,7 @@
       <div class="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
       <nav aria-label="Основная навигация">
         <a class="nav-item active" href="#overview"><span>◫</span> Обзор рынка</a>
+        <a class="nav-item" href="#market-assets"><span>◉</span> Топ-100 и поиск монет</a>
         <a class="nav-item" href="#thorchain"><span>⌘</span> THORChain</a>
         <a class="nav-item" href="#orderbook"><span>≋</span> Стакан / ликвидность</a>
         <a class="nav-item disabled" href="#btc"><span>₿</span> BTC Accumulator <em>скоро</em></a>
@@ -82,6 +83,30 @@
         </div>
         <div id="btc-chart" class="chart-area"><div class="empty-state">Загружаем исторические котировки…</div></div>
         <div class="chart-legend"><span>Цена закрытия, USDT</span><span id="btc-period">Последние 90 дней</span></div>
+      </section>
+
+      <section id="market-assets" class="panel">
+        <div class="panel-heading">
+          <div><div class="eyebrow">GLOBAL CRYPTO MARKET · COINGECKO</div><h2>Крипторынок · топ-100 и поиск</h2><p>Рейтинг по капитализации и поиск по всему каталогу CoinGecko · публичные котировки USD</p></div>
+          <span id="market-assets-status" class="provider-pill pending">ЗАГРУЗКА</span>
+        </div>
+        <div class="market-search-row">
+          <label class="market-search-label" for="market-asset-query">Найти монету по названию или тикеру</label>
+          <div class="market-search-controls">
+            <input id="market-asset-query" type="search" maxlength="80" placeholder="Например: SOL, Ethereum, DOGE…" autocomplete="off">
+            <button id="market-asset-search" type="button">Найти</button>
+            <button id="market-assets-reset" class="secondary-button" type="button">Топ-100</button>
+          </div>
+          <p id="market-assets-meta" class="table-note">Котировки ещё не загружены.</p>
+        </div>
+        <div id="market-assets-error" class="error-box" hidden></div>
+        <div class="table-wrap">
+          <table class="market-assets-table">
+            <thead><tr><th>МЕСТО</th><th>АКТИВ</th><th>ЦЕНА, USD</th><th>1 Ч</th><th>24 Ч</th><th>7 ДНЕЙ</th><th>КАПИТАЛИЗАЦИЯ</th><th>ОБЪЁМ 24 Ч</th></tr></thead>
+            <tbody id="market-assets-table"><tr><td colspan="8" class="empty-state">Загружаем топ-100…</td></tr></tbody>
+          </table>
+        </div>
+        <p class="table-note">Источник: CoinGecko. Частота обновления зависит от доступного тарифа и ограничений API. При сбое показывается кэш с явной отметкой «УСТАРЕЛО». Токены, отсутствующие в каталоге CoinGecko, пока не входят в поиск.</p>
       </section>
 
       <section id="orderbook" class="panel">
