@@ -1,0 +1,142 @@
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm.attributes import flag_modified
+
+from bot.models import MarketObservation
+from bot.paper_controller import (
+    DeterministicMockPaperEngine,
+    PaperExecutionController,
+    PaperRiskContext,
+)
+from bot.paper_reconciliation import reconcile_paper_portfolio
+from bot.risk_policy import RiskProfile
+from bot.storage import MarketStore, PaperLedgerEvent, PaperPortfolio, PaperPosition
+from bot.strategy_performance import EquityPoint
+
+
+PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
+STRATEGY = "paper-reconciliation-test"
+
+
+def risk_context():
+    now = datetime.now(UTC)
+    return PaperRiskContext(
+        profile=PROFILE,
+        profile_version="reconciliation-test-v1",
+        equity_observations=(
+            EquityPoint(now - timedelta(hours=1), 1000.0),
+            EquityPoint(now, 1000.0),
+        ),
+        daily_loss_pct=0.0,
+        max_asset_exposure_pct=10.0,
+        market_data_fresh=True,
+        risk_gateway_healthy=True,
+        accounting_reconciled=True,
+    )
+
+
+def market():
+    now = datetime.now(UTC)
+    return MarketObservation(
+        venue="paper",
+        symbol="BTC/USD",
+        observed_at=now,
+        bid=Decimal("59999"),
+        ask=Decimal("60001"),
+    )
+
+
+async def populated_store():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="reconcile-deposit"
+    )
+    result = await PaperExecutionController(store).execute_once(
+        adapter=DeterministicMockPaperEngine(
+            strategy_id=STRATEGY,
+            quantity=Decimal("0.001"),
+            estimated_fee=Decimal("0.06"),
+            estimated_slippage_bps=Decimal("5"),
+        ),
+        market=market(),
+        risk_context=risk_context(),
+        intent_key="reconcile-risk",
+        fill_event_key="reconcile-fill",
+    )
+    assert result.status == "filled"
+    return store
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_rebuilds_cash_positions_and_realized_pnl():
+    store = await populated_store()
+    report = await reconcile_paper_portfolio(store, STRATEGY)
+    assert report["status"] == "RECONCILED"
+    assert report["events_checked"] == 2
+    assert Decimal(report["expected_cash"]) == Decimal("939.94")
+    assert Decimal(report["expected_positions"]["BTC"]["quantity"]) == Decimal("0.001")
+    assert Decimal(report["expected_positions"]["BTC"]["average_cost"]) == Decimal("60060")
+    assert Decimal(report["realized_pnl_from_fills"]) == Decimal("0")
+    assert report["unrealized_pnl"] is None
+    assert report["live_execution_enabled"] is False
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_blocks_cash_and_position_tampering():
+    store = await populated_store()
+    async with store.sessions() as session:
+        async with session.begin():
+            portfolio = await session.get(PaperPortfolio, STRATEGY)
+            portfolio.cash_balance = Decimal("950")
+            position = await session.scalar(
+                select(PaperPosition).where(
+                    PaperPosition.strategy_id == STRATEGY,
+                    PaperPosition.asset == "BTC",
+                )
+            )
+            position.quantity = Decimal("0.002")
+    report = await reconcile_paper_portfolio(store, STRATEGY)
+    assert report["status"] == "BLOCKED"
+    assert "cash_balance_mismatch" in report["issues"]
+    assert "position_value_mismatch:BTC" in report["issues"]
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_blocks_payload_tampering_without_repairing_it():
+    store = await populated_store()
+    async with store.sessions() as session:
+        async with session.begin():
+            portfolio = await session.get(PaperPortfolio, STRATEGY)
+            original_cash = Decimal(portfolio.cash_balance)
+            ledger_event = await session.scalar(
+                select(PaperLedgerEvent).where(
+                    PaperLedgerEvent.strategy_id == STRATEGY,
+                    PaperLedgerEvent.event_type == "FILL",
+                )
+            )
+            ledger_event.payload["quantity"] = "0.003"
+            flag_modified(ledger_event, "payload")
+    report = await reconcile_paper_portfolio(store, STRATEGY)
+    assert report["status"] == "BLOCKED"
+    assert any(issue.startswith("payload_hash_mismatch:") for issue in report["issues"])
+    assert any(issue.startswith("fill_payload_mismatch:") for issue in report["issues"])
+    async with store.sessions() as session:
+        persisted = await session.get(PaperPortfolio, STRATEGY)
+        assert Decimal(persisted.cash_balance) == original_cash
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_reports_missing_portfolio_as_blocked():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    report = await reconcile_paper_portfolio(store, "does-not-exist")
+    assert report["status"] == "BLOCKED"
+    assert report["issues"] == ["portfolio_missing"]
+    await store.close()
