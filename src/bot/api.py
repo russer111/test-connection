@@ -37,6 +37,7 @@ from bot.market_flow_analytics import analyze_flow_liquidity
 from bot.storage import MarketStore
 from bot.paper_valuation_scheduler import PaperValuationSettings, run_paper_valuation_scheduler
 from bot.paper_observer_scheduler import PaperObserverSettings, run_paper_observer_scheduler
+from bot.paper_observer import get_paper_run_status
 
 
 _INTERVAL_SECONDS = {
@@ -1917,6 +1918,40 @@ def create_app(
             "notice": (
                 "Immutable virtual portfolio valuation history. This is not a live "
                 "exchange balance and cannot authorize or execute real orders."
+            ),
+        }
+
+    @app.get(
+        "/v1/admin/paper/observer/{run_id}",
+        tags=["admin", "paper"],
+        dependencies=[Depends(require_admin_token)],
+    )
+    async def paper_observer_status(
+        run_id: str = APIPath(min_length=1, max_length=64),
+        response: Response = None,
+    ) -> dict[str, Any]:
+        """Return a bounded operational summary for an authenticated paper observer run."""
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
+        try:
+            status = await get_paper_run_status(market_store, run_id=run_id)
+        except (SQLAlchemyError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Paper observer status is unavailable.",
+            ) from exc
+        if status is None:
+            raise HTTPException(status_code=404, detail="Paper observer run not found.")
+        observations = status.pop("observations", [])
+        status["recent_observations"] = observations[-50:]
+        status["recent_observations_limit"] = 50
+        return {
+            "schema_version": "1",
+            "source": "internal_paper_observer",
+            "run": status,
+            "notice": (
+                "Read-only DEMO/Paper Trading telemetry. Historical run metrics are "
+                "not proof of profitability and do not authorize live execution."
             ),
         }
 
