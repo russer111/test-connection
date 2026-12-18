@@ -21,7 +21,7 @@ def test_probe_rejects_duration_outside_hard_limit(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://unused")
 
     with pytest.raises(ValueError, match="duration_seconds"):
-        asyncio.run(btc_feed_probe.run_btc_feed_probe(duration_seconds=3001))
+        asyncio.run(btc_feed_probe.run_btc_feed_probe(duration_seconds=3601))
 
 
 def test_probe_requires_postgresql_database(monkeypatch):

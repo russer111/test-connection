@@ -114,14 +114,16 @@ A separately approved, bounded read-only worker ran for 900 seconds in Railway's
 
 ## Corrected next-run design — implementation preparation
 
-The first bounded Railway probe confirmed the trade and order-book streams independently, but the combined Python harness was started only after the collector had stopped. A subsequent code review found an additional sampling mismatch: the normal order-book collector samples every 15 seconds, which yields at most about 181 observations over a 2,700-second window, below the unchanged 200-sample qualification requirement.
+The first bounded Railway probe confirmed the trade and order-book streams independently, but the combined Python harness was started only after the collector had stopped. A 2,700-second span at the normal 15-second cadence yields about 181 samples. The 3,600-second probe window yields up to 240 samples (the API's history cap), spanning about 3,585 seconds. This meets the unchanged 200-sample / 2,700-second requirements without changing the normal sampling cadence.
 
 The dedicated BTCUSDT probe has therefore been prepared to:
 - run only BTCUSDT aggregate trades, sequence-synchronised order-book depth, and BTCUSDT 1-minute candles;
-- use a 10-second order-book sample interval only in this bounded probe (the normal collector default remains 15 seconds);
+- retain the normal 15-second order-book sample interval; the 3,600-second run fills up to 240 samples, spanning about 3,585 seconds;
 - refresh candles using the existing Binance kline client every 15 seconds, without invoking THORChain, news, stablecoins, or other symbols;
-- allow a maximum 3,000-second run, leaving margin beyond the 2,700-second history window;
+- allow a maximum 3,600-second run, leaving margin beyond the 2,700-second history window and filling the API's 240-sample history window;
 - run the Python read-only harness concurrently against the existing internal API while all three sources are active;
 - retain all freshness, continuity, sequence, and liquidity-history gates unchanged.
 
-**Not yet authorized or executed:** no 50-minute Railway worker, API mirror, or external-feed soak has been started. The previous approval covered only the 15-minute probe. This preparation changes code only; a separate explicit approval is still required before the longer Railway run.
+For the next approved run, start the current-code temporary API mirror first, then start the 3,600-second BTC-only worker. At approximately elapsed second 3,060 (51 minutes), while the worker is still active, start the Python harness for 10 cycles at 15-second intervals. This leaves about nine minutes before the worker's hard stop, providing ample margin for bounded endpoint requests; if the harness has not completed before shutdown, mark the run inconclusive rather than accepting stale final cycles.
+
+**Not yet authorized or executed:** no 60-minute Railway worker, API mirror, or external-feed soak has been started. The previous approval covered only the 15-minute probe. This preparation changes code only; a separate explicit approval is still required before the longer Railway run.

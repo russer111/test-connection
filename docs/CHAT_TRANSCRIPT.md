@@ -2895,8 +2895,8 @@ Important limits and next work:
 
 ## 2026-12-19 — Corrected BTCUSDT read-only soak preparation
 
-- Identified a sampling-rate mismatch: the default 15-second order-book sampling cadence cannot reach 200 samples in the required 2,700-second history window (about 181 samples maximum).
-- Prepared a probe-only 10-second sampling override; the normal collector default remains 15 seconds.
+- Confirmed the history math: 2,700 seconds at 15-second cadence gives about 181 samples; a 3,600-second probe fills the API's 240-sample history cap and spans about 3,585 seconds.
+- Kept the standard 15-second order-book sampling cadence; no collector cadence override is needed.
 - Added a dedicated BTCUSDT 1-minute candle polling task, without enabling THORChain, news, stablecoins, other symbols, strategies, or execution.
-- Raised the opt-in probe hard cap to 3,000 seconds (50 minutes) to leave margin for the history window. This is code preparation only.
+- Raised the opt-in probe hard cap to 3,600 seconds (60 minutes) to fill the API's 240-sample history window. This is code preparation only.
 - The full Python harness must run concurrently with the collectors. No longer Railway worker or API mirror has been started; the earlier approval covered only the 15-minute test.

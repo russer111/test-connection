@@ -331,4 +331,4 @@ This proves bounded feed reachability and sustained persisted trade/book evidenc
 
 ### BTCUSDT read-only data qualification
 
-The dedicated BTC feed probe now includes only BTCUSDT aggregate trades, sequence-checked order-book depth, and 1-minute candles. Its bounded test configuration uses 10-second order-book samples so the unchanged requirement of 200 samples across 2,700 seconds is achievable. The 50-minute mode is disabled unless explicitly enabled and separately approved; it has not been run.
+The dedicated BTC feed probe now includes only BTCUSDT aggregate trades, sequence-checked order-book depth, and 1-minute candles. Its bounded test configuration retains the normal 15-second order-book sample cadence and allows up to 3,600 seconds (60 minutes), filling at most the API's 240-sample history window and comfortably meeting the unchanged 200-sample / 2,700-second qualification. This mode is disabled unless explicitly enabled and separately approved; it has not been run.

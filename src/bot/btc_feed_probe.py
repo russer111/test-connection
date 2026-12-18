@@ -16,7 +16,7 @@ from bot.storage import MarketStore
 logger = logging.getLogger("bot.btc_feed_probe")
 
 SYMBOL = "BTCUSDT"
-MAX_DURATION_SECONDS = 3000
+MAX_DURATION_SECONDS = 3600
 ORDERBOOK_SAMPLE_INTERVAL_SECONDS = 10.0
 CANDLE_POLL_INTERVAL_SECONDS = 15.0
 
