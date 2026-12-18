@@ -1131,3 +1131,42 @@ def test_market_search_reports_only_liquid_distinct_venue_price_spread():
     assert token["cross_dex_venue_count"] == 2
     assert token["cross_dex_price_spread_pct"] == 4.0
     assert token["cross_dex_quote_quality"] == "indicative"
+
+    
+def test_market_search_suppresses_cross_dex_spread_when_source_is_stale():
+    class StaleCrossDexClient:
+        async def search_pairs(self, query, *, limit=20):
+            now = datetime.now(UTC).isoformat()
+            common = {
+                "id": "dex:ethereum:stale-token", "symbol": "STL",
+                "name": "Stale Token", "market_cap_rank": None,
+                "chain_id": "ethereum", "token_address": "stale-token",
+                "source": "DEX Screener", "matched_token_role": "base",
+                "liquidity_status": "reported", "market_data_warnings": [],
+            }
+            def pair(dex_id, address, price):
+                return {
+                    **common, "dex_id": dex_id, "pair_address": address,
+                    "pair_url": f"https://dexscreener.com/ethereum/{address}",
+                    "current_price": price, "market_cap": None,
+                    "price_change_percentage_1h": None,
+                    "price_change_percentage_24h": None,
+                    "liquidity_usd": 100000, "total_volume": 10000,
+                }
+            return {
+                "data": [
+                    pair("uniswap", "stale-a", 1.00),
+                    pair("sushiswap", "stale-b", 1.10),
+                ],
+                "source": "DEX Screener", "status": "stale", "stale": True,
+                "age_seconds": 3600, "observed_at": now,
+            }
+
+    with make_client(dex_search_client=StaleCrossDexClient()) as client:
+        response = client.get("/v1/market/search?q=stale-token")
+
+    assert response.status_code == 200
+    token = next(row for row in response.json()["data"] if row.get("source") == "DEX Screener")
+    assert token["cross_dex_price_spread_pct"] is None
+    assert token["cross_dex_venue_count"] == 0
+    assert token["cross_dex_quote_quality"] == "stale_source"
