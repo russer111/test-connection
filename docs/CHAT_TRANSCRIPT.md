@@ -2252,3 +2252,35 @@ Collector пока не включён в Railway и не получает ре�
 
 ### Следующий этап аудита
 Продолжить проверку временных границ и качества выборки, пропусков trade IDs, пустой/будущей истории, устаревших и несинхронизированных L2-снимков, а также поведения API при неполных данных. Эти показатели остаются исследовательскими и не становятся торговыми сигналами автоматически. Live execution выключен.
+
+
+## 2026-12-18 — SQLite timestamp integrity and collector-to-storage sequence fix
+
+### Additional audit findings
+- Проверка SQLite показала важный нюанс: SQLite при round-trip для SQLAlchemy `DateTime(timezone=True)` возвращает naive datetime, хотя значения были записаны как UTC. Для point-in-time analytics это могло приводить к отказу обработки сохранённых данных.
+- Сверка `run_order_book_symbol` с `MarketStore.save_order_book_sample` выявила несовпадение имени поля: collector записывает `last_update_id`, а storage ожидал `lastUpdateId`. Это могло блокировать запись sequence-синхронизированных L2-снимков.
+- Дополнительно выровнено определение raw-L2 depth imbalance: используется та же полоса ±0.5% от mid, что и в сохранённой метрике `depth_usd["0.5"]`, вместо произвольных первых 20 уровней.
+
+### Исправления и коммиты
+1. Коммит `42043296302505f2fb6742248f6d12cb58e087c4`:
+   - `src/bot/storage.py`: UTC timezone восстанавливается после SQLite read-back для aggregate trades и order-book samples; также для latest order-book sample.
+   - `tests/test_storage.py`: тесты timezone round-trip для сделок и снимков стакана.
+   - `src/bot/market_flow_analytics.py`: raw L2 imbalance рассчитывается в полосе ±0.5%.
+   - `tests/test_market_flow_analytics.py`: fixture проверяет включение границ полосы и исключение уровней за её пределами.
+   - CI №933, run ID `50280845551`: `success` на точном commit `42043296302505f2fb6742248f6d12cb58e087c4`.
+
+2. Коммит `0061dda269c67dd89302e2182d4184a7fba8512b`:
+   - `src/bot/storage.py`: сохранение L2 sample принимает оба формата sequence ID — `lastUpdateId` и `last_update_id`; отсутствие обоих значений приводит к явной ошибке валидации.
+   - `tests/test_storage.py`: round-trip test использует именно snake_case поле, которое формирует collector.
+   - CI №934, run ID `50281195216`: `success` на точном HEAD `0061dda269c67dd89302e2182d4184a7fba8512b`.
+   - Все шаги CI №934 прошли: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation и build/smoke test.
+
+### Текущий статус
+- Point-in-time analytics остаётся read-only и исследовательской.
+- Freshness сравнивается без усечения дробных секунд; sample старше 20 секунд не может стать fresh из-за округления.
+- L2 spread/depth imbalance согласованы с фактической структурой сохранённых данных.
+- SQLite timestamp round-trip и collector/storage sequence field проверены CI.
+- Live execution выключен. Никаких реальных ордеров, плеча или заёмных средств не добавлено.
+
+### Следующие проверки
+Продолжить интеграционный аудит от collector до API: проверить реальное формирование и запись L2 payload, coverage при пустой/ограниченной истории, временные границы и корректное отображение unknown/stale/incomplete. Перед использованием показателей в стратегиях потребуются длительные replay/backtests, out-of-sample и paper validation.
