@@ -732,10 +732,10 @@ def create_app(
                 max(0, int((now - last_success).total_seconds()))
                 if last_success is not None else None
             )
-            if last_success is None:
-                availability = "unknown"
-            elif future_dated or source.last_status != "healthy":
+            if future_dated or source.last_status != "healthy":
                 availability = "degraded"
+            elif last_success is None:
+                availability = "unknown"
             elif age_seconds is not None and age_seconds > stale_after:
                 availability = "stale"
             else:
