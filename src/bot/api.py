@@ -701,6 +701,65 @@ def create_app(
             ],
         }
 
+    @app.get("/v1/news/sources", tags=["news"])
+    async def news_source_health(
+        limit: int = Query(default=100, ge=1, le=200),
+    ) -> dict[str, Any]:
+        try:
+            sources = await market_store.get_news_source_health(limit=limit)
+        except (SQLAlchemyError, RuntimeError, OSError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail="News source health is unavailable.") from exc
+        try:
+            stale_after = int(os.getenv("NEWS_SOURCE_STALE_AFTER_SECONDS", "900"))
+        except (TypeError, ValueError):
+            stale_after = 900
+        stale_after = min(max(stale_after, 60), 86400)
+        now = datetime.now(UTC)
+
+        def normalize_utc(value: datetime | None) -> datetime | None:
+            if value is None:
+                return None
+            return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+        data = []
+        for source in sources:
+            last_success = normalize_utc(source.last_success_at)
+            last_attempt = normalize_utc(source.last_attempt_at)
+            last_error = normalize_utc(source.last_error_at)
+            latest_published = normalize_utc(source.latest_published_at)
+            future_dated = bool(last_success and last_success > now + timedelta(seconds=30))
+            age_seconds = (
+                max(0, int((now - last_success).total_seconds()))
+                if last_success is not None else None
+            )
+            if last_success is None:
+                availability = "unknown"
+            elif future_dated or source.last_status != "healthy":
+                availability = "degraded"
+            elif age_seconds is not None and age_seconds > stale_after:
+                availability = "stale"
+            else:
+                availability = "healthy"
+            data.append({
+                "source_id": source.source_id,
+                "source_name": source.source_name,
+                "source_type": source.source_type,
+                "trust_tier": source.trust_tier,
+                "last_status": source.last_status,
+                "availability": availability,
+                "last_attempt_at": last_attempt.isoformat() if last_attempt else None,
+                "last_success_at": last_success.isoformat() if last_success else None,
+                "last_error_at": last_error.isoformat() if last_error else None,
+                "last_success_age_seconds": age_seconds,
+                "stale_after_seconds": stale_after,
+                "future_dated_success": future_dated,
+                "last_http_status": source.last_http_status,
+                "last_success_item_count": source.last_success_item_count,
+                "latest_published_at": latest_published.isoformat() if latest_published else None,
+                "last_error_code": source.last_error_code,
+            })
+        return {"count": len(data), "stale_after_seconds": stale_after, "data": data}
+
     @app.get("/v1/thorchain/pools", tags=["thorchain"])
     async def thorchain_pools(
         status: str = Query(default="available", min_length=1, max_length=32),
