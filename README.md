@@ -67,7 +67,7 @@ The starter validates configuration and starts a safe paper-mode process. For lo
 
 ## Verified status (2026-12-18)
 
-The current working branch is `foundation/modular-bot`. Latest verified code commit: `af8c8bbc393e094ec222e4deeec619ee249a3d6c` (CI #1048, run `50360291520`). The full workflow passed: 555 tests on SQLite/PostgreSQL, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, isolated DEMO smoke test, and full Compose build/start smoke test. One upstream Starlette/httpx deprecation warning remains non-blocking.
+The current working branch is `foundation/modular-bot`. Latest verified code commit: `7575f57e325200d6dcf3ea8be321ca1fc01d1f90` (CI #1050, run `50362307845`). The full workflow passed: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, isolated DEMO smoke test, and full Compose build/start smoke test. One upstream Starlette/httpx deprecation warning remains non-blocking.
 
 Implemented areas include read-only market providers and collection, THORChain/BTC history, Binance synchronized order-book and trade-flow analytics, news ingestion and durable Telegram notification delivery, read-only Hyperliquid account-family and reconciliation research, API/portal, PostgreSQL migrations, paper accounting primitives, independent journal reconciliation, and fail-closed risk components.
 
@@ -79,6 +79,7 @@ Important limits:
 - CI #1009 completed successfully on 2026-12-18: 532 tests passed, Ruff passed, encrypted PostgreSQL backup/isolated restore passed, Docker Compose validation and build/start smoke tests passed. One upstream Starlette/httpx deprecation warning remains non-blocking.
 - A supervised, opt-in CoinGecko-backed Paper Observer adapter now maps explicitly configured provider IDs to every open paper position and rejects stale/partial/mismatched quotes. It is disabled by default; enabling it requires a named strategy, durable run ID and explicit asset mapping. This is still public read-only data, not an independently authenticated source or a long-duration soak result.
 - The Binance Spot aggregate-trade collector now resumes sequence checks from the last persisted aggregate ID. A restart gap or in-process discontinuity moves its heartbeat to `degraded`; an unbaselined new stream remains `warming_up` until continuity is confirmed. CI #1048 covers this with deterministic fixtures; it is not evidence of a live Binance session or long-duration soak.
+- Binance kline parsing now validates timestamp types/alignment and interval close boundaries, strict ordering/uniqueness, OHLC relationships, and finite nonnegative volume/trade-count fields. Candle continuity analysis reports gaps and rejects overlap/out-of-order sequences; the collector marks gapped candle coverage `degraded`. CI #1050 passed the full test, lint, backup/restore, Compose, and isolated DEMO smoke workflow. These are deterministic automated checks, not a live feed soak.
 - No live order execution is implemented or authorized. Long-duration runtime evidence, strategy profitability evidence, real provider integration, and full portfolio-wide capital protection remain outstanding.
 - An independent off-site Git mirror/archive has not yet been connected and verified.
 
@@ -143,3 +144,13 @@ This is repository and CI status, not proof of production availability or profit
 - `PAPER_OBSERVER_ENABLED=false`. No strategy/run/asset mapping was configured, no ACTIVE virtual portfolio was provisioned, and no market-data soak or trading execution has started.
 - No public Railway domain was created; the API has no public URL at this stage. This keeps the new service unexposed while the deployment is validated.
 - Boundaries: this is a running DEMO infrastructure deployment, not proof of feed ingestion, observer operation, profitability, or production readiness. Automated backups for this new persistent DEMO database and independent off-site Git backup still need a separately verified plan.
+
+
+### Binance candle data-quality hardening — CI #1050
+
+- Code commit: `7575f57e325200d6dcf3ea8be321ca1fc01d1f90`.
+- The Binance kline parser validates integer-like nonnegative open/close timestamps, interval alignment (including daily, weekly and monthly boundaries), exact close-time boundary, strict chronological ordering and unique open times.
+- OHLC values must be positive and internally consistent (`high`/`low` contain the open and close); base/quote volume must be finite and nonnegative; trade count must be a nonnegative integer.
+- Added candle continuity analysis: gaps are reported as incomplete coverage, while overlap/out-of-order data is rejected. The collector records gapped candle coverage as `degraded` with a symbol-specific gap count.
+- CI #1050 (run ID `50362307845`) completed successfully: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, main and isolated DEMO Compose validation, isolated DEMO build/smoke test, and full Compose build/start smoke test.
+- Verification boundary: no live Binance feed soak or production market ingestion was performed. The current continuity analyzer must still be checked against persisted candles across fetch-batch boundaries before relying on it for long-running gap detection. Railway collectors remain off, Paper Observer remains disabled, and real-money execution remains disabled.
