@@ -164,6 +164,26 @@ class OrderBookSample(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
+class AggregateTradeRecord(Base):
+    """Immutable normalized public trade event, unique per venue symbol and aggregate ID."""
+    __tablename__ = "aggregate_trade_records"
+    __table_args__ = (
+        UniqueConstraint("symbol", "aggregate_trade_id", name="uq_aggregate_trade_symbol_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)
+    aggregate_trade_id: Mapped[int] = mapped_column(BigInteger)
+    price: Mapped[Decimal] = mapped_column(Numeric(28, 12))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(32, 12))
+    quote_quantity: Mapped[Decimal] = mapped_column(Numeric(38, 12))
+    trade_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    aggressor_side: Mapped[str] = mapped_column(String(4))
+    source: Mapped[str] = mapped_column(String(40))
+    payload_hash: Mapped[str] = mapped_column(String(64))
+
+
 class StablecoinPriceObservation(Base):
     __tablename__ = "stablecoin_price_observations"
     __table_args__ = (UniqueConstraint("symbol", "observed_at", name="uq_stablecoin_price_symbol_observed_at"),)
@@ -1061,6 +1081,64 @@ class MarketStore:
                     delete(OrderBookSample).where(OrderBookSample.observed_at < cutoff)
                 )
                 return int(result.rowcount or 0)
+
+    async def save_aggregate_trades(self, trades: list[Any]) -> int:
+        """Append normalized trades idempotently; reject conflicting replay payloads."""
+        saved = 0
+        async with self.sessions() as session:
+            async with session.begin():
+                for trade in trades:
+                    def value(name: str) -> Any:
+                        return trade[name] if isinstance(trade, dict) else getattr(trade, name)
+                    symbol = str(value("symbol")).upper()
+                    trade_id = int(value("aggregate_trade_id"))
+                    price = Decimal(str(value("price")))
+                    quantity = Decimal(str(value("quantity")))
+                    quote_quantity = Decimal(str(value("quote_quantity")))
+                    trade_time = _utc(value("trade_time"))
+                    event_time = _utc(value("event_time"))
+                    maker = value("buyer_is_maker") if not isinstance(trade, dict) else trade.get("buyer_is_maker")
+                    side = str(value("aggressor_side") if (not isinstance(trade, dict) or "aggressor_side" in trade) else ("sell" if maker else "buy"))
+                    source = str(value("source")) if (not isinstance(trade, dict) or "source" in trade) else "binance_spot_aggtrade"
+                    if (not symbol.isalnum() or len(symbol) > 20 or trade_id < 0
+                        or not all(item.is_finite() and item > 0 for item in (price, quantity, quote_quantity))
+                        or side not in {"buy", "sell"}):
+                        raise ValueError("Invalid normalized aggregate trade")
+                    canonical = {
+                        "symbol": symbol, "aggregate_trade_id": trade_id,
+                        "price": str(price), "quantity": str(quantity),
+                        "quote_quantity": str(quote_quantity),
+                        "trade_time": trade_time.isoformat(), "event_time": event_time.isoformat(),
+                        "aggressor_side": side, "source": source,
+                    }
+                    digest = hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest()
+                    existing = await session.scalar(
+                        select(AggregateTradeRecord).where(
+                            AggregateTradeRecord.symbol == symbol,
+                            AggregateTradeRecord.aggregate_trade_id == trade_id,
+                        )
+                    )
+                    if existing is not None:
+                        if existing.payload_hash != digest:
+                            raise ValueError("Aggregate trade ID replay has conflicting payload")
+                        continue
+                    session.add(AggregateTradeRecord(
+                        **{key: canonical[key] for key in ("symbol", "aggregate_trade_id", "trade_time", "event_time", "aggressor_side", "source")},
+                        price=price, quantity=quantity, quote_quantity=quote_quantity,
+                        payload_hash=digest,
+                    ))
+                    saved += 1
+        return saved
+
+    async def get_aggregate_trades(
+        self, symbol: str, *, start: datetime | None = None, limit: int = 5000
+    ) -> list[AggregateTradeRecord]:
+        query = select(AggregateTradeRecord).where(AggregateTradeRecord.symbol == symbol.upper())
+        if start is not None:
+            query = query.where(AggregateTradeRecord.trade_time >= _utc(start))
+        query = query.order_by(AggregateTradeRecord.trade_time.asc(), AggregateTradeRecord.aggregate_trade_id.asc()).limit(max(1, min(limit, 20000)))
+        async with self.sessions() as session:
+            return list((await session.scalars(query)).all())
 
     async def get_service_heartbeat(self, service_name: str) -> ServiceHeartbeat | None:
         async with self.sessions() as session:
