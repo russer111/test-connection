@@ -39,8 +39,15 @@ class PaperMarketMark:
 
 
 def _utc(value: datetime) -> datetime:
+    # SQLite may deserialize timezone-aware columns as naive UTC values.
     if value.tzinfo is None:
-        raise ValueError("timestamps must be timezone-aware")
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def _input_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        raise ValueError("input timestamps must be timezone-aware")
     return value.astimezone(UTC)
 
 
@@ -88,7 +95,7 @@ async def start_paper_run(
         raise ValueError("run config must be a JSON object")
     config_payload = json.loads(json.dumps(config, sort_keys=True, allow_nan=False))
     config_hash = _canonical_hash(config_payload)
-    timestamp = _utc(started_at or datetime.now(UTC))
+    timestamp = _input_utc(started_at or datetime.now(UTC))
     reconciliation = await reconcile_paper_portfolio(store, strategy)
     if reconciliation.get("status") != "RECONCILED":
         raise ValueError("paper run cannot start while accounting is unreconciled")
@@ -146,8 +153,7 @@ async def record_paper_observation(
         raise ValueError("run_id and observation_key must contain 1 to 64 characters")
     if isinstance(max_mark_age_seconds, bool) or not isinstance(max_mark_age_seconds, int) or not 1 <= max_mark_age_seconds <= 3600:
         raise ValueError("max_mark_age_seconds must be between 1 and 3600")
-    cycle_time = _utc(observed_at)
-    reconciliation = await reconcile_paper_portfolio(store, "")
+    cycle_time = _input_utc(observed_at)
     async with store.sessions() as session:
         run = await session.get(PaperTradingRun, run_key)
         if run is None:
@@ -155,20 +161,6 @@ async def record_paper_observation(
         if run.status != "RUNNING":
             raise ValueError("paper run is not active")
         strategy = run.strategy_id
-        existing = await session.scalar(select(PaperRunObservation).where(
-            PaperRunObservation.run_id == run_key,
-            PaperRunObservation.observation_key == key,
-        ))
-        if existing is not None:
-            return {
-                "run_id": run_key,
-                "observation_key": key,
-                "status": existing.status,
-                "replayed": True,
-                "payload_hash": existing.payload_hash,
-                "live_execution_enabled": False,
-            }
-
     reconciliation = await reconcile_paper_portfolio(store, strategy)
     portfolio_data = await store.get_paper_portfolio(strategy, event_limit=500)
     if portfolio_data is None:
@@ -197,7 +189,7 @@ async def record_paper_observation(
             price = _decimal(item["mark_price"], "mark_price")
             if price <= ZERO:
                 raise ValueError("non_positive_mark_price")
-            mark_time = _utc(mark.observed_at)
+            mark_time = _input_utc(mark.observed_at)
             age = (cycle_time - mark_time).total_seconds()
             if age < 0:
                 raise ValueError("future_dated_mark")
@@ -356,7 +348,7 @@ async def stop_paper_run(
     store: MarketStore, *, run_id: str, ended_at: datetime | None = None
 ) -> dict[str, Any]:
     run_key = str(run_id or "").strip()
-    timestamp = _utc(ended_at or datetime.now(UTC))
+    timestamp = _input_utc(ended_at or datetime.now(UTC))
     async with store.sessions() as session:
         async with session.begin():
             run = await session.get(PaperTradingRun, run_key)
