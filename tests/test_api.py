@@ -195,6 +195,93 @@ def make_client(okx_client=None, store=None, market_catalog_client=None, dex_sea
 
 
 
+def test_market_trade_flow_endpoints_return_read_only_cvd_and_quality():
+    class FakeTradeStore(MarketStore):
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            now = datetime.now(UTC)
+            return [
+                SimpleNamespace(
+                    aggregate_trade_id=100,
+                    price=Decimal("100"),
+                    quantity=Decimal("2"),
+                    quote_quantity=Decimal("200"),
+                    aggressor_side="buy",
+                    trade_time=now - timedelta(seconds=2),
+                    event_time=now - timedelta(seconds=2),
+                ),
+                SimpleNamespace(
+                    aggregate_trade_id=101,
+                    price=Decimal("99"),
+                    quantity=Decimal("1"),
+                    quote_quantity=Decimal("99"),
+                    aggressor_side="sell",
+                    trade_time=now - timedelta(seconds=1),
+                    event_time=now - timedelta(seconds=1),
+                ),
+            ][:limit]
+
+        async def get_service_heartbeat(self, service_name):
+            return SimpleNamespace(status="healthy")
+
+        async def get_latest_order_book_sample(self, symbol):
+            return None
+
+    with make_client(store=FakeTradeStore("sqlite+aiosqlite:///:memory:")) as client:
+        flow = client.get("/v1/market/trade-flow/BTCUSDT")
+        trades = client.get("/v1/market/trades/BTCUSDT")
+    assert flow.status_code == 200
+    body = flow.json()
+    assert body["cvd_quote"] == "101"
+    assert body["buy_aggressor_quote_volume"] == "200"
+    assert body["sell_aggressor_quote_volume"] == "99"
+    assert body["coverage"] == "contiguous_in_sample"
+    assert body["freshness"] == "fresh"
+    assert body["collector_heartbeat"] == "healthy"
+    assert body["orderbook_context"]["status"] == "unknown"
+    assert trades.status_code == 200
+    assert [row["aggregate_trade_id"] for row in trades.json()["data"]] == [100, 101]
+
+
+def test_market_trade_flow_marks_id_gaps_and_rejects_bad_symbols():
+    class FakeTradeStore(MarketStore):
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            now = datetime.now(UTC)
+            return [
+                SimpleNamespace(
+                    aggregate_trade_id=200,
+                    price=Decimal("1"),
+                    quantity=Decimal("1"),
+                    quote_quantity=Decimal("1"),
+                    aggressor_side="buy",
+                    trade_time=now,
+                    event_time=now,
+                ),
+                SimpleNamespace(
+                    aggregate_trade_id=202,
+                    price=Decimal("1"),
+                    quantity=Decimal("1"),
+                    quote_quantity=Decimal("1"),
+                    aggressor_side="sell",
+                    trade_time=now,
+                    event_time=now,
+                ),
+            ]
+
+        async def get_service_heartbeat(self, service_name):
+            return None
+
+        async def get_latest_order_book_sample(self, symbol):
+            return None
+
+    with make_client(store=FakeTradeStore("sqlite+aiosqlite:///:memory:")) as client:
+        gap = client.get("/v1/market/trade-flow/BTCUSDT")
+        invalid = client.get("/v1/market/trade-flow/BTC/USDT")
+    assert gap.status_code == 200
+    assert gap.json()["coverage"] == "incomplete"
+    assert gap.json()["gap_count"] == 1
+    assert invalid.status_code == 400
+
+
 def test_market_assets_endpoint_returns_top_ranked_quotes():
     with make_client() as client:
         response = client.get("/v1/market/assets")

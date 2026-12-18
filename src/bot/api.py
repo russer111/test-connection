@@ -429,6 +429,127 @@ def create_app(
             },
         }
 
+    def _trade_flow_payload(symbol: str, rows: list[Any], window_seconds: int, heartbeat: Any) -> dict[str, Any]:
+        now = datetime.now(UTC)
+        buy_volume = sum((row.quote_quantity for row in rows if row.aggressor_side == "buy"), start=__import__("decimal").Decimal("0"))
+        sell_volume = sum((row.quote_quantity for row in rows if row.aggressor_side == "sell"), start=__import__("decimal").Decimal("0"))
+        gap_count = 0
+        for previous, current in zip(rows, rows[1:]):
+            if current.aggregate_trade_id != previous.aggregate_trade_id + 1:
+                gap_count += 1
+        latest = rows[-1] if rows else None
+        latest_time = None
+        age_seconds = None
+        future_dated = False
+        if latest is not None:
+            latest_time = latest.event_time.replace(tzinfo=UTC) if latest.event_time.tzinfo is None else latest.event_time
+            raw_age = int((now - latest_time).total_seconds())
+            age_seconds = max(0, raw_age)
+            future_dated = raw_age < -1
+        freshness = "unknown" if latest is None else (
+            "stale" if future_dated or age_seconds is None or age_seconds > 30 else "fresh"
+        )
+        heartbeat_status = getattr(heartbeat, "status", None) if heartbeat is not None else None
+        coverage = "unknown" if not rows else (
+            "incomplete" if gap_count else "contiguous_in_sample"
+        )
+        return {
+            "symbol": symbol,
+            "source": "Binance Spot aggTrade",
+            "window_seconds": window_seconds,
+            "trade_count": len(rows),
+            "buy_aggressor_quote_volume": str(buy_volume),
+            "sell_aggressor_quote_volume": str(sell_volume),
+            "cvd_quote": str(buy_volume - sell_volume),
+            "coverage": coverage,
+            "gap_count": gap_count,
+            "first_aggregate_trade_id": rows[0].aggregate_trade_id if rows else None,
+            "last_aggregate_trade_id": latest.aggregate_trade_id if latest else None,
+            "first_trade_time": rows[0].trade_time.isoformat() if rows else None,
+            "last_trade_time": latest.trade_time.isoformat() if latest else None,
+            "last_event_time": latest_time.isoformat() if latest_time else None,
+            "age_seconds": age_seconds,
+            "freshness": freshness,
+            "collector_heartbeat": heartbeat_status or "unknown",
+            "interpretation": "Observed public trade flow only; sample continuity does not prove complete market coverage or predict price direction.",
+        }
+
+    @app.get("/v1/market/trade-flow/{symbol}", tags=["market-microstructure"])
+    async def market_trade_flow(
+        symbol: str,
+        response: Response,
+        window_seconds: int = Query(default=300, ge=60, le=3600),
+        limit: int = Query(default=5000, ge=1, le=20000),
+    ) -> dict[str, Any]:
+        """Return read-only aggressor flow and quote CVD with explicit quality metadata."""
+        normalized = symbol.upper()
+        if not normalized.isalnum() or not 5 <= len(normalized) <= 20:
+            raise HTTPException(status_code=400, detail="Invalid market symbol.")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        start = datetime.now(UTC) - timedelta(seconds=window_seconds)
+        try:
+            rows = await market_store.get_aggregate_trades(normalized, start=start, limit=limit)
+            heartbeat = await market_store.get_service_heartbeat("aggtrade_" + normalized.lower())
+            result = _trade_flow_payload(normalized, rows, window_seconds, heartbeat)
+            try:
+                book = await market_store.get_latest_order_book_sample(normalized)
+            except (AttributeError, SQLAlchemyError):
+                book = None
+            if book is None:
+                result["orderbook_context"] = {"status": "unknown", "observed_at": None}
+            else:
+                observed = book.observed_at.replace(tzinfo=UTC) if book.observed_at.tzinfo is None else book.observed_at
+                book_age = max(0, int((datetime.now(UTC) - observed).total_seconds()))
+                result["orderbook_context"] = {
+                    "status": "fresh" if -1 <= (datetime.now(UTC) - observed).total_seconds() <= 30 and book.data_status == "sequence_synchronised" else "stale",
+                    "observed_at": observed.isoformat(),
+                    "age_seconds": book_age,
+                    "spread_bps": book.payload.get("spread_bps"),
+                    "depth_imbalance": book.payload.get("depth_imbalance"),
+                    "data_status": book.data_status,
+                }
+            return result
+        except SQLAlchemyError as exc:
+            raise HTTPException(status_code=503, detail="Aggregate-trade history storage is unavailable.") from exc
+
+    @app.get("/v1/market/trades/{symbol}", tags=["market-microstructure"])
+    async def market_trades(
+        symbol: str,
+        response: Response,
+        window_seconds: int = Query(default=300, ge=60, le=3600),
+        limit: int = Query(default=500, ge=1, le=2000),
+    ) -> dict[str, Any]:
+        """Return bounded, chronological normalized public aggregate trades."""
+        normalized = symbol.upper()
+        if not normalized.isalnum() or not 5 <= len(normalized) <= 20:
+            raise HTTPException(status_code=400, detail="Invalid market symbol.")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        start = datetime.now(UTC) - timedelta(seconds=window_seconds)
+        try:
+            rows = await market_store.get_aggregate_trades(normalized, start=start, limit=limit)
+        except SQLAlchemyError as exc:
+            raise HTTPException(status_code=503, detail="Aggregate-trade history storage is unavailable.") from exc
+        return {
+            "symbol": normalized,
+            "source": "Binance Spot aggTrade",
+            "window_seconds": window_seconds,
+            "count": len(rows),
+            "data": [
+                {
+                    "aggregate_trade_id": row.aggregate_trade_id,
+                    "price": str(row.price),
+                    "quantity": str(row.quantity),
+                    "quote_quantity": str(row.quote_quantity),
+                    "aggressor_side": row.aggressor_side,
+                    "trade_time": row.trade_time.isoformat(),
+                    "event_time": row.event_time.isoformat(),
+                }
+                for row in rows
+            ],
+        }
+
     @app.get("/v1/market/orderbook/{symbol}", tags=["market-liquidity"])
     async def market_orderbook(symbol: str, limit: int = Query(default=1000, ge=5, le=5000)) -> dict[str, Any]:
         """Return point-in-time public order-book depth analytics; no execution is performed."""

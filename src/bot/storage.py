@@ -1144,9 +1144,10 @@ class MarketStore:
         query = select(AggregateTradeRecord).where(AggregateTradeRecord.symbol == symbol.upper())
         if start is not None:
             query = query.where(AggregateTradeRecord.trade_time >= _utc(start))
-        query = query.order_by(AggregateTradeRecord.trade_time.asc(), AggregateTradeRecord.aggregate_trade_id.asc()).limit(max(1, min(limit, 20000)))
+        query = query.order_by(AggregateTradeRecord.trade_time.desc(), AggregateTradeRecord.aggregate_trade_id.desc()).limit(max(1, min(limit, 20000)))
         async with self.sessions() as session:
-            return list((await session.scalars(query)).all())
+            rows = list((await session.scalars(query)).all())
+            return list(reversed(rows))
 
     async def get_service_heartbeat(self, service_name: str) -> ServiceHeartbeat | None:
         async with self.sessions() as session:
