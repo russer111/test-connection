@@ -48,7 +48,9 @@ async function loadRiskAudit() {
       const profile = document.createElement("td");
       const key = document.createElement("td");
       const details = document.createElement("td");
-      time.textContent = event.created_at ? new Date(event.created_at).toLocaleString() : "—";
+      time.textContent = event.created_at
+        ? new Date(event.created_at).toLocaleString(undefined, { timeZone: "UTC" }) + " UTC"
+        : "—";
       state.textContent = String(event.state || "UNKNOWN");
       state.className = "risk-state-" + String(event.state || "unknown").toLowerCase();
       profile.textContent = event.profile_version || "—";

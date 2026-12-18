@@ -1,8 +1,19 @@
-"""Minimal paper broker; never sends orders to an exchange."""
+"""Guarded paper broker; never sends orders to an exchange."""
 from dataclasses import dataclass
 from decimal import Decimal
 
-from bot.models import TradeProposal
+from bot.models import MarketObservation, Side, TradeProposal
+from bot.risk import RiskLimits, RiskManager
+from bot.risk_policy import RiskDecision as PortfolioRiskDecision, RiskState
+from bot.risk_runtime import RiskRuntimeResult
+
+
+class PaperOrderRejected(RuntimeError):
+    """Raised when an audited portfolio decision or pre-trade gate rejects an intent."""
+
+    def __init__(self, reasons: tuple[str, ...]) -> None:
+        self.reasons = reasons
+        super().__init__("Paper order rejected: " + ", ".join(reasons))
 
 
 @dataclass(frozen=True, slots=True)
@@ -10,9 +21,86 @@ class PaperFill:
     proposal: TradeProposal
     notional: Decimal
     fee: Decimal
+    risk_event_id: int
+    risk_state: str
 
 
 class PaperBroker:
-    def simulate(self, proposal: TradeProposal) -> PaperFill:
+    """Simulate fills only after portfolio-level audit and market-level risk checks."""
+
+    def __init__(self, risk_manager: RiskManager | None = None) -> None:
+        self.risk_manager = risk_manager or RiskManager(RiskLimits())
+
+    def simulate(
+        self,
+        proposal: TradeProposal,
+        market: MarketObservation,
+        risk_evaluation: RiskRuntimeResult,
+    ) -> PaperFill:
+        reasons: list[str] = []
+        if not isinstance(proposal, TradeProposal):
+            raise PaperOrderRejected(("invalid_trade_proposal",))
+        if not isinstance(market, MarketObservation):
+            raise PaperOrderRejected(("missing_market_observation",))
+        if not isinstance(risk_evaluation, RiskRuntimeResult):
+            raise PaperOrderRejected(("persisted_portfolio_risk_decision_required",))
+
+        if risk_evaluation.audit_persisted is not True:
+            reasons.append("risk_audit_not_persisted")
+        event_id = risk_evaluation.audit_event_id
+        if isinstance(event_id, bool) or not isinstance(event_id, int) or event_id <= 0:
+            reasons.append("risk_audit_event_id_missing")
+
+        decision = getattr(
+            getattr(risk_evaluation, "report", None), "decision", None
+        )
+        if not isinstance(decision, PortfolioRiskDecision):
+            reasons.append("portfolio_risk_decision_invalid")
+        elif (
+            decision.state is not RiskState.NORMAL
+            or decision.allow_new_simulated_entries is not True
+            or decision.stop_strategy is not False
+        ):
+            reasons.append("portfolio_risk_gate_blocked")
+
+        if proposal.venue != market.venue or proposal.symbol != market.symbol:
+            reasons.append("proposal_market_identity_mismatch")
+        if proposal.side not in {Side.BUY, Side.SELL}:
+            reasons.append("invalid_order_side")
+
+        decimal_fields = (
+            ("quantity", proposal.quantity),
+            ("reference_price", proposal.reference_price),
+            ("estimated_fee", proposal.estimated_fee),
+            ("estimated_slippage_bps", proposal.estimated_slippage_bps),
+        )
+        for field_name, value in decimal_fields:
+            if not isinstance(value, Decimal) or not value.is_finite():
+                reasons.append(f"invalid_{field_name}")
+        if not reasons:
+            if proposal.quantity <= 0 or proposal.reference_price <= 0:
+                reasons.append("invalid_order_size_or_price")
+            if proposal.estimated_fee < 0 or proposal.estimated_slippage_bps < 0:
+                reasons.append("negative_fee_or_slippage")
+        if reasons:
+            raise PaperOrderRejected(tuple(reasons))
+
+        try:
+            market_decision = self.risk_manager.evaluate(proposal, market)
+        except Exception as exc:
+            raise PaperOrderRejected(
+                ("pre_trade_risk_check_failed", type(exc).__name__)
+            ) from exc
+        if not market_decision.approved:
+            raise PaperOrderRejected(market_decision.reasons)
+
         notional = proposal.quantity * proposal.reference_price
-        return PaperFill(proposal=proposal, notional=notional, fee=proposal.estimated_fee)
+        if notional <= 0 or notional.is_finite():
+            raise PaperOrderRejected(("invalid_order_notional",))
+        return PaperFill(
+            proposal=proposal,
+            notional=notional,
+            fee=proposal.estimated_fee,
+            risk_event_id=event_id,
+            risk_state=decision.state.value,
+        )

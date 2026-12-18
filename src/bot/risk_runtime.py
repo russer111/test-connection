@@ -28,7 +28,10 @@ class RiskRuntimeResult:
 def _safe_number(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    numeric = float(value)
+    try:
+        numeric = float(value)
+    except (OverflowError, ValueError):
+        return None
     return numeric if math.isfinite(numeric) else None
 
 

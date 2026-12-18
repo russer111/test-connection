@@ -183,3 +183,12 @@ A future micro-live pilot is a new project phase and is not authorized by PAPER_
 8. A time-bounded pilot with explicit success, failure and rollback criteria. Any increase in capital or expansion to another asset/venue/strategy requires a new approval.
 
 Until every item is completed and separately approved, the platform remains read-only / backtest / paper / testnet only. No live credentials, funded accounts or production order endpoints are to be enabled as part of routine development or CI.
+
+
+## Guarded paper broker boundary
+
+The platform-owned `PaperBroker.simulate` now requires three inputs: a trade proposal, a matching market observation and a `RiskRuntimeResult` produced by the audited risk runtime. It rejects missing/unpersisted audit events, invalid event IDs, any portfolio state other than NORMAL, a portfolio decision that does not explicitly permit simulated entries, mismatched venue/symbol identities, stale or invalid market observations, and failed pre-trade risk checks.
+
+A successful simulated fill carries the risk event ID and risk state so that paper accounting can link the fill to its authorizing audit record. This broker is simulation-only and has no venue client, wallet, signing key or live-order path. The guarded broker tests cover successful paper simulation and rejection of missing audit, DEFENSIVE state, stale market data and market identity mismatch.
+
+This is a guarded broker boundary, not a complete running strategy engine: no autonomous strategy currently submits proposals to it. The next controller integration must create and persist a fresh risk decision for each order intent, call this broker, and reconcile every accepted simulated fill against balances and PnL. Any live trading path remains out of scope and disabled.
