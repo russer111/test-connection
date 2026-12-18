@@ -1021,15 +1021,19 @@ def create_app(
                     and pair.get("dex_id")
                 )
             ]
-            venue_quotes: dict[str, float] = {}
+            venue_quotes: dict[str, tuple[float, float]] = {}
             for pair in eligible_quotes:
                 venue = str(pair["dex_id"]).casefold()
                 price = pair["current_price"]
-                if price > 0:
-                    venue_quotes[venue] = price
-            if len(venue_quotes) >= 2:
-                low = min(venue_quotes.values())
-                high = max(venue_quotes.values())
+                liquidity = pair.get("liquidity_usd") or 0
+                if price > 0 and (
+                    venue not in venue_quotes or liquidity > venue_quotes[venue][0]
+                ):
+                    venue_quotes[venue] = (liquidity, price)
+            venue_prices = [item[1] for item in venue_quotes.values()]
+            if len(venue_prices) >= 2:
+                low = min(venue_prices)
+                high = max(venue_prices)
                 token["cross_dex_price_spread_pct"] = round((high / low - 1) * 100, 6)
                 token["cross_dex_venue_count"] = len(venue_quotes)
                 token["cross_dex_quote_quality"] = "indicative"
