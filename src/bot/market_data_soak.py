@@ -35,6 +35,7 @@ class SoakCycle:
     checked_at: datetime
     duration_ms: int
     reason_codes: tuple[str, ...]
+    source_ages_seconds: tuple[tuple[str, float | None], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +71,7 @@ class SoakSummary:
                     "checked_at": item.checked_at.astimezone(UTC).isoformat(),
                     "duration_ms": item.duration_ms,
                     "reason_codes": list(item.reason_codes),
+                    "source_ages_seconds": dict(item.source_ages_seconds),
                 }
                 for item in self.cycles
             ],
@@ -137,10 +139,17 @@ async def run_market_data_soak(
             reasons = tuple(report.reasons)
             status = _cycle_status(reasons)
             checked_at = report.checked_at
+            source_ages_seconds = (
+                ("trade", report.trade_age_seconds),
+                ("trade_heartbeat", report.trade_heartbeat_age_seconds),
+                ("orderbook_sample", report.book_sample_age_seconds),
+                ("orderbook_heartbeat", report.book_heartbeat_age_seconds),
+            )
         except asyncio.CancelledError:
             cancelled = True
             break
         except Exception:
+            source_ages_seconds = ()
             reasons = ("soak_cycle_failed",)
             status = "blocked"
             try:
@@ -163,6 +172,7 @@ async def run_market_data_soak(
                 checked_at=checked_at,
                 duration_ms=duration_ms,
                 reason_codes=reason_codes,
+                source_ages_seconds=source_ages_seconds,
             )
         )
         logger.info(

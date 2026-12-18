@@ -96,6 +96,8 @@ async def test_soak_runs_bounded_healthy_cycles_and_only_fetches_read_only_evide
     assert summary.cancelled is False
     assert calls == ["system", ("flow", "BTCUSDT")] * 3
     assert summary.to_payload()["completed_cycles"] == 3
+    assert summary.to_payload()["cycles"][0]["source_ages_seconds"]["trade"] == 1
+    assert summary.to_payload()["cycles"][0]["source_ages_seconds"]["orderbook_sample"] == 1
 
 
 @pytest.mark.asyncio
