@@ -132,15 +132,18 @@ def analyze_flow_liquidity(
             books.append((sample_time, sample))
     books.sort(key=lambda item: item[0])
 
-    all_ids = [
-        int(_get(row, "aggregate_trade_id"))
+    ordered_ids = [
+        (int(_get(row, "aggregate_trade_id")), key)
         for key in sorted(buckets)
         for row in buckets[key]
     ]
-    total_gap_count = sum(
-        1 for previous, current in zip(all_ids, all_ids[1:])
-        if current != previous + 1
-    )
+    total_gap_count = 0
+    bucket_gap_counts: dict[int, int] = defaultdict(int)
+    for (previous, _), (current, current_bucket) in zip(ordered_ids, ordered_ids[1:]):
+        if current != previous + 1:
+            total_gap_count += 1
+            bucket_gap_counts[current_bucket] += 1
+    all_ids = [trade_id for trade_id, _ in ordered_ids]
     total_buy = Decimal(0)
     total_sell = Decimal(0)
     result_buckets = []
@@ -160,8 +163,6 @@ def analyze_flow_liquidity(
             raise ValueError("Unknown aggressor side in normalized trade")
         total_buy += buy
         total_sell += sell
-        ids = [int(_get(row, "aggregate_trade_id")) for row in rows]
-        bucket_gaps = sum(1 for a, b in zip(ids, ids[1:]) if b != a + 1)
         first_price = _decimal(_get(rows[0], "price"))
         last_price = _decimal(_get(rows[-1], "price"))
         if first_price <= 0 or last_price <= 0:
@@ -215,8 +216,8 @@ def analyze_flow_liquidity(
             "first_price": str(first_price),
             "last_price": str(last_price),
             "price_change_bps": str(price_change_bps),
-            "trade_id_gap_count": bucket_gaps,
-            "trade_coverage": "incomplete" if bucket_gaps or bucket_duplicate_counts[bucket_start] else "contiguous_in_sample",
+            "trade_id_gap_count": bucket_gap_counts[bucket_start],
+            "trade_coverage": "incomplete" if bucket_gap_counts[bucket_start] or bucket_duplicate_counts[bucket_start] else "contiguous_in_sample",
             "duplicate_trade_id_count": bucket_duplicate_counts[bucket_start],
             "orderbook_context": book_context,
             "interpretation": "Observed trades and prior sampled L2 context; price change is descriptive, not causal market impact.",

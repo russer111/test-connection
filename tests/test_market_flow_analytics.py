@@ -78,6 +78,19 @@ def test_marks_trade_id_gaps_truncated_history_and_future_trades_incomplete():
     assert future["future_dated_trade_count"] == 1
 
 
+def test_trade_id_gap_across_bucket_boundary_marks_later_bucket_incomplete():
+    now = datetime(2026, 12, 18, 12, 2, 10, tzinfo=UTC)
+    first = trade(10, datetime(2026, 12, 18, 12, 0, 59, tzinfo=UTC))
+    after_gap = trade(12, datetime(2026, 12, 18, 12, 1, 1, tzinfo=UTC))
+    result = analyze_flow_liquidity([first, after_gap], [], now=now)
+    assert result["trade_id_gap_count"] == 1
+    assert result["trade_coverage"] == "incomplete"
+    assert result["data"][0]["trade_coverage"] == "contiguous_in_sample"
+    assert result["data"][0]["trade_id_gap_count"] == 0
+    assert result["data"][1]["trade_coverage"] == "incomplete"
+    assert result["data"][1]["trade_id_gap_count"] == 1
+
+
 def test_rejects_naive_timestamps_and_unknown_aggressor_side():
     now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
     with pytest.raises(ValueError):
