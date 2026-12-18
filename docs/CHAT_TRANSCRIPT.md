@@ -2470,3 +2470,25 @@ Collector пока не включён в Railway и не получает ре�
 - Added a timezone-aware `window_start` parameter to storage and the history API. The first response returns the fixed UTC `window_start`; clients should send it unchanged with every subsequent `before` cursor. Storage validates it and uses it as the stable lower time bound.
 - Added API coverage for returning/preserving the window token and storage coverage that reads older rows against an explicitly pinned window and rejects naive timestamps.
 - Retention pruning remains authoritative: a pinned window cannot restore samples already removed by the configured 30-day retention process. Read-only behavior unchanged.
+
+
+## 2026-12-18 — Independent Paper Portfolio reconciliation
+
+User instruction: continue implementation of independent reconciliation between the append-only Paper Ledger and persisted Paper Portfolio.
+
+Work completed:
+- Added `src/bot/paper_reconciliation.py`. The read-only reconciler replays journal events in immutable database-ID order and rebuilds opening cash, fill cash flows, weighted-average-cost positions and realized PnL.
+- Validates the single opening deposit, event payload SHA-256, event payload against indexed columns, supported event types, fill amounts, calculated cash deltas, realized PnL and the matching persisted NORMAL risk authorization for every fill.
+- Compares rebuilt balances and positions with persisted account state. Missing portfolios and mismatches fail closed. No automatic repair is performed.
+- Unrealized PnL is deliberately left unset; it requires independent, timestamped market marks.
+- Integrated reconciliation into `PaperExecutionController`. A caller-provided accounting flag alone cannot authorize an entry; the journal must independently reconcile before the controller evaluates risk for a new paper entry.
+- Added tests for clean replay, cash and position tampering, altered ledger payload, missing portfolio and controller-level blocking after an accounting mismatch.
+- First integration CI run #978 reported 515 passing tests and one stale assertion. The assertion expected the later ledger-write failure, but the new earlier reconciliation gate correctly rejected the unknown strategy portfolio with `accounting_unreconciled`. Updated the assertion.
+- Final CI run #980 passed all checks: SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, and Compose build/start smoke test.
+- CI: https://github.com/russer111/test-connection/actions/runs/50320794493
+- Code commit at CI validation: `49f914f0655753b694a36627b8b67b48f21387b4`.
+- Paper-only remains enforced. No live execution was enabled.
+
+Next engineering step:
+- Build a durable long-duration Paper Trading observation harness with run identity, periodic independent reconciliation, restart recovery, explicit timestamped mark provenance, and run-level statistics.
+- Continue to prioritize capital preservation and fail-closed behavior. Do not start Freqtrade/Hummingbot or real-money execution until long-duration paper evidence and the missing portfolio-wide capital-protection inputs are complete.
