@@ -207,3 +207,10 @@ def test_rejects_negative_aggregate_trade_ids():
     now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
     with pytest.raises(ValueError, match="non-negative"):
         analyze_flow_liquidity([trade(-1, now - timedelta(seconds=1))], [], now=now)
+
+
+@pytest.mark.parametrize("invalid_id", [1.5, 1.0, True, "1", "1.0", None])
+def test_rejects_non_integer_aggregate_trade_ids(invalid_id):
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    with pytest.raises(ValueError, match="non-negative integers"):
+        analyze_flow_liquidity([trade(invalid_id, now - timedelta(seconds=1))], [], now=now)

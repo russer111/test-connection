@@ -8,6 +8,12 @@ from typing import Any
 
 ALGORITHM_VERSION = "flow-liquidity-v1"
 
+def _aggregate_trade_id(value: Any) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError("Aggregate trade IDs must be non-negative integers")
+    return value
+
+
 
 def _utc(value: datetime) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
@@ -101,7 +107,7 @@ def analyze_flow_liquidity(
 
     ordered = sorted(
         trades,
-        key=lambda row: (_utc(_get(row, "trade_time")), int(_get(row, "aggregate_trade_id"))),
+        key=lambda row: (_utc(_get(row, "trade_time")), _aggregate_trade_id(_get(row, "aggregate_trade_id"))),
     )
     buckets: dict[int, list[Any]] = defaultdict(list)
     bucket_duplicate_counts: dict[int, int] = defaultdict(int)
@@ -113,9 +119,7 @@ def analyze_flow_liquidity(
         if event_time > observed_now:
             future_dated += 1
             continue
-        trade_id = int(_get(trade, "aggregate_trade_id"))
-        if trade_id < 0:
-            raise ValueError("Aggregate trade IDs must be non-negative")
+        trade_id = _aggregate_trade_id(_get(trade, "aggregate_trade_id"))
         epoch = int(event_time.timestamp())
         bucket_key = (epoch // bucket_seconds) * bucket_seconds
         if trade_id in seen_trade_ids:
@@ -133,7 +137,7 @@ def analyze_flow_liquidity(
     books.sort(key=lambda item: item[0])
 
     ordered_ids = [
-        (int(_get(row, "aggregate_trade_id")), key)
+        (_aggregate_trade_id(_get(row, "aggregate_trade_id")), key)
         for key in sorted(buckets)
         for row in buckets[key]
     ]
@@ -150,7 +154,7 @@ def analyze_flow_liquidity(
 
     for bucket_start in sorted(buckets):
         rows = buckets[bucket_start]
-        rows.sort(key=lambda row: (_utc(_get(row, "trade_time")), int(_get(row, "aggregate_trade_id"))))
+        rows.sort(key=lambda row: (_utc(_get(row, "trade_time")), _aggregate_trade_id(_get(row, "aggregate_trade_id"))))
         buy = sum(
             (_decimal(_get(row, "quote_quantity")) for row in rows if _get(row, "aggressor_side") == "buy"),
             Decimal(0),

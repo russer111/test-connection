@@ -2407,3 +2407,14 @@ Collector пока не включён в Railway и не получает ре�
 - Исправление в текущем коммите: удалена ранняя проверка из общего блока; согласованность quote quantity проверяется только после lookup и hash-сравнения существующей записи. Конфликтующий replay будет распознан по payload hash, а новая несогласованная запись будет отклонена до INSERT.
 - CI №953: https://github.com/russer111/test-connection/actions/runs/50297204590
 - Следующий CI должен подтвердить regression test и полный набор SQLite/PostgreSQL.
+
+
+## 2026-12-18 — CI №954 success and strict analytics trade-ID validation
+
+- CI №954, run ID `50298579256`, завершился `success` на точном HEAD `c5c3486fa96393c3a6a8bc92cb9df9b429c9afd0`; все 16 шагов job `test` прошли, включая SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation и build/smoke test.
+- Продолжен аудит границы analytics API: `analyze_flow_liquidity` повторно приводил aggregate trade IDs через `int(...)`. При прямом вызове функции это принимало bool, float и строки, несмотря на строгую валидацию нормализатора и storage.
+- Добавлена единая строгая проверка ID в analytics: только неотрицательный Python integer; coercion строк, bool и float исключён. Все пути сортировки, дедупликации и gap attribution используют эту проверку.
+- Добавлены regression cases для дробных/целых float, bool, строк и `None`.
+- Это изменение только качества входных данных аналитики; стратегии, исполнение ордеров и live execution не менялись. Live execution остаётся выключенным.
+- CI №954: https://github.com/russer111/test-connection/actions/runs/50298579256
+- Следующий CI должен подтвердить regression cases и полный набор проверок.
