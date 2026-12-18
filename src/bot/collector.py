@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import random
 import re
 import time
 
@@ -11,6 +12,7 @@ from bot.news import NewsAggregator, load_news_sources
 from bot.notifications import TelegramNotifier
 from bot.providers.binance import BinanceMarketDataClient
 from bot.orderbook_stream import BinanceOrderBookStream
+from bot.trade_flow import AggregateTrade, BinanceAggregateTradeStream, TradeFlowWindow, TradeStreamError
 from bot.market_liquidity import analyze_order_book
 from bot.providers.defillama import DefiLlamaStablecoinClient
 from bot.providers.thorchain import ThorchainClient
@@ -174,6 +176,140 @@ async def run_order_book_collector(bitcoin: BinanceMarketDataClient, store: Mark
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+def parse_trade_flow_symbols(raw: str | None = None) -> list[str]:
+    """Parse a bounded, deterministic Binance Spot symbol list for trade-flow collection."""
+    values = [item.strip().upper() for item in (raw or "").split(",") if item.strip()]
+    if not values:
+        return list(DEFAULT_ORDERBOOK_SYMBOLS)
+    invalid = [item for item in values if re.fullmatch(r"[A-Z0-9]{5,20}", item) is None]
+    if invalid:
+        raise ValueError(f"Invalid trade-flow symbol(s): {invalid}")
+    return list(dict.fromkeys(values))
+
+
+async def run_aggregate_trade_symbol(
+    symbol: str,
+    stream: BinanceAggregateTradeStream,
+    store: MarketStore,
+    *,
+    batch_size: int = 250,
+    flush_interval_seconds: float = 1.0,
+    queue_maxsize: int = 5000,
+) -> None:
+    """Collect public aggTrade events through a bounded queue and idempotent batch writer."""
+    if not 1 <= batch_size <= 2000 or flush_interval_seconds <= 0 or queue_maxsize < batch_size:
+        raise ValueError("Invalid aggregate-trade batching limits")
+    market = symbol.upper()
+    if re.fullmatch(r"[A-Z0-9]{5,20}", market) is None:
+        raise ValueError("Invalid aggregate-trade symbol")
+    service_name = "aggtrade_" + market.lower()
+    queue: asyncio.Queue[AggregateTrade | None] = asyncio.Queue(maxsize=queue_maxsize)
+    flow = TradeFlowWindow(window_seconds=300, max_events=100_000)
+    await store.update_service_heartbeat(service_name, "starting", started=True)
+
+    async def persist_batch(batch: list[AggregateTrade]) -> None:
+        if not batch:
+            return
+        saved = await store.save_aggregate_trades(batch)
+        await store.update_service_heartbeat(
+            service_name,
+            "healthy",
+            mark_success=True,
+        )
+        logger.debug(
+            "Aggregate-trade batch persisted for %s: received=%d inserted=%d flow=%s",
+            market,
+            len(batch),
+            saved,
+            flow.snapshot(),
+        )
+
+    async def writer() -> None:
+        pending: list[AggregateTrade] = []
+        while True:
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=flush_interval_seconds)
+            except TimeoutError:
+                await persist_batch(pending)
+                pending.clear()
+                continue
+            if item is None:
+                await persist_batch(pending)
+                return
+            pending.append(item)
+            if len(pending) >= batch_size:
+                await persist_batch(pending)
+                pending.clear()
+
+    async def on_trade(trade: AggregateTrade) -> None:
+        outcome = flow.add(trade)
+        if outcome == "accepted":
+            await queue.put(trade)
+
+    writer_task = asyncio.create_task(writer(), name=f"aggtrade-writer-{market}")
+    backoff = 1.0
+    try:
+        while True:
+            stream_task = asyncio.create_task(
+                stream.run_once(market, on_trade),
+                name=f"aggtrade-stream-{market}",
+            )
+            try:
+                done, _ = await asyncio.wait(
+                    {stream_task, writer_task},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if writer_task in done:
+                    await writer_task
+                    raise TradeStreamError("Aggregate-trade persistence worker stopped")
+                await stream_task
+                raise TradeStreamError("Aggregate-trade stream ended unexpectedly")
+            except asyncio.CancelledError:
+                stream_task.cancel()
+                await asyncio.gather(stream_task, return_exceptions=True)
+                raise
+            except Exception as exc:
+                logger.exception("Aggregate-trade stream failed for %s; reconnecting", market)
+                await store.update_service_heartbeat(
+                    service_name,
+                    "degraded",
+                    last_error=f"{type(exc).__name__}: {exc}",
+                )
+                await asyncio.sleep(backoff * random.uniform(0.8, 1.2))
+                backoff = min(30.0, backoff * 2)
+            finally:
+                if not stream_task.done():
+                    stream_task.cancel()
+                    await asyncio.gather(stream_task, return_exceptions=True)
+    finally:
+        if not writer_task.done():
+            await queue.put(None)
+        await writer_task
+
+
+async def run_aggregate_trade_collector(
+    store: MarketStore,
+    symbols: list[str],
+) -> None:
+    """Run one supervised public aggregate-trade stream per configured Spot symbol."""
+    stream = BinanceAggregateTradeStream()
+    tasks = [
+        asyncio.create_task(
+            run_aggregate_trade_symbol(symbol, stream, store),
+            name=f"aggtrade-collector-{symbol.lower()}",
+        )
+        for symbol in sorted({item.upper() for item in symbols if item.strip()})
+    ]
+    if not tasks:
+        return
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 async def run_collector() -> None:
     interval_seconds = max(15, int(os.getenv("COLLECTOR_INTERVAL_SECONDS", "60")))
     store = MarketStore()
@@ -191,6 +327,7 @@ async def run_collector() -> None:
         if symbol.strip()
     ]
     orderbook_symbols = parse_orderbook_symbols(os.getenv("ORDERBOOK_SYMBOLS"))
+    trade_flow_symbols = parse_trade_flow_symbols(os.getenv("TRADE_FLOW_SYMBOLS"))
     if store.is_sqlite:
         await store.initialize()
     else:
@@ -204,6 +341,10 @@ async def run_collector() -> None:
     orderbook_task = asyncio.create_task(
         run_order_book_collector(bitcoin, store, orderbook_symbols),
         name="order-book-collector",
+    )
+    trade_flow_task = asyncio.create_task(
+        run_aggregate_trade_collector(store, trade_flow_symbols),
+        name="aggregate-trade-collector",
     )
     last_news_poll = 0.0
     logger.info(
@@ -268,7 +409,8 @@ async def run_collector() -> None:
             await asyncio.sleep(interval_seconds)
     finally:
         orderbook_task.cancel()
-        await asyncio.gather(orderbook_task, return_exceptions=True)
+        trade_flow_task.cancel()
+        await asyncio.gather(orderbook_task, trade_flow_task, return_exceptions=True)
         await store.close()
 
 
