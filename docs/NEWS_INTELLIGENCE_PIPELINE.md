@@ -83,3 +83,5 @@ The endpoint reports last attempt/success/error times, age, HTTP status, last su
 
 A successful HTTP fetch with zero parsed entries is still a successful poll, not proof that the publisher has no relevant news. Feed health measures retrieval/parsing availability, not completeness, publisher truthfulness or news coverage.
 
+The portal's news section renders these per-feed states alongside the article list. If the health endpoint fails, the UI explicitly marks monitoring as unavailable and does not leave old healthy indicators displayed as current.
+
