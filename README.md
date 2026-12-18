@@ -54,15 +54,17 @@ The starter validates configuration and starts a safe paper-mode process. For lo
 
 ## Verified status (2026-12-18)
 
-The current working branch is `foundation/modular-bot`. Commit `49f914f0655753b694a36627b8b67b48f21387b4` passed Python CI run 980, including SQLite/PostgreSQL tests, lint, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, and Compose build/start smoke tests.
+The current working branch is `foundation/modular-bot`. Commit `a69ca17d74b4ef6f9d44a8042c0e718bc54efe6a` passed Python CI run 997, including SQLite/PostgreSQL tests, lint, shell and portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, and Compose build/start smoke tests.
 
-Implemented areas include read-only market providers and collection, THORChain/BTC history, Binance synchronized order-book and trade-flow analytics, news ingestion and durable Telegram notification delivery, read-only Hyperliquid account-family and reconciliation research, API/portal, PostgreSQL migrations, paper accounting primitives, and fail-closed risk components.
+Implemented areas include read-only market providers and collection, THORChain/BTC history, Binance synchronized order-book and trade-flow analytics, news ingestion and durable Telegram notification delivery, read-only Hyperliquid account-family and reconciliation research, API/portal, PostgreSQL migrations, paper accounting primitives, independent journal reconciliation, and fail-closed risk components.
 
 Important limits:
 - No Freqtrade or Hummingbot engine has been installed or run in this repository.
 - A deterministic strategy-to-paper controller now runs the adapter, persisted risk decision, guarded PaperBroker and ledger. It independently reconciles the complete paper event journal against stored cash and positions before allowing a new simulated entry; discrepancies fail closed. The controller remains simulation-only and does not provide production-grade strategy automation.
 - Portfolio-wide capital protection remains incomplete because key portfolio, LP, derivatives, oracle and stablecoin reserve inputs are missing or unvalidated.
-- No live order execution is implemented or authorized. Long-duration paper observation, strategy profitability evidence, and full portfolio-wide capital protection remain outstanding.
+- A durable Paper Trading observation runner now records run identity, append-only observation cycles, explicit mark source/venue/symbol/timestamp provenance, complete or blocked valuations, and run-level drawdown/return statistics. It resumes persisted RUNNING runs after restart and records provider exception types without storing exception messages.
+- The observation loop is provider-injected; it is not yet wired to a production market-data supervisor or a long-duration scheduled deployment. Caller-declared source provenance is recorded, not independently authenticated.
+- No live order execution is implemented or authorized. Long-duration runtime evidence, strategy profitability evidence, real provider integration, and full portfolio-wide capital protection remain outstanding.
 - An independent off-site Git mirror/archive has not yet been connected and verified.
 
 The working branch and `main` have diverged. Do not merge or rebase blindly; preserve the differing chat transcript histories and reconcile the branch-only commits deliberately. See the [full verified audit and priority plan](docs/PROJECT_STATUS_AUDIT_2026-12-18.md).
