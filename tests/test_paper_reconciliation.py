@@ -1,6 +1,8 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+from sqlalchemy import select
+
 import pytest
 
 from bot.models import MarketObservation
@@ -11,7 +13,8 @@ from bot.paper_controller import (
 )
 from bot.paper_reconciliation import reconcile_paper_portfolio
 from bot.risk_policy import RiskProfile
-from bot.storage import MarketStore, PaperPortfolio, PaperPosition
+from bot.storage import MarketStore, PaperLedgerEvent, PaperPortfolio, PaperPosition
+from bot.strategy_performance import EquityPoint
 
 
 PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
@@ -24,7 +27,7 @@ def risk_context():
         profile=PROFILE,
         profile_version="reconciliation-test-v1",
         equity_observations=(
-            __import__("bot.strategy_performance", fromlist=["EquityPoint"]).EquityPoint(
+            EquityPoint(
                 now - timedelta(hours=1), 1000.0
             ),
             __import__("bot.strategy_performance", fromlist=["EquityPoint"]).EquityPoint(now, 1000.0),
@@ -93,7 +96,7 @@ async def test_reconciliation_blocks_cash_and_position_tampering():
             portfolio = await session.get(PaperPortfolio, STRATEGY)
             portfolio.cash_balance = Decimal("950")
             position = await session.scalar(
-                __import__("sqlalchemy", fromlist=["select"]).select(PaperPosition).where(
+                select(PaperPosition).where(
                     PaperPosition.strategy_id == STRATEGY,
                     PaperPosition.asset == "BTC",
                 )
@@ -121,7 +124,8 @@ async def test_reconciliation_blocks_payload_tampering_without_repairing_it():
             event.quantity = Decimal("0.003")
     report = await reconcile_paper_portfolio(store, STRATEGY)
     assert report["status"] == "BLOCKED"
-    assert "position_value_mismatch:BTC" in report["issues"]
+    assert any(issue.startswith("payload_hash_mismatch:") for issue in report["issues"])
+    assert any(issue.startswith("fill_payload_mismatch:") for issue in report["issues"])
     async with store.sessions() as session:
         persisted = await session.get(PaperPortfolio, STRATEGY)
         assert Decimal(persisted.cash_balance) == original_cash
