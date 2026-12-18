@@ -313,6 +313,32 @@ def create_app(
             heartbeat = await market_store.get_service_heartbeat("market_collector")
             news_heartbeat = await market_store.get_service_heartbeat("news_collector")
             now = datetime.now(UTC)
+
+            async def stream_heartbeat_report(service_name: str, max_age_seconds: int) -> dict[str, Any]:
+                record = await market_store.get_service_heartbeat(service_name)
+                if record is None or record.last_heartbeat_at is None:
+                    return {"status": "unknown", "age_seconds": None, "future_dated": False,
+                            "last_heartbeat_at": None, "last_success_at": None, "last_error": None}
+                heartbeat_time = record.last_heartbeat_at
+                heartbeat_time = heartbeat_time.replace(tzinfo=UTC) if heartbeat_time.tzinfo is None else heartbeat_time.astimezone(UTC)
+                raw_age = (now - heartbeat_time).total_seconds()
+                age = max(0, int(raw_age))
+                future_dated = raw_age < -1
+                status = "stale" if future_dated or age > max_age_seconds else record.status
+                if status not in {"healthy", "degraded", "starting", "stale"}:
+                    status = "unknown"
+                success_time = record.last_success_at
+                if success_time is not None:
+                    success_time = success_time.replace(tzinfo=UTC) if success_time.tzinfo is None else success_time.astimezone(UTC)
+                return {"status": status, "age_seconds": age, "future_dated": future_dated,
+                        "last_heartbeat_at": heartbeat_time.isoformat(),
+                        "last_success_at": success_time.isoformat() if success_time else None,
+                        "last_error": record.last_error}
+
+            orderbook_btc_heartbeat = await stream_heartbeat_report("orderbook_btcusdt", 30)
+            orderbook_rune_heartbeat = await stream_heartbeat_report("orderbook_runeusdt", 30)
+            aggtrade_btc_heartbeat = await stream_heartbeat_report("aggtrade_btcusdt", 30)
+            aggtrade_rune_heartbeat = await stream_heartbeat_report("aggtrade_runeusdt", 30)
             recent_incidents = await market_store.get_recent_high_priority_news(hours=24, limit=30)
             protocol_incident_status = calculate_protocol_incident_status(
                 recent_incidents, news_heartbeat, now=now
@@ -363,6 +389,31 @@ def create_app(
             orderbook_rune_analysis = analyze_order_book_history(orderbook_rune_history)
             orderbook_history = await market_store.get_order_book_samples("BTCUSDT", hours=1, limit=240)
             orderbook_history_analysis = analyze_order_book_history(orderbook_history)
+            aggtrade_btc_rows = await market_store.get_aggregate_trades("BTCUSDT", limit=1)
+            aggtrade_rune_rows = await market_store.get_aggregate_trades("RUNEUSDT", limit=1)
+
+            def sample_freshness(rows: list[Any], max_age_seconds: int = 30) -> dict[str, Any]:
+                latest_trade = rows[-1] if rows else None
+                if latest_trade is None:
+                    return {"status": "unknown", "age_seconds": None, "future_dated": False, "last_observed_at": None}
+                event_time = latest_trade.event_time
+                event_time = event_time.replace(tzinfo=UTC) if event_time.tzinfo is None else event_time.astimezone(UTC)
+                raw_age = (now - event_time).total_seconds()
+                age = max(0, int(raw_age))
+                future_dated = raw_age < -1
+                return {"status": "stale" if future_dated or age > max_age_seconds else "healthy",
+                        "age_seconds": age, "future_dated": future_dated, "last_observed_at": event_time.isoformat()}
+
+            aggtrade_btc_sample = sample_freshness(aggtrade_btc_rows)
+            aggtrade_rune_sample = sample_freshness(aggtrade_rune_rows)
+
+            def combine_stream_status(heartbeat_status: str, sample_status: str) -> str:
+                if heartbeat_status in {"stale", "degraded", "starting", "unknown"}:
+                    return heartbeat_status
+                if sample_status != "healthy":
+                    return sample_status
+                return "healthy"
+
             orderbook_rune_raw_age = None
             if orderbook_rune_latest is not None:
                 rune_book_time = orderbook_rune_latest.observed_at.replace(tzinfo=UTC) if orderbook_rune_latest.observed_at.tzinfo is None else orderbook_rune_latest.observed_at
@@ -378,12 +429,15 @@ def create_app(
                 orderbook_raw_age = None
             market_data_status = {
                 "orderbook_btcusdt": {
-                    "status": "unknown" if orderbook_latest is None else (
-                        "stale" if orderbook_raw_age is None or orderbook_raw_age < -1 or orderbook_raw_age > 30
-                        else "review_required" if orderbook_history_analysis.get("status") == "review_required"
-                        else "warming_up" if orderbook_history_analysis.get("status") == "warming_up"
-                        else "healthy" if orderbook_latest.data_status == "sequence_synchronised"
-                        else "degraded"
+                    "status": combine_stream_status(
+                        orderbook_btc_heartbeat["status"],
+                        "unknown" if orderbook_latest is None else (
+                            "stale" if orderbook_raw_age is None or orderbook_raw_age < -1 or orderbook_raw_age > 30
+                            else "review_required" if orderbook_history_analysis.get("status") == "review_required"
+                            else "warming_up" if orderbook_history_analysis.get("status") == "warming_up"
+                            else "healthy" if orderbook_latest.data_status == "sequence_synchronised"
+                            else "degraded"
+                        ),
                     ),
                     "age_seconds": orderbook_age,
                     "liquidity_condition": orderbook_history_analysis,
@@ -392,12 +446,15 @@ def create_app(
                     "last_update_id": orderbook_latest.last_update_id if orderbook_latest else None,
                 },
                 "orderbook_runeusdt": {
-                    "status": "unknown" if orderbook_rune_latest is None else (
-                        "stale" if orderbook_rune_raw_age is None or orderbook_rune_raw_age < -1 or orderbook_rune_raw_age > 30
-                        else "review_required" if orderbook_rune_analysis.get("status") == "review_required"
-                        else "warming_up" if orderbook_rune_analysis.get("status") == "warming_up"
-                        else "healthy" if orderbook_rune_latest.data_status == "sequence_synchronised"
-                        else "degraded"
+                    "status": combine_stream_status(
+                        orderbook_rune_heartbeat["status"],
+                        "unknown" if orderbook_rune_latest is None else (
+                            "stale" if orderbook_rune_raw_age is None or orderbook_rune_raw_age < -1 or orderbook_rune_raw_age > 30
+                            else "review_required" if orderbook_rune_analysis.get("status") == "review_required"
+                            else "warming_up" if orderbook_rune_analysis.get("status") == "warming_up"
+                            else "healthy" if orderbook_rune_latest.data_status == "sequence_synchronised"
+                            else "degraded"
+                        ),
                     ),
                     "age_seconds": max(0, orderbook_rune_raw_age) if orderbook_rune_raw_age is not None else None,
                     "future_dated": orderbook_rune_raw_age is not None and orderbook_rune_raw_age < -1,
@@ -425,6 +482,19 @@ def create_app(
                     "future_dated": pool_future_dated,
                     "last_observed_at": pool_time.isoformat() if pool_time else None,
                 },
+            }
+            stream_health = {
+                "orderbook_btcusdt": {**orderbook_btc_heartbeat, "sample": {
+                    "status": "unknown" if orderbook_latest is None else ("stale" if orderbook_raw_age is None or orderbook_raw_age < -1 or orderbook_raw_age > 30 else "healthy" if orderbook_latest.data_status == "sequence_synchronised" else "degraded"),
+                    "age_seconds": orderbook_age, "future_dated": orderbook_raw_age is not None and orderbook_raw_age < -1,
+                    "last_observed_at": orderbook_latest.observed_at.isoformat() if orderbook_latest else None}},
+                "orderbook_runeusdt": {**orderbook_rune_heartbeat, "sample": {
+                    "status": "unknown" if orderbook_rune_latest is None else ("stale" if orderbook_rune_raw_age is None or orderbook_rune_raw_age < -1 or orderbook_rune_raw_age > 30 else "healthy" if orderbook_rune_latest.data_status == "sequence_synchronised" else "degraded"),
+                    "age_seconds": max(0, orderbook_rune_raw_age) if orderbook_rune_raw_age is not None else None,
+                    "future_dated": orderbook_rune_raw_age is not None and orderbook_rune_raw_age < -1,
+                    "last_observed_at": orderbook_rune_latest.observed_at.isoformat() if orderbook_rune_latest else None}},
+                "aggtrade_btcusdt": {**aggtrade_btc_heartbeat, "sample": aggtrade_btc_sample},
+                "aggtrade_runeusdt": {**aggtrade_rune_heartbeat, "sample": aggtrade_rune_sample},
             }
             news_status: dict[str, Any] = {"status": "unknown", "age_seconds": None}
             if news_heartbeat is not None:
@@ -469,6 +539,7 @@ def create_app(
             "stablecoins": stablecoin_status if storage_status == "ready" else {"status": "unavailable", "age_seconds": None},
             "protocol_incidents": protocol_incident_status if storage_status == "ready" else {"status": "unavailable"},
             "portfolio": _public_portfolio_summary(portfolio_status) if storage_status == "ready" else {"status": "unavailable", "details_redacted": True},
+            "stream_health": stream_health if storage_status == "ready" else {},
             "market_data": market_data_status if storage_status == "ready" else {
                 "bitcoin_1m": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
                 "thorchain_pools": {"status": "unavailable", "age_seconds": None, "last_observed_at": None},
