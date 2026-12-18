@@ -1268,6 +1268,21 @@ def test_admin_paper_portfolio_endpoints_require_auth_and_return_virtual_account
                 "live_execution_enabled": False,
             }
 
+        async def get_paper_equity_history(self, strategy_id, *, limit=500):
+            if strategy_id != "thorchain-btc-accumulator":
+                return None
+            return {
+                "strategy_id": strategy_id,
+                "snapshot_count": 1,
+                "max_drawdown_pct": "0",
+                "points": [{
+                    "snapshot_key": "equity-001",
+                    "equity_usd": "1000.0000000000",
+                    "drawdown_pct": "0",
+                }][:limit],
+                "live_execution_enabled": False,
+            }
+
     token = "admin-paper-test-token-0123456789-abcdef"
     monkeypatch.setenv("ADMIN_API_TOKEN", token)
     with make_client(store=PaperStore()) as client:
@@ -1296,4 +1311,30 @@ def test_admin_paper_portfolio_endpoints_require_auth_and_return_virtual_account
 
         missing = client.get("/v1/admin/paper/portfolios/unknown", headers=headers)
         assert missing.status_code == 404
+
+        equity_unauthorized = client.get(
+            "/v1/admin/paper/portfolios/thorchain-btc-accumulator/equity"
+        )
+        assert equity_unauthorized.status_code == 401
+
+        equity = client.get(
+            "/v1/admin/paper/portfolios/thorchain-btc-accumulator/equity?limit=25",
+            headers=headers,
+        )
+        assert equity.status_code == 200
+        assert equity.headers["cache-control"] == "no-store, private"
+        assert equity.headers["pragma"] == "no-cache"
+        assert equity.json()["source"] == "internal_paper_equity_snapshots"
+        assert equity.json()["history"]["points"][0]["snapshot_key"] == "equity-001"
+        assert equity.json()["history"]["live_execution_enabled"] is False
+
+        missing_equity = client.get(
+            "/v1/admin/paper/portfolios/unknown/equity", headers=headers
+        )
+        assert missing_equity.status_code == 404
+        invalid_limit = client.get(
+            "/v1/admin/paper/portfolios/thorchain-btc-accumulator/equity?limit=5001",
+            headers=headers,
+        )
+        assert invalid_limit.status_code == 422
 
