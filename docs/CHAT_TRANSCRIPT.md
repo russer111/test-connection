@@ -2211,3 +2211,13 @@ Collector пока не включён в Railway и не получает ре�
 - Feed health measures retrieval/parsing availability only; it does not prove publisher truth, feed completeness or the absence of relevant news.
 - No production deploy, live Telegram, APK or capital operations.
 
+## 2026-12-18 — News source health visible in the portal (PR #28 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/28
+- CI run `50198815876` passed on exact head `e8e6ec33893d17e6414b09bb5c12086b5339cddf`, including Python tests, lint, portal JavaScript syntax, encrypted backup/restore, Docker Compose validation and Docker build/smoke test.
+- Squash merge commit: `165b5170250fd345d33c30f47ae47a2774e8ebcf`.
+- The crypto news section now shows per-feed healthy/degraded/stale/unknown states, last attempt and last successful poll, HTTP status, last successful item count, latest publisher timestamp and bounded error code.
+- The portal fetches source health independently from article content and treats health-endpoint failure as unknown rather than preserving old green indicators.
+- Publisher-controlled strings are rendered with DOM text nodes/textContent; no feed HTML is injected.
+- No risk threshold, kill-switch or trading behavior is affected.
+
