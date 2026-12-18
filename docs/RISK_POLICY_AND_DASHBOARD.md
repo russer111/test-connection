@@ -76,3 +76,15 @@ No wallet seed, private key, funded exchange credential or production order endp
 If the journal probe fails, the resulting decision is BLOCKED even if a subsequent append happens to recover. If the append fails or returns an invalid event ID, the adapter downgrades the returned decision to BLOCKED, disallows new simulated entries, requests a strategy stop and requires human review. The event payload excludes credentials and private keys and uses null for invalid numeric measurements.
 
 The adapter is covered by SQLite persistence tests and failure-injection tests for read and write outages. It is an integration boundary ready for a paper controller; it is not yet invoked by a running trading engine, and it does not itself enforce strategy stops or submit/cancel orders. The future central paper Risk Gateway must call this adapter before accepting each simulated order intent and must independently reject entries when the returned decision is not NORMAL or `audit_persisted` is false.
+
+
+## Persistent paper portfolio read API
+
+The virtual portfolio ledger is exposed through authenticated, read-only operator routes:
+
+- `GET /v1/admin/paper/portfolios` returns bounded portfolio summaries.
+- `GET /v1/admin/paper/portfolios/{strategy_id}?event_limit=100` returns one portfolio, open positions, and recent append-only ledger events.
+
+Both routes require the same strong `ADMIN_API_TOKEN` Bearer credential as the risk audit endpoint and set `Cache-Control: no-store, private`. Responses explicitly identify the data as virtual accounting and never imply live exchange balances or execution.
+
+Accounting currently supports USD-quoted pairs and weighted-average cost. Cash, quantities, fees, and realized PnL are persisted transactionally. Fresh mark-to-market valuation, unrealized PnL, equity snapshots, and multi-currency conversion are not yet implemented; until then the API must not present cash balance as total portfolio equity. The endpoints are read-only and cannot create portfolios, submit orders, or enable live trading.
