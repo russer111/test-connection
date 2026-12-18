@@ -2526,3 +2526,14 @@ User approved continuing implementation. Added a supervised, opt-in adapter from
 FastAPI lifespan now starts and gracefully cancels the observer scheduler when explicitly enabled. The observer and older valuation scheduler cannot run simultaneously, avoiding duplicate equity snapshot streams. All new observer environment settings default to disabled. No live trading capability was introduced.
 
 Added tests for adapter identity, freshness, stale response, missing mapping and disabled-by-default configuration. CI #1005 was triggered; final status still pending at the time of this transcript update. Next: verify CI, then conduct a controlled paper-only run and long-duration restart/DB-failure soak. Capital preservation remains the priority; live execution remains disabled.
+
+
+## 2026-12-18 — CoinGecko Paper Observer CI verification
+
+- Checked GitHub Actions run #1009 after the provider-ID normalization test correction.
+- Final result: SUCCESS. 532 tests passed across SQLite/PostgreSQL; Ruff, shell/portal syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation, and Docker build/start smoke tests all passed.
+- The only test warning was an upstream Starlette/httpx deprecation notice; it did not fail CI.
+- Docker smoke response confirmed `read_only_paper` mode and `live_execution_enabled=false`.
+- Reviewed the storage position query and sell-close path: a position is deleted when its quantity reaches zero; the observer's portfolio scan therefore targets remaining open positions.
+- A persistent controlled observer cycle has not yet been run. CI's smoke environment did not establish the presence of a dedicated ACTIVE paper portfolio, so no persistent observer has been enabled or claimed as tested.
+- Next: provision/identify a dedicated isolated ACTIVE paper portfolio, run controlled DEMO cycles, then perform restart and database-failure soak tests. Continue to prohibit real-money execution until all risk gates and a separate explicit user decision.
