@@ -189,3 +189,12 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - The test closes and reopens the database, then verifies the durable RUNNING observer run, complete observation count and equity snapshot are recovered.
 - The quote is deterministic test data; this is not a live CoinGecko API session, persistent deployed portfolio, or long-duration soak. Do not claim production monitoring has been started.
 - Live execution remains disabled. Portfolio-wide capital protection, persistent runtime/soak testing, and independent off-site Git backup remain outstanding.
+
+
+## 16. Paper Observer operational telemetry — 2026-12-18 (CI pending)
+
+- Added bounded recent observation retrieval with a configurable internal limit (1–200; API defaults to 50). Full-run completion and equity/drawdown metrics are retained.
+- Authenticated status now reports scheduler heartbeat health, expected interval, late threshold, latest complete-cycle quote freshness, maximum mark age, mark count, and recent blocked-cycle reasons.
+- Added regression coverage for bounded history, heartbeat classification, quote freshness, and authenticated admin API output.
+- The latest CI run must complete before this implementation is considered verified. Earlier intermediate runs were cancelled by subsequent pushes under workflow concurrency.
+- No observer was enabled and no persistent runtime/soak was started. This change does not establish profitability or live-market reliability. Live execution remains disabled; independent off-site Git backup and complete portfolio-wide capital protection remain outstanding.
