@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.orm.attributes import flag_modified
 
 from bot.models import MarketObservation
 from bot.paper_controller import (
@@ -120,6 +121,7 @@ async def test_reconciliation_blocks_payload_tampering_without_repairing_it():
                 )
             )
             ledger_event.payload["quantity"] = "0.003"
+            flag_modified(ledger_event, "payload")
     report = await reconcile_paper_portfolio(store, STRATEGY)
     assert report["status"] == "BLOCKED"
     assert any(issue.startswith("payload_hash_mismatch:") for issue in report["issues"])
