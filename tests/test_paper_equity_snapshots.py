@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 
@@ -50,7 +51,7 @@ async def test_equity_snapshots_are_append_only_idempotent_and_track_drawdown():
     )
     history = await store.get_paper_equity_history("snapshot-strategy")
     assert history["snapshot_count"] == 3
-    assert history["max_drawdown_pct"] == "10.00000000000000000000000000"
+    assert Decimal(history["max_drawdown_pct"]) == Decimal("10")
     assert [point["equity_usd"] for point in history["points"]] == ["1000.0000000000", "1100.0000000000", "990.0000000000"]
     await store.close()
 
