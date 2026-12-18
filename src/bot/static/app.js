@@ -171,7 +171,7 @@ function renderMarketAssets(rows) {
   if (!rows.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
-    cell.colSpan = 8;
+    cell.colSpan = 11;
     cell.className = "empty-state";
     cell.textContent = "Совпадений не найдено. Проверьте название или тикер.";
     row.append(cell);
@@ -188,7 +188,10 @@ function renderMarketAssets(rows) {
       formatMarketPercent(asset.price_change_percentage_24h),
       formatMarketPercent(asset.price_change_percentage_7d),
       formatRaw(asset.market_cap),
-      formatRaw(asset.total_volume)
+      formatRaw(asset.total_volume),
+      asset.chain_id || "—",
+      asset.dex_id || "—",
+      formatRaw(asset.liquidity_usd)
     ];
     values.forEach((value, index) => {
       const cell = document.createElement("td");
@@ -213,8 +216,13 @@ function updateMarketAssetsStatus(result, label) {
   status.textContent = stale ? "COINGECKO · УСТАРЕВШИЙ КЭШ" : "COINGECKO · АКТУАЛЬНО";
   const age = Number(result.age_seconds);
   const ageText = Number.isFinite(age) ? " · возраст кэша: " + age + " сек." : "";
-  byId("market-assets-meta").textContent = label + " · " + (result.source || "CoinGecko")
-    + " · получено " + new Date(result.observed_at).toLocaleString() + ageText;
+  const sourceText = result.sources
+    ? "CoinGecko: " + result.sources.coingecko + " · DEX Screener: " + result.sources.dex_screener
+    : (result.source || "CoinGecko");
+  const observed = typeof result.observed_at === "string" ? result.observed_at
+    : result.observed_at && (result.observed_at.coingecko || result.observed_at.dex_screener);
+  const timeText = observed ? " · получено " + new Date(observed).toLocaleString() : "";
+  byId("market-assets-meta").textContent = label + " · " + sourceText + timeText + ageText;
 }
 
 async function loadMarketAssets() {
