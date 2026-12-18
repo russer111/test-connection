@@ -429,8 +429,11 @@ async def get_paper_run_status(
                 ),
             )
         )
-        snapshots = list((await session.scalars(
-            select(PaperEquitySnapshot)
+        # Stream only the equity scalar in chronological order. Drawdown needs the
+        # complete history, but materializing ORM snapshot rows makes status polling
+        # grow linearly in memory as a DEMO run ages.
+        snapshot_equities = await session.stream_scalars(
+            select(PaperEquitySnapshot.equity_usd)
             .where(
                 PaperEquitySnapshot.snapshot_key.in_(
                     select(PaperRunObservation.equity_snapshot_key).where(
@@ -440,7 +443,22 @@ async def get_paper_run_status(
                 )
             )
             .order_by(PaperEquitySnapshot.observed_at.asc(), PaperEquitySnapshot.id.asc())
-        )).all())
+        )
+        first_equity = None
+        last_equity = None
+        peak_equity = ZERO
+        max_drawdown = ZERO
+        async for equity_value in snapshot_equities:
+            equity = Decimal(equity_value)
+            if first_equity is None:
+                first_equity = equity
+            peak_equity = max(peak_equity, equity)
+            drawdown = (
+                (peak_equity - equity) / peak_equity * Decimal("100")
+                if peak_equity > ZERO else ZERO
+            )
+            max_drawdown = max(max_drawdown, drawdown)
+            last_equity = equity
         config = run.config if isinstance(run.config, dict) else {}
         interval_seconds = config.get("interval_seconds", 15)
         if isinstance(interval_seconds, bool) or not isinstance(interval_seconds, int) or not 1 <= interval_seconds <= 3600:
@@ -504,7 +522,7 @@ async def get_paper_run_status(
             "equity_snapshot_count": int(snapshot_count or 0),
             "max_drawdown_pct": "0",
             "period_return_pct": None,
-            "latest_equity_usd": str(snapshots[-1].equity_usd) if snapshots else None,
+            "latest_equity_usd": str(last_equity) if last_equity is not None else None,
             "scheduler_health": {
                 "status": scheduler_status,
                 "last_cycle_age_seconds": heartbeat_age,
@@ -514,17 +532,7 @@ async def get_paper_run_status(
             "quote_freshness": quote_freshness,
             "live_execution_enabled": False,
         }
-        if snapshots:
-            peak = Decimal(snapshots[0].equity_usd)
-            max_drawdown = ZERO
-            first_equity = Decimal(snapshots[0].equity_usd)
-            last_equity = first_equity
-            for snapshot in snapshots:
-                equity = Decimal(snapshot.equity_usd)
-                peak = max(peak, equity)
-                drawdown = (peak - equity) / peak * Decimal("100") if peak > ZERO else ZERO
-                max_drawdown = max(max_drawdown, drawdown)
-                last_equity = equity
+        if first_equity is not None and last_equity is not None:
             result["max_drawdown_pct"] = str(max_drawdown)
             if first_equity > ZERO:
                 result["period_return_pct"] = str(
