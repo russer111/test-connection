@@ -180,3 +180,12 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - One upstream Starlette/httpx deprecation warning remains non-blocking.
 - A controlled persistent observer run and long-duration soak have NOT yet been performed. They require a dedicated ACTIVE virtual portfolio and a persistent DEMO runtime/database. Do not enable the scheduler against an unknown portfolio.
 - No live execution, wallet, signing or venue order path is enabled. Capital protection and independent off-site Git backup remain outstanding.
+
+
+## 15. End-to-end Paper Observer verification — 2026-12-18
+
+- CI run #1013 completed successfully: 533 tests passed across SQLite and PostgreSQL; Ruff, operational shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, and Docker build/start smoke checks all passed.
+- New end-to-end test uses a disposable SQLite database and a dedicated virtual portfolio. It creates a BTC paper position through the risk-gated PaperExecutionController, passes a deterministic fresh CoinGecko-shaped quote through the actual provider adapter, and persists one observer cycle plus equity snapshot.
+- The test closes and reopens the database, then verifies the durable RUNNING observer run, complete observation count and equity snapshot are recovered.
+- The quote is deterministic test data; this is not a live CoinGecko API session, persistent deployed portfolio, or long-duration soak. Do not claim production monitoring has been started.
+- Live execution remains disabled. Portfolio-wide capital protection, persistent runtime/soak testing, and independent off-site Git backup remain outstanding.
