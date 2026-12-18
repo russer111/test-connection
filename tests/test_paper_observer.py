@@ -242,21 +242,22 @@ async def test_observer_requires_complete_marks_and_rejects_changed_replay():
     assert missing["status"] == "BLOCKED"
     assert "missing_marks:BTC" in missing["block_reasons"]
 
-    first_mark = btc_mark(cycle_time - timedelta(seconds=1), price="61000")
+    second_cycle_time = datetime.now(UTC)
+    first_mark = btc_mark(second_cycle_time - timedelta(seconds=1), price="61000")
     first = await record_paper_observation(
         store,
         run_id="observer-run-idempotency",
         observation_key="cycle-immutable",
         marks=[first_mark],
-        observed_at=cycle_time,
+        observed_at=second_cycle_time,
     )
     with pytest.raises(ValueError, match="different content"):
         await record_paper_observation(
             store,
             run_id="observer-run-idempotency",
             observation_key="cycle-immutable",
-            marks=[btc_mark(cycle_time - timedelta(seconds=1), price="62000")],
-            observed_at=cycle_time,
+            marks=[btc_mark(second_cycle_time - timedelta(seconds=1), price="62000")],
+            observed_at=second_cycle_time,
         )
     assert first["status"] == "COMPLETE"
     await store.close()
