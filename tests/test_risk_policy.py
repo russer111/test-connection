@@ -123,3 +123,11 @@ def test_invalid_input_fails_closed():
     )
     assert result.state is RiskState.BLOCKED
     assert result.allow_new_simulated_entries is False
+
+
+def test_out_of_range_risk_percentages_fail_closed():
+    result = evaluate_risk_state(
+        PROFILE, replace(HEALTHY, max_asset_exposure_pct=101.0)
+    )
+    assert result.state is RiskState.BLOCKED
+    assert result.allow_new_simulated_entries is False
