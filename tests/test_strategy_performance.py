@@ -17,7 +17,7 @@ def test_reports_recovered_drawdown_depth_duration_and_recovery_time():
     result = calculate_equity_risk_report(curve([100, 120, 90, 110, 120, 126]))
     assert result.cumulative_return_pct == pytest.approx(26.0)
     assert result.max_drawdown_pct == pytest.approx(25.0)
-    assert result.max_drawdown_duration_hours == pytest.approx(48.0)
+    assert result.max_drawdown_duration_hours == pytest.approx(72.0)
     assert result.longest_recovery_hours == pytest.approx(48.0)
     assert len(result.drawdown_episodes) == 1
     episode = result.drawdown_episodes[0]
@@ -43,10 +43,10 @@ def test_new_peak_closes_episode_and_later_drawdown_is_separate():
     )
 
 
-def test_monotonic_equity_has_zero_drawdown_and_worst_return_is_reported():
+def test_small_drawdown_and_worst_return_are_reported():
     result = calculate_equity_risk_report(curve([100, 101, 103, 102, 105]))
-    assert result.max_drawdown_pct == pytest.approx(103 / 103 * 100 - 100)
-    assert result.max_drawdown_duration_hours == 24
+    assert result.max_drawdown_pct == pytest.approx((1 - 102 / 103) * 100)
+    assert result.max_drawdown_duration_hours == 48
     assert result.worst_observation_return_pct == pytest.approx((102 / 103 - 1) * 100)
 
 
