@@ -10,6 +10,7 @@ import math
 from typing import Iterable
 
 from bot.market_data_quality import MarketDataQualityReport
+from bot.models import MarketObservation
 from bot.risk_integration import IntegratedRiskReport, evaluate_equity_risk
 from bot.risk_policy import RiskDecision, RiskProfile, RiskState
 from bot.storage import MarketStore
@@ -53,6 +54,7 @@ async def evaluate_and_record_risk_decision(
     daily_loss_pct: float,
     max_asset_exposure_pct: float,
     market_data_evidence: MarketDataQualityReport | None,
+    market_observation: MarketObservation | None,
     risk_gateway_healthy: bool,
     accounting_reconciled: bool,
     intent_fingerprint: str | None = None,
@@ -90,10 +92,12 @@ async def evaluate_and_record_risk_decision(
         journal_healthy = False
         journal_probe_error = f"journal_preflight_failed:{type(exc).__name__}"
 
-    market_data_fresh = (
+    market_data_binding_valid = (
         isinstance(market_data_evidence, MarketDataQualityReport)
         and market_data_evidence.is_healthy is True
+        and market_data_evidence.is_bound_to(market_observation)
     )
+    market_data_fresh = market_data_binding_valid
     market_data_evidence_payload = (
         market_data_evidence.to_payload()
         if isinstance(market_data_evidence, MarketDataQualityReport)
@@ -103,6 +107,16 @@ async def evaluate_and_record_risk_decision(
             "execution_authorized": False,
         }
     )
+    if isinstance(market_data_evidence, MarketDataQualityReport) and not market_data_binding_valid:
+        market_data_evidence_payload = {
+            **market_data_evidence_payload,
+            "status": "blocked",
+            "reasons": list(dict.fromkeys([
+                *market_data_evidence_payload.get("reasons", []),
+                "market_observation_evidence_mismatch",
+            ])),
+            "execution_authorized": False,
+        }
     report = evaluate_equity_risk(
         profile=profile,
         observations=observations,
@@ -145,6 +159,7 @@ async def evaluate_and_record_risk_decision(
         "health": {
             "market_data_fresh": _safe_boolean(market_data_fresh),
             "market_data_evidence": market_data_evidence_payload,
+            "market_observation_binding_valid": market_data_binding_valid,
             "risk_gateway_healthy": _safe_boolean(risk_gateway_healthy),
             "event_journal_healthy": journal_healthy,
             "accounting_reconciled": _safe_boolean(accounting_reconciled),

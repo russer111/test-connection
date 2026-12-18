@@ -820,7 +820,11 @@ def create_app(
             book_heartbeat_health = heartbeat_health(book_heartbeat)
             latest_book = books[-1] if books else None
             if latest_book is None:
-                book_sample_health = {"status": "unknown", "age_seconds": None, "last_observed_at": None}
+                book_sample_health = {
+                    "status": "unknown", "age_seconds": None, "last_observed_at": None,
+                    "symbol": normalized, "venue": "binance", "source": "binance_spot_diff_depth",
+                    "best_bid": None, "best_ask": None, "exchange_event_time": None,
+                }
             else:
                 sample_time = latest_book.observed_at
                 sample_time = sample_time.replace(tzinfo=UTC) if sample_time.tzinfo is None else sample_time.astimezone(UTC)
@@ -830,10 +834,28 @@ def create_app(
                     else "healthy" if latest_book.data_status == "sequence_synchronised"
                     else "degraded"
                 )
+                levels = latest_book.payload if isinstance(latest_book.payload, dict) else {}
+                bids = levels.get("bids")
+                asks = levels.get("asks")
+                best_bid = bids[0][0] if isinstance(bids, list) and bids and isinstance(bids[0], (list, tuple)) and bids[0] else None
+                best_ask = asks[0][0] if isinstance(asks, list) and asks and isinstance(asks[0], (list, tuple)) and asks[0] else None
+                exchange_time_ms = levels.get("last_exchange_event_time_ms")
+                exchange_event_time = None
+                if isinstance(exchange_time_ms, int) and not isinstance(exchange_time_ms, bool) and exchange_time_ms > 0:
+                    try:
+                        exchange_event_time = datetime.fromtimestamp(exchange_time_ms / 1000, UTC).isoformat()
+                    except (OverflowError, OSError, ValueError):
+                        exchange_event_time = None
                 book_sample_health = {
                     "status": sample_status,
                     "age_seconds": round(max(0, sample_age), 3),
                     "last_observed_at": sample_time.isoformat(),
+                    "symbol": normalized,
+                    "venue": "binance",
+                    "source": "binance_spot_diff_depth",
+                    "best_bid": str(best_bid) if best_bid is not None else None,
+                    "best_ask": str(best_ask) if best_ask is not None else None,
+                    "exchange_event_time": exchange_event_time,
                 }
             book_status = book_heartbeat_health["status"]
             if book_status == "healthy":

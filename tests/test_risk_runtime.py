@@ -1,8 +1,10 @@
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 
 from bot.market_data_quality import MarketDataQualityReport
+from bot.models import MarketObservation
 from bot.risk_policy import RiskProfile, RiskState
 from bot.risk_runtime import evaluate_and_record_risk_decision
 from bot.storage import MarketStore
@@ -20,9 +22,9 @@ def equity_curve(values):
     ]
 
 
-def healthy_market_data_report():
+def healthy_market_data_report(market):
     now = datetime.now(UTC)
-    return MarketDataQualityReport(
+    report = MarketDataQualityReport(
         symbol="BTCUSDT",
         checked_at=now,
         status="healthy",
@@ -37,10 +39,36 @@ def healthy_market_data_report():
         trade_heartbeat_age_seconds=1.0,
         book_sample_age_seconds=1.0,
         book_heartbeat_age_seconds=1.0,
+        book_sample_observed_at=market.observed_at,
+        book_best_bid=str(market.bid),
+        book_best_ask=str(market.ask),
+        book_sample_symbol=market.symbol,
+        book_sample_venue=market.venue,
+        book_sample_source=market.metadata["source"],
+        book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
+    )
+    return report.bind_market_observation(market)
+
+
+def market_observation():
+    now = datetime.now(UTC)
+    return MarketObservation(
+        venue="binance",
+        symbol="BTCUSDT",
+        observed_at=now,
+        bid=Decimal("59999"),
+        ask=Decimal("60001"),
+        metadata={
+            "source": "binance_spot_diff_depth",
+            "source_symbol": "BTCUSDT",
+            "quote_currency": "USDT",
+            "exchange_event_time": now.isoformat(),
+        },
     )
 
 
 def runtime_args(**overrides):
+    market = market_observation()
     args = {
         "event_key": "paper-btc-001",
         "strategy_id": "thorchain-btc-accumulator",
@@ -49,7 +77,8 @@ def runtime_args(**overrides):
         "observations": equity_curve([100.0, 101.0, 102.0]),
         "daily_loss_pct": 0.5,
         "max_asset_exposure_pct": 20.0,
-        "market_data_evidence": healthy_market_data_report(),
+        "market_data_evidence": healthy_market_data_report(market),
+        "market_observation": market,
         "risk_gateway_healthy": True,
         "accounting_reconciled": True,
     }
@@ -158,4 +187,24 @@ async def test_defensive_equity_curve_is_recorded_as_non_permissive():
     assert result.report.decision.state is RiskState.DEFENSIVE
     assert result.report.decision.allow_new_simulated_entries is False
     assert events[0].state == "DEFENSIVE"
+    await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_market_observation_quote_mismatch_forces_block_and_is_audited():
+    from dataclasses import replace
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    args = runtime_args()
+    args["market_observation"] = replace(args["market_observation"], bid=Decimal("59998"))
+    result = await evaluate_and_record_risk_decision(store=store, **args)
+    events = await store.get_risk_events(limit=5)
+
+    assert result.report.decision.state is RiskState.BLOCKED
+    assert "market_data_stale" in result.report.decision.reasons
+    assert events[0].payload["health"]["market_observation_binding_valid"] is False
+    assert "market_observation_evidence_mismatch" in events[0].payload["health"]["market_data_evidence"]["reasons"]
+    assert events[0].payload["health"]["market_data_evidence"]["execution_authorized"] is False
     await store.close()

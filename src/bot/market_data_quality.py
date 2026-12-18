@@ -4,8 +4,11 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 import math
 from typing import Any
+
+from bot.models import MarketObservation
 
 
 _HEARTBEAT_MAX_AGE_SECONDS = 30
@@ -59,6 +62,15 @@ class MarketDataQualityReport:
     trade_heartbeat_age_seconds: float | None
     book_sample_age_seconds: float | None
     book_heartbeat_age_seconds: float | None
+    book_sample_observed_at: datetime | None = None
+    book_best_bid: str | None = None
+    book_best_ask: str | None = None
+    book_sample_symbol: str | None = None
+    book_sample_venue: str | None = None
+    book_sample_source: str | None = None
+    book_exchange_event_time: datetime | None = None
+    market_observation: MarketObservation | None = None
+    market_observation_fingerprint: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.checked_at, datetime) or self.checked_at.tzinfo is None or self.checked_at.utcoffset() is None:
@@ -92,6 +104,13 @@ class MarketDataQualityReport:
                 or self.trade_heartbeat_age_seconds > _HEARTBEAT_MAX_AGE_SECONDS
                 or self.book_sample_age_seconds > _SAMPLE_MAX_AGE_SECONDS
                 or self.book_heartbeat_age_seconds > _HEARTBEAT_MAX_AGE_SECONDS
+                or self.book_sample_observed_at is None
+                or self.book_best_bid is None
+                or self.book_best_ask is None
+                or self.book_sample_symbol != self.symbol
+                or self.book_sample_venue != "binance"
+                or self.book_sample_source != "binance_spot_diff_depth"
+                or self.book_exchange_event_time is None
             ):
                 raise ValueError("healthy market-data evidence is incomplete or outside freshness limits")
         elif not self.reasons:
@@ -100,6 +119,63 @@ class MarketDataQualityReport:
     @property
     def is_healthy(self) -> bool:
         return self.status == "healthy" and not self.reasons
+
+    @staticmethod
+    def _observation_fingerprint(market: MarketObservation) -> str:
+        import hashlib
+        import json
+
+        payload = {
+            "venue": market.venue,
+            "symbol": market.symbol,
+            "observed_at": market.observed_at.astimezone(UTC).isoformat(),
+            "bid": str(market.bid) if market.bid is not None else None,
+            "ask": str(market.ask) if market.ask is not None else None,
+            "last": str(market.last) if market.last is not None else None,
+            "metadata": dict(sorted(market.metadata.items())),
+        }
+        raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def bind_market_observation(self, market: MarketObservation) -> "MarketDataQualityReport":
+        """Bind healthy evidence to the exact Binance L2 quote carried by a market observation."""
+        if not self.is_healthy or not isinstance(market, MarketObservation):
+            raise ValueError("healthy market-data evidence and a valid observation are required")
+        expected_time = self.book_sample_observed_at
+        if expected_time is None or market.observed_at.tzinfo is None or market.observed_at.utcoffset() is None:
+            raise ValueError("market observation timestamp is missing or timezone-naive")
+        if (
+            market.venue.strip().lower() != self.book_sample_venue
+            or market.symbol.strip().upper() != self.book_sample_symbol
+            or market.observed_at.astimezone(UTC) != expected_time.astimezone(UTC)
+            or market.bid is None or market.ask is None
+            or market.bid != Decimal(self.book_best_bid)
+            or market.ask != Decimal(self.book_best_ask)
+            or market.metadata.get("source") != self.book_sample_source
+            or market.metadata.get("source_symbol") != self.book_sample_symbol
+            or market.metadata.get("quote_currency") != "USDT"
+            or market.metadata.get("exchange_event_time") != self.book_exchange_event_time.isoformat()
+        ):
+            raise ValueError("market observation does not match the quality-checked Binance book sample")
+        return replace(
+            self,
+            market_observation=market,
+            market_observation_fingerprint=self._observation_fingerprint(market),
+        )
+
+    def is_bound_to(self, market: MarketObservation | None) -> bool:
+        if not isinstance(market, MarketObservation) or self.market_observation is None:
+            return False
+        if market.observed_at.tzinfo is None or market.observed_at.utcoffset() is None:
+            return False
+        try:
+            return (
+                self.market_observation_fingerprint is not None
+                and self._observation_fingerprint(market) == self.market_observation_fingerprint
+                and self._observation_fingerprint(self.market_observation) == self.market_observation_fingerprint
+            )
+        except (AttributeError, TypeError, ValueError):
+            return False
 
     def to_payload(self) -> dict[str, Any]:
         return {
@@ -117,6 +193,22 @@ class MarketDataQualityReport:
             "trade_heartbeat_age_seconds": self.trade_heartbeat_age_seconds,
             "book_sample_age_seconds": self.book_sample_age_seconds,
             "book_heartbeat_age_seconds": self.book_heartbeat_age_seconds,
+            "book_sample_observed_at": self.book_sample_observed_at.astimezone(UTC).isoformat() if self.book_sample_observed_at else None,
+            "book_best_bid": self.book_best_bid,
+            "book_best_ask": self.book_best_ask,
+            "book_sample_symbol": self.book_sample_symbol,
+            "book_sample_venue": self.book_sample_venue,
+            "book_sample_source": self.book_sample_source,
+            "book_exchange_event_time": self.book_exchange_event_time.astimezone(UTC).isoformat() if self.book_exchange_event_time else None,
+            "market_observation_fingerprint": self.market_observation_fingerprint,
+            "market_observation": ({
+                "venue": self.market_observation.venue,
+                "symbol": self.market_observation.symbol,
+                "observed_at": self.market_observation.observed_at.astimezone(UTC).isoformat(),
+                "bid": str(self.market_observation.bid) if self.market_observation.bid is not None else None,
+                "ask": str(self.market_observation.ask) if self.market_observation.ask is not None else None,
+                "metadata": dict(self.market_observation.metadata),
+            } if self.market_observation is not None else None),
             "execution_authorized": False,
         }
 
@@ -247,8 +339,47 @@ class MarketDataQualityReport:
         if _age(book_sample.get("age_seconds")) is None or _age(book_sample.get("age_seconds")) > _SAMPLE_MAX_AGE_SECONDS:
             fail("flow_orderbook_sample_age_invalid_or_stale")
         book_sample_age = _timestamp_age(book_sample.get("last_observed_at"), checked_at)
-        if book_sample_age is None or book_sample_age > _SAMPLE_MAX_AGE_SECONDS:
+        book_sample_observed_at = None
+        if isinstance(book_sample.get("last_observed_at"), str):
+            try:
+                parsed_sample_time = datetime.fromisoformat(book_sample["last_observed_at"].replace("Z", "+00:00"))
+                if parsed_sample_time.tzinfo is not None and parsed_sample_time.utcoffset() is not None:
+                    book_sample_observed_at = parsed_sample_time.astimezone(UTC)
+            except ValueError:
+                pass
+        if book_sample_age is None or book_sample_age > _SAMPLE_MAX_AGE_SECONDS or book_sample_observed_at is None:
             fail("flow_orderbook_sample_timestamp_invalid_or_stale")
+        sample_symbol = str(book_sample.get("symbol") or "").upper()
+        sample_venue = str(book_sample.get("venue") or "").lower()
+        sample_source = str(book_sample.get("source") or "")
+        if sample_symbol != normalized:
+            fail("flow_orderbook_quote_symbol_mismatch")
+        if sample_venue != "binance" or sample_source != "binance_spot_diff_depth":
+            fail("flow_orderbook_quote_source_untrusted")
+
+        def quote_decimal(value: Any) -> str | None:
+            try:
+                amount = Decimal(str(value))
+            except (InvalidOperation, TypeError, ValueError):
+                return None
+            return str(amount) if amount.is_finite() and amount > 0 else None
+
+        book_best_bid = quote_decimal(book_sample.get("best_bid"))
+        book_best_ask = quote_decimal(book_sample.get("best_ask"))
+        if book_best_bid is None or book_best_ask is None or Decimal(book_best_bid) >= Decimal(book_best_ask):
+            fail("flow_orderbook_quote_invalid_or_crossed")
+        exchange_event_time = None
+        exchange_raw = book_sample.get("exchange_event_time")
+        if isinstance(exchange_raw, str):
+            try:
+                parsed_exchange_time = datetime.fromisoformat(exchange_raw.replace("Z", "+00:00"))
+                if parsed_exchange_time.tzinfo is not None and parsed_exchange_time.utcoffset() is not None:
+                    exchange_event_time = parsed_exchange_time.astimezone(UTC)
+            except ValueError:
+                pass
+        exchange_age = (checked_at - exchange_event_time).total_seconds() if exchange_event_time else None
+        if exchange_age is None or exchange_age < -1 or exchange_age > _SAMPLE_MAX_AGE_SECONDS:
+            fail("flow_orderbook_exchange_timestamp_invalid_or_stale")
 
         buckets = flow.get("data")
         if not isinstance(buckets, list) or not buckets:
@@ -275,6 +406,13 @@ class MarketDataQualityReport:
             trade_heartbeat_age_seconds=trade_heartbeat_age,
             book_sample_age_seconds=book_sample_age,
             book_heartbeat_age_seconds=book_heartbeat_age,
+            book_sample_observed_at=book_sample_observed_at,
+            book_best_bid=book_best_bid,
+            book_best_ask=book_best_ask,
+            book_sample_symbol=sample_symbol,
+            book_sample_venue=sample_venue,
+            book_sample_source=sample_source,
+            book_exchange_event_time=exchange_event_time,
         )
 
 
@@ -318,7 +456,25 @@ class MarketDataEvidenceProvider:
             symbol=symbol,
             now=self._clock(),
         )
-        if not fetch_errors:
-            return report
+        if not fetch_errors and report.is_healthy:
+            try:
+                assert report.book_sample_observed_at is not None
+                assert report.book_exchange_event_time is not None
+                observation = MarketObservation(
+                    venue="binance",
+                    symbol=report.symbol,
+                    observed_at=report.book_sample_observed_at,
+                    bid=Decimal(report.book_best_bid),
+                    ask=Decimal(report.book_best_ask),
+                    metadata={
+                        "source": report.book_sample_source or "",
+                        "source_symbol": report.book_sample_symbol or "",
+                        "quote_currency": "USDT",
+                        "exchange_event_time": report.book_exchange_event_time.isoformat(),
+                    },
+                )
+                return report.bind_market_observation(observation)
+            except (AssertionError, InvalidOperation, TypeError, ValueError):
+                fetch_errors.append("market_observation_binding_failed")
         reasons = tuple(dict.fromkeys((*report.reasons, *fetch_errors)))
         return replace(report, status="blocked", reasons=reasons)

@@ -52,6 +52,12 @@ def payloads(now=None):
                         "status": "healthy",
                         "age_seconds": 1,
                         "last_observed_at": timestamp,
+                        "symbol": "BTCUSDT",
+                        "venue": "binance",
+                        "source": "binance_spot_diff_depth",
+                        "best_bid": "59999",
+                        "best_ask": "60001",
+                        "exchange_event_time": timestamp,
                     },
                 },
             },
@@ -145,6 +151,12 @@ async def test_market_data_evidence_provider_fetches_both_payloads_in_order():
     assert calls == ["system", ("flow", "BTCUSDT")]
     assert report.is_healthy is True
     assert report.checked_at == now
+    assert report.market_observation is not None
+    assert report.is_bound_to(report.market_observation)
+    assert report.market_observation.venue == "binance"
+    assert report.market_observation.symbol == "BTCUSDT"
+    assert str(report.market_observation.bid) == "59999"
+    assert str(report.market_observation.ask) == "60001"
 
 
 @pytest.mark.asyncio
@@ -190,3 +202,42 @@ async def test_market_data_evidence_provider_reports_both_fetch_failures():
     assert "system_status_fetch_failed" in report.reasons
     assert "flow_analytics_fetch_failed" in report.reasons
     assert report.to_payload()["execution_authorized"] is False
+
+
+
+def test_market_data_report_rejects_market_observation_quote_or_identity_mismatch():
+    from dataclasses import replace
+    from decimal import Decimal
+
+    from bot.models import MarketObservation
+
+    system, flow, now = payloads()
+    report = MarketDataQualityReport.from_payload(system, flow, now=now)
+    assert report.market_observation is None
+    market = MarketObservation(
+        venue="binance",
+        symbol="BTCUSDT",
+        observed_at=report.book_sample_observed_at,
+        bid=Decimal("59999"),
+        ask=Decimal("60001"),
+        metadata={
+            "source": "binance_spot_diff_depth",
+            "source_symbol": "BTCUSDT",
+            "quote_currency": "USDT",
+            "exchange_event_time": report.book_exchange_event_time.isoformat(),
+        },
+    )
+    bound = report.bind_market_observation(market)
+    assert bound.is_bound_to(market)
+    changed_price = replace(market, bid=Decimal("59998"))
+    assert bound.is_bound_to(changed_price) is False
+    with pytest.raises(ValueError, match="does not match"):
+        report.bind_market_observation(changed_price)
+
+
+def test_market_data_report_blocks_missing_or_untrusted_l2_quote_identity():
+    system, flow, now = payloads()
+    flow["data"]["source_health"]["orderbook"]["sample"]["source"] = "unknown"
+    report = MarketDataQualityReport.from_payload(system, flow, now=now)
+    assert report.is_healthy is False
+    assert "flow_orderbook_quote_source_untrusted" in report.reasons

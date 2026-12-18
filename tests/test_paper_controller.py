@@ -19,8 +19,9 @@ PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
 STRATEGY = "thorchain-btc-accumulator"
 
 
-def healthy_market_data(now):
-    return MarketDataQualityReport(
+def healthy_market_data(now, observation):
+    exchange_time = datetime.fromisoformat(observation.metadata["exchange_event_time"])
+    report = MarketDataQualityReport(
         symbol="BTCUSDT",
         checked_at=now,
         status="healthy",
@@ -35,10 +36,18 @@ def healthy_market_data(now):
         trade_heartbeat_age_seconds=1.0,
         book_sample_age_seconds=1.0,
         book_heartbeat_age_seconds=1.0,
+        book_sample_observed_at=observation.observed_at,
+        book_best_bid=str(observation.bid),
+        book_best_ask=str(observation.ask),
+        book_sample_symbol=observation.symbol,
+        book_sample_venue=observation.venue,
+        book_sample_source=observation.metadata["source"],
+        book_exchange_event_time=exchange_time,
     )
+    return report.bind_market_observation(observation)
 
 
-def context(**overrides):
+def context(market_observation=None, **overrides):
     now = datetime.now(UTC)
     values = {
         "profile": PROFILE,
@@ -49,7 +58,7 @@ def context(**overrides):
         ),
         "daily_loss_pct": 0.1,
         "max_asset_exposure_pct": 10.0,
-        "market_data_quality": healthy_market_data(now),
+        "market_data_quality": healthy_market_data(now, market_observation) if market_observation is not None else None,
         "risk_gateway_healthy": True,
         "accounting_reconciled": True,
     }
@@ -60,11 +69,17 @@ def context(**overrides):
 def market(*, observed_at=None):
     now = observed_at or datetime.now(UTC)
     return MarketObservation(
-        venue="paper",
-        symbol="BTC/USD",
+        venue="binance",
+        symbol="BTCUSDT",
         observed_at=now,
         bid=Decimal("59999"),
         ask=Decimal("60001"),
+        metadata={
+            "source": "binance_spot_diff_depth",
+            "source_symbol": "BTCUSDT",
+            "quote_currency": "USDT",
+            "exchange_event_time": now.isoformat(),
+        },
     )
 
 
@@ -85,10 +100,11 @@ async def test_controller_runs_complete_risk_to_paper_ledger_vertical_slice():
         strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-1"
     )
 
+    observation = market()
     result = await PaperExecutionController(store).execute_once(
         adapter=engine(),
-        market=market(),
-        risk_context=context(),
+        market=observation,
+        risk_context=context(observation),
         intent_key="controller-risk-1",
         fill_event_key="controller-fill-1",
     )
@@ -111,9 +127,10 @@ async def test_controller_blocks_when_typed_market_data_evidence_is_missing():
     await store.open_paper_portfolio(
         strategy_id=STRATEGY, initial_cash="1000", event_key="controller-no-market-evidence"
     )
+    observation = market()
     result = await PaperExecutionController(store).execute_once(
         adapter=engine(),
-        market=market(),
+        market=observation,
         risk_context=context(market_data_quality=None),
         intent_key="controller-risk-no-market-evidence",
         fill_event_key="controller-fill-no-market-evidence",
@@ -139,18 +156,19 @@ async def test_controller_blocks_stale_market_and_does_not_write_a_fill():
         strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-2"
     )
     stale = market(observed_at=datetime.now(UTC) - timedelta(seconds=30))
+    fresh_observation = market()
 
     result = await PaperExecutionController(store).execute_once(
         adapter=engine(),
         market=stale,
-        risk_context=context(),
+        risk_context=context(fresh_observation),
         intent_key="controller-risk-2",
         fill_event_key="controller-fill-2",
     )
 
     assert result.status == "rejected"
     assert result.fill is None
-    assert "market_data_stale_or_future_dated" in result.rejection_reasons
+    assert "market_data_stale" in result.rejection_reasons
     portfolio = await store.get_paper_portfolio(STRATEGY)
     assert Decimal(portfolio["cash_balance"]) == Decimal("1000")
     assert len(portfolio["events"]) == 1
@@ -165,10 +183,11 @@ async def test_controller_blocks_when_accounting_evidence_is_not_reconciled():
         strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-3"
     )
 
+    observation = market()
     result = await PaperExecutionController(store).execute_once(
         adapter=engine(),
-        market=market(),
-        risk_context=context(accounting_reconciled=False),
+        market=observation,
+        risk_context=context(observation, accounting_reconciled=False),
         intent_key="controller-risk-3",
         fill_event_key="controller-fill-3",
     )
@@ -193,10 +212,11 @@ async def test_controller_rejects_adapter_strategy_identity_mismatch():
         strategy_id="unexpected-strategy", quantity=Decimal("0.001")
     )
 
+    observation = market()
     result = await PaperExecutionController(store).execute_once(
         adapter=wrong_engine,
-        market=market(),
-        risk_context=context(),
+        market=observation,
+        risk_context=context(observation),
         intent_key="controller-risk-4",
         fill_event_key="controller-fill-4",
     )
@@ -216,10 +236,11 @@ async def test_controller_requires_unique_intent_keys_to_be_immutable():
         strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-5"
     )
     controller = PaperExecutionController(store)
+    observation = market()
     first = await controller.execute_once(
         adapter=engine(),
-        market=market(),
-        risk_context=context(),
+        market=observation,
+        risk_context=context(observation),
         intent_key="controller-risk-5",
         fill_event_key="controller-fill-5",
     )
@@ -227,8 +248,8 @@ async def test_controller_requires_unique_intent_keys_to_be_immutable():
 
     replay_with_changed_context = await controller.execute_once(
         adapter=engine(),
-        market=market(),
-        risk_context=context(daily_loss_pct=0.2),
+        market=observation,
+        risk_context=context(observation, daily_loss_pct=0.2),
         intent_key="controller-risk-5",
         fill_event_key="controller-fill-5",
     )
@@ -251,7 +272,7 @@ async def test_controller_binds_risk_authorization_to_order_market_and_fill_key(
     )
     controller = PaperExecutionController(store)
     observation = market()
-    risk_context = context()
+    risk_context = context(observation)
     first = await controller.execute_once(
         adapter=engine(),
         market=observation,
@@ -303,7 +324,7 @@ async def test_controller_replay_with_same_order_and_event_keys_is_idempotent():
     )
     controller = PaperExecutionController(store)
     observation = market()
-    risk_context = context()
+    risk_context = context(observation)
     first = await controller.execute_once(
         adapter=engine(),
         market=observation,
@@ -335,7 +356,7 @@ async def test_controller_recovers_paper_portfolio_after_database_restart(tmp_pa
     database_url = f"sqlite+aiosqlite:///{database_path}"
     observed_at = datetime.now(UTC)
     observation = market(observed_at=observed_at)
-    risk_context = context()
+    risk_context = context(observation)
     controller_keys = {
         "intent_key": "controller-restart-risk",
         "fill_event_key": "controller-restart-fill",

@@ -191,6 +191,7 @@ class PaperExecutionController:
                 daily_loss_pct=risk_context.daily_loss_pct,
                 max_asset_exposure_pct=risk_context.max_asset_exposure_pct,
                 market_data_evidence=risk_context.market_data_quality,
+                market_observation=market,
                 risk_gateway_healthy=risk_context.risk_gateway_healthy is True,
                 accounting_reconciled=accounting_reconciled,
                 intent_fingerprint=_intent_fingerprint(proposal, market, fill_key),
