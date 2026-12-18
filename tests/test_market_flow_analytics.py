@@ -154,3 +154,21 @@ def test_book_age_threshold_uses_fractional_seconds_without_truncation():
     assert stale["data"][0]["orderbook_context"]["age_seconds"] == 20.001
     assert fresh["data"][0]["orderbook_context"]["status"] == "fresh"
     assert fresh["data"][0]["orderbook_context"]["age_seconds"] == 20.0
+
+
+
+def test_selects_latest_eligible_book_from_unsorted_samples_without_lookahead():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    trade_at = datetime(2026, 12, 18, 12, 0, 55, tzinfo=UTC)
+    older = book(datetime(2026, 12, 18, 12, 0, 50, tzinfo=UTC), spread="4.0")
+    latest_eligible = book(datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC), spread="2.0")
+    after_bucket_end = book(datetime(2026, 12, 18, 12, 1, 1, tzinfo=UTC), spread="1.0")
+    result = analyze_flow_liquidity(
+        [trade(1, trade_at)],
+        [after_bucket_end, older, latest_eligible],
+        now=now,
+    )
+    context = result["data"][0]["orderbook_context"]
+    assert context["status"] == "fresh"
+    assert context["observed_at"] == latest_eligible.observed_at.isoformat()
+    assert context["spread_bps"] == "2.0"
