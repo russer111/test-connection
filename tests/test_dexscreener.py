@@ -156,3 +156,33 @@ async def test_unprefixed_contract_search_includes_quote_side_pairs_without_wron
     assert token["current_price"] is None
     assert token["market_cap"] is None
     assert token["price_change_percentage_24h"] is None
+
+
+@pytest.mark.asyncio
+async def test_pair_links_are_allowlisted_and_thin_liquidity_is_flagged():
+    async def handler(request):
+        return httpx.Response(200, json={"pairs": [
+            {
+                "chainId": "ethereum", "dexId": "uniswap", "pairAddress": "thin-pool",
+                "url": "https://evil.example/redirect",
+                "baseToken": {"address": "thin-token", "name": "Thin", "symbol": "THIN"},
+                "priceUsd": "0.01", "liquidity": {"usd": 5000},
+            },
+            {
+                "chainId": "ethereum", "dexId": "uniswap", "pairAddress": "good-pool",
+                "url": "https://dexscreener.com/ethereum/good-pool",
+                "baseToken": {"address": "good-token", "name": "Good", "symbol": "GOOD"},
+                "priceUsd": "1", "liquidity": {"usd": 75000},
+            },
+        ]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        result = await DexScreenerSearchClient(client=http).search_pairs("token")
+
+    rows = {row["symbol"]: row for row in result["data"]}
+    assert rows["THIN"]["pair_url"] is None
+    assert rows["THIN"]["liquidity_status"] == "very_thin"
+    assert rows["THIN"]["market_data_warnings"]
+    assert rows["GOOD"]["pair_url"] == "https://dexscreener.com/ethereum/good-pool"
+    assert rows["GOOD"]["liquidity_status"] == "reported"
+    assert rows["GOOD"]["market_data_warnings"] == []
