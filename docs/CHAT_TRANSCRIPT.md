@@ -2818,3 +2818,35 @@ Important limits and next work:
 - CI #1113: SUCCESS, run ID `50396222199`, HEAD `8ccb8c825ee9ac9872d042e5487c7241df62a47a`.
 - Добавлен документ `docs/DEMO_RUNTIME_INTEGRATION_AUDIT_2026-12-19.md`; обновляются README и status audit.
 - Внешний feed soak, Railway deployment changes и real-money execution не выполнялись.
+
+
+
+## 2026-12-19 — Read-only market-data soak harness
+
+### Пользователь
+ок
+
+### Ассистент
+Продолжена разработка read-only DEMO интеграции. Сначала проверены существующие компоненты и подтверждено, что API уже предоставляет system status и BTCUSDT flow analytics, а `MarketDataEvidenceProvider` умеет получать оба ответа через внедрённые fetch-функции. Новый параллельный collector не создавался.
+
+Добавлен `src/bot/market_data_soak.py`:
+- Отдельный opt-in runner и CLI для двух существующих read-only endpoint.
+- По умолчанию выключен; CLI требует `MARKET_DATA_SOAK_ENABLED=true` и явный `MARKET_DATA_API_BASE_URL`.
+- Ограничены тайм-ауты каждого запроса, количество циклов и интервал; предусмотрена graceful cancellation.
+- Каждый цикл классифицируется как `healthy`, `degraded` или `blocked`.
+- В сводке — ограниченные reason codes, длительность и возраст четырёх источников: trades, trade heartbeat, order-book sample и order-book heartbeat. Полные payload и тексты исключений не сохраняются и не логируются.
+- Модуль не импортирует PaperExecutionController, PaperBroker, paper ledger, Risk Runtime, strategy adapters, account clients или live-order interfaces. Он не создаёт risk events, strategy intents, fills или portfolio mutations.
+
+Добавлено восемь fixture-тестов: здоровые данные, degraded/malformed payload, endpoint failure/timeout, отмена, лимиты, disabled-by-default и проверка отсутствия execution dependencies.
+
+### Исправления по результатам CI
+- CI #1115 выявил, что bounded summary мог обрезать код ошибки endpoint. Исправлен приоритет fetch-failure reason codes.
+- CI #1116 (run ID `50399875876`) — SUCCESS.
+- При добавлении source ages уточнён тест: возраст order-book sample берётся из timestamp, а не копируется из округлённого API поля.
+- CI #1118 (run ID `50400511906`), commit `a0953563c57b1f9e264974385a7daa866c249869` — SUCCESS: 640 tests passed, Ruff, encrypted backup/restore, Compose validation, isolated DEMO smoke и full Docker smoke.
+
+### Документация и ограничения
+- Обновлены README, status audit и `docs/DEMO_RUNTIME_INTEGRATION_AUDIT_2026-12-19.md`.
+- Добавлен `docs/READ_ONLY_MARKET_DATA_SOAK_RUNBOOK.md`.
+- Внешний feed soak не запускался. Railway не изменялся; collector, soak harness и Paper Observer не запускались; paper fills и реальные сделки не создавались.
+- Перед любым внешним soak необходимо отдельное явное одобрение. Интеграция стратегии с PaperExecutionController остаётся отдельным будущим этапом.

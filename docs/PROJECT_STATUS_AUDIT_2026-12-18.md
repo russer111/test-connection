@@ -509,3 +509,31 @@ There is no autonomous end-to-end loop connecting fresh market ingestion → API
 - The latest change strictly validates Binance REST snapshot `lastUpdateId` before returning the snapshot; it no longer coerces malformed values through `int()`. Regression tests cover booleans, fractions, strings, negative values and missing IDs.
 - These are automated repository checks. They are not a live Binance soak, production-readiness claim, or profitability evidence.
 - Railway configuration and deployments were not changed; no collectors, soak harness, Paper Observer or real execution were started.
+
+
+## 35. Read-only market-data soak harness implementation — 2026-12-19
+
+This addendum supersedes the earlier next-stage wording in section 34.
+
+### Implemented
+
+- Added `src/bot/market_data_soak.py` as a standalone, opt-in harness over the existing read-only `/v1/system/status` and `/v1/market/flow-analytics/BTCUSDT` API endpoints. It reuses `MarketDataEvidenceProvider`; no parallel market-data collector was introduced.
+- The reusable runner accepts injected async fetch functions. Each endpoint call has a bounded timeout (0.1–30 seconds); cycles are bounded (1–1,000), interval is bounded (0–3,600 seconds), and cancellation returns a partial summary.
+- Per-cycle status is `healthy`, `degraded` or `blocked`. Summaries retain only a bounded set of reason codes, duration and four source ages: trade, trade heartbeat, order-book sample and order-book heartbeat. Full API payloads and provider exception text are not retained or logged.
+- The CLI requires `MARKET_DATA_SOAK_ENABLED=true` and an explicit `MARKET_DATA_API_BASE_URL`; otherwise it exits without network access. It is not wired into `python -m bot`, the API lifecycle, the collector or Railway.
+- The module has no imports/calls to PaperExecutionController, PaperBroker, paper-ledger writes, Risk Runtime, strategy adapters, exchange account clients or live-order interfaces. It cannot create risk-audit events, strategy intents, fills or portfolio mutations.
+- Added eight focused tests covering healthy cycles, degraded and malformed evidence, endpoint failure/timeout, graceful cancellation, bounds, disabled-by-default operation and absence of execution dependencies.
+
+### Verification
+
+- Initial CI #1115 identified a bounded-summary test that did not retain an endpoint failure reason code. The summary now prioritizes fetch-failure codes before applying its 32-code cap.
+- CI #1116 (run ID `50399875876`) passed the full workflow.
+- Source-age reporting was added; a follow-up test expectation was corrected to respect timestamp-derived age rather than the rounded API field.
+- CI #1118 (run ID `50400511906`), HEAD `a0953563c57b1f9e264974385a7daa866c249869`, completed SUCCESS: 640 tests passed, Ruff passed, encrypted backup/isolated restore passed, Compose validations passed, isolated DEMO smoke passed, and full Docker smoke passed.
+
+### Current gate and non-actions
+
+- The harness has only been tested with deterministic fixtures/fake fetchers. No external-feed soak has been run.
+- No Railway deployment/configuration changed; no collector, harness or Paper Observer was started; no strategy intent, paper fill or real-money order was created.
+- Before any external-feed run, review the runbook and endpoint/network access, then obtain separate explicit approval. Do not start it on Railway by default.
+- Strategy-to-PaperExecutionController integration remains separate and requires an explicitly approved strategy, complete portfolio evidence, exact observation binding, idempotency and independent paper-only risk gates.

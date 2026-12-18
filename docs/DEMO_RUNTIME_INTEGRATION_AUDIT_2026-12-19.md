@@ -22,38 +22,34 @@ The codebase does not yet contain an autonomous chain connecting:
 
 The evidence provider already binds a `MarketObservation` into the report; the missing piece is a deliberately controlled caller and strategy loop. There is no approved autonomous strategy adapter. A healthy feed must never, by itself, create a trade intent.
 
-## Next implementation stage: read-only soak harness
+## Implemented stage: read-only soak harness
 
-Build a separate opt-in harness that polls only the existing read-only system-status and BTCUSDT flow-analytics endpoints.
+The opt-in harness is implemented in `src/bot/market_data_soak.py`.
 
-Required safety properties:
+- It polls only the existing read-only `/v1/system/status` and `/v1/market/flow-analytics/BTCUSDT` endpoints and reuses `MarketDataEvidenceProvider`. It does not create a parallel collector.
+- It is disabled by default. The CLI requires `MARKET_DATA_SOAK_ENABLED=true` plus an explicit `MARKET_DATA_API_BASE_URL`; it is not launched by the API, `python -m bot`, collector or Railway.
+- Fetch functions are injected; per-request timeouts, cycle count and interval are bounded; cancellation returns a partial summary.
+- Each cycle is classified as healthy, degraded or blocked. The summary retains bounded reason codes, duration and source ages for trades, trade heartbeat, order-book sample and order-book heartbeat. Raw provider payloads and exception text are not retained or logged.
+- The harness has no execution, ledger, strategy, risk-audit, exchange-account or live-order dependencies. It cannot create fills, intents, risk events or portfolio mutations.
+- Eight focused fixture tests cover healthy/degraded/malformed payloads, endpoint failures and timeouts, cancellation, bounds, disabled-by-default behavior and absence of execution dependencies.
 
-- Disabled by default; no automatic startup from API or `python -m bot`.
-- Uses injected fetch functions and bounded request timeouts.
-- Supports bounded test cycles and graceful cancellation.
-- Classifies each sample as healthy, degraded or blocked; missing, malformed, stale or mismatched evidence is never treated as healthy.
-- Emits bounded operational summaries with source ages and reason codes; never logs secrets or full untrusted provider payloads.
-- Must not import or call `PaperExecutionController`, `PaperBroker`, paper-ledger write functions, exchange account clients or live-order interfaces.
-- Must not create risk-audit events, strategy intents, paper fills or portfolio mutations.
-- Tests use deterministic fixtures/fake fetchers only; tests must verify no trading-side effects.
+## Acceptance and next gates
 
-## Acceptance sequence
-
-1. Implement the harness and focused tests.
-2. Run focused tests, Ruff, then the full CI workflow.
-3. Review the dependency graph and confirm the harness cannot reach paper execution or live-order modules.
-4. Prepare an operational runbook with start/stop, expected status categories, log retention and abort conditions.
-5. Ask for separate approval before any external-feed soak. No Railway activation, collector startup or Paper Observer run is implied by this implementation plan.
-6. Only after sufficient read-only soak evidence, design a separate paper-strategy integration with an explicitly approved strategy, complete portfolio inputs, exact market-observation binding, idempotency and independent risk gates.
+1. Implementation and fixture tests are complete.
+2. CI #1118 (run ID `50400511906`) passed: 640 tests, Ruff, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke and full Docker smoke.
+3. The dependency boundary was checked in source and guarded by a regression test. The harness imports only the existing evidence provider and HTTP client; it does not import execution modules.
+4. The operational runbook is `docs/READ_ONLY_MARKET_DATA_SOAK_RUNBOOK.md`.
+5. No external-feed soak has been run. Review the runbook and network/API access, then obtain separate explicit approval before any external-feed soak. No Railway activation, collector startup or Paper Observer run is implied.
+6. Only after sufficient read-only soak evidence should a separate paper-strategy integration be designed. It must require an explicitly approved strategy, complete portfolio inputs, exact market-observation binding, idempotency and independent risk gates.
 
 ## Latest verified code state
 
 - Repository: `russer111/test-connection`
 - Branch: `foundation/modular-bot`
-- Code HEAD: `8ccb8c825ee9ac9872d042e5487c7241df62a47a`
-- CI #1113, run ID `50396222199`: completed SUCCESS; job `test` SUCCESS.
-- CI #1112, run ID `50395563120`: completed SUCCESS; job `test` SUCCESS.
-- The latest code change rejects malformed Binance REST depth snapshot `lastUpdateId` values before they can be coerced; tests cover bool, fractional, string, negative and missing values.
-- No live Binance soak, Railway configuration change, collector activation, Paper Observer run or real-money execution has occurred.
+- Code HEAD: `a0953563c57b1f9e264974385a7daa866c249869`
+- CI #1118, run ID `50400511906`: completed SUCCESS; job `test` SUCCESS (640 tests, Ruff and all workflow smoke/backup/configuration checks).
+- CI #1116, run ID `50399875876`: completed SUCCESS; job `test` SUCCESS.
+- The latest code changes add the read-only soak harness and bounded source-age summaries; earlier Binance REST/WebSocket depth update identity validation remains in place.
+- No live Binance soak, external-feed soak, Railway configuration change, collector activation, Paper Observer run or real-money execution has occurred.
 
 This audit describes repository structure and CI evidence only. It is not proof of live-feed availability, production readiness or profitability.

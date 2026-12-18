@@ -294,3 +294,14 @@ Next gate: review the binding and persisted risk-event snapshot, then implement 
 - `python -m bot` is still a safe configuration-checking starter, not a unified runtime. The continuous market collector has its own entry point. The Paper Observer is a separate read-only valuation service and does not create strategy intents.
 - Next: build and test a standalone read-only market-data soak harness. It must not import or call PaperExecutionController, PaperBroker, the paper ledger or any live-order client. Only after fixture-based tests and review should an external-feed soak be considered, with separate approval before any Railway activation.
 - No collector, soak harness or Paper Observer was started on Railway. No real-money execution occurred.
+
+
+### Opt-in read-only BTC market-data soak harness
+
+- Added `src/bot/market_data_soak.py`, a finite, read-only poller for the existing `/v1/system/status` and `/v1/market/flow-analytics/BTCUSDT` endpoints. It reuses `MarketDataEvidenceProvider`; it does not create another collector.
+- The harness is disabled by default and is not started by the API, `python -m bot`, or Railway. It uses injected fetch functions, per-endpoint timeouts, a bounded cycle count, graceful cancellation and bounded summaries.
+- Each cycle reports `healthy`, `degraded` or `blocked`, reason codes, duration and the age of trade, trade heartbeat, order-book sample and order-book heartbeat. Raw provider payloads are not retained or logged.
+- It has no imports or calls to PaperExecutionController, PaperBroker, paper-ledger writes, Risk Runtime, strategy adapters, exchange account clients or live-order interfaces. It cannot create risk events, strategy intents, fills or portfolio mutations.
+- Fixture-only tests cover healthy data, degraded/malformed data, endpoint failures/timeouts, cancellation, limits, and disabled-by-default behavior. CI #1118 (run ID `50400511906`) passed with 640 tests, Ruff, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Docker smoke.
+- Runbook: `docs/READ_ONLY_MARKET_DATA_SOAK_RUNBOOK.md`. It documents a future opt-in command; it is not an approval to run it. No external-feed soak has been performed, no Railway configuration was changed, and no collector or Paper Observer was started.
+- The strategy-to-PaperExecutionController integration remains a separate future gate. A healthy feed alone must never create a trade intent.
