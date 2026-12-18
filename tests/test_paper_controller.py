@@ -194,3 +194,89 @@ async def test_controller_requires_unique_intent_keys_to_be_immutable():
     assert Decimal(portfolio["cash_balance"]) == Decimal("939.94")
     assert len([e for e in portfolio["events"] if e["event_type"] == "FILL"]) == 1
     await store.close()
+
+@pytest.mark.asyncio
+async def test_controller_binds_risk_authorization_to_order_market_and_fill_key():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-fingerprint"
+    )
+    controller = PaperExecutionController(store)
+    observation = market()
+    risk_context = context()
+    first = await controller.execute_once(
+        adapter=engine(),
+        market=observation,
+        risk_context=risk_context,
+        intent_key="controller-risk-fingerprint",
+        fill_event_key="controller-fill-fingerprint",
+    )
+    assert first.status == "filled"
+
+    changed_order = await controller.execute_once(
+        adapter=DeterministicMockPaperEngine(
+            strategy_id=STRATEGY,
+            quantity=Decimal("0.002"),
+            estimated_fee=Decimal("0.06"),
+            estimated_slippage_bps=Decimal("5"),
+        ),
+        market=observation,
+        risk_context=risk_context,
+        intent_key="controller-risk-fingerprint",
+        fill_event_key="controller-fill-fingerprint",
+    )
+    assert changed_order.status == "rejected"
+    assert changed_order.risk is not None
+    assert changed_order.risk.audit_persisted is False
+
+    changed_fill_key = await controller.execute_once(
+        adapter=engine(),
+        market=observation,
+        risk_context=risk_context,
+        intent_key="controller-risk-fingerprint",
+        fill_event_key="controller-fill-alternate",
+    )
+    assert changed_fill_key.status == "rejected"
+    assert changed_fill_key.risk is not None
+    assert changed_fill_key.risk.audit_persisted is False
+
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert Decimal(portfolio["cash_balance"]) == Decimal("939.94")
+    assert len([event for event in portfolio["events"] if event["event_type"] == "FILL"]) == 1
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_controller_replay_with_same_order_and_event_keys_is_idempotent():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-replay"
+    )
+    controller = PaperExecutionController(store)
+    observation = market()
+    risk_context = context()
+    first = await controller.execute_once(
+        adapter=engine(),
+        market=observation,
+        risk_context=risk_context,
+        intent_key="controller-risk-replay",
+        fill_event_key="controller-fill-replay",
+    )
+    replay = await controller.execute_once(
+        adapter=engine(),
+        market=observation,
+        risk_context=risk_context,
+        intent_key="controller-risk-replay",
+        fill_event_key="controller-fill-replay",
+    )
+
+    assert first.status == "filled"
+    assert replay.status == "filled"
+    assert replay.fill is not None
+    assert replay.fill.ledger_event_id == first.fill.ledger_event_id
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert Decimal(portfolio["cash_balance"]) == Decimal("939.94")
+    assert len([event for event in portfolio["events"] if event["event_type"] == "FILL"]) == 1
+    await store.close()
