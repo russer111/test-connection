@@ -171,7 +171,7 @@ function renderMarketAssets(rows) {
   if (!rows.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
-    cell.colSpan = 12;
+    cell.colSpan = 13;
     cell.className = "empty-state";
     cell.textContent = "Совпадений не найдено. Проверьте название или тикер.";
     row.append(cell);
@@ -197,7 +197,7 @@ function renderMarketAssets(rows) {
     ];
     values.forEach((value, index) => {
       const cell = document.createElement("td");
-      if (index === 11 && value) {
+      if (index === 12 && value) {
         try {
           const pairUrl = new URL(String(value));
           if (pairUrl.protocol === "https:" && pairUrl.hostname === "dexscreener.com") {
