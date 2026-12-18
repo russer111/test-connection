@@ -68,7 +68,7 @@ class DexScreenerSearchClient:
                     )
                     if not isinstance(raw, list):
                         raise ValueError("Unexpected DEX Screener token-pairs response shape")
-                    rows = self._normalise_pairs(raw, token_address, limit)
+                    rows = self._normalise_pairs(raw, token_address, limit, include_quote_token=True)
                 else:
                     raw = await self._get_json("/latest/dex/search", {"q": term})
                     if not isinstance(raw, dict) or not isinstance(raw.get("pairs", []), list):
@@ -91,7 +91,9 @@ class DexScreenerSearchClient:
                 }
 
     @staticmethod
-    def _normalise_pairs(raw_pairs: list[Any], query: str, limit: int) -> list[dict[str, Any]]:
+    def _normalise_pairs(
+        raw_pairs: list[Any], query: str, limit: int, *, include_quote_token: bool = False
+    ) -> list[dict[str, Any]]:
         term = query.casefold()
         rows: list[dict[str, Any]] = []
         seen: set[tuple[str, str, str]] = set()
@@ -104,8 +106,19 @@ class DexScreenerSearchClient:
             symbol = str(token.get("symbol") or "")
             name = str(token.get("name") or "")
             address = str(token.get("address") or "")
-            if not (term in symbol.casefold() or term in name.casefold() or term == address.casefold()):
+            quote = pair.get("quoteToken") if isinstance(pair.get("quoteToken"), dict) else {}
+            quote_address = str(quote.get("address") or "")
+            base_matches = (
+                term in symbol.casefold() or term in name.casefold() or term == address.casefold()
+            )
+            quote_matches = include_quote_token and term == quote_address.casefold()
+            if not (base_matches or quote_matches):
                 continue
+            if quote_matches and not base_matches:
+                token = quote
+                symbol = str(token.get("symbol") or "")
+                name = str(token.get("name") or "")
+                address = quote_address
             chain = str(pair.get("chainId") or "")
             pair_address = str(pair.get("pairAddress") or "")
             identity = (chain.casefold(), address.casefold(), pair_address.casefold())
@@ -128,12 +141,12 @@ class DexScreenerSearchClient:
                 "id": f"dex:{chain}:{address}",
                 "symbol": symbol.upper(),
                 "name": name or symbol,
-                "current_price": number(pair.get("priceUsd")),
-                "market_cap": number(pair.get("marketCap")),
+                "current_price": number(pair.get("priceUsd")) if base_matches else None,
+                "market_cap": number(pair.get("marketCap")) if base_matches else None,
                 "market_cap_rank": None,
                 "total_volume": number(volume.get("h24")),
-                "price_change_percentage_1h": number(change.get("h1")),
-                "price_change_percentage_24h": number(change.get("h24")),
+                "price_change_percentage_1h": number(change.get("h1")) if base_matches else None,
+                "price_change_percentage_24h": number(change.get("h24")) if base_matches else None,
                 "price_change_percentage_7d": None,
                 "chain_id": chain,
                 "dex_id": str(pair.get("dexId") or ""),
@@ -143,7 +156,8 @@ class DexScreenerSearchClient:
                 "liquidity_usd": number(liquidity.get("usd")),
                 "buys_24h": number(h24.get("buys")),
                 "sells_24h": number(h24.get("sells")),
-                "fdv": number(pair.get("fdv")),
+                "fdv": number(pair.get("fdv")) if base_matches else None,
+                "matched_token_role": "base" if base_matches else "quote",
                 "source": "DEX Screener",
             })
         rows.sort(key=lambda row: row["liquidity_usd"] or 0, reverse=True)
