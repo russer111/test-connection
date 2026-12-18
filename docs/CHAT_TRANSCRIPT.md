@@ -2454,3 +2454,11 @@ Collector пока не включён в Railway и не получает ре�
 - API истории стакана принимает ISO-8601 `before`, отклоняет naive timestamp с HTTP 422, возвращает `next_before` при наличии следующей страницы и выбирает самые новые записи первой страницы. Следующая страница строго старше cursor, поэтому записи не дублируются.
 - Добавлены storage/API regression tests для нескольких страниц, отсутствия дубликатов/пропусков и отказа от timezone-naive cursor. Временное окно `hours` остаётся скользящим; пагинация охватывает историю внутри этого окна и существующего retention.
 - Изменения read-only: торговое исполнение и стратегии не менялись; live execution остаётся выключенным.
+
+
+## 2026-12-18 — CI №960: cursor pagination verified
+
+- CI run `50310303674` completed with conclusion `success` for exact commit `f4585ff47bb5b3e44b434f15d57f5446a17170d8`; all job steps completed successfully.
+- Passed: dependency installation, SQLite/PostgreSQL test suite, lint, operational shell syntax, portal JavaScript syntax, encrypted backup and isolated restore, Docker Compose validation, and Docker Compose build/smoke test.
+- Cursor pagination changes and regression tests are therefore CI-verified on the exact commit. The endpoint remains read-only; no trading execution was enabled.
+- CI: https://github.com/russer111/test-connection/actions/runs/50310303674
