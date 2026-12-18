@@ -74,3 +74,31 @@ async def test_search_rejects_blank_query_and_limits():
         await client.search_pairs(" ")
     with pytest.raises(ValueError):
         await client.search_pairs("PEPE", limit=31)
+
+
+@pytest.mark.asyncio
+async def test_contract_lookup_fetches_all_token_pairs_for_explicit_chain():
+    async def handler(request):
+        assert request.url.path == "/token-pairs/v1/solana/TokenMint123456789"
+        return httpx.Response(200, json=[
+            {
+                "chainId": "solana", "dexId": "raydium", "pairAddress": "pool-a",
+                "url": "https://dexscreener.com/solana/pool-a",
+                "baseToken": {"address": "TokenMint123456789", "name": "Example", "symbol": "EX"},
+                "priceUsd": "2", "liquidity": {"usd": 50000},
+            },
+            {
+                "chainId": "solana", "dexId": "orca", "pairAddress": "pool-b",
+                "url": "https://dexscreener.com/solana/pool-b",
+                "baseToken": {"address": "TokenMint123456789", "name": "Example", "symbol": "EX"},
+                "priceUsd": "2.01", "liquidity": {"usd": 30000},
+            },
+        ])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        result = await DexScreenerSearchClient(client=http).search_pairs(
+            "solana:TokenMint123456789"
+        )
+
+    assert len(result["data"]) == 2
+    assert {row["dex_id"] for row in result["data"]} == {"raydium", "orca"}
