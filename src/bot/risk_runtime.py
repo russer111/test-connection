@@ -27,6 +27,7 @@ class RiskRuntimeResult:
     audit_error: str | None
     event_key: str
     strategy_id: str
+    market_data_evidence: MarketDataQualityReport | None = None
 
 
 def _safe_number(value: object) -> float | None:
@@ -198,6 +199,7 @@ async def evaluate_and_record_risk_decision(
             audit_error=f"risk_event_persistence_failed:{type(exc).__name__}",
             event_key=normalized_key,
             strategy_id=normalized_strategy,
+            market_data_evidence=market_data_evidence if isinstance(market_data_evidence, MarketDataQualityReport) else None,
         )
 
     return RiskRuntimeResult(
@@ -207,4 +209,5 @@ async def evaluate_and_record_risk_decision(
         audit_error=journal_probe_error,
         event_key=normalized_key,
         strategy_id=normalized_strategy,
+        market_data_evidence=market_data_evidence if isinstance(market_data_evidence, MarketDataQualityReport) else None,
     )

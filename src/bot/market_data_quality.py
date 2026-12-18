@@ -138,8 +138,9 @@ class MarketDataQualityReport:
         if expected_time is None or market.observed_at.tzinfo is None or market.observed_at.utcoffset() is None:
             raise ValueError("market observation timestamp is missing or timezone-naive")
         if (
-            market.venue.strip().lower() != self.book_sample_venue
-            or market.symbol.strip().upper() != self.book_sample_symbol
+            market.venue.strip().lower() != "paper"
+            or market.symbol.strip().upper() != "BTC/USD"
+            or market.metadata.get("source_venue") != self.book_sample_venue
             or market.observed_at.astimezone(UTC) != expected_time.astimezone(UTC)
             or market.bid is None or market.ask is None
             or market.bid != Decimal(self.book_best_bid)
@@ -454,13 +455,14 @@ class MarketDataEvidenceProvider:
                 assert report.book_sample_observed_at is not None
                 assert report.book_exchange_event_time is not None
                 observation = MarketObservation(
-                    venue="binance",
-                    symbol=report.symbol,
+                    venue="paper",
+                    symbol="BTC/USD",
                     observed_at=report.book_sample_observed_at,
                     bid=Decimal(report.book_best_bid),
                     ask=Decimal(report.book_best_ask),
                     metadata={
                         "source": report.book_sample_source or "",
+                        "source_venue": report.book_sample_venue or "",
                         "source_symbol": report.book_sample_symbol or "",
                         "quote_currency": "USDT",
                         "exchange_event_time": report.book_exchange_event_time.isoformat(),

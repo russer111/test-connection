@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from bot.models import MarketObservation, Side, TradeProposal
+from bot.market_data_quality import MarketDataQualityReport
 from bot.risk import RiskLimits, RiskManager
 from bot.risk_policy import RiskDecision as PortfolioRiskDecision, RiskState
 from bot.risk_runtime import RiskRuntimeResult
@@ -57,6 +58,9 @@ class PaperBroker:
             reasons.append("risk_event_intent_mismatch")
         if risk_evaluation.strategy_id != proposal.strategy:
             reasons.append("risk_event_strategy_mismatch")
+        evidence = risk_evaluation.market_data_evidence
+        if not isinstance(evidence, MarketDataQualityReport) or not evidence.is_bound_to(market):
+            reasons.append("market_observation_evidence_mismatch")
 
         decision = getattr(
             getattr(risk_evaluation, "report", None), "decision", None

@@ -26,10 +26,10 @@ async def simulate_and_record_paper_fill(
     and FX valuation are implemented. A failed ledger write raises; callers must
     treat the intent as unfilled.
     """
-    fill = broker.simulate(proposal, market, risk_evaluation)
     pair = proposal.symbol.strip().upper().split("/")
     if len(pair) != 2 or not all(pair) or pair[1] != "USD":
         raise ValueError("paper ledger currently supports USD-quoted symbols only")
+    fill = broker.simulate(proposal, market, risk_evaluation)
     event_id = await store.record_paper_fill(
         strategy_id=proposal.strategy,
         event_key=fill_event_key,
