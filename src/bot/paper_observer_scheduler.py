@@ -135,6 +135,22 @@ def build_coingecko_mark_provider(*, store: Any, quote_client: Any, asset_ids: M
     return provide
 
 
+async def validate_observer_portfolio(*, store: Any, strategy_id: str, asset_ids: Mapping[str, str]) -> tuple[str, ...]:
+    """Validate the ACTIVE portfolio and exact provider-ID coverage before run creation."""
+    portfolio = await store.get_paper_portfolio(strategy_id, event_limit=1)
+    if portfolio is None or portfolio.get("status") != "ACTIVE":
+        raise ValueError("paper_portfolio_unavailable")
+    positions = portfolio.get("positions")
+    if not isinstance(positions, list) or any(not isinstance(item, dict) for item in positions):
+        raise ValueError("paper_positions_invalid")
+    assets = tuple(sorted({str(item.get("asset") or "").strip().upper() for item in positions}))
+    if not assets or any(not asset for asset in assets):
+        raise ValueError("paper_positions_empty_or_invalid")
+    if set(asset_ids) != set(assets):
+        raise ValueError("paper_asset_mapping_coverage_mismatch")
+    return assets
+
+
 async def run_paper_observer_scheduler(
     *, store: Any, quote_client: Any, settings: PaperObserverSettings
 ) -> None:
@@ -143,6 +159,12 @@ async def run_paper_observer_scheduler(
         return
     existing = await get_paper_run_status(store, run_id=settings.run_id)
     if existing is None:
+        # Validate before creating a durable RUNNING run to avoid orphan runs.
+        await validate_observer_portfolio(
+            store=store,
+            strategy_id=settings.strategy_id,
+            asset_ids=dict(settings.asset_ids or {}),
+        )
         await start_paper_run(
             store,
             run_id=settings.run_id,

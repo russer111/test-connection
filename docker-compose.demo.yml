@@ -1,0 +1,55 @@
+services:
+  demo-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: thorchain_demo
+      POSTGRES_USER: thorchain_demo
+      POSTGRES_PASSWORD: ${DEMO_POSTGRES_PASSWORD:?Set DEMO_POSTGRES_PASSWORD in .env.demo}
+    volumes:
+      - demo-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U thorchain_demo -d thorchain_demo"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  demo-migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://thorchain_demo:${DEMO_POSTGRES_PASSWORD}@demo-db:5432/thorchain_demo
+    depends_on:
+      demo-db:
+        condition: service_healthy
+
+  demo-api:
+    build: .
+    restart: unless-stopped
+    environment:
+      APP_ENV: demo
+      DATABASE_URL: postgresql+asyncpg://thorchain_demo:${DEMO_POSTGRES_PASSWORD}@demo-db:5432/thorchain_demo
+      ADMIN_API_TOKEN: ${DEMO_ADMIN_API_TOKEN:?Set DEMO_ADMIN_API_TOKEN in .env.demo}
+      LOG_LEVEL: INFO
+      PAPER_OBSERVER_ENABLED: ${PAPER_OBSERVER_ENABLED:-false}
+      PAPER_OBSERVER_STRATEGY_ID: ${PAPER_OBSERVER_STRATEGY_ID:-}
+      PAPER_OBSERVER_RUN_ID: ${PAPER_OBSERVER_RUN_ID:-}
+      PAPER_OBSERVER_ASSET_IDS: ${PAPER_OBSERVER_ASSET_IDS:-}
+      PAPER_OBSERVER_INTERVAL_SECONDS: ${PAPER_OBSERVER_INTERVAL_SECONDS:-60}
+      PAPER_OBSERVER_MAX_MARK_AGE_SECONDS: ${PAPER_OBSERVER_MAX_MARK_AGE_SECONDS:-180}
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8001}:8000"
+    depends_on:
+      demo-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  demo-postgres:
+    name: thorchain-demo-postgres

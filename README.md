@@ -38,6 +38,19 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Portable chat transcript](docs/CHAT_TRANSCRIPT.md)
 - [Chat archive and recovery guide](docs/CHAT_ARCHIVE_AND_RECOVERY.md)
 
+## Isolated persistent DEMO runtime
+
+A separate Compose file provisions only a dedicated PostgreSQL database, migrations and API. It uses its own named volume (`thorchain-demo-postgres`), binds the API to localhost only, and does not start the general market collectors. The Paper Observer remains disabled by default. This is infrastructure scaffolding; it does not create an ACTIVE virtual portfolio or prove that the external feed is running.
+
+```bash
+cp .env.demo.example .env.demo
+# Edit .env.demo and replace both placeholder secrets.
+docker compose --env-file .env.demo -p thorchain-demo -f docker-compose.demo.yml config --quiet
+docker compose --env-file .env.demo -p thorchain-demo -f docker-compose.demo.yml up -d --build
+```
+
+Keep `PAPER_OBSERVER_ENABLED=false` until an explicitly named ACTIVE paper portfolio exists and the exact asset-to-CoinGecko-ID mapping has been verified. Do not reuse the standard Compose database or volume for DEMO. Stop the runtime without deleting its persistent database using `docker compose --env-file .env.demo -p thorchain-demo -f docker-compose.demo.yml down`; do not use `down -v` unless intentionally destroying DEMO data.
+
 ## Quick start
 Python 3.11+.
 

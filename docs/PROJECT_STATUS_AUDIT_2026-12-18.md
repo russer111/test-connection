@@ -235,3 +235,13 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - CI #1038 (`50339328560`) passed for commit `26470761d569c84bc5c745a7f360829001f11c75`. All steps passed: SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Docker Compose validation, and Docker build/start smoke test.
 - This verifies configuration forwarding and CI behavior, not an actual deployed DEMO observer. No observer was enabled, no persistent soak/live provider session was performed, and no profitability or production-readiness claim is justified. Live execution remains disabled.
 - Next gate: provision an isolated persistent DEMO runtime/database and explicitly named ACTIVE virtual portfolio. Then perform extended controlled tests for restart recovery, data gaps, stale feeds, provider failures, and database failures. Independent off-site Git backup and full portfolio-wide capital protection remain outstanding.
+
+
+## 2026-12-18 — Isolated DEMO runtime scaffold and observer preflight hardening
+
+- Added `docker-compose.demo.yml` with a separate PostgreSQL database/volume, one-shot migrations and API only. The API binds to localhost; market collectors and other ingestion workers are not included in this isolated stack.
+- Added `.env.demo.example` and ignored the local `.env.demo` file. The observer remains disabled by default and the admin token/database password are required from local environment configuration.
+- Hardened first-time observer run creation: before creating a durable RUNNING run, the scheduler now verifies that the named paper portfolio is ACTIVE, has valid non-empty positions, and that the configured CoinGecko mapping exactly matches the set of open assets. This prevents an invalid initial configuration from leaving an orphan RUNNING run. Existing runs still resume through the existing provider checks so later portfolio/feed faults remain recorded as blocked observations.
+- Added regression tests for ACTIVE portfolio and exact asset mapping preflight, plus isolated Compose topology, persistence, localhost binding and disabled-by-default observer settings.
+- This is configuration/code preparation only. No DEMO container has been started from the user's infrastructure, no ACTIVE virtual portfolio has been provisioned, and no live CoinGecko session or long-duration soak has been performed. Real execution remains disabled.
+- Next: CI verification, then confirm a persistent isolated runtime can be launched in an available environment; only after that provision a named paper portfolio and start a controlled DEMO soak. Independent off-site Git backup remains outstanding.

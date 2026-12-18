@@ -24,16 +24,20 @@ from bot.strategy_performance import EquityPoint
 from bot.paper_observer_scheduler import (
     PaperObserverSettings,
     build_coingecko_mark_provider,
+    validate_observer_portfolio,
 )
 
 
 class FakeStore:
+    def __init__(self, *, status="ACTIVE", positions=None):
+        self.status = status
+        self.positions = positions if positions is not None else [
+            {"asset": "BTC", "quantity": "0.01"}
+        ]
+
     async def get_paper_portfolio(self, strategy_id, *, event_limit=1):
         assert strategy_id == "observer-adapter-test"
-        return {
-            "status": "ACTIVE",
-            "positions": [{"asset": "BTC", "quantity": "0.01"}],
-        }
+        return {"status": self.status, "positions": self.positions}
 
 
 class FakeQuotes:
@@ -56,8 +60,37 @@ class FakeQuotes:
         }
 
 
+@pytest.mark.asyncio
+async def test_observer_preflight_requires_active_portfolio_and_exact_asset_mapping():
+    store = FakeStore()
+    assert await validate_observer_portfolio(
+        store=store, strategy_id="observer-adapter-test", asset_ids={"BTC": "bitcoin"}
+    ) == ("BTC",)
+    with pytest.raises(ValueError, match="paper_portfolio_unavailable"):
+        await validate_observer_portfolio(
+            store=FakeStore(status="CLOSED"),
+            strategy_id="observer-adapter-test",
+            asset_ids={"BTC": "bitcoin"},
+        )
+    for mapping in ({}, {"BTC": "bitcoin", "ETH": "ethereum"}):
+        with pytest.raises(ValueError, match="paper_asset_mapping_coverage_mismatch"):
+            await validate_observer_portfolio(
+                store=store, strategy_id="observer-adapter-test", asset_ids=mapping
+            )
+
+
 def test_observer_settings_are_disabled_by_default():
     assert PaperObserverSettings.from_env({}).enabled is False
+
+
+def test_isolated_demo_compose_is_persistent_local_and_observer_disabled():
+    root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load((root / "docker-compose.demo.yml").read_text(encoding="utf-8"))
+    assert set(config["services"]) == {"demo-db", "demo-migrate", "demo-api"}
+    assert config["services"]["demo-api"]["ports"] == ["127.0.0.1:${DEMO_PORT:-8001}:8000"]
+    assert config["volumes"]["demo-postgres"]["name"] == "thorchain-demo-postgres"
+    api_env = config["services"]["demo-api"]["environment"]
+    assert api_env["PAPER_OBSERVER_ENABLED"] == "${PAPER_OBSERVER_ENABLED:-false}"
 
 
 def test_docker_compose_passes_all_paper_observer_settings_to_api():

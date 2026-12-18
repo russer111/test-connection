@@ -2589,3 +2589,12 @@ Added tests for adapter identity, freshness, stale response, missing mapping and
 - CI #1038 (`50339328560`) passed for commit `26470761d569c84bc5c745a7f360829001f11c75`. SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup and isolated restore, Compose validation, and Docker build/start smoke tests all passed.
 - This confirms the wiring and automated CI only. No persistent DEMO observer has been enabled and no long-duration soak or live provider session has been run. No strategy profitability or production readiness is established; live execution remains disabled.
 - Next: prepare a dedicated persistent DEMO runtime/database and named ACTIVE virtual portfolio, then run controlled extended restart/data-gap/stale-feed/provider/database-failure tests. Independent off-site Git backup remains outstanding.
+
+
+## 2026-12-18 — CI #1039 and isolated DEMO runtime preparation
+
+- CI #1039 (run ID `50339758883`) completed successfully for docs commit `89f0352a6fccdf43f04afa59a7a8e7014221616d`. SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation, and Docker build/start smoke tests passed.
+- Began the next phase by preparing a separate persistent DEMO Compose topology: dedicated PostgreSQL volume, migrations and API only, localhost-only API binding, no general collectors, and observer disabled by default.
+- Hardened first-time Paper Observer startup so an ACTIVE named virtual portfolio and exact CoinGecko ID coverage are validated before a durable RUNNING run is created. This avoids orphan runs caused by invalid initial setup.
+- Added tests for portfolio preflight and DEMO Compose isolation. Pending CI verification for these new changes.
+- No DEMO runtime has yet been launched, no portfolio has been provisioned, no external feed soak has been performed, and no real-money execution has been enabled.
