@@ -148,3 +148,27 @@ async def test_collector_does_not_persist_quote_with_wrong_symbol():
     assert result["persisted"] is False
     assert result["valuation"]["equity_usd"] is None
     assert store.saved == []
+
+
+@pytest.mark.asyncio
+async def test_collector_accepts_non_stale_provider_cache_but_checks_quote_timestamp():
+    store = FakeStore()
+    quotes = FakeQuotes()
+    original = quotes.get_assets_by_ids
+
+    async def cached_fresh(asset_ids):
+        result = await original(asset_ids)
+        result["status"] = "cached"
+        result["stale"] = False
+        return result
+
+    quotes.get_assets_by_ids = cached_fresh
+    result = await collect_paper_equity_snapshot(
+        store=store,
+        quote_client=quotes,
+        strategy_id="collector-test",
+        asset_ids={"BTC": "bitcoin"},
+        observed_at=NOW,
+    )
+    assert result["persisted"] is True
+    assert result["valuation"]["valued_positions"][0]["quote_age_seconds"] == 20
