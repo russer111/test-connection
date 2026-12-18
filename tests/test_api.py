@@ -1219,3 +1219,81 @@ def test_admin_risk_audit_endpoint_requires_auth_and_returns_no_store_history(mo
         assert event["profile_version"] == "paper-v1"
         assert event["payload"]["current_drawdown_pct"] == 6.25
         assert event["payload"]["new_entries_blocked"] is True
+
+
+def test_admin_paper_portfolio_endpoints_require_auth_and_return_virtual_accounting(monkeypatch):
+    class PaperStore:
+        is_sqlite = True
+
+        async def initialize(self):
+            return None
+
+        async def close(self):
+            return None
+
+        async def get_paper_portfolios(self, *, limit=100):
+            return [{
+                "strategy_id": "thorchain-btc-accumulator",
+                "base_currency": "USD",
+                "initial_cash": "1000.0000000000",
+                "cash_balance": "899.0000000000",
+                "status": "ACTIVE",
+                "live_execution_enabled": False,
+            }][:limit]
+
+        async def get_paper_portfolio(self, strategy_id, *, event_limit=100):
+            if strategy_id != "thorchain-btc-accumulator":
+                return None
+            return {
+                "strategy_id": strategy_id,
+                "base_currency": "USD",
+                "initial_cash": "1000.0000000000",
+                "cash_balance": "899.0000000000",
+                "status": "ACTIVE",
+                "positions": [{
+                    "asset": "BTC",
+                    "quantity": "0.0100000000",
+                    "average_cost": "10100.0000000000",
+                    "cost_basis": "101.0000000000",
+                }],
+                "events": [{
+                    "event_key": "paper-fill-001",
+                    "event_type": "FILL",
+                    "fee": "1.0000000000",
+                    "cash_delta": "-101.0000000000",
+                    "realized_pnl": "0E-10",
+                    "risk_event_key": "risk-001",
+                }][:event_limit],
+                "accounting_method": "weighted_average_cost",
+                "live_execution_enabled": False,
+            }
+
+    token = "admin-paper-test-token-0123456789-abcdef"
+    monkeypatch.setenv("ADMIN_API_TOKEN", token)
+    with make_client(store=PaperStore()) as client:
+        unauthorized = client.get("/v1/admin/paper/portfolios")
+        assert unauthorized.status_code == 401
+
+        headers = {"Authorization": f"Bearer {token}"}
+        listing = client.get("/v1/admin/paper/portfolios?limit=10", headers=headers)
+        assert listing.status_code == 200
+        assert listing.headers["cache-control"] == "no-store, private"
+        assert listing.json()["count"] == 1
+        assert listing.json()["portfolios"][0]["cash_balance"] == "899.0000000000"
+        assert listing.json()["portfolios"][0]["live_execution_enabled"] is False
+
+        detail = client.get(
+            "/v1/admin/paper/portfolios/thorchain-btc-accumulator?event_limit=10",
+            headers=headers,
+        )
+        assert detail.status_code == 200
+        assert detail.headers["cache-control"] == "no-store, private"
+        body = detail.json()["portfolio"]
+        assert body["positions"][0]["asset"] == "BTC"
+        assert body["events"][0]["risk_event_key"] == "risk-001"
+        assert body["accounting_method"] == "weighted_average_cost"
+        assert body["live_execution_enabled"] is False
+
+        missing = client.get("/v1/admin/paper/portfolios/unknown", headers=headers)
+        assert missing.status_code == 404
+
