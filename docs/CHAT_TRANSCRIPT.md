@@ -2740,3 +2740,15 @@ Important limits and next work:
 - Follow-up commits c4de57374bde9a8fd4da1a31d1c128781be66c5a and f78a27401cb404b08e33b4eb504cc94a3eff29c2 hardened storage-unavailable status and corrected the fixture. CI #1072 (run ID 50375770210) completed SUCCESS: 578 tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke all passed.
 - No Railway deployment or live collector activation was performed. Hyperliquid remained not configured in the smoke environment. No Paper Observer, market-data soak, or real-money execution was started.
 - Next: inspect the auxiliary health payload and continue controlled DEMO data-quality checks; do not activate Railway collectors or Paper Observer without separate approval.
+
+
+
+## 2026-12-18 — Market-flow quality and source-health audit (CI #1074 / #1076)
+
+- CI #1074 passed with 585 tests. During further review, hardened `analyze_flow_liquidity` to validate every accepted trade before duplicate suppression: price and quote quantity finite/positive; aggressor side exactly buy/sell. Added tests for zero/negative values and malformed duplicate replay.
+- Added API `source_health` to `/v1/market/flow-analytics/{symbol}`, covering aggregate-trade heartbeat/freshness/coverage/gaps/duplicates/truncation and order-book heartbeat/latest sample freshness/synchronization.
+- Incomplete or truncated flow is no longer labelled fresh; no trade rows are unknown; a degraded heartbeat remains degraded even when the data window contains no trades.
+- CI #1075 was superseded and cancelled by a follow-up status correction. CI #1076 (run ID 50379292395) passed: 588 tests, Ruff, shell and portal syntax, encrypted backup/restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- Confirmed architectural separation: Paper Observer currently performs CoinGecko-backed mark-to-market valuation only; it does not consume trade-flow/order-book data as a strategy signal. PaperExecutionController still receives the `market_data_fresh` flag from its caller; an automatic typed link to stream-health evidence is not implemented yet.
+- The new source-health API is observational only and does not authorize execution. No Railway deployment, collector activation, Paper Observer run, or real-money execution was performed.
+- Next gate: implement a typed fail-closed market-data evidence contract for the controller, covering configured streams, heartbeat/sample age, continuity/truncation, and sequence synchronization. Test missing/stale/degraded/future/partial/healthy states before considering any Paper Observer or strategy activation.

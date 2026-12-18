@@ -386,3 +386,28 @@ Next engineering gate: review coverage and naming of every configured collector/
 - No Railway deployment or collector activation was performed. No Paper Observer, market-data soak, or real-money execution was started.
 
 Next gate: inspect auxiliary collector status and lifecycle under controlled DEMO conditions. Keep the existing collectors read-only, do not enable Railway services or Paper Observer without explicit approval, and preserve the distinction between deterministic CI success and live-source availability.
+
+
+
+## 30. Market-flow data-quality hardening and API source-health metadata — CI #1074 / #1076 verified
+
+### Aggregate trade validation
+- `analyze_flow_liquidity` now validates each accepted trade before duplicate-ID suppression. All prices and quote quantities must be finite and strictly positive, and aggressor side must be exactly `buy` or `sell`.
+- This closes a defensive gap where malformed duplicate rows could be discarded before validation, and malformed zero/negative quote values could distort CVD/volume if present in legacy or corrupted storage. Normal ingestion already validates positive price, base quantity, quote quantity, and side.
+- Regression tests cover zero/negative prices, zero/negative quote quantities, and malformed duplicate replay. CI #1074 (run ID `50378743688`) SUCCESS: 585 tests, Ruff, operational script/portal syntax, encrypted backup and isolated restore, Compose validation, isolated DEMO smoke, and full Compose smoke.
+
+### Flow analytics source health
+- `/v1/market/flow-analytics/{symbol}` now fetches both configured stream heartbeats and includes `source_health.aggregate_trades` and `source_health.orderbook`.
+- Aggregate-trade health reports collector status/heartbeat age/future timestamp, trade freshness and age, latest trade time, in-sample coverage, gaps, duplicate IDs, and truncation.
+- Order-book health reports collector heartbeat state and the latest persisted sample's local receive age and sequence-synchronization status.
+- Incomplete/truncated trade coverage is downgraded from `fresh` to `degraded`; no trade rows produce `unknown`; a degraded heartbeat is preserved as degraded even with no trade rows. Missing/stale/future-dated source signals do not become healthy.
+- Added API regressions for healthy source health, degraded heartbeat, unknown book state, truncated history, and no-trade/degraded-heartbeat handling.
+- CI #1075 was cancelled because a follow-up correction was pushed before completion; it was superseded by CI #1076. CI #1076 (run ID `50379292395`) SUCCESS: 588 tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+
+### Integration boundary / remaining gate
+- The flow analytics source-health object is observability metadata, not a trading permission.
+- Paper Observer is currently a read-only mark-to-market process using timestamped CoinGecko USD marks; it does not consume aggregate-trade/order-book analytics as strategy signals.
+- PaperExecutionController's `PaperRiskContext.market_data_fresh` remains caller-supplied boolean evidence. There is no typed automatic derivation from configured stream health and data-quality reports yet. This is a required integration gate before any strategy-driven paper execution can be considered trustworthy.
+- No Railway deployment, collector activation, Paper Observer run, market-data soak, or real-money execution was started.
+
+Next: define a typed, fail-closed market-data evidence contract for PaperExecutionController, with explicit required symbols/streams, heartbeat/sample freshness, trade continuity/truncation, and order-book synchronization. Test missing, stale, degraded, future-dated, partial, and healthy cases. Keep execution disabled pending review.

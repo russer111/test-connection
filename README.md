@@ -231,3 +231,17 @@ Next gate: inspect system-level per-stream health reporting so each existing col
 - Verification boundary: deterministic CI only. No Railway deployment, production collector activation, Paper Observer, or real-money execution was started.
 
 Next gate: review the API's auxiliary health output and collector heartbeat lifecycle, then continue source-quality validation. Do not start Railway collectors or Paper Observer until separately approved.
+
+
+
+### Market-flow data-quality hardening — CI #1074 / #1076
+
+- Hardened `analyze_flow_liquidity`: every accepted aggregate-trade event is checked before duplicate suppression. Price and quote quantity must be finite and strictly positive; aggressor side must be exactly buy or sell. This prevents malformed replay rows from being silently ignored and prevents zero/negative values from distorting CVD and volume.
+- Added regression tests for zero/negative prices, zero/negative quote quantities, and malformed duplicate events. CI #1074 (run ID `50378743688`) passed with 585 tests and all workflow stages.
+- The `/v1/market/flow-analytics/{symbol}` response now includes `source_health` for aggregate trades and order book: collector heartbeat status/age/future-dated flag, trade freshness/age, last trade time, coverage, gaps, duplicate count, truncation, and latest book sample freshness. Incomplete/truncated coverage cannot be labelled fresh; missing history remains unknown; degraded heartbeat remains degraded even when there are no trade rows.
+- Added tests for healthy, degraded, unknown, and truncated source states. CI #1075 was superseded/cancelled by a small fail-closed status correction; CI #1076 (run ID `50379292395`) passed with 588 tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- The endpoint's new source-health object is observational metadata only; it does not authorize entries or execution.
+- Architecture boundary confirmed: Paper Observer currently performs timestamped CoinGecko mark-to-market valuation; it does not consume order-book/aggregate-trade flow as a strategy signal. PaperExecutionController still receives `market_data_fresh` as explicit caller-supplied evidence. There is not yet a typed automatic bridge from stream/flow health to that risk input.
+- No Railway deployment, collector activation, Paper Observer start, or real-money execution was performed.
+
+Next gate: design and test a typed, fail-closed market-data evidence contract that derives the controller's market-data gate from the required configured streams and data-quality reports. Keep execution disabled until this bridge and the strategy/data requirements have been independently reviewed.
