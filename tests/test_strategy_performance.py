@@ -84,3 +84,22 @@ def test_non_finite_return_from_finite_equity_values_is_rejected():
     ]
     with pytest.raises(ValueError, match="non-finite"):
         calculate_equity_risk_report(rows)
+
+
+def test_non_finite_cumulative_return_is_rejected_even_when_period_returns_are_finite():
+    rows = [
+        EquityPoint(datetime(2026, 1, 1, tzinfo=UTC), 1e-200),
+        EquityPoint(datetime(2026, 1, 2, tzinfo=UTC), 1.0),
+        EquityPoint(datetime(2026, 1, 3, tzinfo=UTC), 1e200),
+    ]
+    with pytest.raises(ValueError, match="cumulative return"):
+        calculate_equity_risk_report(rows)
+
+
+def test_equity_integer_that_cannot_be_converted_to_float_is_rejected():
+    rows = [
+        EquityPoint(datetime(2026, 1, 1, tzinfo=UTC), 100),
+        EquityPoint(datetime(2026, 1, 2, tzinfo=UTC), 10**1000),
+    ]
+    with pytest.raises(ValueError, match="finite"):
+        calculate_equity_risk_report(rows)
