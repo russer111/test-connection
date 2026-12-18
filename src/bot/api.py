@@ -675,10 +675,16 @@ def create_app(
     ) -> dict[str, Any]:
         try:
             items = await market_store.get_news_items(limit=limit, severity=severity, tag=tag)
+            recent_items = await market_store.get_news_items(limit=500)
         except (SQLAlchemyError, RuntimeError, OSError) as exc:
             raise HTTPException(status_code=503, detail="News storage is unavailable.") from exc
+        headline_sources: dict[str, dict[str, str]] = {}
+        for candidate in recent_items:
+            sources = headline_sources.setdefault(candidate.fingerprint, {})
+            sources.setdefault(candidate.source_id, candidate.source_name)
         return {
             "count": len(items),
+            "headline_match_scope": "latest_500_stored_articles",
             "filters": {"severity": severity, "tag": tag.upper() if tag else None},
             "data": [
                 {
@@ -695,6 +701,8 @@ def create_app(
                     "tags": [tag for tag in item.tags.strip("|").split("|") if tag],
                     "severity": item.severity,
                     "impact_score": item.impact_score,
+                    "headline_match_source_count": len(headline_sources.get(item.fingerprint, {item.source_id: item.source_name})),
+                    "headline_match_sources": list(headline_sources.get(item.fingerprint, {item.source_id: item.source_name}).values()),
                     "alerted": item.alerted_at is not None,
                 }
                 for item in items
