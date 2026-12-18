@@ -33,6 +33,7 @@ class EquityRiskReport:
     observation_count: int
     return_count: int
     cumulative_return_pct: float
+    current_drawdown_pct: float
     max_drawdown_pct: float
     max_drawdown_duration_hours: float
     longest_recovery_hours: float | None
@@ -136,6 +137,8 @@ def calculate_equity_risk_report(
     if not math.isfinite(cumulative_return):
         raise ValueError("equity observations produce a non-finite cumulative return")
 
+    running_peak = max(values)
+    current_drawdown = (running_peak - values[-1]) / running_peak * 100
     max_drawdown = max((episode.depth_pct for episode in episodes), default=0.0)
     max_duration = max((episode.duration_hours for episode in episodes), default=0.0)
     recoveries = [
@@ -146,6 +149,7 @@ def calculate_equity_risk_report(
         observation_count=len(rows),
         return_count=len(returns),
         cumulative_return_pct=round(cumulative_return * 100, 8),
+        current_drawdown_pct=round(current_drawdown, 8),
         max_drawdown_pct=max_drawdown,
         max_drawdown_duration_hours=round(max_duration, 6),
         longest_recovery_hours=max(recoveries) if recoveries else None,
