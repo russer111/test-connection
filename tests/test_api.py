@@ -299,6 +299,7 @@ def test_news_latest_endpoint_returns_persisted_feed_contract():
         assert response.status_code == 200
         assert response.json() == {
             "count": 0,
+            "headline_match_scope": "latest_500_stored_articles",
             "filters": {"severity": None, "tag": None},
             "data": [],
         }
