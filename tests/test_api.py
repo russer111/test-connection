@@ -300,6 +300,15 @@ def test_news_latest_endpoint_returns_persisted_feed_contract():
         }
 
 
+def test_news_source_health_endpoint_returns_empty_contract():
+    with make_client() as client:
+        response = client.get("/v1/news/sources?limit=10")
+        assert response.status_code == 200
+        assert response.json()["count"] == 0
+        assert response.json()["data"] == []
+        assert response.json()["stale_after_seconds"] == 900
+
+
 def test_protection_portfolio_endpoint_withholds_nav_without_private_config():
     with make_client() as client:
         response = client.get("/v1/protection/portfolio")
