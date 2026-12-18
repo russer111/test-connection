@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -45,7 +46,11 @@ class DexScreenerSearchClient:
             raise ValueError("Search query must contain 1..80 characters")
         if not 1 <= limit <= 30:
             raise ValueError("limit must be 1..30")
-        key = f"dex-search:{term.casefold()}:{limit}"
+        direct_match = re.fullmatch(r"([a-zA-Z0-9_-]{2,32})[:/]([A-Za-z0-9]{8,128})", term)
+        key = (
+            f"dex-token:{direct_match.group(1).casefold()}:{direct_match.group(2).casefold()}:{limit}"
+            if direct_match else f"dex-search:{term.casefold()}:{limit}"
+        )
         async with self._lock:
             now = time.monotonic()
             cached = self._cache.get(key)
@@ -56,10 +61,19 @@ class DexScreenerSearchClient:
                     "observed_at": cached[3], "source": "DEX Screener",
                 }
             try:
-                raw = await self._get_json("/latest/dex/search", {"q": term})
-                if not isinstance(raw, dict) or not isinstance(raw.get("pairs", []), list):
-                    raise ValueError("Unexpected DEX Screener response shape")
-                rows = self._normalise_pairs(raw.get("pairs", []), term, limit)
+                if direct_match:
+                    chain_id, token_address = direct_match.groups()
+                    raw = await self._get_json(
+                        f"/token-pairs/v1/{chain_id}/{token_address}", {}
+                    )
+                    if not isinstance(raw, list):
+                        raise ValueError("Unexpected DEX Screener token-pairs response shape")
+                    rows = self._normalise_pairs(raw, token_address, limit)
+                else:
+                    raw = await self._get_json("/latest/dex/search", {"q": term})
+                    if not isinstance(raw, dict) or not isinstance(raw.get("pairs", []), list):
+                        raise ValueError("Unexpected DEX Screener search response shape")
+                    rows = self._normalise_pairs(raw.get("pairs", []), term, limit)
                 fetched_at = time.monotonic()
                 observed_at = datetime.now(UTC).isoformat()
                 self._cache[key] = (fetched_at, fetched_at + self.cache_ttl_seconds, rows, observed_at)
