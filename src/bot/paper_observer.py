@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Sequence
+from typing import Any, Sequence, Awaitable, Callable
 
 from sqlalchemy import select
 
@@ -146,6 +147,7 @@ async def record_paper_observation(
     marks: Sequence[PaperMarketMark],
     observed_at: datetime,
     max_mark_age_seconds: int = 30,
+    source_error: str | None = None,
 ) -> dict[str, Any]:
     """Persist one complete cycle; incomplete, stale or untrusted marks block valuation."""
     run_key = str(run_id or "").strip()
@@ -170,6 +172,11 @@ async def record_paper_observation(
         reasons = ["paper_portfolio_not_active"]
     else:
         reasons = []
+    provider_error = str(source_error or "").strip()
+    if provider_error:
+        if len(provider_error) > 80 or not all(char.isalnum() or char in "._-" for char in provider_error):
+            raise ValueError("source_error must be a short exception-type identifier")
+        reasons.append(f"market_data_provider_failed:{provider_error}")
     positions = {
         item["asset"]: {
             "quantity": _decimal(item["quantity"], "position_quantity"),
@@ -261,6 +268,7 @@ async def record_paper_observation(
         "marks": mark_details if not reasons else list(normalized_marks.values()),
         "valuation": valuation,
         "block_reasons": reasons,
+        "source_error": provider_error or None,
         "live_execution_enabled": False,
     }
     payload_hash = _canonical_hash(payload)
@@ -390,7 +398,15 @@ async def get_paper_run_status(store: MarketStore, *, run_id: str) -> dict[str, 
             .where(PaperRunObservation.run_id == run.run_id)
             .order_by(PaperRunObservation.observed_at.asc(), PaperRunObservation.id.asc())
         )).all())
-        return {
+        snapshot_keys = [row.equity_snapshot_key for row in rows if row.equity_snapshot_key]
+        snapshots = []
+        if snapshot_keys:
+            snapshots = list((await session.scalars(
+                select(PaperEquitySnapshot)
+                .where(PaperEquitySnapshot.snapshot_key.in_(snapshot_keys))
+                .order_by(PaperEquitySnapshot.observed_at.asc(), PaperEquitySnapshot.id.asc())
+            )).all())
+        result = {
             "run_id": run.run_id,
             "strategy_id": run.strategy_id,
             "status": run.status,
@@ -412,5 +428,83 @@ async def get_paper_run_status(store: MarketStore, *, run_id: str) -> dict[str, 
                 }
                 for row in rows
             ],
+            "equity_snapshot_count": len(snapshots),
+            "max_drawdown_pct": "0",
+            "period_return_pct": None,
+            "latest_equity_usd": str(snapshots[-1].equity_usd) if snapshots else None,
             "live_execution_enabled": False,
         }
+        if snapshots:
+            peak = Decimal(snapshots[0].equity_usd)
+            max_drawdown = ZERO
+            first_equity = Decimal(snapshots[0].equity_usd)
+            last_equity = first_equity
+            for snapshot in snapshots:
+                equity = Decimal(snapshot.equity_usd)
+                peak = max(peak, equity)
+                drawdown = (peak - equity) / peak * Decimal("100") if peak > ZERO else ZERO
+                max_drawdown = max(max_drawdown, drawdown)
+                last_equity = equity
+            result["max_drawdown_pct"] = str(max_drawdown)
+            if first_equity > ZERO:
+                result["period_return_pct"] = str(
+                    (last_equity - first_equity) / first_equity * Decimal("100")
+                )
+        return result
+
+
+async def run_paper_observer_loop(
+    store: MarketStore,
+    *,
+    run_id: str,
+    mark_provider: Callable[[str], Awaitable[Sequence[PaperMarketMark]]],
+    interval_seconds: int = 15,
+    max_mark_age_seconds: int = 30,
+    stop_event: asyncio.Event | None = None,
+    max_cycles: int | None = None,
+) -> dict[str, Any]:
+    """Run scheduled read-only mark cycles; a persisted RUNNING run can resume after restart."""
+    if isinstance(interval_seconds, bool) or not isinstance(interval_seconds, int) or not 1 <= interval_seconds <= 3600:
+        raise ValueError("interval_seconds must be between 1 and 3600")
+    if max_cycles is not None and (
+        isinstance(max_cycles, bool) or not isinstance(max_cycles, int) or max_cycles < 1
+    ):
+        raise ValueError("max_cycles must be a positive integer when supplied")
+    run_status = await get_paper_run_status(store, run_id=run_id)
+    if run_status is None:
+        raise ValueError("paper run does not exist")
+    if run_status["status"] != "RUNNING":
+        raise ValueError("paper run is not active")
+    stopper = stop_event or asyncio.Event()
+    cycles = 0
+    while not stopper.is_set() and (max_cycles is None or cycles < max_cycles):
+        source_error = None
+        try:
+            marks = await mark_provider(run_status["strategy_id"])
+        except Exception as exc:
+            marks = ()
+            source_error = type(exc).__name__
+        cycle_time = datetime.now(UTC)
+        observation_key = "cycle-" + cycle_time.strftime("%Y%m%dT%H%M%S%fZ")
+        await record_paper_observation(
+            store,
+            run_id=run_id,
+            observation_key=observation_key,
+            marks=marks,
+            observed_at=cycle_time,
+            max_mark_age_seconds=max_mark_age_seconds,
+            source_error=source_error,
+        )
+        cycles += 1
+        if stopper.is_set() or (max_cycles is not None and cycles >= max_cycles):
+            break
+        try:
+            await asyncio.wait_for(stopper.wait(), timeout=interval_seconds)
+        except TimeoutError:
+            pass
+    final_status = await get_paper_run_status(store, run_id=run_id)
+    return {
+        "cycles_this_process": cycles,
+        "run": final_status,
+        "live_execution_enabled": False,
+    }
