@@ -195,3 +195,15 @@ Next gate: inspect stale/future timestamp handling in system-level source health
 - This is deterministic CI verification only; no live feed soak, Railway collector, Paper Observer, or real-money execution was started.
 
 Next gate: inspect system-level per-stream health reporting so each existing collector heartbeat and its underlying data freshness remain separately visible.
+
+
+### Independent per-stream health reporting — CI #1066
+
+- `/v1/system/status` now exposes `stream_health` for BTCUSDT/RUNEUSDT order-book and aggregate-trade streams.
+- Each stream reports collector heartbeat and underlying sample freshness separately, including age, future-dated state, last timestamps, and heartbeat error context. Combined stream status fails closed when the heartbeat is degraded, stale, starting, or unknown; a recent sample cannot mask a stopped/degraded collector.
+- Existing order-book market-data status also incorporates its matching per-symbol heartbeat.
+- Global market-collector health remains separate from BTC candle freshness, so an unrelated source degradation does not contaminate the candle's own status.
+- Added regression tests for fresh samples paired with degraded heartbeats and for isolation of BTC candle status from unrelated global collector degradation.
+- Code commits: `c7a22847d2b5a50b9b48508ecc20f15f38c3f72e`, `cc3e11c5cb1fbf1d6572b276ccca6e4a06824df8`, and `bea2cefb56cabd1c5507b0f5e95d397caa9b7318`.
+- CI #1066 (run ID `50369948125`) completed with SUCCESS. SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke all passed.
+- Verification boundary: deterministic CI only; no live feed soak, Railway collector, Paper Observer, or real-money execution was started.

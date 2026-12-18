@@ -346,3 +346,17 @@ Next gate: inspect future/stale timestamp handling in system-level health report
 - Verification boundary: deterministic CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
 
 Next gate: expose per-stream collector heartbeats alongside underlying sample freshness in system status, so an otherwise recent sample cannot hide a degraded/stopped stream. Keep each stream independent and retain read-only collection.
+
+
+## 27. Independent per-stream health reporting — CI #1066 verified
+
+- Added `stream_health` to `/v1/system/status` for the configured BTCUSDT/RUNEUSDT order-book and aggregate-trade streams.
+- Heartbeat and sample health are separate fields. Each stream includes a combined status that fails closed when its heartbeat is degraded, stale, starting, or unknown, even when the most recent sample is fresh. This prevents a recent persisted sample from concealing a stopped or degraded collector.
+- Order-book entries in `market_data` now also incorporate their matching per-symbol collector heartbeat; heartbeat and sample details remain independently inspectable.
+- The global `market_collector` heartbeat is not used to overwrite BTC candle freshness. An unrelated source's degraded state remains visible globally without falsely marking a fresh BTC candle unhealthy.
+- Regression tests cover fresh BTC order-book and aggregate-trade samples paired with degraded heartbeats, and isolation of BTC candle status from an unrelated global collector degradation.
+- Code commits: `c7a22847d2b5a50b9b48508ecc20f15f38c3f72e`, `cc3e11c5cb1fbf1d6572b276ccca6e4a06824df8`, `bea2cefb56cabd1c5507b0f5e95d397caa9b7318`.
+- CI #1066 (run ID `50369948125`) completed SUCCESS. All workflow steps passed: SQLite/PostgreSQL tests, Ruff, shell and portal syntax, encrypted PostgreSQL backup and isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- Verification boundary: CI validation only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
+
+Next engineering gate: review coverage and naming of every configured collector/stream against the actual deployment configuration, then add missing streams only where they genuinely exist. Keep each stream independently observable and keep ingestion read-only.

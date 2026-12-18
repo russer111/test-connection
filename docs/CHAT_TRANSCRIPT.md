@@ -2697,3 +2697,17 @@ Important limits and next work:
 - Verification boundary: deterministic CI only. No live market-feed soak, Railway collector, Paper Observer, or real-money execution was started.
 - Next: inspect system-level per-stream health reporting and ensure each collector heartbeat remains independently visible beside its sample freshness.
 
+
+
+## 2026-12-18 — Per-stream heartbeat/sample health and CI #1066
+
+- CI #1063, which validated the preceding documentation update, completed SUCCESS.
+- Continued the system-health work. Added `stream_health` to `/v1/system/status` for the existing BTCUSDT/RUNEUSDT order-book and aggregate-trade streams.
+- Each stream now exposes heartbeat status/age/timestamps/error and underlying sample status/age/timestamp separately. A combined status cannot report healthy solely because the latest stored sample is recent when the collector heartbeat is degraded, stale, starting, or unknown.
+- The order-book entries in `market_data` also include their own collector heartbeat in the final status calculation.
+- Preserved source independence: the global `market_collector` heartbeat remains separately reported and does not automatically downgrade BTC candle freshness when an unrelated source is degraded.
+- Added regression tests for fresh order-book/trade samples with degraded stream heartbeats and for unrelated global collector degradation not contaminating BTC candle health.
+- Code commits: `c7a22847d2b5a50b9b48508ecc20f15f38c3f72e` (initial API health report), `cc3e11c5cb1fbf1d6572b276ccca6e4a06824df8` (clear combined and component status structure), and `bea2cefb56cabd1c5507b0f5e95d397caa9b7318` (regression tests).
+- CI #1066 (run ID `50369948125`) completed SUCCESS. SQLite/PostgreSQL tests, Ruff, shell/portal syntax checks, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke all passed. Workflow: https://github.com/russer111/test-connection/actions/runs/50369948125.
+- Verification boundary: deterministic CI only. No live Binance feed soak, Railway collector, Paper Observer, or real-money execution was started.
+- Next: reconcile the list of health-reported streams with the actual configured collector set; add further stream entries only for collectors that really exist.
