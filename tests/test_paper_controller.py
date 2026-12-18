@@ -39,6 +39,7 @@ def healthy_market_data(now, observation):
         book_sample_observed_at=observation.observed_at,
         book_best_bid=str(observation.bid),
         book_best_ask=str(observation.ask),
+        book_sample_update_id=12345,
         book_sample_symbol=observation.metadata["source_symbol"],
         book_sample_venue=observation.metadata["source_venue"],
         book_sample_source=observation.metadata["source"],
@@ -79,6 +80,7 @@ def market(*, observed_at=None):
             "source_venue": "binance",
             "source_symbol": "BTCUSDT",
             "quote_currency": "USDT",
+            "source_update_id": "12345",
             "exchange_event_time": now.isoformat(),
         },
     )
