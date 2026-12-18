@@ -89,6 +89,46 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-url-safe-password
         run: docker compose config --quiet
+      - name: Validate isolated DEMO Compose configuration
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/demo.env" <<'EOF'
+          DEMO_POSTGRES_PASSWORD=ci-demo-url-safe-password
+          DEMO_ADMIN_API_TOKEN=ci-demo-admin-token-not-for-production
+          DEMO_PORT=8001
+          PAPER_OBSERVER_ENABLED=false
+          PAPER_OBSERVER_STRATEGY_ID=
+          PAPER_OBSERVER_RUN_ID=
+          PAPER_OBSERVER_ASSET_IDS=
+          PAPER_OBSERVER_INTERVAL_SECONDS=60
+          PAPER_OBSERVER_MAX_MARK_AGE_SECONDS=180
+          EOF
+          docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml config --quiet
+          docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml config > "$RUNNER_TEMP/demo-compose.rendered.yml"
+          grep -Fq '127.0.0.1:8001:8000' "$RUNNER_TEMP/demo-compose.rendered.yml"
+          grep -Fq 'thorchain-demo-postgres' "$RUNNER_TEMP/demo-compose.rendered.yml"
+      - name: Build and smoke-test isolated DEMO stack
+        run: |
+          set -euo pipefail
+          trap 'docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml down -v' EXIT
+          docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml up -d --build
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8001/ready; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8001/health
+          curl --fail --silent http://127.0.0.1:8001/ready
+          running_services="$(docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml ps --status running --services)"
+          printf '%s\\n' "$running_services"
+          grep -qx "demo-db" <<< "$running_services"
+          grep -qx "demo-api" <<< "$running_services"
+          ! grep -Eq 'collector|watchdog' <<< "$running_services"
+          revision="$(docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml exec -T demo-db psql -U thorchain_demo -d thorchain_demo -Atc 'select version_num from alembic_version')"
+          test "$revision" = "0023_durable_paper_runs"
+          test "$(docker volume inspect thorchain-demo-postgres --format '{{.Name}}')" = "thorchain-demo-postgres"
+          test "$(docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml exec -T demo-api printenv PAPER_OBSERVER_ENABLED | tr -d '\\r')" = "false"
       - name: Build and smoke-test Docker Compose stack
         env:
           POSTGRES_PASSWORD: ci-url-safe-password

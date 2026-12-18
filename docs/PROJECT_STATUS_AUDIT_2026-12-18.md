@@ -245,3 +245,11 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - Added regression tests for ACTIVE portfolio and exact asset mapping preflight, plus isolated Compose topology, persistence, localhost binding and disabled-by-default observer settings.
 - This is configuration/code preparation only. No DEMO container has been started from the user's infrastructure, no ACTIVE virtual portfolio has been provisioned, and no live CoinGecko session or long-duration soak has been performed. Real execution remains disabled.
 - Next: CI verification, then confirm a persistent isolated runtime can be launched in an available environment; only after that provision a named paper portfolio and start a controlled DEMO soak. Independent off-site Git backup remains outstanding.
+
+
+## 2026-12-18 — CI #1040 and dedicated DEMO runtime CI coverage
+
+- CI #1040 (run ID `50341269092`) completed successfully for commit `41dcbeb2ac8a0e2d172b9058877612f193b42061`. All 25 job steps completed successfully, including SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted PostgreSQL backup and isolated restore, main Compose validation, and Docker build/start smoke test.
+- Follow-up hardening adds independent CI validation and a real disposable smoke launch for `docker-compose.demo.yml`: required secret interpolation, localhost-only port binding, dedicated named PostgreSQL volume, migrations to revision `0023_durable_paper_runs`, API health/readiness, expected running services only, and observer explicitly false.
+- The DEMO smoke stack is created and destroyed only inside the disposable CI runner; its named volume is removed by the CI cleanup trap. This does not create or deploy a persistent user environment.
+- Next: verify this new CI workflow. After it passes, determine whether an authorized local/hosted runtime is available before creating the durable DEMO database and named ACTIVE virtual portfolio. No observer soak or live trading is claimed. Independent off-site Git backup remains outstanding.

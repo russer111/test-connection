@@ -2598,3 +2598,11 @@ Added tests for adapter identity, freshness, stale response, missing mapping and
 - Hardened first-time Paper Observer startup so an ACTIVE named virtual portfolio and exact CoinGecko ID coverage are validated before a durable RUNNING run is created. This avoids orphan runs caused by invalid initial setup.
 - Added tests for portfolio preflight and DEMO Compose isolation. Pending CI verification for these new changes.
 - No DEMO runtime has yet been launched, no portfolio has been provisioned, no external feed soak has been performed, and no real-money execution has been enabled.
+
+
+## 2026-12-18 — CI #1040 passed; isolated DEMO smoke coverage added
+
+- Verified CI #1040 (run ID `50341269092`) completed with SUCCESS for commit `41dcbeb2ac8a0e2d172b9058877612f193b42061`; all 25 job steps passed, including SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation and main stack Docker build/start smoke test.
+- Added separate CI steps to validate and build/smoke-test the isolated DEMO Compose stack. The disposable CI test checks localhost binding, its dedicated persistent-volume definition, database migration revision, API health/readiness, expected service topology, and that Paper Observer is disabled.
+- CI cleanup destroys only the temporary runner's DEMO volume. No persistent user DEMO deployment, named portfolio or long-duration soak has been created.
+- Next: wait for CI verification of the new workflow. Then inspect available runtime access and proceed with explicit DEMO provisioning only if authorized; preserve capital-first, paper-only constraints.

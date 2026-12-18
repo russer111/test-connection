@@ -49,7 +49,7 @@ docker compose --env-file .env.demo -p thorchain-demo -f docker-compose.demo.yml
 docker compose --env-file .env.demo -p thorchain-demo -f docker-compose.demo.yml up -d --build
 ```
 
-Keep `PAPER_OBSERVER_ENABLED=false` until an explicitly named ACTIVE paper portfolio exists and the exact asset-to-CoinGecko-ID mapping has been verified. Do not reuse the standard Compose database or volume for DEMO. Stop the runtime without deleting its persistent database using `docker compose --env-file .env.demo -p thorchain-demo -f docker-compose.demo.yml down`; do not use `down -v` unless intentionally destroying DEMO data.
+CI #1040 verified the main Compose stack; the dedicated DEMO topology is now separately validated and smoke-tested in CI as its own database/API stack. This does not deploy it to an external host. Keep `PAPER_OBSERVER_ENABLED=false` until an explicitly named ACTIVE paper portfolio exists and the exact asset-to-CoinGecko-ID mapping has been verified. Do not reuse the standard Compose database or volume for DEMO. Stop the runtime without deleting its persistent database using `docker compose --env-file .env.demo -p thorchain-demo -f docker-compose.demo.yml down`; do not use `down -v` unless intentionally destroying DEMO data.
 
 ## Quick start
 Python 3.11+.
