@@ -2177,3 +2177,14 @@ Collector пока не включён в Railway и не получает ре�
 - Admin outbox API now returns newest matching events first.
 - Watchdog prunes only sent notification events older than 90 days once daily. Pending and sending events are never removed by retention.
 - Added tests for retention boundaries, preservation of pending events and newest-first retrieval.
+
+## 2026-12-18 — Crypto research news sources (PR #25 merged)
+
+- PR: https://github.com/russer111/test-connection/pull/25
+- Initial CI run `50194541731` failed on two tests: the source registry expected 11 entries while CFTC was only documented (not configured), and a recent-news test used a fixed fetch timestamp outside the 24-hour query window.
+- Corrected by adding the CFTC regulator feed as disabled pending availability verification, and using the current fetch time in the recent-news storage test. No production behavior was weakened to satisfy the tests.
+- CI run `50195794988` passed on exact head `bbec51d31be28b8240e6b8b3e2e5f5213979fe1f`: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Docker Compose validation and Docker build/smoke test.
+- Squash merge commit: `611363c5adc3c044b0bc5a200bcebd0ea9a1bdb5`.
+- DeFiLlama Research and Coin Metrics remain enabled as editorial/analytics sources. SEC and CFTC regulator feeds remain disabled; SEC requires an operator-identifying compliant User-Agent and CFTC availability must be rechecked.
+- Feed URLs were configured but not confirmed by live feed retrieval in this work session. Source provenance does not change risk thresholds or enable trading.
+
