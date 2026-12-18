@@ -476,3 +476,36 @@ Next: define a typed, fail-closed market-data evidence contract for PaperExecuti
 ### Remaining gate
 - The evidence provider is still an injected adapter; no production strategy automatically fetches both payloads and binds the report to a strategy observation.
 - Next implement a supervised, read-only DEMO observation/soak path with durable diagnostics and zero fills. Before any run, confirm the intended network/API route can access Binance and verify that the mode cannot create orders or ledger fills. Do not activate it on Railway or start Paper Observer without separate approval.
+
+
+## 34. Read-only DEMO integration audit — 2026-12-19
+
+### Verified component boundaries
+
+- `run_collector()` supervises the existing read-only market ingestion tasks: Binance Spot order-book streams, aggregate trades, candle polling, THORChain pool snapshots, stablecoin quotes and news. It is a separate continuous entry point; it is not launched by `python -m bot`.
+- `MarketDataEvidenceProvider.collect()` sequentially fetches system status and flow analytics, validates the combined report, constructs the paper BTC market observation, and returns a report with that observation bound as `report.market_observation`. It owns no network client or credentials; fetch functions are injected.
+- `PaperExecutionController.execute_once()` accepts an explicit strategy adapter, market observation, risk context and idempotency keys. It reconciles the paper ledger, persists the risk decision, applies the guarded broker, then writes a simulated fill. This is a one-intent orchestration method, not a background strategy loop.
+- `Paper Observer` and its scheduler are separate read-only valuation/observation services. They mark an existing paper portfolio; they do not generate strategy proposals or invoke the paper broker.
+- `src/bot/__main__.py` remains a safe starter: it validates the YAML mode and logs startup, but does not supervise the collector, evidence provider, strategy or Paper Controller.
+
+### Integration gap
+
+There is no autonomous end-to-end loop connecting fresh market ingestion → API source-health endpoints → `MarketDataEvidenceProvider` → a strategy adapter → `PaperExecutionController`. This is intentional for now: there is no approved production strategy adapter, and a feed-health report alone must never create a trade intent. Do not describe the repository as an autonomous trading bot.
+
+### Next safe implementation stage
+
+1. Build a standalone, opt-in read-only market-data soak harness that calls only the existing read-only system-status and BTCUSDT flow-analytics endpoints.
+2. Keep the harness structurally separate from `PaperExecutionController`, `PaperBroker`, paper ledger writes and all live-order clients. It must record bounded health summaries, distinguish healthy/degraded/blocked samples, support graceful cancellation and bounded test cycles, and default to disabled.
+3. Test the harness with injected fixtures/fetchers only: healthy report, missing/stale sources, malformed payloads, endpoint failures, cancellation, and bounded cycles. Verify no trade proposal, risk audit or paper fill is created.
+4. Review the harness and its operational configuration before any real external-feed soak. No Railway collector/soak activation or Paper Observer run without separate explicit approval.
+5. Only after sufficient read-only soak evidence should a separate strategy-to-paper integration be designed. It must require an explicit strategy, complete portfolio evidence, idempotency keys, exact observation binding and a separately reviewed paper-only activation gate.
+
+### Latest verified code and CI
+
+- Working branch: `foundation/modular-bot`.
+- Latest code HEAD: `8ccb8c825ee9ac9872d042e5487c7241df62a47a`.
+- CI #1113 (run ID `50396222199`) completed SUCCESS; job `test` SUCCESS.
+- CI #1112 (run ID `50395563120`) completed SUCCESS; job `test` SUCCESS.
+- The latest change strictly validates Binance REST snapshot `lastUpdateId` before returning the snapshot; it no longer coerces malformed values through `int()`. Regression tests cover booleans, fractions, strings, negative values and missing IDs.
+- These are automated repository checks. They are not a live Binance soak, production-readiness claim, or profitability evidence.
+- Railway configuration and deployments were not changed; no collectors, soak harness, Paper Observer or real execution were started.

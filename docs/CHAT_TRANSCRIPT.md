@@ -2792,3 +2792,29 @@ Important limits and next work:
 - The isolated full-stack CI smoke attempted Binance WebSocket connections but the GitHub runner received HTTP 451; the health API correctly showed degraded/unknown streams. This is not a successful live-feed soak and does not prove access from Railway or the user's network.
 - No Railway deployment/configuration was changed. No persistent collectors or Paper Observer were activated. No real-money execution occurred.
 - Next: review the persisted observation evidence, then implement a supervised read-only DEMO observation/soak path that records source health/rejections without fills. Do not start it on Railway or activate Paper Observer without separate approval.
+
+
+
+
+## 2026-12-19 — Binance depth identity hardening and DEMO integration audit
+
+### Пользователь
+ок
+
+### Ассистент
+Продолжена разработка после успешного CI #1113. Повторно проверена связка компонентов:
+- Binance collector сохраняет синхронизированный стакан и aggregate trades в хранилище.
+- `MarketDataEvidenceProvider` получает system status и flow analytics через внедрённые fetch-функции, проверяет качество и возвращает отчёт с привязанным `market_observation`.
+- `PaperExecutionController` проводит только явно переданное намерение через сверку ledger, Risk Runtime, PaperBroker и виртуальный ledger.
+- Paper Observer отдельно оценивает существующий виртуальный портфель и не создаёт торговые намерения.
+- `python -m bot` пока остаётся безопасной стартовой заглушкой, а не единым runtime.
+
+Зафиксирован архитектурный вывод: автоматической цепочки «сбор данных → evidence provider → стратегия → Paper Controller» пока нет. Следующий безопасный этап — отдельный opt-in read-only market-data soak harness, который не импортирует и не вызывает PaperExecutionController, PaperBroker, paper ledger или live-order клиенты. Сначала fixture-тесты и проверка отсутствия побочных эффектов; затем отдельное решение о внешнем soak. До отдельного одобрения не запускать collectors/soak на Railway и не включать Paper Observer.
+
+### Выполненные действия
+- Проверены исходники `collector.py`, `market_data_quality.py`, `paper_controller.py`, `paper_observer_scheduler.py`, `risk_runtime.py`, `__main__.py`, API endpoints и тесты evidence provider.
+- Подтверждено, что report хранит привязанный объект `market_observation`; отдельный strategy loop пока отсутствует.
+- CI #1112: SUCCESS, run ID `50395563120`.
+- CI #1113: SUCCESS, run ID `50396222199`, HEAD `8ccb8c825ee9ac9872d042e5487c7241df62a47a`.
+- Добавлен документ `docs/DEMO_RUNTIME_INTEGRATION_AUDIT_2026-12-19.md`; обновляются README и status audit.
+- Внешний feed soak, Railway deployment changes и real-money execution не выполнялись.

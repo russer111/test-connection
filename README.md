@@ -20,7 +20,8 @@ An extensible Python platform for market monitoring, research and (initially) pa
 8. Research validation: historical replay, event studies, walk-forward tests and live dry-run comparison.
 
 ## Documentation
- - [Verified project status audit and next steps (2026-12-18)](docs/PROJECT_STATUS_AUDIT_2026-12-18.md)
+ - [Verified project status audit and next steps (updated 2026-12-19)](docs/PROJECT_STATUS_AUDIT_2026-12-18.md)
+- [Read-only DEMO integration audit (2026-12-19)](docs/DEMO_RUNTIME_INTEGRATION_AUDIT_2026-12-19.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
 - [DEX LP research and management](docs/LP_RESEARCH_AND_MANAGEMENT.md)
@@ -283,3 +284,13 @@ Next gate: build a read-only evidence-provider adapter that fetches the system-s
 - No Railway deployment/configuration was changed, no persistent collector or Paper Observer was activated, and no real-money execution occurred.
 
 Next gate: review the binding and persisted risk-event snapshot, then implement a supervised read-only DEMO observation/soak path that records source health and rejects without fills. Do not start it on Railway or activate Paper Observer without separate approval.
+
+
+### Read-only DEMO integration audit — 2026-12-19
+
+- CI #1113 (run ID `50396222199`) passed for commit `8ccb8c825ee9ac9872d042e5487c7241df62a47a`. It includes strict rejection of malformed Binance REST depth snapshot update IDs and regression cases for boolean, fractional, string, negative and missing IDs.
+- The WebSocket snapshot bridge also validates buffered `U`/`u` update IDs without coercion. CI #1112 (run ID `50395563120`) passed.
+- A source-level integration audit confirmed that the collector, evidence provider, PaperExecutionController and Paper Observer remain separate components. The evidence provider returns a report carrying its bound `market_observation`; however, no autonomous strategy loop currently calls it and passes the result into the controller.
+- `python -m bot` is still a safe configuration-checking starter, not a unified runtime. The continuous market collector has its own entry point. The Paper Observer is a separate read-only valuation service and does not create strategy intents.
+- Next: build and test a standalone read-only market-data soak harness. It must not import or call PaperExecutionController, PaperBroker, the paper ledger or any live-order client. Only after fixture-based tests and review should an external-feed soak be considered, with separate approval before any Railway activation.
+- No collector, soak harness or Paper Observer was started on Railway. No real-money execution occurred.
