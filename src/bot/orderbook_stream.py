@@ -60,7 +60,15 @@ class LocalOrderBook:
         return parsed
 
     def apply_event(self, event: dict[str, Any]) -> str:
-        first_id, final_id = int(event["U"]), int(event["u"])
+        raw_first_id, raw_final_id = event.get("U"), event.get("u")
+        if (
+            type(raw_first_id) is not int
+            or type(raw_final_id) is not int
+            or raw_first_id < 0
+            or raw_final_id < 0
+        ):
+            raise ValueError("Invalid depth update ID range")
+        first_id, final_id = raw_first_id, raw_final_id
         if first_id > final_id:
             raise ValueError("Invalid depth update ID range")
         if final_id <= self.last_update_id:

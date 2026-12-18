@@ -456,6 +456,9 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
                 payload={
                     "spread_bps": 2.0,
                     "depth_imbalance": 0.1,
+                    "lastUpdateId": 12345,
+                    "bids": [["59999", "1"]],
+                    "asks": [["60001", "1"]],
                     "last_exchange_event_time_ms": int((now - timedelta(seconds=10)).timestamp() * 1000),
                 },
             )]
@@ -472,6 +475,9 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
     assert body["source_health"]["aggregate_trades"]["status"] == "fresh"
     assert body["source_health"]["aggregate_trades"]["coverage"] == "contiguous_in_sample"
     assert body["source_health"]["orderbook"]["status"] == "healthy"
+    assert body["source_health"]["orderbook"]["sample"]["last_update_id"] == 12345
+    assert body["source_health"]["orderbook"]["sample"]["best_bid"] == "59999"
+    assert body["source_health"]["orderbook"]["sample"]["best_ask"] == "60001"
     assert requested_book_history == [("BTCUSDT", 2, 500)]
     assert any(bucket["orderbook_context"]["status"] == "fresh" for bucket in body["data"])
 

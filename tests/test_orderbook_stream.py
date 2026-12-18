@@ -88,6 +88,36 @@ def test_local_book_rejects_invalid_sequence_range_without_mutation():
     assert Decimal("100") in book.bids
 
 
+@pytest.mark.parametrize(
+    ("first_id", "final_id"),
+    [
+        (True, 101),
+        (101, False),
+        (101.5, 102),
+        (101, 102.5),
+        ("101", 102),
+        (101, "102"),
+        (-1, 101),
+        (101, -1),
+    ],
+)
+def test_local_book_rejects_non_integer_or_negative_update_identity_atomically(first_id, final_id):
+    book = LocalOrderBook(make_snapshot())
+    before_bids, before_asks = dict(book.bids), dict(book.asks)
+    with pytest.raises(ValueError, match="Invalid depth update ID range"):
+        book.apply_event({"U": first_id, "u": final_id, "b": [["100", "0"]], "a": []})
+    assert book.last_update_id == 100
+    assert book.bids == before_bids
+    assert book.asks == before_asks
+
+
+def test_local_book_rejects_boolean_snapshot_update_identity():
+    snapshot = make_snapshot()
+    snapshot["lastUpdateId"] = True
+    with pytest.raises(ValueError, match="Invalid REST snapshot update ID"):
+        LocalOrderBook(snapshot)
+
+
 def test_local_book_bounds_levels_and_validates_limit():
     book = LocalOrderBook(make_snapshot(), max_levels=1)
     assert list(book.bids) == [Decimal("100")]
