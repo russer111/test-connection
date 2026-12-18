@@ -223,7 +223,7 @@ def test_market_trade_flow_endpoints_return_read_only_cvd_and_quality():
             ][:limit]
 
         async def get_service_heartbeat(self, service_name):
-            return SimpleNamespace(status="healthy")
+            return SimpleNamespace(status="healthy", last_heartbeat_at=datetime.now(UTC))
 
         async def get_latest_order_book_sample(self, symbol):
             return None
