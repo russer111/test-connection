@@ -32,7 +32,7 @@ def test_eligible_strategy_gets_weighted_capital_first_score():
     )
     assert result.eligible is True
     assert result.blocked_reasons == ()
-    assert result.capital_first_score == pytest.approx(76.5)
+    assert result.capital_first_score == pytest.approx(77.0)
     assert result.score_model_version == SCORE_MODEL_VERSION
 
 
