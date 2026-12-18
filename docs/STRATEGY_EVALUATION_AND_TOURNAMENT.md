@@ -164,3 +164,12 @@ Sort by capital-first score only within eligible, comparable cohorts. Provide fi
 ## 10. Current implementation boundary
 
 This document defines the next implementation contract; it does not claim that a scoring engine, tournament UI or database schema is already implemented. The next coding step is a pure, deterministic evaluator with unit tests for hard gates, missing data, score weights, cohort compatibility and immutable evaluation records. All tests must use synthetic fixtures and remain simulation-only.
+
+
+## Liquidity and market-microstructure evidence
+
+All strategy families must be evaluated with liquidity and market-behavior context where relevant. The required feature families, event definitions, confidence rules, data-quality gates and validation methodology are specified in `docs/LIQUIDITY_MARKET_BEHAVIOR_INTELLIGENCE.md`.
+
+A breakout is not validated by a candle close or displayed order-book wall alone. A mean-reversion entry must distinguish ordinary extension from a possible liquidation cascade. Momentum strategies must account for liquidity withdrawal and adverse order flow. Accumulation strategies must consider execution quality and market dislocation without relaxing portfolio risk limits.
+
+Backtests must use point-in-time data and avoid future leakage when reconstructing order-book, open-interest and liquidation features. Strategy comparisons must disclose feed coverage, venue differences, missing data, snapshot frequency and execution assumptions. Signals that cannot be reconstructed historically must not be used to claim validated historical performance.

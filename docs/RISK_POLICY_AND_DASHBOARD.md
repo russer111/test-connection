@@ -105,3 +105,14 @@ Migration `0021_paper_equity_snapshots` adds append-only, idempotent equity snap
 ## Paper equity curve in the operator portal
 
 The paper portfolio detail view now requests the authenticated, bounded equity-history endpoint and renders a read-only SVG curve from persisted snapshot points. It displays the snapshot count, latest observed time, latest equity and stored maximum drawdown. The browser validates the response source and numeric equity values, uses DOM text nodes for labels, and sends the admin token only in the Authorization header; the token remains memory-only. An empty history is explicitly described as no saved complete snapshots, not as zero equity. The visualization does not trigger collection, alter the ledger, invoke the Risk Runtime, or enable live execution. The collector remains callable but unscheduled.
+
+
+## Liquidity and market-behavior intelligence
+
+The platform must analyze market microstructure alongside fundamental and technical inputs. The research and implementation contract is maintained in `docs/LIQUIDITY_MARKET_BEHAVIOR_INTELLIGENCE.md`.
+
+Before a strategy may open a simulated position, its decision evidence must account for available data on order-book depth and imbalance, executed order flow, open interest, funding, futures basis, mark/index divergence, liquidation events, cross-venue dislocations and liquidity withdrawal. Missing or stale critical inputs must be explicitly classified; strategies must not silently interpret unavailable data as neutral.
+
+The intelligence layer may issue probabilistic alerts for liquidity sweeps, failed breakouts, absorption, liquidation cascades and suspicious order placement/cancellation patterns. These are hypotheses with confidence and evidence, not claims about a participant's identity or intent. A single order-book wall, price wick, cancellation or liquidation cluster is not proof of manipulation.
+
+When a configured market-dislocation or data-quality gate is breached, the central Risk Gateway must block new simulated entries or request a strategy pause. The platform does not automatically liquidate or place orders. Every decision must retain timestamped source references, feature values, confidence, reason codes and model/version identifiers for replay and audit.

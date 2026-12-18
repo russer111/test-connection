@@ -48,8 +48,12 @@ class PaperValuationSettings:
             if not isinstance(raw_symbol, str) or not isinstance(raw_provider_id, str):
                 raise ValueError("PAPER_ASSET_IDS keys and values must be strings")
             symbol = raw_symbol.strip().upper()
-            provider_id = raw_provider_id.strip().lower()
-            if not _SYMBOL_RE.fullmatch(symbol) or not _PROVIDER_ID_RE.fullmatch(provider_id):
+            provider_id = raw_provider_id.strip()
+            if (
+                not _SYMBOL_RE.fullmatch(symbol)
+                or not _PROVIDER_ID_RE.fullmatch(provider_id)
+                or provider_id != provider_id.lower()
+            ):
                 raise ValueError("PAPER_ASSET_IDS contains an invalid symbol or provider ID")
             if symbol in mapping:
                 raise ValueError("PAPER_ASSET_IDS contains duplicate normalized symbols")
