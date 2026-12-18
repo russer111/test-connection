@@ -280,3 +280,120 @@ async def test_controller_replay_with_same_order_and_event_keys_is_idempotent():
     assert Decimal(portfolio["cash_balance"]) == Decimal("939.94")
     assert len([event for event in portfolio["events"] if event["event_type"] == "FILL"]) == 1
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_controller_recovers_paper_portfolio_after_database_restart(tmp_path):
+    database_path = tmp_path / "paper-restart.sqlite3"
+    database_url = f"sqlite+aiosqlite:///{database_path}"
+    observed_at = datetime.now(UTC)
+    observation = market(observed_at=observed_at)
+    risk_context = context()
+    controller_keys = {
+        "intent_key": "controller-restart-risk",
+        "fill_event_key": "controller-restart-fill",
+    }
+
+    first_store = MarketStore(database_url)
+    await first_store.initialize()
+    await first_store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="1000",
+        event_key="controller-restart-deposit",
+    )
+    first_result = await PaperExecutionController(first_store).execute_once(
+        adapter=engine(),
+        market=observation,
+        risk_context=risk_context,
+        **controller_keys,
+    )
+    assert first_result.status == "filled"
+    assert first_result.fill is not None
+    original_fill_id = first_result.fill.ledger_event_id
+    before_restart = await first_store.get_paper_portfolio(STRATEGY)
+    assert Decimal(before_restart["cash_balance"]) == Decimal("939.94")
+    assert Decimal(before_restart["positions"][0]["quantity"]) == Decimal("0.001")
+    assert Decimal(before_restart["positions"][0]["average_cost"]) == Decimal("60060")
+    await first_store.close()
+
+    # A new engine and repository instance simulate a full process restart.
+    recovered_store = MarketStore(database_url)
+    await recovered_store.initialize()
+    recovered_before_replay = await recovered_store.get_paper_portfolio(STRATEGY)
+    assert recovered_before_replay is not None
+    assert Decimal(recovered_before_replay["cash_balance"]) == Decimal("939.94")
+    assert len([
+        event for event in recovered_before_replay["events"]
+        if event["event_type"] == "FILL"
+    ]) == 1
+
+    replay = await PaperExecutionController(recovered_store).execute_once(
+        adapter=engine(),
+        market=observation,
+        risk_context=risk_context,
+        **controller_keys,
+    )
+    assert replay.status == "filled"
+    assert replay.fill is not None
+    assert replay.fill.ledger_event_id == original_fill_id
+
+    # A changed quote under the same intent identity must fail closed after restart.
+    changed_quote = market(observed_at=observed_at + timedelta(seconds=1))
+    changed_replay = await PaperExecutionController(recovered_store).execute_once(
+        adapter=engine(),
+        market=changed_quote,
+        risk_context=risk_context,
+        **controller_keys,
+    )
+    assert changed_replay.status == "rejected"
+    assert changed_replay.fill is None
+    assert changed_replay.risk is not None
+    assert changed_replay.risk.audit_persisted is False
+
+    recovered = await recovered_store.get_paper_portfolio(STRATEGY)
+    assert recovered is not None
+    assert Decimal(recovered["initial_cash"]) == Decimal("1000")
+    assert Decimal(recovered["cash_balance"]) == Decimal("939.94")
+    assert len([
+        event for event in recovered["events"]
+        if event["event_type"] == "FILL"
+    ]) == 1
+    fill_event = next(
+        event for event in recovered["events"]
+        if event["event_type"] == "FILL"
+    )
+    assert Decimal(fill_event["fee"]) == Decimal("0.06")
+    assert Decimal(fill_event["realized_pnl"]) == Decimal("0")
+    assert Decimal(recovered["positions"][0]["quantity"]) == Decimal("0.001")
+    assert Decimal(recovered["positions"][0]["average_cost"]) == Decimal("60060")
+
+    # Mark-to-market is explicit and persisted as a complete USD snapshot.
+    mark_price = Decimal("61000")
+    market_value = Decimal(recovered["positions"][0]["quantity"]) * mark_price
+    unrealized_pnl = market_value - Decimal(recovered["positions"][0]["cost_basis"])
+    valuation = {
+        "status": "complete",
+        "base_currency": "USD",
+        "live_execution_enabled": False,
+        "observed_at": (observed_at + timedelta(minutes=1)).isoformat(),
+        "equity_usd": str(Decimal(recovered["cash_balance"]) + market_value),
+        "cash_balance_usd": recovered["cash_balance"],
+        "market_value_usd": str(market_value),
+        "unrealized_pnl_usd": str(unrealized_pnl),
+    }
+    snapshot = await recovered_store.record_paper_equity_snapshot(
+        strategy_id=STRATEGY,
+        snapshot_key="controller-restart-equity",
+        valuation=valuation,
+    )
+    assert snapshot["replayed"] is False
+    history = await recovered_store.get_paper_equity_history(STRATEGY)
+    assert history is not None
+    assert history["snapshot_count"] == 1
+    point = history["points"][0]
+    assert Decimal(point["equity_usd"]) == Decimal("1000.94")
+    assert Decimal(point["cash_balance_usd"]) == Decimal("939.94")
+    assert Decimal(point["market_value_usd"]) == Decimal("61")
+    assert Decimal(point["unrealized_pnl_usd"]) == Decimal("0.94")
+    assert history["live_execution_enabled"] is False
+    await recovered_store.close()
