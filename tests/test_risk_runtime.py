@@ -42,8 +42,8 @@ def healthy_market_data_report(market):
         book_sample_observed_at=market.observed_at,
         book_best_bid=str(market.bid),
         book_best_ask=str(market.ask),
-        book_sample_symbol=market.symbol,
-        book_sample_venue=market.venue,
+        book_sample_symbol=market.metadata["source_symbol"],
+        book_sample_venue=market.metadata["source_venue"],
         book_sample_source=market.metadata["source"],
         book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
     )
@@ -53,13 +53,14 @@ def healthy_market_data_report(market):
 def market_observation():
     now = datetime.now(UTC)
     return MarketObservation(
-        venue="binance",
-        symbol="BTCUSDT",
+        venue="paper",
+        symbol="BTC/USD",
         observed_at=now,
         bid=Decimal("59999"),
         ask=Decimal("60001"),
         metadata={
             "source": "binance_spot_diff_depth",
+            "source_venue": "binance",
             "source_symbol": "BTCUSDT",
             "quote_currency": "USDT",
             "exchange_event_time": now.isoformat(),

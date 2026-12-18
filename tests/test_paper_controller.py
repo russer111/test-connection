@@ -39,8 +39,8 @@ def healthy_market_data(now, observation):
         book_sample_observed_at=observation.observed_at,
         book_best_bid=str(observation.bid),
         book_best_ask=str(observation.ask),
-        book_sample_symbol=observation.symbol,
-        book_sample_venue=observation.venue,
+        book_sample_symbol=observation.metadata["source_symbol"],
+        book_sample_venue=observation.metadata["source_venue"],
         book_sample_source=observation.metadata["source"],
         book_exchange_event_time=exchange_time,
     )
@@ -69,13 +69,14 @@ def context(market_observation=None, **overrides):
 def market(*, observed_at=None):
     now = observed_at or datetime.now(UTC)
     return MarketObservation(
-        venue="binance",
-        symbol="BTCUSDT",
+        venue="paper",
+        symbol="BTC/USD",
         observed_at=now,
         bid=Decimal("59999"),
         ask=Decimal("60001"),
         metadata={
             "source": "binance_spot_diff_depth",
+            "source_venue": "binance",
             "source_symbol": "BTCUSDT",
             "quote_currency": "USDT",
             "exchange_event_time": now.isoformat(),
