@@ -1446,3 +1446,63 @@ async def test_notification_outbox_recent_events_are_returned_newest_first():
     assert len(recent) == 1
     assert recent[0].id == second["id"]
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_risk_audit_events_are_idempotent_and_immutable():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    payload = {
+        "reasons": ["protect_drawdown_threshold_reached"],
+        "current_drawdown_pct": 6.25,
+        "new_entries_blocked": True,
+    }
+    first = await store.record_risk_event(
+        event_key="risk-test-001",
+        state="PROTECT",
+        profile_version="paper-v1",
+        payload=payload,
+        created_at=datetime(2026, 12, 18, tzinfo=UTC),
+    )
+    replay = await store.record_risk_event(
+        event_key="risk-test-001",
+        state="PROTECT",
+        profile_version="paper-v1",
+        payload=dict(reversed(list(payload.items()))),
+        created_at=datetime(2026, 12, 18, 1, tzinfo=UTC),
+    )
+    assert replay == first
+    rows = await store.get_risk_events()
+    assert len(rows) == 1
+    assert rows[0].state == "PROTECT"
+    assert rows[0].payload == payload
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_risk_audit_event_key_reuse_with_different_content_is_rejected():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.record_risk_event(
+        event_key="risk-test-002", state="NORMAL", payload={"reason": "clear"}
+    )
+    with pytest.raises(ValueError, match="different risk event content"):
+        await store.record_risk_event(
+            event_key="risk-test-002", state="EMERGENCY", payload={"reason": "loss"}
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_risk_audit_events_reject_invalid_states_and_non_finite_payloads():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    with pytest.raises(ValueError, match="unsupported risk state"):
+        await store.record_risk_event(
+            event_key="risk-test-003", state="LIVE", payload={}
+        )
+    with pytest.raises(ValueError, match="finite JSON"):
+        await store.record_risk_event(
+            event_key="risk-test-004", state="BLOCKED", payload={"metric": float("nan")}
+        )
+    await store.close()
