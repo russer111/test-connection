@@ -54,6 +54,7 @@ async def evaluate_and_record_risk_decision(
     market_data_fresh: bool,
     risk_gateway_healthy: bool,
     accounting_reconciled: bool,
+    intent_fingerprint: str | None = None,
 ) -> RiskRuntimeResult:
     """Evaluate one paper-risk snapshot and durably journal its decision.
 
@@ -71,6 +72,14 @@ async def evaluate_and_record_risk_decision(
         raise ValueError("strategy_id must contain 1 to 80 characters")
     if not normalized_version or len(normalized_version) > 40:
         raise ValueError("profile_version must contain 1 to 40 characters")
+    normalized_fingerprint = (
+        str(intent_fingerprint).strip() if intent_fingerprint is not None else None
+    )
+    if normalized_fingerprint is not None and (
+        len(normalized_fingerprint) != 64
+        or any(char not in "0123456789abcdef" for char in normalized_fingerprint)
+    ):
+        raise ValueError("intent_fingerprint must be a lowercase SHA-256 hex digest")
 
     journal_healthy = True
     journal_probe_error: str | None = None
@@ -103,6 +112,7 @@ async def evaluate_and_record_risk_decision(
     payload = {
         "schema_version": 1,
         "strategy_id": normalized_strategy,
+        "intent_fingerprint": normalized_fingerprint,
         "decision": {
             "state": decision.state.value,
             "reasons": list(decision.reasons),
