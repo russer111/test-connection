@@ -64,7 +64,11 @@ def calculate_equity_risk_report(
             raise ValueError("timestamps must be timezone-aware")
         if isinstance(row.equity, bool) or not isinstance(row.equity, (int, float)):
             raise ValueError("equity must be numeric and not boolean")
-        if not math.isfinite(float(row.equity)) or float(row.equity) <= 0:
+        try:
+            numeric_equity = float(row.equity)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("equity must be finite and greater than zero") from exc
+        if not math.isfinite(numeric_equity) or numeric_equity <= 0:
             raise ValueError("equity must be finite and greater than zero")
 
     for previous, current in zip(rows, rows[1:]):
@@ -128,6 +132,10 @@ def calculate_equity_risk_report(
             recovery_hours=None,
         ))
 
+    cumulative_return = values[-1] / values[0] - 1.0
+    if not math.isfinite(cumulative_return):
+        raise ValueError("equity observations produce a non-finite cumulative return")
+
     max_drawdown = max((episode.depth_pct for episode in episodes), default=0.0)
     max_duration = max((episode.duration_hours for episode in episodes), default=0.0)
     recoveries = [
@@ -137,7 +145,7 @@ def calculate_equity_risk_report(
     return EquityRiskReport(
         observation_count=len(rows),
         return_count=len(returns),
-        cumulative_return_pct=round((values[-1] / values[0] - 1) * 100, 8),
+        cumulative_return_pct=round(cumulative_return * 100, 8),
         max_drawdown_pct=max_drawdown,
         max_drawdown_duration_hours=round(max_duration, 6),
         longest_recovery_hours=max(recoveries) if recoveries else None,
