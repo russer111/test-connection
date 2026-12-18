@@ -2537,3 +2537,12 @@ Added tests for adapter identity, freshness, stale response, missing mapping and
 - Reviewed the storage position query and sell-close path: a position is deleted when its quantity reaches zero; the observer's portfolio scan therefore targets remaining open positions.
 - A persistent controlled observer cycle has not yet been run. CI's smoke environment did not establish the presence of a dedicated ACTIVE paper portfolio, so no persistent observer has been enabled or claimed as tested.
 - Next: provision/identify a dedicated isolated ACTIVE paper portfolio, run controlled DEMO cycles, then perform restart and database-failure soak tests. Continue to prohibit real-money execution until all risk gates and a separate explicit user decision.
+
+
+## 2026-12-18 — End-to-end Paper Observer test passed
+
+- Added commit `b99e8d6bb947f8058ee215179fed1753d7032963` with a disposable SQLite integration test.
+- The test created a virtual BTC position through the risk-gated paper controller, used a deterministic fresh CoinGecko-shaped quote through the actual adapter, persisted one observer cycle and equity snapshot, closed/reopened SQLite, and verified recovery of the durable RUNNING run and equity history.
+- CI #1013 passed: 533 tests, Ruff, shell/portal syntax, encrypted PostgreSQL backup and isolated restore, Docker Compose validation, and Docker build/start smoke tests.
+- This is deterministic integration coverage, not a live CoinGecko API call, persistent deployed observer, or long-duration soak.
+- No live execution, wallet, signing or venue order path is enabled. Next gate: a persistent DEMO runtime and extended soak with restart/database-failure injection; independent off-site Git backup and complete portfolio-wide capital protection remain outstanding.
