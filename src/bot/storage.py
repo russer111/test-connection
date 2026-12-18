@@ -1082,7 +1082,11 @@ class MarketStore:
                     trust_tier = str(getattr(item, "trust_tier", "") or "").strip()
                     if not source_name or len(source_name) > 120 or not source_type or len(source_type) > 40 or not trust_tier or len(trust_tier) > 30:
                         raise ValueError("News source health metadata is invalid")
+                    attempted_at_utc = _utc(attempted_at)
                     existing = await session.get(NewsSourceHealth, source_id)
+                    if existing is not None and attempted_at_utc < _utc(existing.last_attempt_at):
+                        # A delayed concurrent poll must not overwrite newer source health.
+                        continue
                     if existing is None:
                         existing = NewsSourceHealth(
                             source_id=source_id,
@@ -1090,7 +1094,7 @@ class MarketStore:
                             source_type=source_type,
                             trust_tier=trust_tier,
                             last_status=status,
-                            last_attempt_at=_utc(attempted_at),
+                            last_attempt_at=attempted_at_utc,
                             last_success_at=None,
                             last_error_at=None,
                             last_http_status=http_status,
@@ -1104,11 +1108,11 @@ class MarketStore:
                         existing.source_type = source_type
                         existing.trust_tier = trust_tier
                         existing.last_status = status
-                        existing.last_attempt_at = _utc(attempted_at)
+                        existing.last_attempt_at = attempted_at_utc
                         existing.last_http_status = http_status
                         existing.last_error_code = error_code
                     if status == "healthy":
-                        existing.last_success_at = _utc(attempted_at)
+                        existing.last_success_at = attempted_at_utc
                         existing.last_success_item_count = item_count
                         published_at = getattr(item, "latest_published_at", None)
                         if published_at is not None:
@@ -1118,9 +1122,18 @@ class MarketStore:
                                 or published_at.utcoffset() is None
                             ):
                                 raise ValueError("News source latest_published_at must be timezone-aware")
-                            existing.latest_published_at = _utc(published_at)
+                            normalized_published_at = _utc(published_at)
+                            previous_published_at = (
+                                _utc(existing.latest_published_at)
+                                if existing.latest_published_at is not None else None
+                            )
+                            if (
+                                previous_published_at is None
+                                or normalized_published_at > previous_published_at
+                            ):
+                                existing.latest_published_at = normalized_published_at
                     else:
-                        existing.last_error_at = _utc(attempted_at)
+                        existing.last_error_at = attempted_at_utc
                     saved += 1
         return saved
 
