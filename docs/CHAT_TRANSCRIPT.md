@@ -2570,3 +2570,12 @@ Added tests for adapter identity, freshness, stale response, missing mapping and
 - This also closes the earlier pending CI status for the Paper Observer telemetry documentation/code path. It does not demonstrate a persistent DEMO soak, real external-feed session, profitability, or production readiness.
 - Next step: prepare a separately isolated persistent DEMO runtime and named ACTIVE paper portfolio, then run controlled restart, data-gap, stale-feed, provider/database-failure soak tests. Do not enable the observer against an unknown portfolio. Live execution remains disabled.
 - Independent off-site Git backup remains outstanding and must be separately established and verified.
+
+
+## 2026-12-18 — Paper Observer streamed equity-history optimization and CI #1036
+
+- Replaced loading the full set of historical equity snapshot ORM rows with streaming scalar reads of `equity_usd`, retaining full-history period return and maximum-drawdown calculations while reducing in-memory object materialization.
+- Added regression coverage showing that full-history metrics remain correct when only a smaller recent-observation window is requested.
+- CI #1036 (`50337750492`) passed on commit `6922fe52289c9b06d040fbc7ce0a9eba8345bc6b`; SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup and isolated restore, Compose validation, and Docker build/smoke checks all passed.
+- This remains automated CI verification, not a persistent DEMO soak or evidence of live-feed reliability, profitability, or production readiness. Observer remains disabled by default; real execution remains disabled.
+- Next gate: provision/verify an isolated persistent DEMO runtime and explicitly named ACTIVE virtual portfolio, then conduct controlled long-duration restart, data-gap, stale-feed, provider-failure, and database-failure tests. Independent off-site Git backup is still outstanding.

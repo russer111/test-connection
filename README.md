@@ -102,3 +102,11 @@ This is repository and CI status, not proof of production availability or profit
 - CI run #1032 (`50334250849`) passed for commit `86ad973487726ee7a2e34533837836b5f1064b92`. The complete workflow passed: SQLite/PostgreSQL tests, Ruff, shell and portal JavaScript syntax, encrypted PostgreSQL backup with isolated restore, Docker Compose validation, and Docker build/start smoke checks.
 - This is automated validation only. It does not establish a persistent DEMO soak, live provider reliability, strategy profitability, or production readiness. Live execution remains disabled.
 - Next engineering gate: prepare an isolated persistent DEMO runtime and named ACTIVE virtual portfolio, then perform controlled restart, data-gap, stale-feed, and database-failure soak tests. Do not enable the observer until that environment is explicitly configured and verified.
+
+
+### Paper Observer streamed equity history — CI #1036
+
+- Replaced full ORM-object materialization of historical equity snapshots with streamed scalar reads. Full-history period return and maximum drawdown remain calculated while memory use is bounded; recent observation retrieval remains separately bounded.
+- Added `test_observer_streams_full_equity_history_for_metrics_beyond_recent_window` to verify that metrics include the full equity history even when the displayed recent-observation window is shorter.
+- CI #1036 (`50337750492`) passed for commit `6922fe52289c9b06d040fbc7ce0a9eba8345bc6b`. The complete workflow passed SQLite/PostgreSQL tests, lint, shell and portal JavaScript syntax, encrypted backup with isolated restore, Docker Compose validation, and Docker build/start smoke checks.
+- Verification boundary remains unchanged: no persistent DEMO soak, live provider session, profitability result, or production readiness is established. Observer remains disabled by default; live execution remains disabled.

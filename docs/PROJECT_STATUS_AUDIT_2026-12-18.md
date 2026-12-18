@@ -216,3 +216,12 @@ This audit is based on the GitHub tree, current documentation, selected implemen
 - Verification boundary: this is automated CI evidence, not a persistent DEMO deployment, long-duration soak, live CoinGecko session, profitability result, or production-readiness claim.
 - Next gate: prepare a dedicated persistent DEMO database/runtime and explicitly named ACTIVE virtual portfolio. Then run controlled cycles and restart, data-gap, stale-feed, provider-failure, and database-failure soak tests. Observer remains disabled by default; live execution remains disabled.
 - Independent off-site Git backup is still not connected or verified. Do not treat GitHub Actions' PostgreSQL backup as a substitute for an independent Git repository/archive backup.
+
+
+## 19. Paper Observer streamed equity-history calculation — 2026-12-18 (CI #1036 verified)
+
+- `src/bot/paper_observer.py` now streams historical `equity_usd` scalar values instead of materializing all `PaperEquitySnapshot` ORM objects. The calculation retains first/last/peak equity and maximum drawdown across the full history, while recent observation rows remain database-bounded.
+- Added `test_observer_streams_full_equity_history_for_metrics_beyond_recent_window` with five equity snapshots and a two-observation display window; it verifies full-history return, latest equity, and drawdown metrics.
+- CI #1036 (`50337750492`) passed for `6922fe52289c9b06d040fbc7ce0a9eba8345bc6b`. The single `test` job passed all steps: SQLite/PostgreSQL tests, Ruff, shell syntax, portal JavaScript syntax, encrypted PostgreSQL backup/isolated restore, Compose validation, and Docker build/smoke test.
+- This confirms automated behavior in CI only. No persistent DEMO runtime, long-duration soak, real external-feed session, profitability, or production readiness is established. Observer remains disabled by default and live execution remains disabled.
+- Next gate: prepare an isolated persistent DEMO database/runtime and explicitly named ACTIVE virtual portfolio before enabling the observer, then test restart recovery, data gaps, stale feeds, provider failures, and database failures over an extended soak. Independent off-site Git backup remains outstanding.
