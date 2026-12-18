@@ -19,6 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from bot.providers.binance import BinanceMarketDataClient
 from bot.providers.coingecko import CoinGeckoMarketDataClient
+from bot.providers.dexscreener import DexScreenerSearchClient
 from bot.risk_snapshot import (
     build_risk_snapshot,
     calculate_btc_risk_metrics,
@@ -136,6 +137,7 @@ def create_app(
     store: MarketStore | None = None,
     okx_client: OKXCopyTradingPublicClient | None = None,
     market_catalog_client: CoinGeckoMarketDataClient | None = None,
+    dex_search_client: DexScreenerSearchClient | None = None,
 ) -> FastAPI:
     """Create the API; clients and storage can be injected for deterministic tests."""
     thorchain = thorchain_client or ThorchainClient()
@@ -143,6 +145,7 @@ def create_app(
     market_store = store or MarketStore()
     copy_trading_source = okx_client or OKXCopyTradingPublicClient()
     market_catalog = market_catalog_client or CoinGeckoMarketDataClient()
+    dex_search = dex_search_client or DexScreenerSearchClient()
     # Process-local shared caches prevent a burst of page views from fan-out to OKX.
     leaderboard_cache: dict[tuple[Any, ...], tuple[float, Any]] = {}
     profile_cache: dict[tuple[Any, ...], tuple[float, Any]] = {}
@@ -927,19 +930,43 @@ def create_app(
         """Search any CoinGecko-catalogued asset by name or ticker, then resolve its quote."""
         if not q.strip():
             raise HTTPException(status_code=422, detail="Search query must not be blank.")
+        coin_result: dict[str, Any] | None = None
+        dex_result: dict[str, Any] | None = None
+        errors: list[str] = []
         try:
-            result = await market_catalog.search_assets(q, limit=limit)
+            coin_result = await market_catalog.search_assets(q, limit=limit)
         except (httpx.HTTPError, ValueError) as exc:
+            errors.append(f"CoinGecko: {type(exc).__name__}")
+        try:
+            dex_result = await dex_search.search_pairs(q, limit=min(30, limit * 2))
+        except (httpx.HTTPError, ValueError) as exc:
+            errors.append(f"DEX Screener: {type(exc).__name__}")
+        if coin_result is None and dex_result is None:
             raise HTTPException(
                 status_code=503,
-                detail="CoinGecko search is unavailable and no cached result exists.",
-            ) from exc
+                detail="CoinGecko and DEX Screener searches are unavailable; no cached results exist.",
+            )
+        coin_rows = coin_result["data"] if coin_result else []
+        dex_rows = dex_result["data"] if dex_result else []
         return {
-            **result,
-            "count": len(result["data"]),
+            "data": coin_rows + dex_rows,
+            "count": len(coin_rows) + len(dex_rows),
             "query": q.strip(),
             "currency": "USD",
-            "notice": "Search covers CoinGecko's catalogue; DEX-only tokens may require a separate on-chain search provider.",
+            "sources": {
+                "coingecko": coin_result["status"] if coin_result else "unavailable",
+                "dex_screener": dex_result["status"] if dex_result else "unavailable",
+            },
+            "stale": bool(
+                (coin_result and coin_result.get("stale"))
+                or (dex_result and dex_result.get("stale"))
+            ),
+            "observed_at": {
+                "coingecko": coin_result.get("observed_at") if coin_result else None,
+                "dex_screener": dex_result.get("observed_at") if dex_result else None,
+            },
+            "source_errors": errors,
+            "notice": "CoinGecko results cover its indexed assets; DEX Screener results are individual trading pairs. Verify chain and token contract before trusting a token identity.",
         }
 
     @app.get("/v1/research/thorchain/btc-pool", tags=["historical-research"])
