@@ -240,7 +240,7 @@ async def run_collector() -> None:
                         logger.info(
                             "News ingestion completed: items=%d errors=%d",
                             len(news_result.items),
-                            len(news_result.errors),
+                            len(news_errors),
                         )
                         if alerts_sent:
                             logger.info("Delivered %d grouped high-priority news alert(s)", alerts_sent)
