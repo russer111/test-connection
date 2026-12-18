@@ -969,12 +969,17 @@ def create_app(
                 "pair_url": pair.get("pair_url"),
                 "liquidity_usd": pair.get("liquidity_usd"),
                 "total_volume": pair.get("total_volume"),
+                "matched_token_role": pair.get("matched_token_role", "base"),
             })
             if (pair.get("liquidity_usd") or 0) > (token.get("liquidity_usd") or 0):
-                for field in ("current_price", "market_cap", "total_volume",
-                              "price_change_percentage_1h", "price_change_percentage_24h",
-                              "liquidity_usd", "dex_id", "pair_address", "pair_url"):
+                for field in ("total_volume", "liquidity_usd", "dex_id", "pair_address", "pair_url"):
                     token[field] = pair.get(field)
+                # A quote-side match has no base-token USD quote; never overwrite a
+                # valid token price/change with metrics belonging to the other asset.
+                if pair.get("current_price") is not None:
+                    for field in ("current_price", "market_cap",
+                                  "price_change_percentage_1h", "price_change_percentage_24h"):
+                        token[field] = pair.get(field)
         dex_tokens = list(grouped_tokens.values())
         for token in dex_tokens:
             token["dex_pair_count"] = len(token["dex_pairs"])
