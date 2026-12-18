@@ -87,7 +87,7 @@ The virtual portfolio ledger is exposed through authenticated, read-only operato
 
 Both routes require the same strong `ADMIN_API_TOKEN` Bearer credential as the risk audit endpoint and set `Cache-Control: no-store, private`. Responses explicitly identify the data as virtual accounting and never imply live exchange balances or execution.
 
-Accounting currently supports USD-quoted pairs and weighted-average cost. Cash, quantities, fees, and realized PnL are persisted transactionally. Fresh mark-to-market valuation, unrealized PnL, equity snapshots, and multi-currency conversion are not yet implemented; until then the API must not present cash balance as total portfolio equity. The endpoints are read-only and cannot create portfolios, submit orders, or enable live trading.
+Accounting currently supports USD-quoted pairs and weighted-average cost. Cash, quantities, fees, and realized PnL are persisted transactionally. Fresh mark-to-market valuation, unrealized PnL, and immutable USD equity snapshots are implemented as a callable collection path; multi-currency conversion is not implemented. Until a complete fresh snapshot exists, the API must not present cash balance as total portfolio equity. The endpoints are read-only and cannot create portfolios, submit orders, or enable live trading.
 
 
 ## Paper portfolio mark-to-market calculation boundary
@@ -100,3 +100,8 @@ The calculation layer is complemented by `bot.paper_valuation_collector.collect_
 ## Immutable paper equity history
 
 Migration `0021_paper_equity_snapshots` adds append-only, idempotent equity snapshots. Only complete USD valuations are accepted; the persisted equity must reconcile exactly to cash plus marked market value, and live execution must remain explicitly disabled. Snapshot keys are unique and payload-hashed: exact replay is safe, changed content under an existing key is rejected. The read path returns the persisted equity curve and peak-to-trough maximum drawdown. It does not interpolate missing snapshots or fabricate prices. The authenticated read endpoint `GET /v1/admin/paper/portfolios/{strategy_id}/equity` exposes the latest bounded snapshots in chronological order. The collector currently runs only when explicitly invoked by application code; scheduling, operational monitoring, and Risk Runtime consumption remain separate integration gates.
+
+
+## Paper equity curve in the operator portal
+
+The paper portfolio detail view now requests the authenticated, bounded equity-history endpoint and renders a read-only SVG curve from persisted snapshot points. It displays the snapshot count, latest observed time, latest equity and stored maximum drawdown. The browser validates the response source and numeric equity values, uses DOM text nodes for labels, and sends the admin token only in the Authorization header; the token remains memory-only. An empty history is explicitly described as no saved complete snapshots, not as zero equity. The visualization does not trigger collection, alter the ledger, invoke the Risk Runtime, or enable live execution. The collector remains callable but unscheduled.
