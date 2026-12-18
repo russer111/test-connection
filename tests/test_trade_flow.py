@@ -94,3 +94,48 @@ def test_trade_flow_empty_snapshot_is_explicitly_unknown():
     snapshot = TradeFlowWindow().snapshot()
     assert snapshot["coverage"] == "unknown"
     assert snapshot["cvd_quote"] == "0"
+
+
+
+def test_trade_flow_rejects_out_of_order_trade_time_and_marks_coverage_incomplete():
+    flow = TradeFlowWindow()
+    first = normalize_aggregate_trade(payload(10, time_ms=2000))
+    earlier = normalize_aggregate_trade(payload(11, time_ms=1000))
+    assert flow.add(first) == "accepted"
+    assert flow.add(earlier) == "out_of_order"
+    snapshot = flow.snapshot()
+    assert snapshot["trade_count"] == 1
+    assert snapshot["out_of_order_count"] == 1
+    assert snapshot["coverage"] == "incomplete"
+
+
+def test_trade_flow_empty_snapshot_reports_out_of_order_counter():
+    assert TradeFlowWindow().snapshot()["out_of_order_count"] == 0
+
+
+def test_aggregate_trade_stream_rejects_stale_and_future_events():
+    import time
+    from bot.trade_flow import BinanceAggregateTradeStream, TradeStreamError
+
+    stream = BinanceAggregateTradeStream(max_event_age_seconds=1)
+    stale = normalize_aggregate_trade(payload(time_ms=1000))
+    with pytest.raises(TradeStreamError, match="Stale"):
+        stream._validate_freshness(stale, now=10_000)
+
+    now_ms = int(time.time() * 1000)
+    future = normalize_aggregate_trade(payload(time_ms=now_ms + 10_000))
+    with pytest.raises(TradeStreamError, match="Future-dated"):
+        stream._validate_freshness(future, now=now_ms / 1000)
+
+
+def test_aggregate_trade_stream_rejects_large_trade_event_delay():
+    import time
+    from bot.trade_flow import BinanceAggregateTradeStream, TradeStreamError
+
+    now_ms = int(time.time() * 1000)
+    raw = payload(time_ms=now_ms - 20_000)
+    raw["E"] = now_ms
+    trade = normalize_aggregate_trade(raw)
+    stream = BinanceAggregateTradeStream(max_trade_event_delay_seconds=5)
+    with pytest.raises(TradeStreamError, match="delay"):
+        stream._validate_freshness(trade, now=now_ms / 1000)

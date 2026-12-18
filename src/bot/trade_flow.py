@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -105,8 +106,12 @@ class TradeFlowWindow:
         self._gap_count = 0
         self._duplicate_count = 0
         self._dropped_count = 0
+        self._out_of_order_count = 0
 
     def add(self, trade: AggregateTrade) -> str:
+        if self._events and trade.trade_time < self._events[-1].trade_time:
+            self._out_of_order_count += 1
+            return "out_of_order"
         if self._last_id is not None:
             if trade.aggregate_trade_id <= self._last_id:
                 self._duplicate_count += 1
@@ -138,11 +143,12 @@ class TradeFlowWindow:
                 "gap_count": self._gap_count,
                 "duplicate_count": self._duplicate_count,
                 "dropped_count": self._dropped_count,
+                "out_of_order_count": self._out_of_order_count,
                 "last_aggregate_trade_id": self._last_id,
             }
         buy = sum((item.quote_quantity for item in self._events if not item.buyer_is_maker), Decimal("0"))
         sell = sum((item.quote_quantity for item in self._events if item.buyer_is_maker), Decimal("0"))
-        coverage = "incomplete" if self._gap_count or self._dropped_count else "observed_contiguous"
+        coverage = "incomplete" if self._gap_count or self._dropped_count or self._out_of_order_count else "observed_contiguous"
         return {
             "window_seconds": self.window_seconds,
             "trade_count": len(self._events),
@@ -153,6 +159,7 @@ class TradeFlowWindow:
             "gap_count": self._gap_count,
             "duplicate_count": self._duplicate_count,
             "dropped_count": self._dropped_count,
+            "out_of_order_count": self._out_of_order_count,
             "last_aggregate_trade_id": self._last_id,
             "oldest_trade_time": self._events[0].trade_time.isoformat(),
             "newest_trade_time": self._events[-1].trade_time.isoformat(),
@@ -164,8 +171,34 @@ class BinanceAggregateTradeStream:
 
     WS_BASE = "wss://stream.binance.com:9443/ws"
 
-    def __init__(self, *, ws_base: str = WS_BASE) -> None:
+    def __init__(
+        self,
+        *,
+        ws_base: str = WS_BASE,
+        max_event_age_seconds: float = 5.0,
+        max_future_skew_seconds: float = 2.0,
+        max_trade_event_delay_seconds: float = 10.0,
+    ) -> None:
+        if max_event_age_seconds <= 0 or max_future_skew_seconds < 0 or max_trade_event_delay_seconds < 0:
+            raise ValueError("Invalid aggregate-trade freshness limits")
         self.ws_base = ws_base.rstrip("/")
+        self.max_event_age_seconds = max_event_age_seconds
+        self.max_future_skew_seconds = max_future_skew_seconds
+        self.max_trade_event_delay_seconds = max_trade_event_delay_seconds
+
+    def _validate_freshness(self, trade: AggregateTrade, *, now: float | None = None) -> None:
+        current = time.time() if now is None else now
+        event_ts = trade.event_time.timestamp()
+        trade_ts = trade.trade_time.timestamp()
+        event_age = current - event_ts
+        if event_age > self.max_event_age_seconds:
+            raise TradeStreamError("Stale Binance aggregate-trade event")
+        if event_age < -self.max_future_skew_seconds:
+            raise TradeStreamError("Future-dated Binance aggregate-trade event")
+        if trade_ts - event_ts > self.max_future_skew_seconds:
+            raise TradeStreamError("Trade timestamp is ahead of its event timestamp")
+        if event_ts - trade_ts > self.max_trade_event_delay_seconds:
+            raise TradeStreamError("Aggregate-trade event delay exceeds limit")
 
     async def run_once(
         self,
@@ -183,6 +216,7 @@ class BinanceAggregateTradeStream:
                 try:
                     payload = json.loads(raw)
                     trade = normalize_aggregate_trade(payload, expected_symbol=market)
-                except (json.JSONDecodeError, ValueError) as exc:
+                    self._validate_freshness(trade)
+                except (json.JSONDecodeError, ValueError, TradeStreamError) as exc:
                     raise TradeStreamError("Invalid Binance aggregate-trade payload") from exc
                 await on_trade(trade)
