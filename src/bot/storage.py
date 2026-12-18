@@ -1038,10 +1038,15 @@ class MarketStore:
         observed_at = _utc(datetime.fromisoformat(str(payload["sampled_at"]).replace("Z", "+00:00")))
         async with self.sessions() as session:
             async with session.begin():
+                last_update_id = payload.get("lastUpdateId")
+                if last_update_id is None:
+                    last_update_id = payload.get("last_update_id")
+                if last_update_id is None:
+                    raise ValueError("Order-book sample is missing its update sequence ID")
                 session.add(OrderBookSample(
                     symbol=symbol.upper(),
                     observed_at=observed_at,
-                    last_update_id=int(payload["lastUpdateId"]),
+                    last_update_id=int(last_update_id),
                     data_status=str(payload.get("data_status", "sequence_synchronised")),
                     payload=payload,
                 ))

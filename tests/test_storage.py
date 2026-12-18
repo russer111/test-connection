@@ -1562,7 +1562,7 @@ async def test_order_book_sample_storage_restores_utc_timezone_on_sqlite_reads()
     sampled_at = datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC)
     await store.save_order_book_sample("BTCUSDT", {
         "sampled_at": sampled_at.isoformat(),
-        "lastUpdateId": 12345,
+        "last_update_id": 12345,
         "data_status": "sequence_synchronised",
         "spread_bps": 2.5,
         "depth_usd": {"0.5": {"bid_usd": 1000, "ask_usd": 900, "imbalance": 0.0526}},
@@ -1573,4 +1573,5 @@ async def test_order_book_sample_storage_restores_utc_timezone_on_sqlite_reads()
     assert rows[0].observed_at.tzinfo is UTC
     assert latest is not None and latest.observed_at.tzinfo is UTC
     assert rows[0].observed_at == sampled_at
+    assert rows[0].last_update_id == 12345
     await store.close()
