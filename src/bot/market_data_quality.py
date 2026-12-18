@@ -65,6 +65,7 @@ class MarketDataQualityReport:
     book_sample_observed_at: datetime | None = None
     book_best_bid: str | None = None
     book_best_ask: str | None = None
+    book_sample_update_id: int | None = None
     book_sample_symbol: str | None = None
     book_sample_venue: str | None = None
     book_sample_source: str | None = None

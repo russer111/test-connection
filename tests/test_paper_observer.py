@@ -45,6 +45,7 @@ def healthy_market_data(at: datetime, market: MarketObservation) -> MarketDataQu
         book_sample_age_seconds=1.0,
         book_heartbeat_age_seconds=1.0,
         book_sample_observed_at=market.observed_at,
+        book_sample_update_id=12345,
         book_best_bid=str(market.bid),
         book_best_ask=str(market.ask),
         book_sample_symbol=market.metadata["source_symbol"],
@@ -91,6 +92,7 @@ async def populated_store(database_url="sqlite+aiosqlite:///:memory:"):
             "source_venue": "binance",
             "source_symbol": "BTCUSDT",
             "quote_currency": "USDT",
+            "source_update_id": "12345",
             "exchange_event_time": at.isoformat(),
         },
     )
