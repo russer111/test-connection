@@ -126,7 +126,7 @@ async def test_controller_blocks_when_typed_market_data_evidence_is_missing():
     events = await store.get_risk_events(limit=5)
     assert events[0].payload["health"]["market_data_fresh"] is False
     assert events[0].payload["health"]["market_data_evidence"]["reasons"] == [
-        "market_data_evidence_missing"
+        "market_data_evidence_missing_or_invalid"
     ]
     await store.close()
 

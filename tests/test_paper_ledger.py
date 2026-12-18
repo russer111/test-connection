@@ -232,7 +232,7 @@ async def test_paper_ledger_rejects_risk_authorization_for_another_strategy():
         ],
         daily_loss_pct=0.1,
         max_asset_exposure_pct=10.0,
-        market_data_fresh=True,
+        market_data_evidence=healthy_market_data_report(),
         risk_gateway_healthy=True,
         accounting_reconciled=True,
     )
