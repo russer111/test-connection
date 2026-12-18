@@ -1,7 +1,7 @@
 """Bounded read-only Binance BTCUSDT feed probe for controlled Railway runs.
 
-Only public aggregate trades and sequence-checked Spot order-book depth are collected.
-The probe never starts candles, news, THORChain, strategies, paper execution, or orders.
+Only BTCUSDT public aggregate trades, sequence-checked Spot order-book depth, and one-minute candles are collected.
+The probe never starts news, THORChain, strategies, paper execution, or orders.
 """
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ logger = logging.getLogger("bot.btc_feed_probe")
 
 SYMBOL = "BTCUSDT"
 MAX_DURATION_SECONDS = 3600
-ORDERBOOK_SAMPLE_INTERVAL_SECONDS = 10.0
 CANDLE_POLL_INTERVAL_SECONDS = 15.0
 
 
@@ -60,7 +59,7 @@ async def run_btc_feed_probe(
     store_factory=MarketStore,
     client_factory=BinanceMarketDataClient,
 ) -> None:
-    """Run exactly two BTCUSDT public-data collectors for a bounded duration."""
+    """Run exactly three BTCUSDT public-data collectors for a bounded duration."""
     if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int):
         raise ValueError("duration_seconds must be an integer")
     if not 30 <= duration_seconds <= MAX_DURATION_SECONDS:
@@ -77,19 +76,21 @@ async def run_btc_feed_probe(
         client = client_factory()
         tasks = [
             asyncio.create_task(
-                run_order_book_collector(client, store, [SYMBOL], sample_interval_seconds=ORDERBOOK_SAMPLE_INTERVAL_SECONDS),
+                run_order_book_collector(client, store, [SYMBOL]),
                 name="btc-usdt-orderbook-probe",
             ),
             asyncio.create_task(
                 run_aggregate_trade_collector(store, [SYMBOL]),
                 name="btc-usdt-aggregate-trades-probe",
             ),
-            asyncio.create_task(_run_btc_candle_collector(client, store), name="btc-usdt-one-minute-candle-probe"),
+            asyncio.create_task(
+                _run_btc_candle_collector(client, store),
+                name="btc-usdt-one-minute-candle-probe",
+            ),
         ]
         logger.info(
-            "BTCUSDT read-only feed probe started duration_seconds=%d streams=3 orderbook_sample_interval_seconds=%.1f",
+            "BTCUSDT read-only feed probe started duration_seconds=%d sources=3 orderbook_sample_interval_seconds=15",
             duration_seconds,
-            ORDERBOOK_SAMPLE_INTERVAL_SECONDS,
         )
         done, pending = await asyncio.wait(
             tasks,

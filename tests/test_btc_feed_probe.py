@@ -32,7 +32,7 @@ def test_probe_requires_postgresql_database(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_probe_runs_only_two_btc_collectors_and_cancels_at_limit(monkeypatch):
+async def test_probe_runs_only_three_btc_sources_and_cancels_at_limit(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://unused")
     store = FakeStore()
     started = []
@@ -46,8 +46,7 @@ async def test_probe_runs_only_two_btc_collectors_and_cancels_at_limit(monkeypat
             cancelled.append(label)
             raise
 
-    async def orderbook(client, selected_store, symbols, *, sample_interval_seconds):
-        started.append(("orderbook_interval", sample_interval_seconds))
+    async def orderbook(client, selected_store, symbols):
         await wait_forever("orderbook", symbols)
 
     async def trades(selected_store, symbols):
@@ -73,8 +72,11 @@ async def test_probe_runs_only_two_btc_collectors_and_cancels_at_limit(monkeypat
 
     assert store.ready is True
     assert store.closed is True
-    assert ("orderbook_interval", 10.0) in started
-    assert sorted(item for item in started if item[0] in {"aggtrade", "orderbook", "candles"}) == [("aggtrade", ["BTCUSDT"]), ("candles", ["BTCUSDT"]), ("orderbook", ["BTCUSDT"])]
+    assert sorted(item for item in started if item[0] in {"aggtrade", "orderbook", "candles"}) == [
+        ("aggtrade", ["BTCUSDT"]),
+        ("candles", ["BTCUSDT"]),
+        ("orderbook", ["BTCUSDT"]),
+    ]
     assert sorted(cancelled) == ["aggtrade", "candles", "orderbook"]
 
 
