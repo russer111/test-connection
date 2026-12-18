@@ -2766,3 +2766,14 @@ Important limits and next work:
 - No production strategy currently fetches both API payloads and builds the report automatically. The separate market observation price is not yet cryptographically/structurally bound to this evidence. That remains the next integration gate.
 - No Railway deployment, collector activation, Paper Observer run, market-data soak, or real-money execution was performed.
 - Next: build a read-only evidence-provider adapter, bind its evidence to the exact BTC market observation/quote identity, then run a controlled DEMO soak with execution disabled.
+
+
+
+## 2026-12-18 — Read-only market-data evidence provider (CI #1087)
+
+- Added `MarketDataEvidenceProvider`: injected async fetchers retrieve system status and flow analytics sequentially, then create one typed BTCUSDT quality report.
+- The adapter owns no network client, base URL, credentials, or API token. Callers must supply the authenticated/internal fetchers.
+- Either fetch can fail independently; the other is still attempted. Any fetch failure creates a blocked report with an explicit reason code. No missing or failed source can be treated as healthy.
+- Added tests for success, one-source failure, and both-source failure. CI #1087 (run ID 50382936933) passed: 603 tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation, isolated DEMO smoke, and full Compose smoke.
+- Remaining gate: bind this evidence to the exact venue/symbol/quote, bid/ask, source timestamp and observation identity used by the strategy; then run a supervised read-only DEMO soak.
+- No Railway deployment, collector activation, Paper Observer run, market-data soak, or real-money execution was performed.

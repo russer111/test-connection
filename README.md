@@ -260,3 +260,13 @@ Next gate: design and test a typed, fail-closed market-data evidence contract th
 - No Railway deployment, collector activation, Paper Observer start, or real-money execution was performed.
 
 Next gate: build a read-only evidence-provider adapter that fetches the system-status and BTC flow-analytics payloads, constructs the typed report, and exposes clear diagnostics. Then exercise it under a controlled DEMO soak while keeping all execution disabled.
+
+
+
+### Read-only market-data evidence provider — CI #1087 verified
+
+- Added `MarketDataEvidenceProvider`, an injected, read-only adapter that sequentially fetches `/v1/system/status` and `/v1/market/flow-analytics/{symbol}` through caller-supplied async fetch functions and builds one `MarketDataQualityReport`.
+- The adapter owns no network client, URL, credentials, or API token; the caller supplies the authenticated/internal fetch functions. It does not activate collectors or execute orders.
+- If either fetch fails, the adapter still attempts the other source and returns a blocked report with explicit fetch-failure reason codes. It never substitutes cached/empty data as healthy.
+- Added tests for successful sequential fetch, each-source failure, and both-source failure. CI #1087 (run ID `50382936933`) passed with 603 tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- Remaining gate: bind the quality report to the exact `MarketObservation` identity, quote source, bid/ask and observation timestamp; then use the provider in a controlled DEMO soak. No live source activation or strategy execution yet.

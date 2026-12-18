@@ -440,3 +440,18 @@ Next: define a typed, fail-closed market-data evidence contract for PaperExecuti
 - The typed report parser is implemented and Risk Runtime enforces it, but no production strategy currently fetches the two API payloads and constructs the report automatically. A read-only evidence-provider adapter and supervised DEMO soak are still required.
 - The current report is BTCUSDT-only and does not by itself prove the identity/freshness of the caller's separate `MarketObservation` price. A future adapter must bind the evidence to the exact strategy market observation and quote identity before any strategy activation.
 - Keep all execution disabled until that adapter, identity binding, soak, and review are complete.
+
+
+
+## 32. Read-only market-data evidence provider — CI #1087 verified
+
+- Added `MarketDataEvidenceProvider` to `src/bot/market_data_quality.py`. It accepts injected asynchronous fetch functions for system status and flow analytics, fetches sequentially, then builds a single typed `MarketDataQualityReport` at a checked timestamp.
+- The provider intentionally owns no HTTP client, base URL, credentials, or API token. The caller must supply an appropriately authenticated/internal API adapter. This keeps credential and network policy outside the quality contract.
+- Fetch failures are fail-closed. It attempts both sources independently, preserves any valid response for diagnostics, and appends `system_status_fetch_failed` and/or `flow_analytics_fetch_failed` reason codes. A fetch error cannot result in a healthy report.
+- Tests cover successful ordered fetch, system-status failure, and simultaneous failure of both sources.
+- CI #1087 (run ID `50382936933`) SUCCESS: 603 tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke, and full Compose build/start smoke.
+- No Railway deployment, collector activation, Paper Observer run, market-data soak, or real-money execution was started.
+
+### Remaining gate
+- Bind the typed report to the exact market observation used by the strategy: venue/provider, symbol and quote currency, bid/ask, source capture time, exchange event time, and observation identity. A healthy feed report alone does not prove that the separate `MarketObservation` price came from that feed.
+- After identity binding, add a read-only supervised DEMO soak that records source health and rejected/missing evidence without creating fills. Keep execution disabled until this is reviewed.
