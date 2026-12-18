@@ -2606,3 +2606,12 @@ Added tests for adapter identity, freshness, stale response, missing mapping and
 - Added separate CI steps to validate and build/smoke-test the isolated DEMO Compose stack. The disposable CI test checks localhost binding, its dedicated persistent-volume definition, database migration revision, API health/readiness, expected service topology, and that Paper Observer is disabled.
 - CI cleanup destroys only the temporary runner's DEMO volume. No persistent user DEMO deployment, named portfolio or long-duration soak has been created.
 - Next: wait for CI verification of the new workflow. Then inspect available runtime access and proceed with explicit DEMO provisioning only if authorized; preserve capital-first, paper-only constraints.
+
+
+## 2026-12-18 — Railway DEMO provisioning and first successful deployment
+
+- After user approval, committed the staged Railway patch for the existing project. Provisioned PostgreSQL with an attached persistent volume and the API service in the `development` environment, region Amsterdam.
+- PostgreSQL deployment `2428bb2d-89dd-4ead-8ca5-108560d6038d` and API deployment `a0813f06-68a6-4b34-9d35-562331365369` both reached `SUCCESS`; Railway reports both services `Online`, one running replica each, no warnings and no failed deployments.
+- API uses repository `russer111/test-connection`, branch `foundation/modular-bot`, commit `8b6e3ac74af6093d338771f68a84e11d403e762d`. Runtime logs show Alembic upgrades through `0023_durable_paper_runs`, FastAPI startup completion and Uvicorn listening on the assigned port.
+- Paper Observer is disabled. No ACTIVE virtual portfolio, market-data ID mapping, long-duration soak or trading execution has been started. No public domain was created; API public access is intentionally not enabled yet.
+- Next: verify health/readiness and DB connectivity through an appropriate controlled check; establish and test a backup/restore policy for this new persistent DB; keep data collection read-only; only then configure a named virtual portfolio and commence a controlled soak. Independent off-site Git backup remains outstanding.

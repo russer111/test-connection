@@ -132,3 +132,13 @@ This is repository and CI status, not proof of production availability or profit
 - CI #1038 (`50339328560`) passed for commit `26470761d569c84bc5c745a7f360829001f11c75`: SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup with isolated restore, Docker Compose validation, and Docker build/start smoke checks all passed.
 - This closes the configuration-wiring blocker only. No persistent DEMO observer has been enabled; no long-duration soak, live-feed reliability, profitability, or production readiness is established. Live execution remains disabled.
 - Next gate: prepare an isolated persistent DEMO database/runtime and explicitly named ACTIVE virtual portfolio, then conduct controlled restart, data-gap, stale-feed, provider-failure, and database-failure soak tests. Independent off-site Git backup and complete portfolio-wide capital protection remain outstanding.
+
+
+### Persistent Railway DEMO deployment — 2026-12-18
+
+- Provisioned the isolated `development` environment in Railway project `THORCHAIN BTC ACCUMULATOR` (Amsterdam region): PostgreSQL 18 service with a persistent attached volume, plus the API service sourced from `foundation/modular-bot` at commit `8b6e3ac74af6093d338771f68a84e11d403e762d`.
+- Both Railway deployments reached terminal `SUCCESS`; Railway reports one running replica for PostgreSQL and one for API, with no current warnings or failed deployments.
+- API startup ran Alembic migrations through `0023_durable_paper_runs`, logged application startup completion, and started Uvicorn. Railway reports API `Online` with `/ready` configured as the healthcheck.
+- `PAPER_OBSERVER_ENABLED=false`. No strategy/run/asset mapping was configured, no ACTIVE virtual portfolio was provisioned, and no market-data soak or trading execution has started.
+- No public Railway domain was created; the API has no public URL at this stage. This keeps the new service unexposed while the deployment is validated.
+- Boundaries: this is a running DEMO infrastructure deployment, not proof of feed ingestion, observer operation, profitability, or production readiness. Automated backups for this new persistent DEMO database and independent off-site Git backup still need a separately verified plan.
