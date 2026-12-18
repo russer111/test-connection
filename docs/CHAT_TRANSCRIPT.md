@@ -2301,3 +2301,18 @@ Collector пока не включён в Railway и не получает ре�
 
 ### Следующий этап
 Продолжить интеграционный аудит collector → storage → analytics → API: порядок снимков, выбор самого свежего допустимого снимка без look-ahead, границы freshness, сортировка и ограничение trade history, пустые/будущие/дублирующиеся сделки, gaps и некорректные объёмы. Метрики остаются read-only исследовательскими; live execution выключен.
+
+
+## 2026-12-18 — Trade history and point-in-time L2 regression tests; CI №938
+
+### Изменения
+- Коммит `53f3d288ec2f2f17fcacb95ccac1a27c079169f9`: `tests/test_storage.py` — проверяет, что `get_aggregate_trades(limit=3)` возвращает последние три записи в хронологическом порядке.
+- Коммит `31ea09f0029c9764e625bd965acbfef6d2fb50e9`: `tests/test_market_flow_analytics.py` — проверяет выбор самого позднего допустимого L2 snapshot из неотсортированных samples и исключение снимка, попадающего за конец trade bucket (no look-ahead).
+
+### Проверка
+- CI №938, run ID `50284162193`, завершился `success` на точном HEAD `31ea09f0029c9764e625bd965acbfef6d2fb50e9`.
+- Job `test` завершился успешно. В ходе job успешно прошли SQLite/PostgreSQL tests, encrypted backup/isolated restore и Docker Compose smoke test.
+- Ссылка: https://github.com/russer111/test-connection/actions/runs/50284162193
+
+### Следующий этап
+Продолжить проверку edge cases trade history и collector → storage → analytics → API: пустая история, дублирующиеся ID, gaps, future/invalid timestamps, некорректные объёмы и unknown/incomplete при недостаточном контексте. Все метрики остаются read-only; live execution выключен.
