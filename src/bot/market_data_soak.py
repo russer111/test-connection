@@ -148,13 +148,21 @@ async def run_market_data_soak(
             except Exception:
                 checked_at = datetime.now(UTC)
         duration_ms = max(0, int((time.monotonic() - started) * 1000))
+        priority_reasons = tuple(
+            reason for reason in reasons
+            if reason.endswith("_fetch_failed") or reason == "soak_cycle_failed"
+        )
+        reason_codes = (*priority_reasons, *(
+            reason for reason in reasons
+            if not reason.endswith("_fetch_failed") and reason != "soak_cycle_failed"
+        ))[:32]
         results.append(
             SoakCycle(
                 cycle=cycle_number,
                 status=status,
                 checked_at=checked_at,
                 duration_ms=duration_ms,
-                reason_codes=reasons[:32],
+                reason_codes=reason_codes,
             )
         )
         logger.info(
@@ -162,7 +170,7 @@ async def run_market_data_soak(
             cycle_number,
             status,
             duration_ms,
-            ",".join(reasons[:8]) or "none",
+            ",".join(reason_codes[:8]) or "none",
         )
         if cycle_number < cycles:
             try:
@@ -238,14 +246,14 @@ async def _run_http_soak() -> int:
         async def fetch_flow_analytics(symbol: str) -> Mapping[str, Any]:
             return await get_mapping(f"/v1/market/flow-analytics/{symbol}")
 
-        await run_market_data_soak(
+        summary = await run_market_data_soak(
             fetch_system_status=fetch_system_status,
             fetch_flow_analytics=fetch_flow_analytics,
             cycles=cycles,
             interval_seconds=interval,
             request_timeout_seconds=timeout,
         )
-    return 0
+    return 1 if summary.blocked_count or summary.degraded_count else 0
 
 
 def main() -> None:

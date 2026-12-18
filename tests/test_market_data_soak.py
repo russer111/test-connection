@@ -210,3 +210,33 @@ def test_soak_module_has_no_paper_execution_or_live_order_dependencies():
         "place_order",
     )
     assert all(name not in source for name in forbidden)
+
+
+
+@pytest.mark.asyncio
+async def test_soak_classifies_malformed_flow_payload_as_degraded():
+    system, _, now = healthy_payloads()
+
+    async def fetch_system():
+        return system
+
+    async def malformed_flow(symbol):
+        return {"symbol": symbol, "data": {"unexpected": "shape"}}
+
+    summary = await run_market_data_soak(
+        fetch_system_status=fetch_system,
+        fetch_flow_analytics=malformed_flow,
+        cycles=1,
+        interval_seconds=0,
+        clock=lambda: now,
+    )
+
+    assert summary.degraded_count == 1
+    assert "flow_buckets_missing" in summary.cycles[0].reason_codes
+
+
+def test_soak_cli_is_disabled_by_default(monkeypatch):
+    from bot.market_data_soak import _run_http_soak
+
+    monkeypatch.delenv("MARKET_DATA_SOAK_ENABLED", raising=False)
+    assert asyncio.run(_run_http_soak()) == 0
