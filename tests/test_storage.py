@@ -1575,3 +1575,28 @@ async def test_order_book_sample_storage_restores_utc_timezone_on_sqlite_reads()
     assert rows[0].observed_at == sampled_at
     assert rows[0].last_update_id == 12345
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_aggregate_trade_history_limit_returns_latest_rows_chronologically():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    base = datetime(2026, 12, 18, 10, 0, tzinfo=UTC)
+    events = [
+        {
+            "symbol": "BTCUSDT",
+            "aggregate_trade_id": trade_id,
+            "price": "65000",
+            "quantity": "0.01",
+            "quote_quantity": "650",
+            "trade_time": base + timedelta(minutes=trade_id),
+            "event_time": base + timedelta(minutes=trade_id, seconds=1),
+            "aggressor_side": "buy",
+        }
+        for trade_id in range(1, 6)
+    ]
+    assert await store.save_aggregate_trades(events) == 5
+    rows = await store.get_aggregate_trades("BTCUSDT", limit=3)
+    assert [row.aggregate_trade_id for row in rows] == [3, 4, 5]
+    assert [row.trade_time for row in rows] == sorted(row.trade_time for row in rows)
+    await store.close()
