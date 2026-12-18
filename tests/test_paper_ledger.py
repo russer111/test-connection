@@ -1,4 +1,3 @@
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -251,4 +250,43 @@ async def test_paper_execution_bridge_rejects_non_usd_quote_before_ledger_write(
     portfolio = await store.get_paper_portfolio(STRATEGY)
     assert Decimal(portfolio["cash_balance"]) == Decimal("1000")
     assert len(portfolio["events"]) == 1
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_ledger_records_negative_realized_pnl_without_corrupting_cash():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-loss"
+    )
+    buy_risk = await make_authorized_risk_event(store, "paper-intent-loss-buy")
+    await store.record_paper_fill(
+        strategy_id=STRATEGY,
+        event_key="fill-loss-buy",
+        risk_event_key=buy_risk.event_key,
+        risk_event_id=buy_risk.audit_event_id,
+        asset="BTC",
+        side="BUY",
+        quantity="0.01",
+        price="10000",
+        fee="1",
+    )
+    sell_risk = await make_authorized_risk_event(store, "paper-intent-loss-sell")
+    await store.record_paper_fill(
+        strategy_id=STRATEGY,
+        event_key="fill-loss-sell",
+        risk_event_key=sell_risk.event_key,
+        risk_event_id=sell_risk.audit_event_id,
+        asset="BTC",
+        side="SELL",
+        quantity="0.01",
+        price="9000",
+        fee="1",
+    )
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    sell_event = next(item for item in portfolio["events"] if item["event_key"] == "fill-loss-sell")
+    assert Decimal(sell_event["realized_pnl"]) == Decimal("-12")
+    assert Decimal(portfolio["cash_balance"]) == Decimal("988")
+    assert portfolio["positions"] == []
     await store.close()
