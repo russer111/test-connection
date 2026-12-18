@@ -23,12 +23,16 @@ class LocalOrderBook:
         if isinstance(max_levels, bool) or not isinstance(max_levels, int) or max_levels < 1:
             raise ValueError("max_levels must be a positive integer")
         self.max_levels = max_levels
-        self.last_update_id = int(snapshot["lastUpdateId"])
+        raw_update_id = snapshot["lastUpdateId"]
+        if isinstance(raw_update_id, bool) or not isinstance(raw_update_id, int) or raw_update_id < 0:
+            raise ValueError("Invalid REST snapshot update ID")
+        self.last_update_id = raw_update_id
         self.bids = self._parse_side(snapshot.get("bids", []))
         self.asks = self._parse_side(snapshot.get("asks", []))
         if not self.bids or not self.asks:
             raise ValueError("REST snapshot has an empty side")
         self._trim()
+        self._validate_uncrossed(self.bids, self.asks)
 
     @staticmethod
     def _parse_side(rows: list[list[Any]]) -> dict[Decimal, Decimal]:
@@ -70,11 +74,31 @@ class LocalOrderBook:
         # partially applied while the sequence cursor still points to the old event.
         bid_updates = self._parse_updates(event.get("b", []))
         ask_updates = self._parse_updates(event.get("a", []))
-        self._apply_updates(self.bids, bid_updates)
-        self._apply_updates(self.asks, ask_updates)
+        # Apply to copies and validate the resulting top of book before commit.
+        # A malformed/crossed update must never poison the sequence cursor.
+        next_bids, next_asks = dict(self.bids), dict(self.asks)
+        self._apply_updates(next_bids, bid_updates)
+        self._apply_updates(next_asks, ask_updates)
+        self._trim_side(next_bids, reverse=True)
+        self._trim_side(next_asks, reverse=False)
+        self._validate_uncrossed(next_bids, next_asks)
+        self.bids, self.asks = next_bids, next_asks
         self.last_update_id = final_id
-        self._trim()
         return "applied"
+
+    @staticmethod
+    def _validate_uncrossed(
+        bids: dict[Decimal, Decimal], asks: dict[Decimal, Decimal]
+    ) -> None:
+        if not bids or not asks or max(bids) >= min(asks):
+            raise ValueError("Order book is empty or crossed")
+
+    def _trim_side(self, book: dict[Decimal, Decimal], *, reverse: bool) -> None:
+        if len(book) > self.max_levels:
+            keep = sorted(book, reverse=reverse)[:self.max_levels]
+            trimmed = {price: book[price] for price in keep}
+            book.clear()
+            book.update(trimmed)
 
     @staticmethod
     def _apply_updates(
@@ -109,10 +133,33 @@ class BinanceOrderBookStream:
 
     WS_BASE = "wss://stream.binance.com:9443/ws"
 
-    def __init__(self, snapshot_client: Any, *, ws_base: str = WS_BASE, snapshot_limit: int = 5000) -> None:
+    def __init__(
+        self,
+        snapshot_client: Any,
+        *,
+        ws_base: str = WS_BASE,
+        snapshot_limit: int = 5000,
+        max_event_age_seconds: float = 5.0,
+        max_future_skew_seconds: float = 2.0,
+    ) -> None:
+        if max_event_age_seconds <= 0 or max_future_skew_seconds < 0:
+            raise ValueError("Invalid order-book event freshness limits")
         self.snapshot_client = snapshot_client
         self.ws_base = ws_base.rstrip("/")
         self.snapshot_limit = snapshot_limit
+        self.max_event_age_seconds = max_event_age_seconds
+        self.max_future_skew_seconds = max_future_skew_seconds
+
+    def _validate_event_time(self, event: dict[str, Any]) -> int:
+        event_time = event.get("E")
+        if isinstance(event_time, bool) or not isinstance(event_time, int) or event_time <= 0:
+            raise ValueError("Missing or invalid Binance depth event timestamp")
+        age_seconds = time.time() - event_time / 1000
+        if age_seconds > self.max_event_age_seconds:
+            raise ConnectionError("Stale Binance depth event")
+        if age_seconds < -self.max_future_skew_seconds:
+            raise ConnectionError("Future-dated Binance depth event")
+        return event_time
 
     async def run_once(
         self,
@@ -163,25 +210,31 @@ class BinanceOrderBookStream:
                     if int(event["U"]) > book.last_update_id + 1:
                         raise OrderBookSequenceError("Snapshot is older than buffered stream window")
                     if int(event["U"]) <= book.last_update_id + 1 <= int(event["u"]):
+                        last_event_time = self._validate_event_time(event)
                         book.apply_event(event)
-                        last_event_time = int(event.get("E", 0)) or None
                         synced = True
                     else:
                         raise OrderBookSequenceError("Could not bridge REST snapshot to diff stream")
 
                 last_sample = time.monotonic()
+                last_event_monotonic = last_sample
                 while True:
                     try:
                         event = await asyncio.wait_for(queue.get(), timeout=1.0)
                     except asyncio.TimeoutError:
                         event = ...
+                    if time.monotonic() - last_event_monotonic > self.max_event_age_seconds:
+                        raise ConnectionError("Binance depth stream became stale")
                     if event is None:
                         raise ConnectionError("Binance depth stream closed")
                     if isinstance(event, Exception):
                         raise ConnectionError("Binance depth stream receiver failed") from event
                     if event is not ...:
-                        book.apply_event(event)
-                        last_event_time = int(event.get("E", 0)) or last_event_time
+                        event_time = self._validate_event_time(event)
+                        outcome = book.apply_event(event)
+                        if outcome == "applied":
+                            last_event_time = event_time
+                            last_event_monotonic = time.monotonic()
                     now = time.monotonic()
                     if now - last_sample >= sample_interval_seconds:
                         payload = book.as_payload(last_event_time)

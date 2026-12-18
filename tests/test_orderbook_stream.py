@@ -59,6 +59,27 @@ def test_local_book_rejects_malformed_event_atomically():
     assert book.asks == before_asks
 
 
+def test_local_book_rejects_crossed_update_atomically():
+    book = LocalOrderBook(make_snapshot())
+    before_bids, before_asks = dict(book.bids), dict(book.asks)
+    with pytest.raises(ValueError, match="crossed"):
+        book.apply_event({
+            "U": 101, "u": 101,
+            "b": [["102", "1"]],
+            "a": [],
+        })
+    assert book.last_update_id == 100
+    assert book.bids == before_bids
+    assert book.asks == before_asks
+
+
+def test_local_book_rejects_crossed_rest_snapshot():
+    snapshot = make_snapshot()
+    snapshot["bids"] = [["101", "2"]]
+    with pytest.raises(ValueError, match="crossed"):
+        LocalOrderBook(snapshot)
+
+
 def test_local_book_rejects_invalid_sequence_range_without_mutation():
     book = LocalOrderBook(make_snapshot())
     with pytest.raises(ValueError, match="Invalid depth update ID range"):
@@ -106,7 +127,7 @@ class FakeWebSocket:
                 yield json.dumps(event)
             while True:
                 await asyncio.sleep(0.002)
-                yield json.dumps({"e": "depthUpdate", "U": 102, "u": 102, "b": [], "a": []})
+                yield json.dumps({"e": "depthUpdate", "U": 102, "u": 102, "E": int(__import__("time").time() * 1000), "b": [], "a": []})
         return generate()
 
 
@@ -118,10 +139,12 @@ class StopAfterSample(Exception):
 async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(monkeypatch):
     from bot import orderbook_stream
 
+    import time
+    event_time = int(time.time() * 1000)
     events = [
-        {"e": "depthUpdate", "U": 99, "u": 100, "b": [], "a": []},
-        {"e": "depthUpdate", "U": 101, "u": 101, "E": 123, "b": [["100", "1.5"]], "a": []},
-        {"e": "depthUpdate", "U": 102, "u": 102, "E": 124, "b": [], "a": [["101", "4"]]},
+        {"e": "depthUpdate", "U": 99, "u": 100, "E": event_time, "b": [], "a": []},
+        {"e": "depthUpdate", "U": 101, "u": 101, "E": event_time, "b": [["100", "1.5"]], "a": []},
+        {"e": "depthUpdate", "U": 102, "u": 102, "E": event_time, "b": [], "a": [["101", "4"]]},
     ]
     monkeypatch.setattr(orderbook_stream.websockets, "connect", lambda *args, **kwargs: FakeWebSocket(events))
     received = []
@@ -138,3 +161,24 @@ async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(
     assert received[0]["lastUpdateId"] >= 102
     assert ["100", "1.5"] in received[0]["bids"]
     assert ["101", "4"] in received[0]["asks"]
+
+
+
+@pytest.mark.asyncio
+async def test_orderbook_stream_rejects_stale_depth_events():
+    from bot.orderbook_stream import BinanceOrderBookStream
+
+    stream = BinanceOrderBookStream(FakeSnapshotClient(), max_event_age_seconds=1)
+    with pytest.raises(ConnectionError, match="Stale"):
+        stream._validate_event_time({"E": 1})
+
+
+@pytest.mark.asyncio
+async def test_orderbook_stream_rejects_future_depth_events():
+    import time
+    from bot.orderbook_stream import BinanceOrderBookStream
+
+    stream = BinanceOrderBookStream(FakeSnapshotClient())
+    future_ms = int((time.time() + 10) * 1000)
+    with pytest.raises(ConnectionError, match="Future-dated"):
+        stream._validate_event_time({"E": future_ms})
