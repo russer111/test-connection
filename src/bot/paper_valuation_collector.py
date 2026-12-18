@@ -82,6 +82,7 @@ async def collect_paper_equity_snapshot(
         return {
             "persisted": False,
             "reason": "valuation_incomplete",
+            "unmapped_assets": missing_mappings,
             "valuation": valuation,
             "live_execution_enabled": False,
         }
