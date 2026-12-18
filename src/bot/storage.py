@@ -1122,6 +1122,7 @@ class MarketStore:
                     source = str(value("source")) if (not isinstance(trade, dict) or "source" in trade) else "binance_spot_aggtrade"
                     if (not symbol.isalnum() or len(symbol) > 20 or trade_id < 0
                         or not all(item.is_finite() and item > 0 for item in (price, quantity, quote_quantity))
+                        or quote_quantity != price * quantity
                         or side not in {"buy", "sell"}):
                         raise ValueError("Invalid normalized aggregate trade")
                     canonical = {

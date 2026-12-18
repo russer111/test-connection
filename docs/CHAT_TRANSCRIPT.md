@@ -2380,3 +2380,12 @@ Collector пока не включён в Railway и не получает ре�
 - `_event_datetime` теперь принимает только неотрицательные целые миллисекунды (bool, float и строки отклоняются); добавлены регрессионные случаи для обоих timestamp-полей.
 - Изменение ограничено валидацией входящих публичных рыночных данных; storage, стратегии и торговое исполнение не менялись. Live execution выключен.
 - CI: https://github.com/russer111/test-connection/actions/runs/50294070096
+
+
+## 2026-12-18 — Consistency check for stored aggregate-trade quote value
+
+- После успешного CI №951 продолжен аудит идемпотентности market-data storage. Проверка подтвердила, что одинаковый aggregate-trade ID с идентичным payload игнорируется, а повтор ID с конфликтующими данными отклоняется; эти сценарии уже покрыты тестами.
+- Найден дополнительный пробел: storage проверял положительность price, quantity и quote_quantity, но не проверял математическую согласованность `quote_quantity == price * quantity`. Некорректный прямой вызов storage мог сохранить положительный, но неверный quote volume и исказить CVD/flow analytics.
+- В `save_aggregate_trades` добавлена проверка точного Decimal equality; regression test подтверждает отказ от несогласованного quote value и отсутствие записи.
+- Изменение ограничено валидацией сохранённых рыночных данных; торговые стратегии и live execution не затрагивались. Live execution выключен.
+- Предыдущий CI №951: run ID `50294929896`, exact HEAD `efb7d3f2f21603406fc20a5933fd79d13753f438`, conclusion `success`.
