@@ -2428,3 +2428,14 @@ Collector пока не включён в Railway и не получает ре�
 - Производственный код order-book storage и analytics не менялся из-за этого сбоя. Live execution остаётся выключенным.
 - CI №955: https://github.com/russer111/test-connection/actions/runs/50301017747
 - Следующий CI должен повторно проверить полный набор SQLite/PostgreSQL и все operational checks.
+
+
+## 2026-12-18 — CI №956 success and time-independent storage regression test
+
+- CI №956, run ID `50301244341`, завершился `success` на точном HEAD `4a8ec20fa265e464aaad6b79b6d2049e1661a808`; все 16 шагов прошли.
+- Подтверждены SQLite/PostgreSQL tests, lint, shell/portal JavaScript syntax, encrypted backup + isolated restore, Docker Compose validation и build/smoke test.
+- Исправлен исключительно flaky test `test_order_book_sample_storage_restores_utc_timezone_on_sqlite_reads`: время order-book sample теперь относительно текущего UTC времени и остаётся внутри запрашиваемого часового окна.
+- Строгая валидация aggregate trade IDs в market-flow analytics и все её regression cases прошли в CI №956.
+- Дополнительная проверка кода analytics: сортировка сделок и дедупликация используют строгий aggregate trade ID; будущие сделки исключаются; order-book sample допускается только если его timestamp не позже конца соответствующего bucket (для незавершённого bucket — не позже текущего времени). Это подтверждение по коду и CI, не утверждение о полноте исходных рыночных данных.
+- Live execution остаётся выключенным.
+- CI №956: https://github.com/russer111/test-connection/actions/runs/50301244341
