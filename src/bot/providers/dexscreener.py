@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from urllib.parse import urlsplit
 from datetime import UTC, datetime
 from typing import Any
 
@@ -143,6 +144,34 @@ class DexScreenerSearchClient:
             liquidity = pair.get("liquidity") if isinstance(pair.get("liquidity"), dict) else {}
             txns = pair.get("txns") if isinstance(pair.get("txns"), dict) else {}
             h24 = txns.get("h24") if isinstance(txns.get("h24"), dict) else {}
+            raw_pair_url = pair.get("url")
+            safe_pair_url = None
+            if isinstance(raw_pair_url, str):
+                try:
+                    parsed_url = urlsplit(raw_pair_url)
+                    if (
+                        parsed_url.scheme == "https"
+                        and parsed_url.hostname == "dexscreener.com"
+                        and parsed_url.username is None
+                        and parsed_url.password is None
+                    ):
+                        safe_pair_url = raw_pair_url
+                except ValueError:
+                    safe_pair_url = None
+            liquidity_usd = number(liquidity.get("usd"))
+            liquidity_status = (
+                "unknown" if liquidity_usd is None
+                else "very_thin" if liquidity_usd < 10_000
+                else "thin" if liquidity_usd < 50_000
+                else "reported"
+            )
+            warnings = []
+            if liquidity_status == "unknown":
+                warnings.append("DEX provider did not report pair liquidity.")
+            elif liquidity_status == "very_thin":
+                warnings.append("Very thin reported liquidity; displayed price may be unreliable.")
+            elif liquidity_status == "thin":
+                warnings.append("Thin reported liquidity; check price impact and depth.")
             rows.append({
                 "id": f"dex:{chain}:{address}",
                 "symbol": symbol.upper(),
@@ -158,8 +187,10 @@ class DexScreenerSearchClient:
                 "dex_id": str(pair.get("dexId") or ""),
                 "token_address": address,
                 "pair_address": pair_address,
-                "pair_url": pair.get("url"),
-                "liquidity_usd": number(liquidity.get("usd")),
+                "pair_url": safe_pair_url,
+                "liquidity_usd": liquidity_usd,
+                "liquidity_status": liquidity_status,
+                "market_data_warnings": warnings,
                 "buys_24h": number(h24.get("buys")),
                 "sells_24h": number(h24.get("sells")),
                 "fdv": number(pair.get("fdv")) if base_matches else None,
