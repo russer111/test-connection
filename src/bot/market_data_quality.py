@@ -144,6 +144,8 @@ class MarketDataQualityReport:
             or market.observed_at.utcoffset() is None
             or self.book_best_bid is None
             or self.book_best_ask is None
+            or type(self.book_sample_update_id) is not int
+            or self.book_sample_update_id < 0
             or self.book_sample_symbol != "BTCUSDT"
             or self.book_sample_venue != "binance"
             or self.book_sample_source != "binance_spot_diff_depth"
@@ -168,6 +170,7 @@ class MarketDataQualityReport:
                 and market.metadata.get("source") == self.book_sample_source
                 and market.metadata.get("source_symbol") == self.book_sample_symbol
                 and market.metadata.get("quote_currency") == "USDT"
+                and market.metadata.get("source_update_id") == str(self.book_sample_update_id)
                 and market.metadata.get("exchange_event_time")
                 == exchange_time.astimezone(UTC).isoformat()
             )
@@ -216,6 +219,7 @@ class MarketDataQualityReport:
             "book_sample_observed_at": self.book_sample_observed_at.astimezone(UTC).isoformat() if self.book_sample_observed_at else None,
             "book_best_bid": self.book_best_bid,
             "book_best_ask": self.book_best_ask,
+            "book_sample_update_id": self.book_sample_update_id,
             "book_sample_symbol": self.book_sample_symbol,
             "book_sample_venue": self.book_sample_venue,
             "book_sample_source": self.book_sample_source,
@@ -386,6 +390,10 @@ class MarketDataQualityReport:
 
         book_best_bid = quote_decimal(book_sample.get("best_bid"))
         book_best_ask = quote_decimal(book_sample.get("best_ask"))
+        raw_update_id = book_sample.get("last_update_id")
+        book_sample_update_id = raw_update_id if type(raw_update_id) is int and raw_update_id >= 0 else None
+        if book_sample_update_id is None:
+            fail("flow_orderbook_update_identity_missing_or_invalid")
         if book_best_bid is None or book_best_ask is None or Decimal(book_best_bid) >= Decimal(book_best_ask):
             fail("flow_orderbook_quote_invalid_or_crossed")
         exchange_event_time = None
@@ -429,6 +437,7 @@ class MarketDataQualityReport:
             book_sample_observed_at=book_sample_observed_at,
             book_best_bid=book_best_bid,
             book_best_ask=book_best_ask,
+            book_sample_update_id=book_sample_update_id,
             book_sample_symbol=sample_symbol,
             book_sample_venue=sample_venue,
             book_sample_source=sample_source,
@@ -491,6 +500,7 @@ class MarketDataEvidenceProvider:
                         "source_venue": report.book_sample_venue or "",
                         "source_symbol": report.book_sample_symbol or "",
                         "quote_currency": "USDT",
+                        "source_update_id": str(report.book_sample_update_id),
                         "exchange_event_time": report.book_exchange_event_time.isoformat(),
                     },
                 )
