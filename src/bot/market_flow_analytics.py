@@ -1,0 +1,176 @@
+"""Point-in-time, read-only aggregation of executed flow and sampled L2 context."""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+ALGORITHM_VERSION = "flow-liquidity-v1"
+
+
+def _utc(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("Market event timestamps must be timezone-aware")
+    return value.astimezone(UTC)
+
+
+def _decimal(value: Any) -> Decimal:
+    result = Decimal(str(value))
+    if not result.is_finite():
+        raise ValueError("Market event values must be finite")
+    return result
+
+
+def _get(row: Any, name: str) -> Any:
+    return row.get(name) if isinstance(row, dict) else getattr(row, name)
+
+
+def analyze_flow_liquidity(
+    trades: list[Any],
+    book_samples: list[Any],
+    *,
+    now: datetime | None = None,
+    bucket_seconds: int = 60,
+    max_book_age_seconds: int = 20,
+    trades_truncated: bool = False,
+) -> dict[str, Any]:
+    """Aggregate trades into UTC buckets and attach only prior, fresh book samples.
+
+    A book observation is eligible only when observed_at <= bucket_end. This prevents
+    historical look-ahead. Sampled L2 context is not a full event archive or L3 feed.
+    """
+    if bucket_seconds not in {60, 300}:
+        raise ValueError("bucket_seconds must be 60 or 300")
+    if max_book_age_seconds < 1:
+        raise ValueError("max_book_age_seconds must be positive")
+    observed_now = _utc(now or datetime.now(UTC))
+
+    ordered = sorted(
+        trades,
+        key=lambda row: (_utc(_get(row, "trade_time")), int(_get(row, "aggregate_trade_id"))),
+    )
+    buckets: dict[int, list[Any]] = defaultdict(list)
+    future_dated = 0
+    for trade in ordered:
+        event_time = _utc(_get(trade, "trade_time"))
+        if event_time > observed_now:
+            future_dated += 1
+            continue
+        epoch = int(event_time.timestamp())
+        buckets[(epoch // bucket_seconds) * bucket_seconds].append(trade)
+
+    books = []
+    for sample in book_samples:
+        sample_time = _utc(_get(sample, "observed_at"))
+        if sample_time <= observed_now:
+            books.append((sample_time, sample))
+    books.sort(key=lambda item: item[0])
+
+    all_ids = [
+        int(_get(row, "aggregate_trade_id"))
+        for key in sorted(buckets)
+        for row in buckets[key]
+    ]
+    total_gap_count = sum(
+        1 for previous, current in zip(all_ids, all_ids[1:])
+        if current != previous + 1
+    )
+    total_buy = Decimal(0)
+    total_sell = Decimal(0)
+    result_buckets = []
+
+    for bucket_start in sorted(buckets):
+        rows = buckets[bucket_start]
+        rows.sort(key=lambda row: (_utc(_get(row, "trade_time")), int(_get(row, "aggregate_trade_id"))))
+        buy = sum(
+            (_decimal(_get(row, "quote_quantity")) for row in rows if _get(row, "aggressor_side") == "buy"),
+            Decimal(0),
+        )
+        sell = sum(
+            (_decimal(_get(row, "quote_quantity")) for row in rows if _get(row, "aggressor_side") == "sell"),
+            Decimal(0),
+        )
+        if any(_get(row, "aggressor_side") not in {"buy", "sell"} for row in rows):
+            raise ValueError("Unknown aggressor side in normalized trade")
+        total_buy += buy
+        total_sell += sell
+        ids = [int(_get(row, "aggregate_trade_id")) for row in rows]
+        bucket_gaps = sum(1 for a, b in zip(ids, ids[1:]) if b != a + 1)
+        first_price = _decimal(_get(rows[0], "price"))
+        last_price = _decimal(_get(rows[-1], "price"))
+        if first_price <= 0 or last_price <= 0:
+            raise ValueError("Trade prices must be positive")
+        price_change_bps = (last_price / first_price - Decimal(1)) * Decimal(10000)
+        nominal_end = datetime.fromtimestamp(bucket_start + bucket_seconds, UTC)
+        effective_end = min(nominal_end, observed_now)
+
+        eligible = [
+            (sample_time, sample)
+            for sample_time, sample in books
+            if sample_time <= effective_end
+        ]
+        book_context: dict[str, Any] = {
+            "status": "unknown",
+            "observed_at": None,
+            "age_seconds": None,
+            "spread_bps": None,
+            "depth_imbalance": None,
+            "data_status": "unknown",
+        }
+        if eligible:
+            sample_time, sample = eligible[-1]
+            age = max(0, int((effective_end - sample_time).total_seconds()))
+            sample_status = str(_get(sample, "data_status"))
+            status = (
+                "fresh"
+                if age <= max_book_age_seconds and sample_status == "sequence_synchronised"
+                else "stale"
+            )
+            payload = _get(sample, "payload") or {}
+            book_context = {
+                "status": status,
+                "observed_at": sample_time.isoformat(),
+                "age_seconds": age,
+                "spread_bps": payload.get("spread_bps"),
+                "depth_imbalance": payload.get("depth_imbalance"),
+                "data_status": sample_status,
+            }
+
+        result_buckets.append({
+            "bucket_start": datetime.fromtimestamp(bucket_start, UTC).isoformat(),
+            "bucket_end": nominal_end.isoformat(),
+            "trade_count": len(rows),
+            "buy_aggressor_quote_volume": str(buy),
+            "sell_aggressor_quote_volume": str(sell),
+            "cvd_quote": str(buy - sell),
+            "cumulative_cvd_quote": str(total_buy - total_sell),
+            "average_trade_quote": str((buy + sell) / len(rows)),
+            "first_price": str(first_price),
+            "last_price": str(last_price),
+            "price_change_bps": str(price_change_bps),
+            "trade_id_gap_count": bucket_gaps,
+            "trade_coverage": "incomplete" if bucket_gaps else "contiguous_in_sample",
+            "orderbook_context": book_context,
+            "interpretation": "Observed trades and prior sampled L2 context; price change is descriptive, not causal market impact.",
+        })
+
+    coverage = "unknown" if not all_ids else (
+        "incomplete" if total_gap_count or trades_truncated or future_dated else "contiguous_in_sample"
+    )
+    return {
+        "algorithm_version": ALGORITHM_VERSION,
+        "bucket_seconds": bucket_seconds,
+        "bucket_count": len(result_buckets),
+        "trade_count": len(all_ids),
+        "trade_coverage": coverage,
+        "trade_id_gap_count": total_gap_count,
+        "trades_truncated": trades_truncated,
+        "future_dated_trade_count": future_dated,
+        "buy_aggressor_quote_volume": str(total_buy),
+        "sell_aggressor_quote_volume": str(total_sell),
+        "cvd_quote": str(total_buy - total_sell),
+        "data_quality_policy": "No book sample after a bucket end is used; missing or stale book context remains unknown/stale.",
+        "data": result_buckets,
+        "live_execution_enabled": False,
+    }

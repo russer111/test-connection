@@ -33,6 +33,7 @@ from bot.providers.okx_copytrading import OKXCopyTradingPublicClient
 from bot.portfolio import calculate_portfolio_nav, load_portfolio_positions
 from bot.historical_research import analyze_price_history, correlate_daily_returns
 from bot.market_liquidity import analyze_order_book, analyze_order_book_history
+from bot.market_flow_analytics import analyze_flow_liquidity
 from bot.storage import MarketStore
 from bot.paper_valuation_scheduler import PaperValuationSettings, run_paper_valuation_scheduler
 
@@ -512,6 +513,41 @@ def create_app(
             return result
         except SQLAlchemyError as exc:
             raise HTTPException(status_code=503, detail="Aggregate-trade history storage is unavailable.") from exc
+
+    @app.get("/v1/market/flow-analytics/{symbol}", tags=["market-microstructure"])
+    async def market_flow_analytics(
+        symbol: str,
+        response: Response,
+        window_seconds: int = Query(default=3600, ge=60, le=3600),
+        limit: int = Query(default=20000, ge=1, le=20000),
+    ) -> dict[str, Any]:
+        """Return historical flow buckets with strictly point-in-time sampled L2 context."""
+        normalized = symbol.upper()
+        if not normalized.isalnum() or not 5 <= len(normalized) <= 20:
+            raise HTTPException(status_code=400, detail="Invalid market symbol.")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        now = datetime.now(UTC)
+        start = now - timedelta(seconds=window_seconds)
+        try:
+            rows = await market_store.get_aggregate_trades(normalized, start=start, limit=limit)
+            books = await market_store.get_order_book_samples(normalized, hours=1, limit=240)
+            result = analyze_flow_liquidity(
+                rows,
+                books,
+                now=now,
+                bucket_seconds=60,
+                max_book_age_seconds=20,
+                trades_truncated=len(rows) >= limit,
+            )
+        except SQLAlchemyError as exc:
+            raise HTTPException(status_code=503, detail="Market flow history storage is unavailable.") from exc
+        return {
+            "symbol": normalized,
+            "source": "Binance Spot aggTrade + sampled sequence-synchronised diff-depth",
+            "window_seconds": window_seconds,
+            "data": result,
+        }
 
     @app.get("/v1/market/trades/{symbol}", tags=["market-microstructure"])
     async def market_trades(

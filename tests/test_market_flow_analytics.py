@@ -1,0 +1,86 @@
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from bot.market_flow_analytics import analyze_flow_liquidity
+
+
+def trade(trade_id, at, side="buy", quote="100", price="100"):
+    return SimpleNamespace(
+        aggregate_trade_id=trade_id,
+        trade_time=at,
+        aggressor_side=side,
+        quote_quantity=Decimal(quote),
+        price=Decimal(price),
+    )
+
+
+def book(at, *, status="sequence_synchronised", spread="2.5", imbalance="0.2"):
+    return SimpleNamespace(
+        observed_at=at,
+        data_status=status,
+        payload={"spread_bps": spread, "depth_imbalance": imbalance},
+    )
+
+
+def test_aggregates_flow_and_cvd_in_utc_buckets():
+    now = datetime(2026, 12, 18, 12, 5, 30, tzinfo=UTC)
+    rows = [
+        trade(10, now - timedelta(seconds=50), "buy", "120", "100"),
+        trade(11, now - timedelta(seconds=40), "sell", "70", "99"),
+        trade(12, now - timedelta(seconds=10), "buy", "30", "101"),
+    ]
+    result = analyze_flow_liquidity(rows, [], now=now)
+    assert result["trade_count"] == 3
+    assert result["trade_coverage"] == "contiguous_in_sample"
+    assert result["buy_aggressor_quote_volume"] == "150"
+    assert result["sell_aggressor_quote_volume"] == "70"
+    assert result["cvd_quote"] == "80"
+    assert result["bucket_count"] == 2
+    assert result["data"][0]["price_change_bps"] == str((Decimal("99") / Decimal("100") - 1) * 10000)
+
+
+def test_does_not_use_future_orderbook_sample_for_historical_bucket():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    at = datetime(2026, 12, 18, 12, 0, 5, tzinfo=UTC)
+    future_book = book(datetime(2026, 12, 18, 12, 0, 59, tzinfo=UTC))
+    result = analyze_flow_liquidity([trade(1, at)], [future_book], now=now)
+    assert result["data"][0]["orderbook_context"]["status"] == "unknown"
+
+
+def test_uses_only_prior_book_sample_and_marks_old_sample_stale():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    at = datetime(2026, 12, 18, 12, 0, 5, tzinfo=UTC)
+    sample = book(datetime(2026, 12, 18, 12, 0, 10, tzinfo=UTC))
+    result = analyze_flow_liquidity([trade(1, at)], [sample], now=now)
+    assert result["data"][0]["orderbook_context"]["status"] == "stale"
+
+
+def test_rejects_sequence_unsynchronised_book_as_fresh():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    at = datetime(2026, 12, 18, 12, 0, 50, tzinfo=UTC)
+    sample = book(datetime(2026, 12, 18, 12, 0, 55, tzinfo=UTC), status="gap")
+    result = analyze_flow_liquidity([trade(1, at)], [sample], now=now)
+    assert result["data"][0]["orderbook_context"]["status"] == "stale"
+
+
+def test_marks_trade_id_gaps_truncated_history_and_future_trades_incomplete():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    at = now - timedelta(seconds=10)
+    rows = [trade(10, at), trade(12, at + timedelta(seconds=1))]
+    result = analyze_flow_liquidity(rows, [], now=now, trades_truncated=True)
+    assert result["trade_coverage"] == "incomplete"
+    assert result["trade_id_gap_count"] == 1
+    future = analyze_flow_liquidity([trade(13, now + timedelta(seconds=2))], [], now=now)
+    assert future["trade_coverage"] == "unknown"
+    assert future["future_dated_trade_count"] == 1
+
+
+def test_rejects_naive_timestamps_and_unknown_aggressor_side():
+    now = datetime(2026, 12, 18, 12, 1, 10, tzinfo=UTC)
+    with pytest.raises(ValueError):
+        analyze_flow_liquidity([trade(1, datetime(2026, 12, 18, 12, 0))], [], now=now)
+    with pytest.raises(ValueError):
+        analyze_flow_liquidity([trade(1, now, "unknown")], [], now=now)

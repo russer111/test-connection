@@ -282,6 +282,49 @@ def test_market_trade_flow_marks_id_gaps_and_rejects_bad_symbols():
     assert invalid.status_code == 400
 
 
+def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
+    class FakeFlowStore(MarketStore):
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            now = datetime.now(UTC)
+            return [
+                SimpleNamespace(
+                    aggregate_trade_id=501, price=Decimal("100"), quantity=Decimal("1"),
+                    quote_quantity=Decimal("100"), aggressor_side="buy",
+                    trade_time=now - timedelta(seconds=20), event_time=now - timedelta(seconds=20),
+                ),
+                SimpleNamespace(
+                    aggregate_trade_id=502, price=Decimal("101"), quantity=Decimal("1"),
+                    quote_quantity=Decimal("101"), aggressor_side="sell",
+                    trade_time=now - timedelta(seconds=10), event_time=now - timedelta(seconds=10),
+                ),
+            ][:limit]
+
+        async def get_order_book_samples(self, symbol, hours=24, limit=5000):
+            now = datetime.now(UTC)
+            return [SimpleNamespace(
+                observed_at=now - timedelta(seconds=5),
+                data_status="sequence_synchronised",
+                payload={"spread_bps": 2.0, "depth_imbalance": 0.1},
+            )]
+
+    with make_client(store=FakeFlowStore("sqlite+aiosqlite:///:memory:")) as client:
+        response = client.get("/v1/market/flow-analytics/BTCUSDT")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()["data"]
+    assert body["algorithm_version"] == "flow-liquidity-v1"
+    assert body["trade_coverage"] == "contiguous_in_sample"
+    assert body["cvd_quote"] == "-1"
+    assert body["live_execution_enabled"] is False
+    assert body["data"][0]["orderbook_context"]["status"] == "fresh"
+
+
+def test_market_flow_analytics_rejects_invalid_symbol():
+    with make_client() as client:
+        response = client.get("/v1/market/flow-analytics/BTC-USDT")
+    assert response.status_code == 400
+
+
 def test_market_assets_endpoint_returns_top_ranked_quotes():
     with make_client() as client:
         response = client.get("/v1/market/assets")

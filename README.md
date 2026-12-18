@@ -68,3 +68,5 @@ This is CI evidence, not proof of production availability. Alembic migrations, d
 - `GET /v1/market/trade-flow/{symbol}?window_seconds=300&limit=5000` returns aggressor-side quote volume, quote CVD, sample ID-gap coverage, event freshness, collector heartbeat, and a separately qualified order-book context.
 - `GET /v1/market/trades/{symbol}?window_seconds=300&limit=500` returns bounded chronological normalized public trades.
 - CVD is descriptive, not a trade signal. `contiguous_in_sample` means only that no ID gap was detected within the returned sample; it does not prove complete exchange coverage. Responses are no-store and never authorize execution.
+
+- Read-only historical flow/liquidity analytics: `GET /v1/market/flow-analytics/{symbol}?window_seconds=3600` aggregates one-minute buy/sell aggressor volume, CVD, trade-size and descriptive price-change metrics, with point-in-time-aligned sampled order-book context and explicit coverage/freshness flags. It does not infer proven manipulation or execute trades.

@@ -162,3 +162,11 @@ The module is research and risk-control infrastructure, not proof that market ma
 The default Binance Spot depth collector subscribes independently to `BTCUSDT`, `ETHUSDT` and the existing `RUNEUSDT` market. The configured symbol list is normalized to uppercase, preserves first-seen order, removes duplicates and rejects malformed symbols before collector startup. Operators may override it through `ORDERBOOK_SYMBOLS`.
 
 Each instrument has its own sequence-bridged local book and service heartbeat. A sequence gap or stream failure discards that local book and triggers a fresh snapshot bridge; samples are persisted only after synchronization. The 15-second persisted samples are sampled summaries, not a complete tick-by-tick event archive. They must not be presented as L3 data or used to claim exact order-level intent. Historical replay and raw trade/depth event storage remain later acceptance gates.
+
+## 12. Initial historical flow/liquidity analytics
+
+The read-only `/v1/market/flow-analytics/{symbol}` endpoint aggregates normalized Binance Spot aggTrade records into UTC one-minute buckets. Each bucket reports aggressor buy/sell quote volume, bucket and cumulative quote CVD, trade count, average trade notional, first/last observed trade price, and descriptive first-to-last price change in basis points.
+
+A sampled order-book observation is attached only when its timestamp is not later than the bucket end. The selected sample must be sequence-synchronised and no older than 20 seconds at that bucket boundary to be marked fresh. Missing samples remain unknown; old or unsynchronised samples are stale. This is a point-in-time alignment rule intended to prevent historical look-ahead.
+
+Trade-ID gaps, truncated query windows and future-dated trades are surfaced as incomplete coverage. A contiguous ID range is only contiguous within the stored sample and does not prove complete exchange coverage. The price-change field is descriptive and is not attributed causally to trade flow. Sampled L2 data is not L3 order history; this release does not claim spoofing detection, absorption, or market-maker intent. The endpoint is read-only and never authorizes execution.
