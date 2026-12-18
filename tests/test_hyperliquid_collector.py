@@ -37,6 +37,10 @@ class FakeClient:
 
     async def get_user_portfolio_history(self, address):
         self.calls.append(("portfolio", address))
+        return SimpleNamespace(account=address)
+
+    async def get_user_vault_discovery(self, address, **kwargs):
+        self.calls.append(("vaults", address))
         observed_at = datetime.now(UTC)
         equities = HyperliquidUserVaultEquities(
             account=address,
@@ -53,10 +57,6 @@ class FakeClient:
             stop_reason=None,
             observed_at=observed_at,
         )
-
-    async def get_user_vault_discovery(self, address, **kwargs):
-        self.calls.append(("vaults", address))
-        return SimpleNamespace(account=address)
 
 
 class FakeStore:
