@@ -2640,7 +2640,7 @@ class MarketStore:
         if profile_version is not None and len(profile_version) > 40:
             raise ValueError("profile_version cannot exceed 40 characters")
         try:
-            canonical = json.dumps(
+            json.dumps(
                 payload, sort_keys=True, separators=(",", ":"), allow_nan=False
             )
         except (TypeError, ValueError) as exc:
