@@ -92,11 +92,11 @@ async def test_observer_records_provenance_mark_and_equity_atomically():
         run_id="observer-run-complete",
         strategy_id=STRATEGY,
         config={"interval_seconds": 15, "mark_max_age_seconds": 30},
-        started_at=at + timedelta(seconds=1),
+        started_at=at,
     )
     assert started["status"] == "RUNNING"
-    cycle_time = at + timedelta(seconds=3)
-    mark = btc_mark(at + timedelta(seconds=2))
+    cycle_time = datetime.now(UTC)
+    mark = btc_mark(cycle_time - timedelta(seconds=1))
     result = await record_paper_observation(
         store,
         run_id="observer-run-complete",
@@ -135,14 +135,14 @@ async def test_observer_persists_blocked_cycle_for_missing_or_stale_marks():
         run_id="observer-run-stale",
         strategy_id=STRATEGY,
         config={"interval_seconds": 15},
-        started_at=at + timedelta(seconds=1),
+        started_at=at,
     )
     result = await record_paper_observation(
         store,
         run_id="observer-run-stale",
         observation_key="cycle-stale",
-        marks=[btc_mark(at, price="61000")],
-        observed_at=at + timedelta(seconds=60),
+        marks=[btc_mark(datetime.now(UTC) - timedelta(seconds=60), price="61000")],
+        observed_at=datetime.now(UTC),
         max_mark_age_seconds=30,
     )
     assert result["status"] == "BLOCKED"
@@ -163,7 +163,7 @@ async def test_observer_blocks_unreconciled_ledger_without_creating_equity():
         run_id="observer-run-corrupt",
         strategy_id=STRATEGY,
         config={},
-        started_at=at + timedelta(seconds=1),
+        started_at=at,
     )
     async with store.sessions() as session:
         async with session.begin():
@@ -174,8 +174,8 @@ async def test_observer_blocks_unreconciled_ledger_without_creating_equity():
         store,
         run_id="observer-run-corrupt",
         observation_key="cycle-corrupt",
-        marks=[btc_mark(at + timedelta(seconds=2))],
-        observed_at=at + timedelta(seconds=3),
+        marks=[btc_mark(datetime.now(UTC) - timedelta(seconds=1))],
+        observed_at=datetime.now(UTC),
     )
     assert result["status"] == "BLOCKED"
     assert "accounting_unreconciled" in result["block_reasons"]
@@ -192,14 +192,14 @@ async def test_observer_run_recovers_after_database_restart_and_can_stop(tmp_pat
         run_id="observer-run-restart",
         strategy_id=STRATEGY,
         config={"interval_seconds": 10},
-        started_at=at + timedelta(seconds=1),
+        started_at=at,
     )
     result = await record_paper_observation(
         store,
         run_id="observer-run-restart",
         observation_key="cycle-before-restart",
-        marks=[btc_mark(at + timedelta(seconds=2))],
-        observed_at=at + timedelta(seconds=3),
+        marks=[btc_mark(datetime.now(UTC) - timedelta(seconds=1))],
+        observed_at=datetime.now(UTC),
     )
     assert result["status"] == "COMPLETE"
     await store.close()
@@ -229,9 +229,9 @@ async def test_observer_requires_complete_marks_and_rejects_changed_replay():
         run_id="observer-run-idempotency",
         strategy_id=STRATEGY,
         config={},
-        started_at=at + timedelta(seconds=1),
+        started_at=at,
     )
-    cycle_time = at + timedelta(seconds=3)
+    cycle_time = datetime.now(UTC)
     missing = await record_paper_observation(
         store,
         run_id="observer-run-idempotency",
@@ -242,7 +242,7 @@ async def test_observer_requires_complete_marks_and_rejects_changed_replay():
     assert missing["status"] == "BLOCKED"
     assert "missing_marks:BTC" in missing["block_reasons"]
 
-    first_mark = btc_mark(at + timedelta(seconds=2), price="61000")
+    first_mark = btc_mark(cycle_time - timedelta(seconds=1), price="61000")
     first = await record_paper_observation(
         store,
         run_id="observer-run-idempotency",
@@ -255,7 +255,7 @@ async def test_observer_requires_complete_marks_and_rejects_changed_replay():
             store,
             run_id="observer-run-idempotency",
             observation_key="cycle-immutable",
-            marks=[btc_mark(at + timedelta(seconds=2), price="62000")],
+            marks=[btc_mark(cycle_time - timedelta(seconds=1), price="62000")],
             observed_at=cycle_time,
         )
     assert first["status"] == "COMPLETE"
