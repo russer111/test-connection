@@ -2517,3 +2517,12 @@ Next:
 - Integrate trusted read-only market-data adapters into the observer, with explicit provider health and source trust policy.
 - Add a supervised deployment schedule and a long-duration soak test with restart/DB-failure injection.
 - Keep capital preservation as the primary objective. Do not start Freqtrade/Hummingbot or real-money execution until long-duration evidence and portfolio-wide capital protection are complete.
+
+
+## 2026-12-18 — CoinGecko Paper Observer integration
+
+User approved continuing implementation. Added a supervised, opt-in adapter from the public CoinGecko API into durable Paper Observer marks. It reads the current virtual portfolio's open positions and requires an explicit one-to-one CoinGecko asset-ID mapping; it does not guess IDs from tickers. The adapter rejects stale cache, incomplete ID coverage, symbol/ID mismatch, invalid prices and stale/future provider timestamps. Provider errors become blocked observation cycles through the existing observer loop.
+
+FastAPI lifespan now starts and gracefully cancels the observer scheduler when explicitly enabled. The observer and older valuation scheduler cannot run simultaneously, avoiding duplicate equity snapshot streams. All new observer environment settings default to disabled. No live trading capability was introduced.
+
+Added tests for adapter identity, freshness, stale response, missing mapping and disabled-by-default configuration. CI #1005 was triggered; final status still pending at the time of this transcript update. Next: verify CI, then conduct a controlled paper-only run and long-duration restart/DB-failure soak. Capital preservation remains the priority; live execution remains disabled.
