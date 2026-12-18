@@ -1114,7 +1114,7 @@ def test_market_search_reports_only_liquid_distinct_venue_price_spread():
                 "data": [
                     pair("uniswap", "pool-a", 1.00, 100000),
                     pair("sushiswap", "pool-b", 1.04, 80000),
-                    pair("uniswap", "pool-c", 0.90, 200000),
+                    pair("uniswap", "pool-c", 0.90, 90000),
                     pair("thin-dex", "pool-thin", 1.20, 2000),
                 ],
                 "source": "DEX Screener", "status": "fresh", "stale": False,
