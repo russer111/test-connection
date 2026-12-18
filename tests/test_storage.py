@@ -1650,7 +1650,7 @@ async def test_aggregate_trade_storage_validates_and_filters_by_symbol_and_time(
 async def test_order_book_sample_storage_restores_utc_timezone_on_sqlite_reads():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
-    sampled_at = datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC)
+    sampled_at = datetime.now(UTC) - timedelta(seconds=5)
     await store.save_order_book_sample("BTCUSDT", {
         "sampled_at": sampled_at.isoformat(),
         "last_update_id": 12345,

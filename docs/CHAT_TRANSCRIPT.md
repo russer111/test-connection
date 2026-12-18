@@ -2418,3 +2418,13 @@ Collector пока не включён в Railway и не получает ре�
 - Это изменение только качества входных данных аналитики; стратегии, исполнение ордеров и live execution не менялись. Live execution остаётся выключенным.
 - CI №954: https://github.com/russer111/test-connection/actions/runs/50298579256
 - Следующий CI должен подтвердить regression cases и полный набор проверок.
+
+
+## 2026-12-18 — CI №955: flaky fixed-time storage test identified and corrected
+
+- CI №955, run ID `50301017747`, завершился `failure` на exact HEAD `968b00314c3ebabdee87f446d4bd216d2a10c602`: 497 passed, 1 failed. Все шесть новых сценариев строгой проверки aggregate trade IDs прошли; единственный сбой — `test_order_book_sample_storage_restores_utc_timezone_on_sqlite_reads`.
+- Root cause: тест сохранял order-book sample с фиксированным временем `2026-12-18 12:00:58 UTC`, но запрашивал только последний час. При запуске CI после 13:00 фикстура закономерно выпадала из окна, и тест становился зависимым от времени запуска.
+- Исправление ограничено тестом: timestamp образца теперь вычисляется как `datetime.now(UTC) - timedelta(seconds=5)`, сохраняя проверку SQLite UTC round-trip и гарантированно оставаясь внутри часового окна.
+- Производственный код order-book storage и analytics не менялся из-за этого сбоя. Live execution остаётся выключенным.
+- CI №955: https://github.com/russer111/test-connection/actions/runs/50301017747
+- Следующий CI должен повторно проверить полный набор SQLite/PostgreSQL и все operational checks.
