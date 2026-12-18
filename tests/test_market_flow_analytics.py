@@ -101,7 +101,7 @@ def test_derives_spread_and_quote_depth_imbalance_from_persisted_l2_levels():
     result = analyze_flow_liquidity([trade(1, at)], [sample], now=now)
     context = result["data"][0]["orderbook_context"]
     assert context["status"] == "fresh"
-    assert Decimal(context["spread_bps"]) == Decimal("20000") / Decimal("100000")
+    assert Decimal(context["spread_bps"]) == Decimal("200")
     bid_quote = Decimal("99") * 2 + Decimal("98")
     ask_quote = Decimal("101") + Decimal("102")
     assert Decimal(context["depth_imbalance"]) == (bid_quote - ask_quote) / (bid_quote + ask_quote)
