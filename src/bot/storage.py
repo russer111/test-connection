@@ -520,6 +520,62 @@ class RiskAuditEvent(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
+class PaperPortfolio(Base):
+    """Virtual-only portfolio account with a USD cash balance."""
+
+    __tablename__ = "paper_portfolios"
+
+    strategy_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    base_currency: Mapped[str] = mapped_column(String(3), default="USD")
+    initial_cash: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    cash_balance: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    status: Mapped[str] = mapped_column(String(20), default="ACTIVE", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PaperPosition(Base):
+    """Average-cost open position maintained transactionally with ledger events."""
+
+    __tablename__ = "paper_positions"
+    __table_args__ = (
+        UniqueConstraint("strategy_id", "asset", name="uq_paper_positions_strategy_asset"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    strategy_id: Mapped[str] = mapped_column(String(80), index=True)
+    asset: Mapped[str] = mapped_column(String(40), index=True)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    average_cost: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PaperLedgerEvent(Base):
+    """Append-only virtual cash/fill journal with idempotent event identity."""
+
+    __tablename__ = "paper_ledger_events"
+    __table_args__ = (
+        UniqueConstraint("event_key", name="uq_paper_ledger_events_event_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_key: Mapped[str] = mapped_column(String(64), index=True)
+    strategy_id: Mapped[str] = mapped_column(String(80), index=True)
+    event_type: Mapped[str] = mapped_column(String(24), index=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    asset: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    side: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
+    price: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
+    fee: Mapped[Decimal] = mapped_column(Numeric(28, 10), default=Decimal("0"))
+    cash_delta: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    realized_pnl: Mapped[Decimal] = mapped_column(Numeric(28, 10), default=Decimal("0"))
+    risk_event_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    risk_event_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class MarketStore:
     """Small async repository. Defaults to local SQLite; accepts PostgreSQL URLs."""
 
@@ -563,6 +619,7 @@ class MarketStore:
             "hyperliquid_vault_discovery_ingestions", "hyperliquid_reconciliation_runs",
             "hyperliquid_collection_source_snapshots", "hyperliquid_collection_cycles",
             "watchdog_alert_state", "notification_outbox", "risk_audit_events",
+            "paper_portfolios", "paper_positions", "paper_ledger_events",
         }
         missing = required - tables
         if missing:
@@ -2683,4 +2740,328 @@ class MarketStore:
                 .limit(limit)
             )
             return list(result.all())
+
+
+    @staticmethod
+    def _paper_amount(value: Any, *, allow_zero: bool = False) -> Decimal:
+        try:
+            amount = Decimal(str(value))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("paper ledger amounts must be valid decimals") from exc
+        if not amount.is_finite() or amount.adjusted() > 17:
+            raise ValueError("paper ledger amount is non-finite or exceeds storage precision")
+        if max(0, -amount.as_tuple().exponent) > 10:
+            raise ValueError("paper ledger amounts support at most 10 decimal places")
+        if amount < 0 or (amount == 0 and not allow_zero):
+            raise ValueError("paper ledger amount must be positive")
+        return amount
+
+    @staticmethod
+    def _paper_signed_amount(value: Decimal) -> Decimal:
+        try:
+            rounded = value.quantize(Decimal("0.0000000001"))
+        except InvalidOperation as exc:
+            raise ValueError("paper ledger result exceeds supported precision") from exc
+        if not rounded.is_finite() or (rounded != 0 and rounded.adjusted() > 17):
+            raise ValueError("paper ledger result exceeds supported precision")
+        return rounded
+
+    @staticmethod
+    def _paper_decimal_string(value: Decimal) -> str:
+        return format(value.normalize(), "f")
+
+    @staticmethod
+    def _paper_event_hash(payload: dict[str, Any]) -> str:
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    async def open_paper_portfolio(
+        self,
+        *,
+        strategy_id: str,
+        initial_cash: Decimal | str | int,
+        event_key: str,
+        created_at: datetime | None = None,
+    ) -> int:
+        """Create a virtual USD portfolio and immutable opening-deposit event."""
+        strategy = str(strategy_id or "").strip()
+        key = str(event_key or "").strip()
+        cash = self._paper_amount(initial_cash)
+        if not strategy or len(strategy) > 80:
+            raise ValueError("strategy_id must contain 1 to 80 characters")
+        if not key or len(key) > 64:
+            raise ValueError("event_key must contain 1 to 64 characters")
+        timestamp = _utc(created_at or datetime.now(UTC))
+        payload = {
+            "event_type": "INITIAL_DEPOSIT",
+            "strategy_id": strategy,
+            "base_currency": "USD",
+            "initial_cash": self._paper_decimal_string(cash),
+        }
+        payload_hash = self._paper_event_hash(payload)
+        async with self.sessions() as session:
+            async with session.begin():
+                existing_event = await session.scalar(
+                    select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
+                )
+                if existing_event is not None:
+                    if existing_event.payload_hash != payload_hash:
+                        raise ValueError("paper event_key already exists with different content")
+                    return existing_event.id
+                existing_portfolio = await session.get(PaperPortfolio, strategy)
+                if existing_portfolio is not None:
+                    raise ValueError("paper portfolio already exists for this strategy")
+                session.add(PaperPortfolio(
+                    strategy_id=strategy,
+                    base_currency="USD",
+                    initial_cash=cash,
+                    cash_balance=cash,
+                    status="ACTIVE",
+                    created_at=timestamp,
+                    updated_at=timestamp,
+                ))
+                event = PaperLedgerEvent(
+                    event_key=key,
+                    strategy_id=strategy,
+                    event_type="INITIAL_DEPOSIT",
+                    occurred_at=timestamp,
+                    asset="USD",
+                    side="DEPOSIT",
+                    quantity=cash,
+                    price=Decimal("1"),
+                    fee=Decimal("0"),
+                    cash_delta=cash,
+                    realized_pnl=Decimal("0"),
+                    payload_hash=payload_hash,
+                    payload=payload,
+                )
+                session.add(event)
+                await session.flush()
+                return event.id
+
+    async def record_paper_fill(
+        self,
+        *,
+        strategy_id: str,
+        event_key: str,
+        risk_event_key: str,
+        risk_event_id: int,
+        asset: str,
+        side: str,
+        quantity: Decimal | str,
+        price: Decimal | str,
+        fee: Decimal | str = Decimal("0"),
+        occurred_at: datetime | None = None,
+    ) -> int:
+        """Atomically journal a risk-authorized virtual fill and update cash/position."""
+        strategy = str(strategy_id or "").strip()
+        key = str(event_key or "").strip()
+        risk_key = str(risk_event_key or "").strip()
+        symbol = str(asset or "").strip().upper()
+        direction = str(side or "").strip().upper()
+        qty = self._paper_amount(quantity)
+        fill_price = self._paper_amount(price)
+        fill_fee = self._paper_amount(fee, allow_zero=True)
+        if not strategy or len(strategy) > 80:
+            raise ValueError("strategy_id must contain 1 to 80 characters")
+        if not key or len(key) > 64 or not risk_key or len(risk_key) > 64:
+            raise ValueError("paper and risk event keys must contain 1 to 64 characters")
+        if not symbol or len(symbol) > 40 or direction not in {"BUY", "SELL"}:
+            raise ValueError("invalid paper asset or side")
+        if isinstance(risk_event_id, bool) or not isinstance(risk_event_id, int) or risk_event_id <= 0:
+            raise ValueError("risk_event_id must be a positive integer")
+        notional = self._paper_amount(qty * fill_price)
+        timestamp = _utc(occurred_at or datetime.now(UTC))
+        payload = {
+            "event_type": "FILL",
+            "strategy_id": strategy,
+            "asset": symbol,
+            "side": direction,
+            "quantity": self._paper_decimal_string(qty),
+            "price": self._paper_decimal_string(fill_price),
+            "fee": self._paper_decimal_string(fill_fee),
+            "risk_event_key": risk_key,
+            "risk_event_id": risk_event_id,
+        }
+        payload_hash = self._paper_event_hash(payload)
+        async with self.sessions() as session:
+            async with session.begin():
+                existing_event = await session.scalar(
+                    select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
+                )
+                if existing_event is not None:
+                    if existing_event.payload_hash != payload_hash:
+                        raise ValueError("paper event_key already exists with different content")
+                    return existing_event.id
+
+                risk_event = await session.scalar(
+                    select(RiskAuditEvent).where(
+                        RiskAuditEvent.id == risk_event_id,
+                        RiskAuditEvent.event_key == risk_key,
+                    )
+                )
+                if (
+                    risk_event is None
+                    or risk_event.state != "NORMAL"
+                    or risk_event.payload.get("strategy_id") != strategy
+                    or risk_event.payload.get("decision", {}).get("allow_new_simulated_entries") is not True
+                ):
+                    raise ValueError("matching persisted NORMAL risk authorization is required")
+
+                portfolio = await session.get(PaperPortfolio, strategy)
+                if portfolio is None or portfolio.status != "ACTIVE":
+                    raise ValueError("active paper portfolio is required")
+                position = await session.scalar(
+                    select(PaperPosition).where(
+                        PaperPosition.strategy_id == strategy,
+                        PaperPosition.asset == symbol,
+                    )
+                )
+                realized_pnl = Decimal("0")
+                if direction == "BUY":
+                    total_cost = notional + fill_fee
+                    if portfolio.cash_balance < total_cost:
+                        raise ValueError("insufficient virtual cash for paper buy")
+                    old_qty = position.quantity if position is not None else Decimal("0")
+                    old_cost = old_qty * position.average_cost if position is not None else Decimal("0")
+                    new_qty = old_qty + qty
+                    average_cost = self._paper_signed_amount((old_cost + total_cost) / new_qty)
+                    if average_cost <= 0:
+                        raise ValueError("paper average cost must remain positive")
+                    if position is None:
+                        session.add(PaperPosition(
+                            strategy_id=strategy,
+                            asset=symbol,
+                            quantity=new_qty,
+                            average_cost=average_cost,
+                            updated_at=timestamp,
+                        ))
+                    else:
+                        position.quantity = new_qty
+                        position.average_cost = average_cost
+                        position.updated_at = timestamp
+                    cash_delta = -total_cost
+                else:
+                    if position is None or position.quantity < qty:
+                        raise ValueError("paper sell exceeds available virtual position")
+                    if fill_fee > notional:
+                        raise ValueError("paper sell fee cannot exceed proceeds")
+                    realized_pnl = self._paper_signed_amount(
+                        (fill_price - position.average_cost) * qty - fill_fee
+                    )
+                    cash_delta = notional - fill_fee
+                    remaining = position.quantity - qty
+                    if remaining == 0:
+                        await session.delete(position)
+                    else:
+                        position.quantity = remaining
+                        position.updated_at = timestamp
+
+                portfolio.cash_balance += cash_delta
+                if portfolio.cash_balance < 0:
+                    raise ValueError("paper portfolio cash balance cannot be negative")
+                portfolio.updated_at = timestamp
+                session.add(PaperLedgerEvent(
+                    event_key=key,
+                    strategy_id=strategy,
+                    event_type="FILL",
+                    occurred_at=timestamp,
+                    asset=symbol,
+                    side=direction,
+                    quantity=qty,
+                    price=fill_price,
+                    fee=fill_fee,
+                    cash_delta=cash_delta,
+                    realized_pnl=realized_pnl,
+                    risk_event_id=risk_event_id,
+                    risk_event_key=risk_key,
+                    payload_hash=payload_hash,
+                    payload=payload,
+                ))
+                await session.flush()
+                return (await session.scalar(
+                    select(PaperLedgerEvent.id).where(PaperLedgerEvent.event_key == key)
+                ))
+
+    async def get_paper_portfolio(self, strategy_id: str, *, event_limit: int = 100) -> dict[str, Any] | None:
+        """Return virtual cash, open average-cost positions and recent immutable events."""
+        if not 1 <= event_limit <= 500:
+            raise ValueError("event_limit must be between 1 and 500")
+        strategy = str(strategy_id or "").strip()
+        async with self.sessions() as session:
+            portfolio = await session.get(PaperPortfolio, strategy)
+            if portfolio is None:
+                return None
+            positions = await session.scalars(
+                select(PaperPosition)
+                .where(PaperPosition.strategy_id == strategy)
+                .order_by(PaperPosition.asset.asc())
+            )
+            events = await session.scalars(
+                select(PaperLedgerEvent)
+                .where(PaperLedgerEvent.strategy_id == strategy)
+                .order_by(PaperLedgerEvent.occurred_at.desc(), PaperLedgerEvent.id.desc())
+                .limit(event_limit)
+            )
+            return {
+                "strategy_id": portfolio.strategy_id,
+                "base_currency": portfolio.base_currency,
+                "initial_cash": str(portfolio.initial_cash),
+                "cash_balance": str(portfolio.cash_balance),
+                "status": portfolio.status,
+                "created_at": _utc(portfolio.created_at).isoformat(),
+                "updated_at": _utc(portfolio.updated_at).isoformat(),
+                "positions": [
+                    {
+                        "asset": item.asset,
+                        "quantity": str(item.quantity),
+                        "average_cost": str(item.average_cost),
+                        "cost_basis": str(item.quantity * item.average_cost),
+                    }
+                    for item in positions
+                ],
+                "events": [
+                    {
+                        "id": item.id,
+                        "event_key": item.event_key,
+                        "event_type": item.event_type,
+                        "occurred_at": _utc(item.occurred_at).isoformat(),
+                        "asset": item.asset,
+                        "side": item.side,
+                        "quantity": str(item.quantity) if item.quantity is not None else None,
+                        "price": str(item.price) if item.price is not None else None,
+                        "fee": str(item.fee),
+                        "cash_delta": str(item.cash_delta),
+                        "realized_pnl": str(item.realized_pnl),
+                        "risk_event_id": item.risk_event_id,
+                        "risk_event_key": item.risk_event_key,
+                    }
+                    for item in events
+                ],
+                "accounting_method": "weighted_average_cost",
+                "live_execution_enabled": False,
+            }
+
+    async def get_paper_portfolios(self, *, limit: int = 100) -> list[dict[str, Any]]:
+        if not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        async with self.sessions() as session:
+            rows = await session.scalars(
+                select(PaperPortfolio)
+                .order_by(PaperPortfolio.created_at.desc(), PaperPortfolio.strategy_id.asc())
+                .limit(limit)
+            )
+            return [
+                {
+                    "strategy_id": item.strategy_id,
+                    "base_currency": item.base_currency,
+                    "initial_cash": str(item.initial_cash),
+                    "cash_balance": str(item.cash_balance),
+                    "status": item.status,
+                    "created_at": _utc(item.created_at).isoformat(),
+                    "updated_at": _utc(item.updated_at).isoformat(),
+                    "live_execution_enabled": False,
+                }
+                for item in rows
+            ]
 
