@@ -161,7 +161,7 @@ def evaluate_risk_state(
     return RiskDecision(
         state=state,
         reasons=tuple(reasons),
-        allow_new_simulated_entries=state in (RiskState.NORMAL, RiskState.DEFENSIVE),
+        allow_new_simulated_entries=state is RiskState.NORMAL,
         stop_strategy=stop,
         require_human_review=review,
     )
