@@ -2891,3 +2891,12 @@ Important limits and next work:
 
 ### Итог
 Подтверждены 10-минутная непрерывность сохранённой истории сделок и свежесть последовательного снимка стакана. Полный MarketDataEvidenceProvider gate не пройден. Для корректного повторного Python soak нужно запускать harness одновременно с feed collectors, добавить отдельное разрешение на candle source и обеспечить 45-минутную историю стакана. Стратегии, Paper Observer и execution остаются отключёнными.
+
+
+## 2026-12-19 — Corrected BTCUSDT read-only soak preparation
+
+- Identified a sampling-rate mismatch: the default 15-second order-book sampling cadence cannot reach 200 samples in the required 2,700-second history window (about 181 samples maximum).
+- Prepared a probe-only 10-second sampling override; the normal collector default remains 15 seconds.
+- Added a dedicated BTCUSDT 1-minute candle polling task, without enabling THORChain, news, stablecoins, other symbols, strategies, or execution.
+- Raised the opt-in probe hard cap to 3,000 seconds (50 minutes) to leave margin for the history window. This is code preparation only.
+- The full Python harness must run concurrently with the collectors. No longer Railway worker or API mirror has been started; the earlier approval covered only the 15-minute test.

@@ -327,3 +327,8 @@ Next gate: review the binding and persisted risk-event snapshot, then implement 
 - Temporary services used approximately $0.0012 of Railway usage. The workspace still shows $5 trial credit balance, current bill $0 and projected bill $0.
 
 This proves bounded feed reachability and sustained persisted trade/book evidence, not full Risk Engine readiness, strategy readiness or profitability. A longer read-only baseline and complete candle evidence are separate gates.
+
+
+### BTCUSDT read-only data qualification
+
+The dedicated BTC feed probe now includes only BTCUSDT aggregate trades, sequence-checked order-book depth, and 1-minute candles. Its bounded test configuration uses 10-second order-book samples so the unchanged requirement of 200 samples across 2,700 seconds is achievable. The 50-minute mode is disabled unless explicitly enabled and separately approved; it has not been run.

@@ -579,3 +579,10 @@ The external feed soak is therefore **not yet complete**. The API endpoints are 
 ### Current gate
 
 Feed persistence and 10-minute source-specific continuity/freshness are evidenced. Full quality remains fail-closed because candle evidence was intentionally not collected, the harness was run after feed shutdown, and liquidity-history calibration needs a longer baseline. A separately approved longer read-only run with the required candle evidence is needed before reconsidering the full evidence gate. Strategy and execution remain disabled.
+
+
+## 38. Corrected BTCUSDT data qualification preparation
+
+A review of the order-book history gate found that its unchanged qualification requires at least 200 strictly increasing samples over 2,700 seconds. The normal collector's 15-second cadence can produce only about 181 samples in that span. The dedicated BTC-only probe was updated to use a 10-second sample interval and to collect BTCUSDT 1-minute candles alongside aggregate trades and sequence-checked depth. The normal collector default and all quality thresholds remain unchanged.
+
+The next full harness must run concurrently with the three active read-only sources. The previous Python harness run was sequenced after worker shutdown and remains degraded; it is not evidence of a passing full gate. The updated 50-minute probe has not been launched. Separate explicit approval remains required for any Railway run beyond the previously approved 15-minute scope.

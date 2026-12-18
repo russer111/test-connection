@@ -1,16 +1,18 @@
 # BTCUSDT Read-only Feed Probe
 
-This temporary worker entry point is intended for explicitly approved, bounded market-data checks.
+This temporary worker entry point is intended for explicitly approved, bounded market-data checks. The extended 50-minute mode is opt-in and must receive separate approval before Railway execution.
 
 ## Scope and safeguards
 
-- Only Binance Spot BTCUSDT aggregate trades and sequence-checked order-book depth.
+- Only Binance Spot BTCUSDT aggregate trades, sequence-checked order-book depth, and one-minute candles.
 - Writes normalized public market data and collector heartbeats to the existing PostgreSQL database.
-- Does not collect candles, news, THORChain, stablecoin, or other symbols.
+- Does not collect news, THORChain, stablecoin, or other symbols.
 - Does not run strategies, Paper Observer, Risk Runtime, paper execution, or exchange account APIs.
 - Does not place or simulate orders.
 - Requires `BTC_FEED_PROBE_ENABLED=true` and an explicit PostgreSQL `DATABASE_URL`.
-- Duration is capped at 900 seconds (15 minutes); the default is 900 seconds.
+- Duration is capped at 3,000 seconds (50 minutes); the default is 3,000 seconds.
+- The probe samples order-book history every 10 seconds (the normal collector default remains 15 seconds) so the 200-sample / 2,700-second qualification is attainable with margin.
+- BTCUSDT one-minute candles are refreshed every 15 seconds using only the existing Binance kline client.
 - Does not create tables or run migrations; it fails closed if the database schema is not ready.
 - On completion or cancellation, both stream tasks are cancelled and the database engine is closed.
 
@@ -25,4 +27,4 @@ Configure a temporary service with:
 - Restart policy: `NEVER`
 - One replica in Amsterdam.
 
-After the run, verify the `aggtrade_btcusdt` and `orderbook_btcusdt` heartbeat rows and the newest aggregate-trade/order-book sample timestamps through the existing read-only API. Stop and delete the temporary worker. Never leave the probe enabled as a permanent service.
+After the run, verify the `aggtrade_btcusdt` and `orderbook_btcusdt` heartbeat rows, fresh BTCUSDT candle age, and at least 200 strictly increasing order-book samples spanning at least 2,700 seconds through the existing read-only API. Stop and delete the temporary worker. Never leave the probe enabled as a permanent service.

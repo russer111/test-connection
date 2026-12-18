@@ -171,10 +171,25 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             backoff = min(30.0, backoff * 2)
 
 
-async def run_order_book_collector(bitcoin: BinanceMarketDataClient, store: MarketStore, symbols: list[str]) -> None:
+async def run_order_book_collector(
+    bitcoin: BinanceMarketDataClient,
+    store: MarketStore,
+    symbols: list[str],
+    *,
+    sample_interval_seconds: float = 15.0,
+) -> None:
     """Run independent sequence-checked streams for each configured Spot symbol."""
+    if not 1.0 <= sample_interval_seconds <= 60.0:
+        raise ValueError("sample_interval_seconds must be between 1 and 60")
     stream = BinanceOrderBookStream(bitcoin)
-    tasks = [asyncio.create_task(run_order_book_symbol(symbol, stream, store)) for symbol in sorted({item.upper() for item in symbols if item.strip()})]
+    tasks = [
+        asyncio.create_task(
+            run_order_book_symbol(
+                symbol, stream, store, sample_interval_seconds=sample_interval_seconds
+            )
+        )
+        for symbol in sorted({item.upper() for item in symbols if item.strip()})
+    ]
     if not tasks:
         return
     try:

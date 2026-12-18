@@ -21,7 +21,7 @@ def test_probe_rejects_duration_outside_hard_limit(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://unused")
 
     with pytest.raises(ValueError, match="duration_seconds"):
-        asyncio.run(btc_feed_probe.run_btc_feed_probe(duration_seconds=901))
+        asyncio.run(btc_feed_probe.run_btc_feed_probe(duration_seconds=3001))
 
 
 def test_probe_requires_postgresql_database(monkeypatch):
@@ -46,14 +46,19 @@ async def test_probe_runs_only_two_btc_collectors_and_cancels_at_limit(monkeypat
             cancelled.append(label)
             raise
 
-    async def orderbook(client, selected_store, symbols):
+    async def orderbook(client, selected_store, symbols, *, sample_interval_seconds):
+        started.append(("orderbook_interval", sample_interval_seconds))
         await wait_forever("orderbook", symbols)
 
     async def trades(selected_store, symbols):
         await wait_forever("aggtrade", symbols)
 
+    async def candles(client, selected_store):
+        await wait_forever("candles", ["BTCUSDT"])
+
     monkeypatch.setattr(btc_feed_probe, "run_order_book_collector", orderbook)
     monkeypatch.setattr(btc_feed_probe, "run_aggregate_trade_collector", trades)
+    monkeypatch.setattr(btc_feed_probe, "_run_btc_candle_collector", candles)
 
     async def immediate_timeout(tasks, timeout, return_when):
         await asyncio.sleep(0)
@@ -68,8 +73,9 @@ async def test_probe_runs_only_two_btc_collectors_and_cancels_at_limit(monkeypat
 
     assert store.ready is True
     assert store.closed is True
-    assert sorted(started) == [("aggtrade", ["BTCUSDT"]), ("orderbook", ["BTCUSDT"])]
-    assert sorted(cancelled) == ["aggtrade", "orderbook"]
+    assert ("orderbook_interval", 10.0) in started
+    assert sorted(item for item in started if item[0] in {"aggtrade", "orderbook", "candles"}) == [("aggtrade", ["BTCUSDT"]), ("candles", ["BTCUSDT"]), ("orderbook", ["BTCUSDT"])]
+    assert sorted(cancelled) == ["aggtrade", "candles", "orderbook"]
 
 
 def test_probe_is_disabled_without_explicit_opt_in(monkeypatch):

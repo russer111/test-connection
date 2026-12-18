@@ -77,3 +77,8 @@ This audit describes repository structure and CI evidence only. It is not proof 
 - Railway trial credit balance remained $5; current and projected bill were $0. Temporary services consumed approximately $0.0012 combined.
 
 This is evidence of sustained source-specific BTC feed availability, not a passing full MarketDataEvidenceProvider gate or authorization for strategy/execution. The next gate requires a separately approved run that overlaps the Python harness with active collectors and supplies the candle source plus the required longer liquidity-history baseline.
+
+
+## BTCUSDT read-only qualification — preparation update
+
+The dedicated BTC-only probe has been prepared for three concurrent public-data sources: aggregate trades, sequence-checked order-book depth, and 1-minute candles. The probe-only order-book sample cadence is 10 seconds to make the existing 200-sample / 2,700-second liquidity-history threshold attainable; the ordinary collector remains at its 15-second default. The Python evidence harness is to be polled concurrently while the sources are active. No strategy, Paper Observer, Risk Runtime, paper execution, or live-order path is included. The 50-minute Railway run has not been authorized or started.

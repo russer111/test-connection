@@ -110,3 +110,18 @@ A separately approved, bounded read-only worker ran for 900 seconds in Railway's
 - Temporary service usage was approximately $0.0012 combined; Railway showed $5 trial credit balance and $0 current/projected bill.
 
 **Result:** the two source-specific 10-minute checks passed, but the Python full evidence harness did not pass. Do not bypass missing candle evidence, stale heartbeat/sample checks or the 45-minute liquidity-history calibration. Any additional collector run, especially one that adds candles or extends the duration, requires its own explicit approval.
+
+
+## Corrected next-run design — implementation preparation
+
+The first bounded Railway probe confirmed the trade and order-book streams independently, but the combined Python harness was started only after the collector had stopped. A subsequent code review found an additional sampling mismatch: the normal order-book collector samples every 15 seconds, which yields at most about 181 observations over a 2,700-second window, below the unchanged 200-sample qualification requirement.
+
+The dedicated BTCUSDT probe has therefore been prepared to:
+- run only BTCUSDT aggregate trades, sequence-synchronised order-book depth, and BTCUSDT 1-minute candles;
+- use a 10-second order-book sample interval only in this bounded probe (the normal collector default remains 15 seconds);
+- refresh candles using the existing Binance kline client every 15 seconds, without invoking THORChain, news, stablecoins, or other symbols;
+- allow a maximum 3,000-second run, leaving margin beyond the 2,700-second history window;
+- run the Python read-only harness concurrently against the existing internal API while all three sources are active;
+- retain all freshness, continuity, sequence, and liquidity-history gates unchanged.
+
+**Not yet authorized or executed:** no 50-minute Railway worker, API mirror, or external-feed soak has been started. The previous approval covered only the 15-minute probe. This preparation changes code only; a separate explicit approval is still required before the longer Railway run.

@@ -10,13 +10,15 @@ import logging
 import os
 
 from bot.collector import run_aggregate_trade_collector, run_order_book_collector
-from bot.providers.binance import BinanceMarketDataClient
+from bot.providers.binance import BinanceMarketDataClient, analyze_kline_continuity
 from bot.storage import MarketStore
 
 logger = logging.getLogger("bot.btc_feed_probe")
 
 SYMBOL = "BTCUSDT"
-MAX_DURATION_SECONDS = 900
+MAX_DURATION_SECONDS = 3000
+ORDERBOOK_SAMPLE_INTERVAL_SECONDS = 10.0
+CANDLE_POLL_INTERVAL_SECONDS = 15.0
 
 
 def _duration_from_env() -> int:
@@ -30,6 +32,26 @@ def _duration_from_env() -> int:
             f"BTC_FEED_PROBE_DURATION_SECONDS must be between 30 and {MAX_DURATION_SECONDS}"
         )
     return duration
+
+
+async def _run_btc_candle_collector(
+    client: BinanceMarketDataClient, store: MarketStore
+) -> None:
+    """Keep only BTCUSDT one-minute candles fresh; never invoke other sources."""
+    while True:
+        try:
+            candles = await client.get_klines(symbol=SYMBOL, interval="1m", limit=3)
+            previous = await store.get_latest_btc_candle(symbol=SYMBOL, interval="1m")
+            quality = analyze_kline_continuity(candles, previous_candle=previous)
+            await store.save_btc_candles(candles)
+            if quality["gap_count"]:
+                logger.warning("BTCUSDT candle continuity gap_count=%s", quality["gap_count"])
+            await asyncio.sleep(CANDLE_POLL_INTERVAL_SECONDS)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("BTCUSDT one-minute candle probe failed; retrying")
+            await asyncio.sleep(5.0)
 
 
 async def run_btc_feed_probe(
@@ -55,17 +77,19 @@ async def run_btc_feed_probe(
         client = client_factory()
         tasks = [
             asyncio.create_task(
-                run_order_book_collector(client, store, [SYMBOL]),
+                run_order_book_collector(client, store, [SYMBOL], sample_interval_seconds=ORDERBOOK_SAMPLE_INTERVAL_SECONDS),
                 name="btc-usdt-orderbook-probe",
             ),
             asyncio.create_task(
                 run_aggregate_trade_collector(store, [SYMBOL]),
                 name="btc-usdt-aggregate-trades-probe",
             ),
+            asyncio.create_task(_run_btc_candle_collector(client, store), name="btc-usdt-one-minute-candle-probe"),
         ]
         logger.info(
-            "BTCUSDT read-only feed probe started duration_seconds=%d streams=2",
+            "BTCUSDT read-only feed probe started duration_seconds=%d streams=3 orderbook_sample_interval_seconds=%.1f",
             duration_seconds,
+            ORDERBOOK_SAMPLE_INTERVAL_SECONDS,
         )
         done, pending = await asyncio.wait(
             tasks,
