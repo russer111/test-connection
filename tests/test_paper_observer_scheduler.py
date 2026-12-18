@@ -1,5 +1,8 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
+
+import yaml
 
 import pytest
 
@@ -55,6 +58,24 @@ class FakeQuotes:
 
 def test_observer_settings_are_disabled_by_default():
     assert PaperObserverSettings.from_env({}).enabled is False
+
+
+def test_docker_compose_passes_all_paper_observer_settings_to_api():
+    compose_path = Path(__file__).resolve().parents[1] / "docker-compose.yml"
+    config = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    api_environment = config["services"]["api"]["environment"]
+
+    expected = {
+        "PAPER_OBSERVER_ENABLED": "${PAPER_OBSERVER_ENABLED:-false}",
+        "PAPER_OBSERVER_STRATEGY_ID": "${PAPER_OBSERVER_STRATEGY_ID:-}",
+        "PAPER_OBSERVER_RUN_ID": "${PAPER_OBSERVER_RUN_ID:-}",
+        "PAPER_OBSERVER_ASSET_IDS": "${PAPER_OBSERVER_ASSET_IDS:-}",
+        "PAPER_OBSERVER_INTERVAL_SECONDS": "${PAPER_OBSERVER_INTERVAL_SECONDS:-60}",
+        "PAPER_OBSERVER_MAX_MARK_AGE_SECONDS": "${PAPER_OBSERVER_MAX_MARK_AGE_SECONDS:-180}",
+    }
+    for key, value in expected.items():
+        assert api_environment[key] == value
+    assert api_environment["PAPER_OBSERVER_ENABLED"] == "${PAPER_OBSERVER_ENABLED:-false}"
 
 
 def test_observer_settings_require_explicit_one_to_one_asset_mapping():
