@@ -113,3 +113,20 @@ docker compose run --rm --entrypoint python collector -m bot.backfill
 ```
 
 Set `HISTORY_BACKFILL_DAYS` to an integer from 1 to 365. The command uses the same database and migration-managed schema as the collector. It does not place trades or sign transactions. Backfill success depends on provider availability and returned history; verify the reported fetched/saved counts and data timestamps.
+
+
+## Token discovery, DEX routing links and liquidity warnings
+
+GET /v1/market/search?q=... combines the CoinGecko asset catalogue with DEX Screener pair discovery. DEX tokens are grouped by chain ID + token contract address; the ticker alone is never treated as a unique identity. Each token keeps its indexed pools as separate entries with their DEX venue, pair address, liquidity, volume and pair URL.
+
+For an exact contract lookup, include the network as chain:contract (for example, ethereum:0x...). A bare EVM or Solana-style contract address is also accepted by the DEX search adapter; explicit chain qualification is preferred because it removes ambiguity. The token-pairs endpoint is used for chain-qualified lookups, allowing all indexed pools for that token to be collected.
+
+Only HTTPS links whose hostname is exactly dexscreener.com are returned as navigable pair links. The portal independently validates the destination before rendering it.
+
+Liquidity labels are descriptive data-quality warnings, not execution guarantees:
+- very_thin: reported pair liquidity below USD 10,000.
+- thin: reported pair liquidity from USD 10,000 to below USD 50,000.
+- reported: reported liquidity of USD 50,000 or more.
+- unknown: the provider did not report liquidity.
+
+A token's displayed USD quote is selected only from a pair where the token is the base asset and the provider returned a USD price. A deeper pool where the token appears on the quote side must not overwrite or suppress that quote. Quote-side pools remain available as navigation targets, but are not used to infer the token's price. Provider-reported liquidity can be incomplete or stale and must not be interpreted as executable depth or a guarantee of exit liquidity.
