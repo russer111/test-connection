@@ -23,6 +23,7 @@ class PaperFill:
     fee: Decimal
     risk_event_id: int
     risk_state: str
+    ledger_event_id: int | None = None
 
 
 class PaperBroker:

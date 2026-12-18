@@ -1,0 +1,254 @@
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from bot.models import MarketObservation, Side, TradeProposal
+from bot.paper import PaperBroker
+from bot.paper_ledger import simulate_and_record_paper_fill
+from bot.risk_policy import RiskProfile
+from bot.risk_runtime import evaluate_and_record_risk_decision
+from bot.storage import MarketStore
+from bot.strategy_performance import EquityPoint
+
+
+PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
+STRATEGY = "thorchain-btc-accumulator"
+
+
+def make_order(now, *, risk_event_key="paper-intent-001", symbol="BTC/USD"):
+    proposal = TradeProposal(
+        strategy=STRATEGY,
+        venue="paper",
+        symbol=symbol,
+        side=Side.BUY,
+        quantity=Decimal("0.01"),
+        reference_price=Decimal("10000"),
+        created_at=now,
+        estimated_fee=Decimal("1"),
+        estimated_slippage_bps=Decimal("5"),
+        risk_event_key=risk_event_key,
+    )
+    market = MarketObservation(
+        venue="paper",
+        symbol=symbol,
+        observed_at=now,
+        bid=Decimal("9999"),
+        ask=Decimal("10001"),
+    )
+    return proposal, market
+
+
+async def make_authorized_risk_event(store, event_key="paper-intent-001"):
+    now = datetime.now(UTC)
+    result = await evaluate_and_record_risk_decision(
+        store=store,
+        event_key=event_key,
+        strategy_id=STRATEGY,
+        profile_version="capital-first-v1",
+        profile=PROFILE,
+        observations=[
+            EquityPoint(now - timedelta(hours=1), 1000.0),
+            EquityPoint(now, 1001.0),
+        ],
+        daily_loss_pct=0.1,
+        max_asset_exposure_pct=10.0,
+        market_data_fresh=True,
+        risk_gateway_healthy=True,
+        accounting_reconciled=True,
+    )
+    assert result.audit_persisted is True
+    return result
+
+
+@pytest.mark.asyncio
+async def test_open_paper_portfolio_is_idempotent_and_records_virtual_deposit():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    first = await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-001"
+    )
+    replay = await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000.00", event_key="opening-deposit-001"
+    )
+    assert first == replay
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert portfolio["initial_cash"] == "1000.0000000000"
+    assert portfolio["cash_balance"] == "1000.0000000000"
+    assert len(portfolio["events"]) == 1
+    assert portfolio["events"][0]["event_type"] == "INITIAL_DEPOSIT"
+    assert portfolio["live_execution_enabled"] is False
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_simulation_bridge_persists_fill_and_updates_virtual_cash():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-002"
+    )
+    risk = await make_authorized_risk_event(store)
+    proposal, market = make_order(datetime.now(UTC))
+
+    fill = await simulate_and_record_paper_fill(
+        store=store,
+        broker=PaperBroker(),
+        proposal=proposal,
+        market=market,
+        risk_evaluation=risk,
+        fill_event_key="paper-fill-001",
+    )
+
+    assert fill.ledger_event_id is not None
+    assert fill.risk_event_id == risk.audit_event_id
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert Decimal(portfolio["cash_balance"]) == Decimal("899")
+    assert Decimal(portfolio["positions"][0]["quantity"]) == Decimal("0.01")
+    assert portfolio["events"][0]["risk_event_key"] == risk.event_key
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_ledger_rejects_missing_or_non_normal_risk_authorization():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-003"
+    )
+    with pytest.raises(ValueError, match="matching persisted NORMAL"):
+        await store.record_paper_fill(
+            strategy_id=STRATEGY,
+            event_key="fill-no-risk",
+            risk_event_key="missing-risk",
+            risk_event_id=999,
+            asset="BTC",
+            side="BUY",
+            quantity="0.01",
+            price="10000",
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_ledger_rejects_overspend_and_short_sell_without_mutation():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="50", event_key="opening-deposit-004"
+    )
+    risk = await make_authorized_risk_event(store)
+    with pytest.raises(ValueError, match="insufficient virtual cash"):
+        await store.record_paper_fill(
+            strategy_id=STRATEGY,
+            event_key="fill-overspend",
+            risk_event_key=risk.event_key,
+            risk_event_id=risk.audit_event_id,
+            asset="BTC",
+            side="BUY",
+            quantity="1",
+            price="100",
+        )
+    with pytest.raises(ValueError, match="exceeds available virtual position"):
+        await store.record_paper_fill(
+            strategy_id=STRATEGY,
+            event_key="fill-short",
+            risk_event_key=risk.event_key,
+            risk_event_id=risk.audit_event_id,
+            asset="BTC",
+            side="SELL",
+            quantity="0.01",
+            price="100",
+        )
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert Decimal(portfolio["cash_balance"]) == Decimal("50")
+    assert portfolio["positions"] == []
+    assert len(portfolio["events"]) == 1
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_ledger_rejects_reused_event_key_with_changed_fill():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-005"
+    )
+    risk = await make_authorized_risk_event(store)
+    args = {
+        "strategy_id": STRATEGY,
+        "event_key": "fill-key-reuse",
+        "risk_event_key": risk.event_key,
+        "risk_event_id": risk.audit_event_id,
+        "asset": "BTC",
+        "side": "BUY",
+        "quantity": "0.01",
+        "price": "10000",
+    }
+    await store.record_paper_fill(**args)
+    with pytest.raises(ValueError, match="different content"):
+        await store.record_paper_fill(**{**args, "quantity": "0.02"})
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_ledger_rejects_risk_authorization_for_another_strategy():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-006"
+    )
+    now = datetime.now(UTC)
+    risk = await evaluate_and_record_risk_decision(
+        store=store,
+        event_key="foreign-risk-event",
+        strategy_id="other-strategy",
+        profile_version="capital-first-v1",
+        profile=PROFILE,
+        observations=[
+            EquityPoint(now - timedelta(hours=1), 1000.0),
+            EquityPoint(now, 1001.0),
+        ],
+        daily_loss_pct=0.1,
+        max_asset_exposure_pct=10.0,
+        market_data_fresh=True,
+        risk_gateway_healthy=True,
+        accounting_reconciled=True,
+    )
+    with pytest.raises(ValueError, match="matching persisted NORMAL"):
+        await store.record_paper_fill(
+            strategy_id=STRATEGY,
+            event_key="fill-foreign-risk",
+            risk_event_key=risk.event_key,
+            risk_event_id=risk.audit_event_id,
+            asset="BTC",
+            side="BUY",
+            quantity="0.01",
+            price="10000",
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_execution_bridge_rejects_non_usd_quote_before_ledger_write():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-007"
+    )
+    risk = await make_authorized_risk_event(store)
+    proposal, market = make_order(datetime.now(UTC), symbol="BTC/EUR")
+    with pytest.raises(ValueError, match="USD-quoted"):
+        await simulate_and_record_paper_fill(
+            store=store,
+            broker=PaperBroker(),
+            proposal=proposal,
+            market=market,
+            risk_evaluation=risk,
+            fill_event_key="paper-fill-eur",
+        )
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert Decimal(portfolio["cash_balance"]) == Decimal("1000")
+    assert len(portfolio["events"]) == 1
+    await store.close()
