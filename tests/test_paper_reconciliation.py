@@ -192,8 +192,8 @@ async def test_controller_blocks_new_paper_entry_when_independent_reconciliation
             estimated_fee=Decimal("0.06"),
             estimated_slippage_bps=Decimal("5"),
         ),
-        market=market(),
-        risk_context=risk_context(),
+        market=(observation := market()),
+        risk_context=risk_context(observation.observed_at, observation),
         intent_key="reconcile-blocked-risk",
         fill_event_key="reconcile-blocked-fill",
     )

@@ -210,7 +210,15 @@ def healthy_market_data_report(at, market):
         trade_heartbeat_age_seconds=1.0,
         book_sample_age_seconds=1.0,
         book_heartbeat_age_seconds=1.0,
+        book_sample_observed_at=market.observed_at,
+        book_best_bid=str(market.bid),
+        book_best_ask=str(market.ask),
+        book_sample_symbol=market.metadata["source_symbol"],
+        book_sample_venue=market.metadata["source_venue"],
+        book_sample_source=market.metadata["source"],
+        book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
     )
+    return report.bind_market_observation(market)
 
 
 @pytest.mark.asyncio
