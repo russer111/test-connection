@@ -132,6 +132,13 @@ async def test_news_source_health_preserves_last_success_after_failed_poll():
     )
     assert await store.save_news_source_health([success]) == 1
     assert await store.save_news_source_health([failure]) == 1
+    delayed_success = NewsSourceResult(
+        source_id="thor", source_name="THORChain", source_type="protocol_primary",
+        trust_tier="primary", status="healthy", attempted_at=now - timedelta(minutes=2),
+        http_status=200, item_count=9, latest_published_at=now,
+        error_code=None,
+    )
+    assert await store.save_news_source_health([delayed_success]) == 0
     rows = await store.get_news_source_health()
     assert len(rows) == 1
     row = rows[0]
