@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import event
 
 from bot.models import MarketObservation
 from bot.paper_controller import (
@@ -327,4 +328,55 @@ async def test_scheduled_observer_records_provider_failures_as_blocked_cycles():
     assert result["cycles_this_process"] == 1
     assert result["run"]["blocked_count"] == 1
     assert result["run"]["complete_count"] == 0
+    await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_observer_rolls_back_equity_snapshot_when_observation_insert_fails():
+    store, at = await populated_store()
+    run_id = "observer-run-atomic-failure"
+    await start_paper_run(
+        store,
+        run_id=run_id,
+        strategy_id=STRATEGY,
+        config={"interval_seconds": 15},
+        started_at=at,
+    )
+    cycle_time = datetime.now(UTC)
+    mark = btc_mark(cycle_time - timedelta(seconds=1))
+    failed = False
+
+    def fail_observation_insert(
+        connection, cursor, statement, parameters, context, executemany
+    ):
+        nonlocal failed
+        if "INSERT INTO paper_run_observations" in statement:
+            failed = True
+            raise RuntimeError("injected observation persistence failure")
+
+    event.listen(store.engine.sync_engine, "before_cursor_execute", fail_observation_insert)
+    try:
+        with pytest.raises(RuntimeError, match="injected observation persistence failure"):
+            await record_paper_observation(
+                store,
+                run_id=run_id,
+                observation_key="cycle-atomic-failure",
+                marks=[mark],
+                observed_at=cycle_time,
+            )
+    finally:
+        event.remove(
+            store.engine.sync_engine,
+            "before_cursor_execute",
+            fail_observation_insert,
+        )
+
+    assert failed is True
+    status = await get_paper_run_status(store, run_id=run_id)
+    assert status["observations_count"] == 0
+    assert status["blocked_count"] == 0
+    assert status["equity_snapshot_count"] == 0
+    history = await store.get_paper_equity_history(STRATEGY)
+    assert history["snapshot_count"] == 0
     await store.close()
