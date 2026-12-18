@@ -96,7 +96,7 @@ async def test_news_items_upsert_and_filter_by_severity_and_tag():
     payload = b"""<rss><channel><item><title>THORChain critical vulnerability exploit</title>
     <link>https://example.com/incident</link><pubDate>Wed, 17 Dec 2026 10:00:00 GMT</pubDate>
     <description>Security breach</description></item></channel></rss>"""
-    items = parse_feed(payload, source, datetime(2026, 12, 17, tzinfo=UTC))
+    items = parse_feed(payload, source, datetime.now(UTC))
     assert await store.save_news_items(list(items)) == 1
     assert await store.save_news_items(list(items)) == 1
     all_items = await store.get_news_items()
