@@ -125,3 +125,64 @@ def test_concurrent_soak_rejects_schedule_that_outlives_collectors(monkeypatch):
 
     with pytest.raises(ValueError, match="finish at least 30 seconds"):
         btc_feed_probe._start_concurrent_soak(duration_seconds=60)
+
+
+@pytest.mark.asyncio
+async def test_probe_finishes_concurrent_soak_before_stopping_collectors(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://unused")
+    monkeypatch.setenv("BTC_FEED_PROBE_CONCURRENT_SOAK_ENABLED", "true")
+    monkeypatch.setenv("MARKET_DATA_SOAK_ENABLED", "true")
+    monkeypatch.setenv("MARKET_DATA_API_BASE_URL", "http://internal-api")
+    monkeypatch.setenv("BTC_FEED_PROBE_SOAK_START_DELAY_SECONDS", "0")
+    monkeypatch.setenv("MARKET_DATA_SOAK_MAX_CYCLES", "1")
+    monkeypatch.setenv("MARKET_DATA_SOAK_INTERVAL_SECONDS", "0")
+    monkeypatch.setenv("MARKET_DATA_SOAK_REQUEST_TIMEOUT_SECONDS", "0.1")
+
+    store = FakeStore()
+    started = []
+    cancelled = []
+    soak_observations = []
+
+    async def collector(label):
+        started.append(label)
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.append(label)
+            raise
+
+    async def orderbook(client, selected_store, symbols):
+        await collector("orderbook")
+
+    async def trades(selected_store, symbols, *, history_client=None):
+        await collector("aggtrade")
+
+    async def candles(client, selected_store):
+        await collector("candles")
+
+    async def fake_soak():
+        soak_observations.append((set(started), list(cancelled)))
+        return 0
+
+    from bot import market_data_soak
+
+    monkeypatch.setattr(btc_feed_probe, "run_order_book_collector", orderbook)
+    monkeypatch.setattr(btc_feed_probe, "run_aggregate_trade_collector", trades)
+    monkeypatch.setattr(btc_feed_probe, "_run_btc_candle_collector", candles)
+    monkeypatch.setattr(market_data_soak, "_run_http_soak", fake_soak)
+
+    async def finish_probe_window(tasks, timeout, return_when):
+        await asyncio.sleep(0)
+        return set(), set(tasks)
+
+    monkeypatch.setattr(btc_feed_probe.asyncio, "wait", finish_probe_window)
+    await btc_feed_probe.run_btc_feed_probe(
+        duration_seconds=60,
+        store_factory=lambda: store,
+        client_factory=object,
+    )
+
+    assert soak_observations == [
+        ({"orderbook", "aggtrade", "candles"}, [])
+    ]
+    assert sorted(cancelled) == ["aggtrade", "candles", "orderbook"]
