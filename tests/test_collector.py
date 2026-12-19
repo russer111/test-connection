@@ -303,7 +303,7 @@ async def test_collect_once_rejects_stale_candle_batch_behind_persisted_data():
 
 @pytest.mark.asyncio
 async def test_aggregate_trade_collector_backfills_persisted_gap_before_live_events():
-    base_ms = int(datetime.now(UTC).timestamp() * 1000) - 10_000
+    base_ms = int(datetime.now(UTC).timestamp() * 1000) - 3_000
 
     class RecoveryStore:
         def __init__(self):
@@ -333,8 +333,8 @@ async def test_aggregate_trade_collector_backfills_persisted_gap_before_live_eve
             high_water = await on_connected() if on_connected is not None else None
             assert high_water == 12
             await on_trade(normalize_aggregate_trade({
-                "e": "aggTrade", "E": 3000, "s": symbol, "a": 13,
-                "p": "102", "q": "1", "T": 3000, "m": False,
+                "e": "aggTrade", "E": base_ms + 3000, "s": symbol, "a": 13,
+                "p": "102", "q": "1", "T": base_ms + 3000, "m": False,
             }))
             raise asyncio.CancelledError
 
@@ -354,7 +354,7 @@ async def test_aggregate_trade_collector_backfills_persisted_gap_before_live_eve
 
 @pytest.mark.asyncio
 async def test_aggregate_trade_recovery_paginates_full_pages_and_delivers_live_tail():
-    base_ms = int(datetime.now(UTC).timestamp() * 1000) - 10_000
+    base_ms = int(datetime.now(UTC).timestamp() * 1000) - 3_000
 
     class RecoveryStore:
         def __init__(self):
@@ -419,7 +419,7 @@ async def test_aggregate_trade_recovery_paginates_full_pages_and_delivers_live_t
 @pytest.mark.parametrize("live_count", [0, 1])
 @pytest.mark.asyncio
 async def test_aggregate_trade_rest_backfill_alone_does_not_mark_live_heartbeat_healthy(live_count):
-    base_ms = int(datetime.now(UTC).timestamp() * 1000) - 10_000
+    base_ms = int(datetime.now(UTC).timestamp() * 1000) - 3_000
 
     class RecoveryStore:
         def __init__(self):
