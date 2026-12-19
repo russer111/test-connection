@@ -140,6 +140,8 @@ async def run_market_data_soak(
             status = _cycle_status(reasons)
             checked_at = report.checked_at
             source_ages_seconds = (
+                ("candle_history_count", float(report.candle_history_count)),
+                ("candle_history_gaps", float(report.candle_history_gap_count)),
                 ("trade", report.trade_age_seconds),
                 ("trade_heartbeat", report.trade_heartbeat_age_seconds),
                 ("orderbook_sample", report.book_sample_age_seconds),
