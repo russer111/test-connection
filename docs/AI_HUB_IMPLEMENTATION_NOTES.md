@@ -115,3 +115,7 @@ The current portal exposes only an administrative Bearer-token dependency; it ha
 The approved next design is documented in [AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md](AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md). It proposes a managed OIDC identity boundary, internal UUID users, tenants and memberships, server-derived principal context, tenant/owner-scoped records, distinct per-user abuse limits and tenant billing quotas, and cross-tenant security acceptance tests. It deliberately does not select or purchase an identity vendor.
 
 No customer route or auth code was added. Keep the existing admin token separate. Do not expose AI Hub until verified identity, membership checks, tenant-scoped storage, privacy/retention controls and cross-tenant isolation tests exist. No deployment, customer migration, provider spend or trading/execution capability is authorized by this design.
+
+## Identity-provider research (AUTH-1, 2026-12-19)
+
+See [AI_HUB_IDENTITY_PROVIDER_REVIEW.md](AI_HUB_IDENTITY_PROVIDER_REVIEW.md) for the WorkOS AuthKit, Supabase Auth, Auth0 and Clerk comparison. WorkOS is only a candidate for a future disposable technical evaluation; it is not selected. EU processing locations, DPA, subprocessors, international transfers, retention/deletion and support access must be verified before any production decision. No provider account, customer-data transfer, paid plan or integration was created. CI #1215 passed for the provider-review document commit; this validates repository workflow only, not vendor compliance or production readiness.
