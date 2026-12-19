@@ -280,8 +280,8 @@ async def test_orderbook_stream_keeps_sampling_during_quiet_period_after_fresh_b
             async def generate():
                 yield json.dumps({
                     "e": "depthUpdate",
-                    "U": 99,
-                    "u": 100,
+                    "U": 101,
+                    "u": 101,
                     "E": int(time.time() * 1000),
                     "b": [],
                     "a": [],
