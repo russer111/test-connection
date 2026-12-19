@@ -53,33 +53,66 @@ _INTERVAL_SECONDS = {
 }
 
 
-def _btc_data_quality(candles: list[Any], interval: str, stale_fallback: bool) -> dict[str, Any]:
-    """Assess observation age and missing candle buckets without hiding uncertainty."""
+def _btc_data_quality(
+    candles: list[Any],
+    interval: str,
+    stale_fallback: bool,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Assess candle freshness, future timestamps and continuity without hiding uncertainty."""
     interval_seconds = _INTERVAL_SECONDS.get(interval)
     if not candles or interval_seconds is None:
         return {
             "status": "no_data" if not candles else "unknown_interval",
+            "continuity_status": "unknown",
             "is_stale": True,
+            "future_dated": False,
+            "sample_count": len(candles),
             "gap_count": 0,
             "last_close_at": None,
             "age_seconds": None,
             "max_age_seconds": None,
         }
+    observed_now = now or datetime.now(UTC)
+    if observed_now.tzinfo is None or observed_now.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    observed_now = observed_now.astimezone(UTC)
+    last_open = candles[-1].open_time
+    last_open = last_open.replace(tzinfo=UTC) if last_open.tzinfo is None else last_open.astimezone(UTC)
+    raw_age = (observed_now - last_open).total_seconds()
+    future_dated = raw_age < -1
+    age_seconds = max(0, int(raw_age))
     last_close = candles[-1].close_time
-    if last_close.tzinfo is None:
-        last_close = last_close.replace(tzinfo=UTC)
-    age_seconds = max(0, int((datetime.now(UTC) - last_close).total_seconds()))
+    last_close = last_close.replace(tzinfo=UTC) if last_close.tzinfo is None else last_close.astimezone(UTC)
     max_age_seconds = int(interval_seconds * 2.5)
     gap_count = 0
     for previous, current in zip(candles, candles[1:]):
-        difference = (current.open_time - previous.open_time).total_seconds()
-        if difference > interval_seconds * 1.5:
+        previous_open = previous.open_time
+        current_open = current.open_time
+        previous_open = previous_open.replace(tzinfo=UTC) if previous_open.tzinfo is None else previous_open.astimezone(UTC)
+        current_open = current_open.replace(tzinfo=UTC) if current_open.tzinfo is None else current_open.astimezone(UTC)
+        difference = (current_open - previous_open).total_seconds()
+        if abs(difference - interval_seconds) > 1:
             gap_count += 1
-    is_stale = stale_fallback or age_seconds > max_age_seconds
-    status = "stale" if is_stale else ("gaps_detected" if gap_count else "healthy")
+    continuity_status = (
+        "unknown" if len(candles) < 2
+        else "gaps_detected" if gap_count
+        else "healthy"
+    )
+    is_stale = stale_fallback or future_dated or age_seconds > max_age_seconds
+    status = (
+        "stale" if is_stale
+        else "gaps_detected" if gap_count
+        else "warming_up" if len(candles) < 2
+        else "healthy"
+    )
     return {
         "status": status,
+        "continuity_status": continuity_status,
         "is_stale": is_stale,
+        "future_dated": future_dated,
+        "sample_count": len(candles),
         "gap_count": gap_count,
         "last_close_at": last_close.isoformat(),
         "age_seconds": age_seconds,
@@ -395,6 +428,10 @@ def create_app(
             )
             portfolio_status = await build_portfolio_snapshot(now=now)
             btc_latest = await market_store.get_latest_btc_candle(interval="1m")
+            btc_candle_history = await market_store.get_btc_candles(interval="1m", limit=5)
+            btc_candle_history_quality = _btc_data_quality(
+                btc_candle_history, "1m", stale_fallback=False, now=now
+            )
             pool_latest = await market_store.get_latest_pool_snapshot()
             # A Binance kline's close_time is the scheduled interval boundary,
             # which is normally in the future while the current candle is open.
@@ -511,6 +548,10 @@ def create_app(
                     "last_candle_open_time": btc_open_time.isoformat() if btc_open_time else None,
                     "last_candle_close_time": btc_close_time.isoformat() if btc_close_time else None,
                     "candle_closed": btc_candle_closed,
+                    "history_status": btc_candle_history_quality["continuity_status"],
+                    "history_count": btc_candle_history_quality["sample_count"],
+                    "history_gap_count": btc_candle_history_quality["gap_count"],
+                    "history_future_dated": btc_candle_history_quality["future_dated"],
                     "last_observed_at": btc_close_time.isoformat() if btc_close_time else None,
                 },
                 "thorchain_pools": {
