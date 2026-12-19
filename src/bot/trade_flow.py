@@ -101,12 +101,17 @@ class TradeFlowWindow:
         self,
         window_seconds: int = 300,
         max_events: int = 100_000,
+    ) -> None:
+        if isinstance(window_seconds, bool) or not isinstance(window_seconds, int) or window_seconds < 1:
+            raise ValueError("window_seconds must be a positive integer")
+        if isinstance(max_events, bool) or not isinstance(max_events, int) or max_events < 1:
+            raise ValueError("max_events must be a positive integer")
         self.window_seconds = window_seconds
         self.max_events = max_events
         self._events: deque[AggregateTrade] = deque()
         self._last_id: int | None = None
-        # Quality counters are scoped to the rolling event-time window. A gap
-        # outside this window must not poison collector health forever.
+        # Anomalies are retained only while they overlap the rolling event-time
+        # window. A historical gap must not poison collector health forever.
         self._gap_times: deque[datetime] = deque()
         self._dropped_times: deque[datetime] = deque()
         self._out_of_order_times: deque[datetime] = deque()
@@ -117,11 +122,11 @@ class TradeFlowWindow:
             self._out_of_order_times.append(self._events[-1].trade_time)
             self._prune(self._events[-1].trade_time)
             return "out_of_order"
-        # A newly started or resumed collector establishes a fresh in-memory
-        # baseline. Persisted history continuity is checked independently by
-        # the API over its explicit analysis window; comparing the first live
-        # event with an old database ID would turn ordinary downtime into a
-        # permanent heartbeat failure.
+
+        # Expire old samples and anomalies before comparing IDs. If the
+        # previous sample is outside the window, this event starts a new
+        # in-window baseline rather than creating a permanent false gap.
+        self._prune(trade.trade_time)
         if self._events:
             last_id = self._events[-1].aggregate_trade_id
             if trade.aggregate_trade_id <= last_id:
@@ -129,7 +134,7 @@ class TradeFlowWindow:
                 return "duplicate"
             if trade.aggregate_trade_id != last_id + 1:
                 self._gap_times.append(trade.trade_time)
-        self._last_id = trade.aggregate_trade_id
+
         self._events.append(trade)
         if len(self._events) > self.max_events:
             dropped = self._events.popleft()
@@ -154,12 +159,12 @@ class TradeFlowWindow:
                 "buy_quote_volume": "0",
                 "sell_quote_volume": "0",
                 "cvd_quote": "0",
-                "coverage": "warming_up" if self._last_id is not None else "unknown",
+                "coverage": "unknown",
                 "gap_count": len(self._gap_times),
                 "duplicate_count": self._duplicate_count,
                 "dropped_count": len(self._dropped_times),
                 "out_of_order_count": len(self._out_of_order_times),
-                "last_aggregate_trade_id": self._last_id,
+                "last_aggregate_trade_id": None,
             }
         buy = sum((item.quote_quantity for item in self._events if not item.buyer_is_maker), Decimal("0"))
         sell = sum((item.quote_quantity for item in self._events if item.buyer_is_maker), Decimal("0"))
@@ -184,7 +189,6 @@ class TradeFlowWindow:
             "oldest_trade_time": self._events[0].trade_time.isoformat(),
             "newest_trade_time": self._events[-1].trade_time.isoformat(),
         }
-
 
 class BinanceAggregateTradeStream:
     """Consume public Spot aggTrade events; this class cannot place orders."""
