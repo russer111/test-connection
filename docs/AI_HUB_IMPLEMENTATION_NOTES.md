@@ -106,3 +106,12 @@ Regression tests verify that oversized inputs, an output-token request above the
 CI #1206 (run ID `50506394483`, commit `ed45f30daeed35987c44688b3b77c99055ff204d`) completed successfully. All workflow stages passed: SQLite/PostgreSQL tests, lint, shell and portal syntax checks, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke test, and full Compose build/smoke test.
 
 This confirms repository-level automated validation only. It does not establish production readiness, real-provider behavior, customer authentication, tenant isolation, billing correctness, or long-running reliability. No real OpenAI request, API key, paid usage, customer-facing route, portal integration, or Railway deployment was performed.
+
+
+## Customer identity and tenant isolation — design gate (2026-12-19)
+
+The current portal exposes only an administrative Bearer-token dependency; it has no customer registration/login, immutable customer identity, tenant membership or tenant-scoped authorization. The AI Hub `principal_id` remains caller-supplied and is not authentication. Migration `0024` is a generic per-principal quota ledger, not a complete multi-tenant billing model.
+
+The approved next design is documented in [AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md](AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md). It proposes a managed OIDC identity boundary, internal UUID users, tenants and memberships, server-derived principal context, tenant/owner-scoped records, distinct per-user abuse limits and tenant billing quotas, and cross-tenant security acceptance tests. It deliberately does not select or purchase an identity vendor.
+
+No customer route or auth code was added. Keep the existing admin token separate. Do not expose AI Hub until verified identity, membership checks, tenant-scoped storage, privacy/retention controls and cross-tenant isolation tests exist. No deployment, customer migration, provider spend or trading/execution capability is authorized by this design.
