@@ -62,7 +62,7 @@ class AggregateTradeHistoryAudit:
         }
 
 
-async def audit_aggregate_trade_history(
+async def _audit_aggregate_trade_history_with_reader(
     store: AggregateTradeIdStore,
     *,
     symbol: str = "BTCUSDT",
@@ -155,4 +155,34 @@ async def audit_aggregate_trade_history(
         missing_count=missing_count, pages_scanned=pages_scanned,
         scan_complete=scan_complete, gap_ranges=tuple(gaps),
         gap_ranges_truncated=gaps_truncated,
+    )
+
+
+
+async def audit_aggregate_trade_history(
+    store: AggregateTradeIdStore,
+    *,
+    symbol: str = "BTCUSDT",
+    page_size: int = 5000,
+    max_pages: int = 20,
+    max_gap_ranges: int = 100,
+) -> AggregateTradeHistoryAudit:
+    """Audit through a single database snapshot when the store supports it."""
+    snapshot_factory = getattr(store, "aggregate_trade_id_snapshot", None)
+    if callable(snapshot_factory):
+        async with snapshot_factory() as snapshot:
+            return await _audit_aggregate_trade_history_with_reader(
+                snapshot,
+                symbol=symbol,
+                page_size=page_size,
+                max_pages=max_pages,
+                max_gap_ranges=max_gap_ranges,
+            )
+    # Lightweight protocol fakes remain useful for isolated algorithm tests.
+    return await _audit_aggregate_trade_history_with_reader(
+        store,
+        symbol=symbol,
+        page_size=page_size,
+        max_pages=max_pages,
+        max_gap_ranges=max_gap_ranges,
     )

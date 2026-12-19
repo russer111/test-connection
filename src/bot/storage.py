@@ -6,6 +6,7 @@ import json
 import math
 import os
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -652,6 +653,92 @@ class PaperRunObservation(Base):
     equity_snapshot_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     payload_hash: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class AggregateTradeIdSnapshot:
+    """Bounded aggregate-trade ID reader bound to one database snapshot."""
+
+    def __init__(self, connection: Any) -> None:
+        self._connection = connection
+
+    @staticmethod
+    def _normalize_symbol(symbol: str) -> str:
+        normalized = str(symbol).strip().upper()
+        if not normalized or not normalized.isalnum() or len(normalized) > 20:
+            raise ValueError("Invalid aggregate-trade symbol")
+        return normalized
+
+    @asynccontextmanager
+    async def aggregate_trade_id_snapshot(self):
+        """Yield a read-only, repeatable snapshot for a complete aggregate-ID audit.
+
+        SQLite uses an explicit read transaction (and therefore a stable WAL snapshot).
+        PostgreSQL uses REPEATABLE READ + READ ONLY. No general store isolation settings
+        or write paths are changed.
+        """
+        async with self.engine.connect() as connection:
+            dialect = self.engine.dialect.name
+            if dialect == "sqlite":
+                # SQLite's legacy driver does not begin a transaction for SELECT.
+                # Explicit BEGIN is required before the first bounds query.
+                await connection.exec_driver_sql("BEGIN")
+            elif dialect == "postgresql":
+                connection = await connection.execution_options(
+                    isolation_level="REPEATABLE READ"
+                )
+                await connection.begin()
+                # Must be the first SQL statement in the PostgreSQL transaction.
+                await connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+            else:
+                raise RuntimeError(
+                    f"Aggregate-trade snapshot audit is unsupported for {dialect!r}"
+                )
+            try:
+                yield AggregateTradeIdSnapshot(connection)
+            finally:
+                if connection.in_transaction():
+                    await connection.rollback()
+
+    async def get_aggregate_trade_id_bounds(self, symbol: str) -> tuple[int, int] | None:
+        normalized = self._normalize_symbol(symbol)
+        bounds = (
+            await self._connection.execute(
+                select(
+                    func.min(AggregateTradeRecord.aggregate_trade_id),
+                    func.max(AggregateTradeRecord.aggregate_trade_id),
+                ).where(AggregateTradeRecord.symbol == normalized)
+            )
+        ).one()
+        if bounds[0] is None or bounds[1] is None:
+            return None
+        return int(bounds[0]), int(bounds[1])
+
+    async def get_aggregate_trade_ids(
+        self,
+        symbol: str,
+        *,
+        after_id: int | None = None,
+        through_id: int | None = None,
+        limit: int = 5000,
+    ) -> list[int]:
+        normalized = self._normalize_symbol(symbol)
+        if type(limit) is not int or not 1 <= limit <= 20_000:
+            raise ValueError("limit must be between 1 and 20000")
+        if after_id is not None and (type(after_id) is not int or after_id < 0):
+            raise ValueError("after_id must be a non-negative integer")
+        if through_id is not None and (type(through_id) is not int or through_id < 0):
+            raise ValueError("through_id must be a non-negative integer")
+        if after_id is not None and through_id is not None and after_id >= through_id:
+            return []
+        statement = select(AggregateTradeRecord.aggregate_trade_id).where(
+            AggregateTradeRecord.symbol == normalized
+        )
+        if after_id is not None:
+            statement = statement.where(AggregateTradeRecord.aggregate_trade_id > after_id)
+        if through_id is not None:
+            statement = statement.where(AggregateTradeRecord.aggregate_trade_id <= through_id)
+        statement = statement.order_by(AggregateTradeRecord.aggregate_trade_id.asc()).limit(limit)
+        return [int(value) for value in (await self._connection.scalars(statement)).all()]
 
 
 class MarketStore:

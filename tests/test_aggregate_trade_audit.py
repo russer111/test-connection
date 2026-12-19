@@ -147,3 +147,54 @@ async def test_history_audit_marks_out_of_order_or_duplicate_ids_inconsistent():
     assert report.status == "inconsistent"
     assert report.scan_complete is False
     assert report.observed_count == 1
+
+
+
+@pytest.mark.asyncio
+async def test_storage_audit_uses_one_sqlite_snapshot_during_concurrent_delete(tmp_path):
+    from sqlalchemy import text
+    from bot.storage import MarketStore
+
+    database = tmp_path / "aggregate-audit-snapshot.db"
+    store = MarketStore(f"sqlite+aiosqlite:///{database}")
+    try:
+        async with store.engine.connect() as connection:
+            await connection.exec_driver_sql("PRAGMA journal_mode=WAL")
+        await store.initialize()
+        base = {
+            "symbol": "BTCUSDT",
+            "price": "65000",
+            "quantity": "0.01",
+            "quote_quantity": "650",
+            "trade_time": __import__("datetime").datetime(2026, 12, 19, tzinfo=__import__("datetime").UTC),
+            "event_time": __import__("datetime").datetime(2026, 12, 19, tzinfo=__import__("datetime").UTC),
+            "aggressor_side": "buy",
+            "source": "snapshot_test",
+        }
+        await store.save_aggregate_trades([
+            {**base, "aggregate_trade_id": trade_id} for trade_id in (10, 11, 12, 13)
+        ])
+
+        async with store.aggregate_trade_id_snapshot() as snapshot:
+            assert await snapshot.get_aggregate_trade_id_bounds("BTCUSDT") == (10, 13)
+            assert await snapshot.get_aggregate_trade_ids(
+                "BTCUSDT", after_id=9, through_id=13, limit=2
+            ) == [10, 11]
+
+            async with store.engine.begin() as writer:
+                await writer.execute(text(
+                    "DELETE FROM aggregate_trade_records "
+                    "WHERE symbol = 'BTCUSDT' AND aggregate_trade_id = 12"
+                ))
+
+            # The audit keeps seeing the pre-delete snapshot, despite a committed writer.
+            assert await snapshot.get_aggregate_trade_ids(
+                "BTCUSDT", after_id=11, through_id=13, limit=2
+            ) == [12, 13]
+
+        # A fresh transaction sees the deletion, proving the concurrent write committed.
+        assert await store.get_aggregate_trade_ids(
+            "BTCUSDT", after_id=11, through_id=13, limit=2
+        ) == [13]
+    finally:
+        await store.close()
