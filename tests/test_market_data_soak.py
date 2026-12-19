@@ -19,7 +19,7 @@ def healthy_payloads():
         "storage": "ready",
         "live_execution_enabled": False,
         "market_data": {
-            "bitcoin_1m": {"status": "healthy", "age_seconds": 30, "future_dated": False, "history_status": "healthy", "history_count": 5, "history_gap_count": 0, "history_future_dated": False}
+            "bitcoin_1m": {"status": "healthy", "age_seconds": 30, "future_dated": False, "history_status": "healthy", "history_count": 5, "history_gap_count": 0, "history_future_dated": False, "last_observed_at": timestamp}
         },
         "stream_health": {
             "aggtrade_btcusdt": stream,
