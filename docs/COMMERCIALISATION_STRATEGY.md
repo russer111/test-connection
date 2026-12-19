@@ -118,3 +118,16 @@ Do not scale paid acquisition until retention and unit economics are understood.
 ## 10. Decision
 
 Adopt a freemium + subscription model as the primary future business hypothesis. Treat advertising, sponsorships, affiliates, and B2B/API licensing as secondary channels. Validate demand in a closed beta before spending on promotion or committing to a large hosting/data budget.
+
+## 11. THOR AI HUB as a subscription feature
+
+Introduce a distinct AI Hub area rather than hiding a generic chatbot inside every page. The assistant catalogue and feature gates are defined in [AI HUB architecture](AI_HUB_ARCHITECTURE.md).
+
+- Free: core crypto education, basic product help and a small daily AI allowance.
+- Pro: selected specialists, larger quota and explanations against validated current portal data.
+- Premium: deeper research context, longer history, advanced reports and higher usage.
+- VIP/Team: highest quotas, shared reports and priority support, subject to measured support costs.
+
+Keep safety warnings, account security and essential support accessible to Free users. Sell additional capacity and workflow depth, never more favourable ratings or conclusions. Enforce entitlements and hard spend ceilings server-side. Do not publish AI limits/prices until real token costs, tool/search costs, abuse rates, retention and high-usage gross margins are measured.
+
+The first release is not a regulated advisory product. Personalised crypto recommendations, portfolio management, custody, wallet signing and transaction execution remain outside scope pending specialist legal/security approval. This document does not implement account management, payments or AI runtime calls.

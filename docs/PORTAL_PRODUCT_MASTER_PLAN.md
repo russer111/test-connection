@@ -497,3 +497,11 @@ The dedicated source matrix is maintained in `docs/COPY_TRADING_DATA_SOURCES.md`
 - Binance Futures Smart Money and Copy Trading leaderboards are recognized official discovery products, but no supported public API contract was identified in the reviewed developer documentation. Do not scrape authenticated pages or reverse-engineer private endpoints.
 - Bybit's reviewed copy-trading API is for authenticated order workflows, not public trader discovery. Never request trade-enabled API keys for public-data ingestion.
 - Exchange discovery ranks must never be presented as the platform's independently verified ranking. If no trader passes the verified-ranking gate, show that no verified ranking is available.
+
+## 12. THOR AI HUB — separately packaged AI assistant module
+
+The detailed module contract is maintained in [THOR AI HUB architecture](AI_HUB_ARCHITECTURE.md). It defines Crypto Tutor, Market Analyst, Client Support, Portfolio & Risk Explainer and Technical Assistant; a shared AI Gateway/provider adapter; permission-aware knowledge retrieval; read-only portal tools; tenant isolation; server-side entitlements and usage metering.
+
+Commercial packaging is Free / Pro / Premium / VIP-Team. Free retains useful beginner education and basic support; paid tiers add higher usage, deeper validated research, longer history, exports and priority support. Existing price ranges remain hypotheses until usage cost, retention and willingness to pay are measured.
+
+This is a design-only module. No model API, chatbot UI, account/billing system or runtime integration is implemented. No assistant receives trading, wallet, signing, order or risk-control tools. Public launch requires privacy, security, data-licensing and EU/NL legal review.
