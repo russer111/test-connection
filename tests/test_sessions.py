@@ -103,7 +103,7 @@ async def test_session_cannot_be_created_for_inactive_membership(session_db):
     async with session_db() as session:
         async with session.begin():
             membership = await session.scalar(
-                __import__("sqlalchemy").select(TenantMembership).where(
+                select(TenantMembership).where(
                     TenantMembership.user_id == principal.user_id,
                     TenantMembership.tenant_id == principal.tenant_id,
                 )
