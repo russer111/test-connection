@@ -3125,3 +3125,10 @@ CI #1271 (run ID `50515848673`, commit `0fc6dac03eb6d8f7b5e3230f62ea653531d6e028
 Создан `scripts/audit_aggregate_trade_history.py` и `docs/AGGREGATE_TRADE_AUDIT_RUNBOOK.md`. CLI принимает только уже существующий локальный SQLite-файл и открывает его через SQLite URI `mode=ro`. Он не создаёт БД/схему, не меняет записи, не запускает восстановление и намеренно не принимает PostgreSQL/Railway URL. Выводит JSON и разные exit codes для полной локальной непрерывности, найденных пропусков, неполного сканирования и ошибок. Проверены сценарии: непрерывные ID, точные пропуски, отказ создавать отсутствующую БД, отсутствие изменений данных. Тесты выполнялись только на изолированных временных SQLite-БД; Railway/production не затрагивались.
 
 CI #1275 (run ID `50520167974`, commit `5d0b9194f90f6ef0da5461b24bda6cfc5d88505f`) завершился SUCCESS: 753 tests passed, Ruff и все workflow/DEMO/Compose smoke этапы прошли.
+
+
+## 2026-12-19 — Bounded recovery of a detected aggregate-trade gap
+
+Добавлен сервис `src/bot/aggregate_trade_recovery.py` и CLI `scripts/recover_aggregate_trade_gap.py`. Он восстанавливает только явно указанный диапазон ID (до 20,000 ID) через публичный Binance REST, страницы не более 1,000 записей. Весь диапазон сначала загружается и проверяется на точную последовательность и корректность, и только после этого может быть сохранён. По умолчанию dry-run; запись в локальную SQLite разрешается только с явным `--apply`. Частичные страницы, несовпадения, некорректные данные или уже существующие ID блокируют запись. Railway/production не поддерживаются и не затрагивались. После применения нужно повторно выполнить read-only audit.
+
+CI #1278 (run ID `50521022413`, commit `c7ba6ad5f4b759910ec4df931dd20166ada0e857`) завершился SUCCESS: 759 tests passed, Ruff и все workflow/DEMO/Compose smoke этапы успешны.

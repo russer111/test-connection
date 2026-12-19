@@ -398,3 +398,8 @@ AI Hub development is **paused** while priority returns to the THORCHAIN BTC ACC
 ### Aggregate-trade history audit (read-only operator utility)
 
 The bounded aggregate-trade ID audit can be run locally against an existing SQLite copy using `scripts/audit_aggregate_trade_history.py`. It opens the file in SQLite read-only mode, does not create schema or change rows, and returns JSON plus distinct exit codes for clean coverage, detected gaps, incomplete scans and errors. It deliberately does not accept PostgreSQL/Railway targets. Its scope is only the persisted minimum-to-maximum ID range, not all exchange history. See [operator runbook](docs/AGGREGATE_TRADE_AUDIT_RUNBOOK.md). CI #1275 passed: 753 tests and all repository/DEMO smoke stages.
+
+
+### Controlled aggregate-trade gap recovery
+
+For a gap already identified by the read-only audit, `scripts/recover_aggregate_trade_gap.py` can validate a single bounded interval against Binance public REST. It defaults to dry-run and only writes to a local SQLite file when `--apply` is explicitly supplied. It fetches and validates the entire interval before writing; short pages, sequence mismatches and overlapping local IDs fail closed. Maximum range: 20,000 IDs. This is not a Railway or production recovery path. See [gap recovery runbook](docs/AGGREGATE_TRADE_GAP_RECOVERY_RUNBOOK.md). CI #1278 passed: 759 tests and all workflow stages.

@@ -169,3 +169,12 @@ The audit also handles a persisted first ID of zero without using an invalid neg
 The audit is now available through `scripts/audit_aggregate_trade_history.py` for existing local SQLite databases only. SQLite is opened with URI `mode=ro`; missing files are refused, schema is not initialized, and no data repair/backfill is performed. PostgreSQL/Railway URLs are deliberately unsupported. See [Aggregate-trade audit operator guide](AGGREGATE_TRADE_AUDIT_RUNBOOK.md).
 
 CLI tests create isolated temporary SQLite databases, verify complete and gapped ID ranges, confirm a missing database is not created, and compare rows before/after the audit. CI #1275 (run ID `50520167974`, commit `5d0b9194f90f6ef0da5461b24bda6cfc5d88505f`) passed: 753 tests, Ruff, SQLite/PostgreSQL, encrypted backup/restore, isolated DEMO smoke and full Compose smoke.
+
+
+## Explicit local recovery of detected aggregate-trade gaps
+
+A separate bounded recovery service is available in `src/bot/aggregate_trade_recovery.py`, with local SQLite CLI `scripts/recover_aggregate_trade_gap.py`. It accepts one explicit ID interval (maximum 20,000 IDs), fetches public Binance `aggTrades` pages of at most 1,000, validates the complete sequence, and only then optionally persists. Default is dry-run; writes require the explicit `--apply` flag. No partial page is committed. Short source pages, malformed/incorrect sequences, or any pre-existing ID in the requested interval fail closed. Storage's unique key and conflicting-replay check remain the final guard.
+
+This is local SQLite-only and has not been run against Railway or production. Pause other local backfills/collectors while applying a repair, then rerun the read-only audit. See [gap recovery runbook](AGGREGATE_TRADE_GAP_RECOVERY_RUNBOOK.md).
+
+CI #1278 (run ID `50521022413`, commit `c7ba6ad5f4b759910ec4df931dd20166ada0e857`) passed: 759 tests, Ruff, SQLite/PostgreSQL, encrypted backup/restore and all DEMO/Compose smoke stages.

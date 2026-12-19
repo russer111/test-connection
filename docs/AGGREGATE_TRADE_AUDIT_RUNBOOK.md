@@ -21,3 +21,8 @@ The SQLite file must already exist and contain `aggregate_trade_records`. Defaul
 Scope is only the persisted minimum-to-maximum aggregate-trade ID range. It cannot detect missing IDs before the first local ID or after the last local ID, and does not prove complete exchange history. A completed scan with gaps reports exact missing ranges; a truncated or inconsistent scan is not a pass. Pause local historical backfills during the scan to reduce concurrent-write ambiguity.
 
 This CLI is exercised against isolated temporary SQLite databases in CI. It has not been run against Railway or production data. No repair or backfill is authorized by this tool.
+
+
+## Repairing a reported gap
+
+Do not edit database rows manually. For a specific reported interval, use the separate [bounded local recovery guide](AGGREGATE_TRADE_GAP_RECOVERY_RUNBOOK.md). Recovery defaults to dry-run and requires explicit `--apply` to write to local SQLite. Re-run this audit after a repair. Railway/PostgreSQL and production are deliberately unsupported.

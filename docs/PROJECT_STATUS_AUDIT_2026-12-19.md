@@ -110,3 +110,10 @@ The historical audit cursor was additionally hardened for a valid persisted firs
 Added `scripts/audit_aggregate_trade_history.py` and `docs/AGGREGATE_TRADE_AUDIT_RUNBOOK.md`. The operator CLI accepts only an existing local SQLite file, enforces SQLite URI read-only mode, does not initialize schema or mutate data, and deliberately refuses PostgreSQL/Railway targets. Four CLI integration tests exercise complete coverage, exact gaps, refusal to create a missing database, and unchanged rows. This has been tested on isolated temporary SQLite databases in CI only; it has not been run on Railway or production.
 
 CI #1275 (run ID `50520167974`, commit `5d0b9194f90f6ef0da5461b24bda6cfc5d88505f`) completed SUCCESS: 753 tests passed; Ruff, SQLite/PostgreSQL, encrypted backup/restore, Compose validation and both DEMO/Compose smoke stages passed.
+
+
+## Controlled local aggregate-trade gap recovery
+
+Added `src/bot/aggregate_trade_recovery.py` and `scripts/recover_aggregate_trade_gap.py`. Recovery is limited to one explicitly specified interval of at most 20,000 IDs. It fetches public Binance REST pages (max 1,000), validates the complete ID sequence and all normalized trade fields before writing, and never commits partial pages. Default is dry-run; local SQLite writes require explicit `--apply`. Existing IDs, short source pages and malformed/mismatched responses fail closed. It does not target PostgreSQL/Railway and has not been run on production data.
+
+CI #1278 (run ID `50521022413`, commit `c7ba6ad5f4b759910ec4df931dd20166ada0e857`) completed SUCCESS: 759 tests passed; Ruff, SQLite/PostgreSQL, encrypted backup/restore, Compose validation and DEMO/Compose smoke all passed.
