@@ -166,7 +166,7 @@ class StopAfterSample(Exception):
 
 
 @pytest.mark.asyncio
-async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(monkeypatch):
+async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(monkeypatch, caplog):
     from bot import orderbook_stream
 
     import time
@@ -181,7 +181,8 @@ async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(
 
     async def on_sample(payload):
         received.append(payload)
-        raise StopAfterSample
+        if len(received) == 2:
+            raise StopAfterSample
 
     stream = orderbook_stream.BinanceOrderBookStream(FakeSnapshotClient())
     with pytest.raises(StopAfterSample):
@@ -191,6 +192,9 @@ async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(
     assert received[0]["lastUpdateId"] >= 102
     assert ["100", "1.5"] in received[0]["bids"]
     assert ["101", "4"] in received[0]["asks"]
+    assert "Order-book WebSocket connected symbol=BTCUSDT" in caplog.text
+    assert "Order-book snapshot bridge synchronized symbol=BTCUSDT" in caplog.text
+    assert "Order-book sample callback completed symbol=BTCUSDT" in caplog.text
 
 
 
