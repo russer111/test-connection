@@ -164,3 +164,11 @@ Verification is repository/CI-only. No live Binance soak, Railway/production dat
 A further candle audit found that an empty provider response could pass the continuity analyzer as `contiguous` and be reported as `ok`. The collector now rejects an empty kline batch before history comparison or persistence, marking that symbol's source `error`. Added a regression test asserting zero persisted candles and a non-healthy source status. CI #1315 (run `50538803071`, commit `ba7cd993142c2ced19a5ac2c48d4ecf2f35205b5`) completed SUCCESS.
 
 This was verified only with mocked provider/test-store inputs in GitHub CI. No live Binance feed, Railway/production service, collector runtime, paper execution or trading operation was used. AI Hub remains paused.
+
+
+
+## 2026-12-20 — Order-book duplicate-message sampling starvation fixed — CI #1336
+
+Investigation of the order-book test hang isolated a real control-flow defect: the stream loop used `continue` for already-applied duplicate depth update IDs, bypassing the periodic sample check. A stream that repeatedly replayed duplicates could therefore stop producing scheduled book samples despite continued message receipt. The loop now ignores duplicate sequence updates without skipping the sample callback. Transport liveness is tracked from valid received depth messages, including duplicates; freshness validation remains strict for new sequence updates.
+
+The full CI #1336 (run ID `50551413233`, commit `7f5c0b415caaa8710b2f7741ab0a47a1b03ee88b`) completed SUCCESS. All workflow stages passed: SQLite/PostgreSQL tests, lint, shell and portal JavaScript syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke and full Compose smoke. This is repository/CI evidence only. No live Binance soak, Railway/production access, deployment, collector runtime, paper execution or trading operation was performed. AI Hub remains paused. Next priority is to continue the read-only code audit of cross-feed freshness, continuity and consistency for trades, candles and order-book data.
