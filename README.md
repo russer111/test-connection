@@ -367,3 +367,8 @@ The dedicated BTC feed probe now includes only BTCUSDT aggregate trades, sequenc
 ## THOR AI HUB implementation status
 
 The provider-neutral assistant catalogue and orchestration core are implemented, together with a durable PostgreSQL/SQLite usage ledger and migration `0024_ai_hub_usage_ledger`. CI #1178 passed the complete test, lint, backup/restore, Compose and smoke-test workflow. This remains an engineering foundation: no customer-facing AI route, public customer authentication, portal chat UI, external model provider, subscription billing or Railway deployment is connected. The mock provider is used in tests; no paid model calls are made. Assistant access remains read-only and cannot execute trades, sign wallets or access secrets. See [implementation notes](docs/AI_HUB_IMPLEMENTATION_NOTES.md) and [architecture](docs/AI_HUB_ARCHITECTURE.md).
+
+
+## THOR AI HUB implementation status (2026-12-19)
+
+AIH-1 orchestration and assistant-specific safety instructions, plus AIH-2 durable usage accounting, are implemented as code foundations. The in-memory and PostgreSQL ledgers now share fail-closed handling for failed/uncertain provider requests. CI #1194 passed all workflow stages. The provider remains a mock; no paid AI API calls, public customer route, production deployment, portal UI, or payment integration is active. Customer authentication and tenant isolation remain prerequisites before public exposure.
