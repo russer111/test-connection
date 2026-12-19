@@ -62,6 +62,27 @@ async def test_mock_provider_returns_without_external_provider_and_records_usage
 
 
 @pytest.mark.asyncio
+async def test_provider_receives_assistant_specific_safety_instructions():
+    class CapturingProvider:
+        def __init__(self):
+            self.instructions = None
+
+        async def generate(self, **kwargs):
+            self.instructions = kwargs["instructions"]
+            return ProviderResponse("Safe mock answer.", "capture", 2, 3)
+
+    provider = CapturingProvider()
+    hub, _ = service(provider=provider)
+    await hub.respond(
+        principal_id="customer-1",
+        plan=PlanTier.FREE,
+        request=AIHubRequest("req-policy", AssistantId.CRYPTO_TUTOR, "Explain Bitcoin."),
+    )
+    assert provider.instructions
+    assert "never recommend buying, selling, leverage" in provider.instructions
+
+
+@pytest.mark.asyncio
 async def test_plan_cannot_access_unentitled_assistant():
     hub, _ = service()
     with pytest.raises(AccessDenied):
