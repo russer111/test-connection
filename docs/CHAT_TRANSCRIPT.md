@@ -3036,3 +3036,12 @@ CI #1194 (run ID `50504504211`, commit `0c629a81d9b83965bdfc0da89ed1fa01a4d58523
 Защитные свойства: нельзя передать произвольный base URL; ключ не логируется и не попадает в ошибки; provider response body не раскрывается; нет автоматических повторов после HTTP error, timeout или transport failure, поскольку исход вызова/оплаты может быть неопределённым; пустой/невалидный ответ и превышение токен-лимита отклоняются. Добавлены mock HTTP tests через `httpx.MockTransport` для корректного запроса/ответа, usage, 429 без retry, timeout без retry, malformed/empty responses и валидации параметров.
 
 Это только локально тестируемая основа: adapter не подключён к AIHubService factory, customer-facing API, порталу или Railway. Реальных OpenAI запросов, API key, платных расходов и production deployment нет. Код и тесты закоммичены; CI после этих новых изменений ещё должен завершиться успешно. Customer auth, tenant isolation, spend caps и операционный lifecycle остаются отдельными обязательными воротами.
+
+
+## 2026-12-19 — AIH-3 adapter hardening and CI #1206
+
+После предыдущего этапа добавлены жёсткие локальные пределы OpenAI Responses adapter: максимум 4,096 output tokens, 8,000 символов пользовательского сообщения и 12,000 символов инструкций ассистента. Timeout должен быть конечным положительным числом. Проверки oversized input, превышения output cap и некорректного timeout подтверждают отказ до HTTP-вызова. Автоматические повторы неоднозначных provider failures по-прежнему запрещены.
+
+CI #1206 (run ID `50506394483`, commit `ed45f30daeed35987c44688b3b77c99055ff204d`) завершился SUCCESS. Все этапы прошли: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation, isolated DEMO smoke и full Compose build/smoke.
+
+Документация AI Hub синхронизирована отдельным commit `a9291d6303874317bdc2f7bc9f7c0c7c1666c9ba`. Это подтверждает автоматическую проверку репозитория, но не production readiness. Реальных OpenAI API calls, API key, платных расходов, customer-facing route, portal integration или Railway deployment нет. Следующий этап — спроектировать customer authentication, tenant isolation и серверное получение principal; до этого AI Hub нельзя открывать клиентам. Торговые и wallet/execution capabilities остаются запрещены.
