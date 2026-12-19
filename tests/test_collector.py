@@ -193,7 +193,7 @@ async def test_aggregate_trade_collector_rebaselines_after_restart_and_detects_l
             self.heartbeats.append((status, kwargs))
 
     class GapThenCancel:
-        async def run_once(self, symbol, on_trade):
+        async def run_once(self, symbol, on_trade, *, on_connected=None):
             if on_connected is not None:\n                await on_connected()\n            for trade_id in (11, 12, 14):
                 await on_trade(normalize_aggregate_trade({
                     "e": "aggTrade",
