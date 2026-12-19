@@ -185,6 +185,7 @@ class InMemoryUsageLedger:
 
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
+        # None = reserved, -1 = failed/uncertain, >= 0 = settled token count.
         self._requests: dict[tuple[str, date], dict[str, int | None]] = {}
 
     async def reserve_request(
@@ -207,6 +208,13 @@ class InMemoryUsageLedger:
             requests = self._requests.get((principal_id, day), {})
             if request_id not in requests:
                 raise ValueError("usage request was not reserved")
+            current = requests[request_id]
+            if current == -1:
+                raise ValueError("failed usage request cannot be settled")
+            if current is not None:
+                if current != total_tokens:
+                    raise ValueError("usage request was settled with different token count")
+                return
             requests[request_id] = total_tokens
 
     async def release_request(
@@ -214,13 +222,14 @@ class InMemoryUsageLedger:
     ) -> None:
         async with self._lock:
             requests = self._requests.get((principal_id, day))
-            if requests is not None:
-                requests.pop(request_id, None)
+            if requests is not None and request_id in requests and requests[request_id] is None:
+                # Preserve quota and idempotency after uncertain provider outcomes.
+                requests[request_id] = -1
 
     async def snapshot(self, *, principal_id: str, day: date) -> UsageSnapshot:
         async with self._lock:
             requests = self._requests.get((principal_id, day), {})
-            settled = [value for value in requests.values() if value is not None]
+            settled = [value for value in requests.values() if value is not None and value >= 0]
             return UsageSnapshot(len(requests), sum(settled))
 
 
