@@ -48,3 +48,9 @@ CI #1312 (run `50537580342`, commit `121295ee36576ccaecf9832a8a8fecd159d01d6b`) 
 ## Empty candle response handling
 
 A successful HTTP request that returns an empty candle list is not evidence of healthy market data. The collector now marks this source `error` and records a stable validation failure instead of passing an empty list through the continuity analyzer. Regression test `test_collect_once_does_not_mark_empty_candle_batch_healthy` passed in CI #1315 (run `50538803071`, commit `ba7cd993142c2ced19a5ac2c48d4ecf2f35205b5`). Validation is mocked-provider CI only; it is not a live Binance test.
+
+
+
+## Order-book duplicate depth messages and periodic sampling
+
+The synchronized order-book collector must not let duplicate sequence messages starve its periodic sample callback. Already-applied update IDs are ignored without skipping the sampling schedule. Valid received depth messages refresh transport-liveness tracking, including duplicates; event-age validation remains strict for new sequence updates before they are applied. Regression coverage includes a stream that continues replaying duplicates while the sampling callback must still run. CI #1336 (run `50551413233`, commit `7f5c0b415caaa8710b2f7741ab0a47a1b03ee88b`) completed SUCCESS. This verifies code and tests in CI only; it is not evidence of a live Binance session or Railway/production deployment.
