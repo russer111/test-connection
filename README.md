@@ -388,3 +388,8 @@ The vendor-neutral schema foundation is implemented: internal users, external OI
 Added a provider-neutral JWT access-token verifier and tenant-bound opaque session repository as code foundations: `src/bot/oidc.py`, `src/bot/sessions.py`, and migration `0026_portal_sessions`. Sessions store only token hashes, expire within 24 hours, can be revoked, and revalidate active tenant membership. The verifier uses configured issuer/audience and a fixed HTTPS JWKS URL with strict algorithm, claim, size and redirect checks. Tests have been added; the latest CI run is pending.
 
 This is not a customer login or public API: no identity vendor, OIDC login/PKCE flow, browser cookie/CSRF middleware, customer routes, tenant-scoped resource migration or AI Hub route is enabled. Existing admin authentication is unchanged. No Railway deployment, provider account or paid API usage.
+
+
+## THOR AI HUB — current status
+
+AI Hub development is **paused** while priority returns to the THORCHAIN BTC ACCUMULATOR trading core. The repository contains a provider-neutral assistant foundation, durable usage ledger, a mock-tested OpenAI Responses adapter, identity/tenant schema, OIDC verification and opaque-session security foundations. These are not a complete customer login system or a production AI service. No public AI/customer route is mounted, no identity vendor is selected, and no live/paid AI API or Railway deployment is active. See [AI Hub implementation notes](docs/AI_HUB_IMPLEMENTATION_NOTES.md) and [identity/tenancy design](docs/AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md).
