@@ -129,7 +129,7 @@ async def test_gap_recovery_enforces_hard_maximum_range_before_network():
 
 @pytest.mark.asyncio
 async def test_gap_recovery_fetches_ranges_across_multiple_rest_pages():
-    store = await make_store([100, 1101])
+    store = await make_store([100, 1201])
     calls = []
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -141,20 +141,20 @@ async def test_gap_recovery_fetches_ranges_across_multiple_rest_pages():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         result = await recover_aggregate_trade_gap(
             store, BinanceMarketDataClient(client=http), symbol="BTCUSDT",
-            first_missing_id=101, last_missing_id=1100,
+            first_missing_id=101, last_missing_id=1200,
         )
 
     assert calls == [(101, 1000), (1101, 100)]
     assert result.status == "validated_not_applied"
     assert result.fetched_count == 1000
     assert result.inserted_count == 0
-    assert await store.get_aggregate_trade_ids("BTCUSDT", after_id=100, through_id=1100) == []
+    assert await store.get_aggregate_trade_ids("BTCUSDT", after_id=100, through_id=1200) == []
     await store.close()
 
 
 @pytest.mark.asyncio
 async def test_gap_recovery_second_page_failure_never_persists_first_page():
-    store = await make_store([100, 1102])
+    store = await make_store([100, 1103])
     calls = 0
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -169,7 +169,7 @@ async def test_gap_recovery_second_page_failure_never_persists_first_page():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         result = await recover_aggregate_trade_gap(
             store, BinanceMarketDataClient(client=http), symbol="BTCUSDT",
-            first_missing_id=101, last_missing_id=1101, apply=True,
+            first_missing_id=101, last_missing_id=1102, apply=True,
         )
 
     assert calls == 2
