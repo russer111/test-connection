@@ -3151,3 +3151,8 @@ CI #1278 (run ID `50521022413`, commit `c7ba6ad5f4b759910ec4df931dd20166ada0e857
 Теперь весь аудит использует один connection/transaction snapshot: SQLite начинает явную read-транзакцию до первого SELECT (включая WAL), PostgreSQL — `REPEATABLE READ` + `READ ONLY`. Добавлен тест конкурентного удаления ID в SQLite WAL: аудит продолжает видеть исходный ID в том же снимке, новая транзакция уже видит удаление. CI #1291, run ID `50531297696`, завершился SUCCESS: SQLite/PostgreSQL tests, Ruff, shell/JS syntax, encrypted backup/restore, Compose validation и DEMO/full Compose smoke прошли.
 
 Операторский audit CLI остаётся локальным SQLite-only и read-only. Гарантия snapshot относится к сканированию; recovery/apply по-прежнему требует остановки writers на время repair. Аудит ограничен сохранённым min-to-max ID диапазоном и не доказывает полноту всей истории биржи. Railway и production не затрагивались. AI Hub остаётся на паузе.
+
+
+## 2026-12-19 — Aggregate-trade audit page-size contract
+
+During the post-snapshot audit review, identified that the algorithm assumed every storage adapter returned no more than the requested `page_size`. The scanner now checks page length before consuming any ID and returns `inconsistent` if the adapter violates that contract. This preserves the configured page/work bound and avoids accepting malformed adapter output as a valid scan. Added a regression test asserting the oversized page is rejected before any IDs are counted. The change is confined to code/tests/docs; no Railway/production access, recovery, live feed, or trading runtime was used.

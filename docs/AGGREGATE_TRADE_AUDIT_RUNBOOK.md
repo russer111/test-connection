@@ -4,7 +4,7 @@
 
 `scripts/audit_aggregate_trade_history.py` runs the bounded ID audit against an existing local SQLite database. It opens SQLite in URI `mode=ro`: it cannot create a missing database or modify rows. It does not initialize schema, run migrations, download missing trades, repair data, start collectors, or expose an API endpoint.
 
-The CLI deliberately does not accept PostgreSQL/Railway URLs. A future PostgreSQL operator path must use a dedicated SELECT-only database role and explicit staging approval. Do not copy production data or credentials into a local test database without following the project's data-handling rules.
+The CLI deliberately does not accept PostgreSQL/Railway URLs. The scanner also rejects any page that exceeds the requested page size before counting its contents, preserving the configured work bound even if a storage adapter violates its contract. A future PostgreSQL operator path must use a dedicated SELECT-only database role and explicit staging approval. Do not copy production data or credentials into a local test database without following the project's data-handling rules.
 
 ## Example
 

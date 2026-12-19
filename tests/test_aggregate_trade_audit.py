@@ -152,6 +152,24 @@ async def test_history_audit_marks_out_of_order_or_duplicate_ids_inconsistent():
 
 
 @pytest.mark.asyncio
+async def test_history_audit_rejects_oversized_page_before_counting_any_ids():
+    class OversizedPageStore(FakeAggregateTradeIdStore):
+        async def get_aggregate_trade_ids(self, symbol, *, after_id=None, through_id=None, limit=5000):
+            self.calls.append((symbol, after_id, through_id, limit))
+            return [10, 11, 12]
+
+    report = await audit_aggregate_trade_history(
+        OversizedPageStore([10, 11, 12]), page_size=2, max_pages=2
+    )
+
+    assert report.status == "inconsistent"
+    assert report.scan_complete is False
+    assert report.pages_scanned == 1
+    assert report.observed_count == 0
+    assert report.missing_count == 0
+
+
+@pytest.mark.asyncio
 async def test_storage_audit_uses_one_sqlite_snapshot_during_concurrent_delete(tmp_path):
     from sqlalchemy import text
     from bot.storage import MarketStore

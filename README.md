@@ -408,3 +408,6 @@ For a gap already identified by the read-only audit, `scripts/recover_aggregate_
 ### Aggregate-trade audit concurrency guard
 
 The audit remains local-SQLite-only and read-only at the operator CLI. Its storage scan now reads bounds and all ID pages through one transaction snapshot: explicit SQLite read transaction (stable in WAL mode) and PostgreSQL `REPEATABLE READ` + `READ ONLY`. A concurrent-delete regression test verifies stable SQLite/WAL results. This snapshot protects the audit scan only; the separate recovery/apply workflow still requires writer coordination. Scope remains the persisted min-to-max ID interval, not all exchange history. No Railway/production access is authorized. CI #1291 passed all tests, lint, backup/restore, Compose and DEMO smoke stages.
+
+
+Historical aggregate-trade audit enforces its configured page bound: an oversized response from a storage adapter is rejected as inconsistent before any IDs from that page are counted. See [operator runbook](docs/AGGREGATE_TRADE_AUDIT_RUNBOOK.md).

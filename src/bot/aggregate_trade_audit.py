@@ -125,6 +125,11 @@ async def _audit_aggregate_trade_history_with_reader(
         if not ids:
             inconsistent = True
             break
+        # A store must honor the requested page bound. Reject an oversized page
+        # before consuming any IDs so the scan's work bound remains enforceable.
+        if len(ids) > page_size:
+            inconsistent = True
+            break
         for trade_id in ids:
             if type(trade_id) is not int or trade_id <= cursor or trade_id > last_id:
                 inconsistent = True
