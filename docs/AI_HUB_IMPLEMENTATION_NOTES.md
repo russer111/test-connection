@@ -70,12 +70,8 @@ failure handling, output-token bounds, forbidden execution/wallet capabilities,
 durable persistence, isolation between principals/dates, duplicate settlement,
 failed-request reservation retention, and concurrent quota reservations.
 
-CI #1178 (run ID `50500808373`, commit
-`da655e660ef027eea9ed234253c04673964d47bb`) completed successfully. Its
-workflow passed the SQLite/PostgreSQL test stage, lint, shell and portal
-JavaScript checks, encrypted backup/isolated restore, Compose validation,
-isolated DEMO smoke test, and full Compose build/smoke test.
+CI #1178 (run ID `50500808373`, commit `da655e660ef027eea9ed234253c04673964d47bb`) completed successfully, validating the durable ledger and migration. After aligning the in-memory ledger with the durable fail-closed semantics, CI #1194 (run ID `50504504211`, commit `0c629a81d9b83965bdfc0da89ed1fa01a4d58523`) also completed successfully. The latest workflow passed SQLite/PostgreSQL tests, lint, shell and portal JavaScript checks, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke test, and full Compose build/smoke test.
 
-This is automated repository validation only. It does not prove a live
-provider integration, production customer isolation, billing correctness,
-long-running runtime reliability, or commercial readiness.
+The in-memory ledger now retains a failed/uncertain reservation and its idempotency key rather than removing it. Failed reservations count against the request quota, cannot be settled later, and cannot be reused with the same request ID; successful identical settlement remains idempotent. This matches the durable ledger's conservative behavior.
+
+This is automated repository validation only. It does not prove a live provider integration, production customer isolation, billing correctness, long-running runtime reliability, or commercial readiness.
