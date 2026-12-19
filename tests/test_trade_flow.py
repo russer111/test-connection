@@ -207,7 +207,7 @@ async def test_aggregate_trade_stream_logs_connection_and_first_delivered_event(
     assert [trade.aggregate_trade_id for trade in received] == [42]
     assert "Aggregate-trade WebSocket connected symbol=BTCUSDT" in caplog.text
     assert "Aggregate-trade events delivered symbol=BTCUSDT received=1 delivered=1 last_aggregate_trade_id=42" in caplog.text
-    assert "Aggregate-trade WebSocket ended symbol=BTCUSDT delivered_events=1" in caplog.text
+    assert "Aggregate-trade WebSocket ended symbol=BTCUSDT received_events=1 delivered_events=1" in caplog.text
 
 
 def test_trade_flow_classifies_replayed_older_id_as_duplicate():
