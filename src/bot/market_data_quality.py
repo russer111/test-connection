@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import math
 from typing import Any
@@ -29,7 +29,7 @@ def _age(value: Any) -> float | None:
     return numeric
 
 
-def _timestamp_age(value: Any, now: datetime) -> float | None:
+def _timestamp(value: Any) -> datetime | None:
     if not isinstance(value, str) or not value:
         return None
     try:
@@ -38,7 +38,14 @@ def _timestamp_age(value: Any, now: datetime) -> float | None:
         return None
     if timestamp.tzinfo is None or timestamp.utcoffset() is None:
         return None
-    raw_age = (now - timestamp.astimezone(UTC)).total_seconds()
+    return timestamp.astimezone(UTC)
+
+
+def _timestamp_age(value: Any, now: datetime) -> float | None:
+    timestamp = _timestamp(value)
+    if timestamp is None:
+        return None
+    raw_age = (now - timestamp).total_seconds()
     if raw_age < -1:
         return None
     return max(0.0, raw_age)
@@ -384,8 +391,17 @@ class MarketDataQualityReport:
         trade_age = _age(trade_source.get("trade_age_seconds"))
         if trade_age is None or trade_age > _SAMPLE_MAX_AGE_SECONDS:
             fail("flow_trade_age_invalid_or_stale")
-        if _timestamp_age(trade_source.get("last_trade_time"), checked_at) is None:
+        last_trade_time = _timestamp(trade_source.get("last_trade_time"))
+        if last_trade_time is None or _timestamp_age(trade_source.get("last_trade_time"), checked_at) is None:
             fail("flow_last_trade_timestamp_invalid_or_future")
+
+        # Cross-feed consistency: a fresh trade cannot be newer than the close
+        # boundary of the latest candle returned by the candle provider.
+        candle_close_time = _timestamp(candle.get("last_observed_at"))
+        if candle_close_time is None:
+            fail("bitcoin_candle_close_timestamp_missing_or_invalid")
+        elif last_trade_time is not None and last_trade_time > candle_close_time + timedelta(seconds=1):
+            fail("bitcoin_candle_lags_latest_trade")
 
         book_source = _mapping(source_health.get("orderbook"))
         flow_orderbook_status = str(book_source.get("status") or "unknown")
