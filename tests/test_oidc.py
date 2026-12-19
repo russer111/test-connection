@@ -141,6 +141,8 @@ async def test_unknown_key_refreshes_once_then_rejects(signing_material):
     try:
         with pytest.raises(OIDCAuthenticationError):
             await verifier.verify(token)
+        with pytest.raises(OIDCAuthenticationError):
+            await verifier.verify(token)
         assert calls == 1
     finally:
         await client.aclose()
