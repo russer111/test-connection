@@ -32,6 +32,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Commercialisation and monetisation strategy](docs/COMMERCIALISATION_STRATEGY.md)
 - [Portal product master plan: concept, modules, architecture, phases, monetisation and promotion](docs/PORTAL_PRODUCT_MASTER_PLAN.md)
 - [Market data ingestion and storage](docs/MARKET_DATA_AND_STORAGE.md)
+- [Open-source market terminals and charting architecture audit (2026-12-19)](docs/OPEN_SOURCE_MARKET_TERMINALS_AUDIT_2026-12-19.md)
 - [Sequence-synchronised order book, depth resilience and exit-cost analytics](docs/SEQUENCE_SYNCHRONISED_ORDER_BOOK.md)
 - [Reliability engineering and operations gates](docs/RELIABILITY_ENGINEERING_AND_OPERATIONS.md)
 - [Disaster recovery and encrypted database backups](docs/DISASTER_RECOVERY_RUNBOOK.md)

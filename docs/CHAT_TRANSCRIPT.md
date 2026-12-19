@@ -2926,3 +2926,19 @@ Important limits and next work:
 Обновлены project status audit, DEMO integration audit, read-only market-data soak runbook и README. Изменения сохранены в рабочей ветке foundation/modular-bot. Временные Railway feed worker, API mirror и soak verifier были удалены; исходные API и PostgreSQL не менялись. Нового Railway запуска не делалось.
 
 Следующий шаг — только после отдельного разрешения провести ограниченный read-only тест и проверить новые логи. Не запускать Paper Observer, стратегии, Risk Runtime, PaperExecutionController, paper execution или live trading. Этот этап не доказывает готовность системы к торговле или прибыльность.
+
+## 2026-12-19 — Open-source charting terminals and market-statistics audit
+
+По запросу пользователя выполнен дополнительный targeted source review публичных GitHub-проектов: TradingView Lightweight Charts, OpenAlgo Charts, OpenCharts, Order Flow Tracker, TradeX и OpenBB Platform. Проверялись не только README, но и выбранные исходники адаптеров, нормализации, агрегации, order-flow engine, feed logging, history/live интерфейсов и adapter conformance tests. Репозитории не клонировались и не запускались; нагрузочные/живые проверки этих проектов не проводились.
+
+Основные выводы:
+- Lightweight Charts — только renderer, не источник и не валидатор рыночных данных.
+- OpenAlgo Charts отделяет chart engine от host data feed; полезны раздельные модули feed/model/indicators/profile/replay.
+- OpenCharts даёт чёткий контракт history + pagination + live subscription + connection state и conformance tests на порядок свечей, timestamp units, pagination и unsubscribe. Его demo использует настоящую историю, но синтетические bid/ask/depth и replayed ticks — визуальную активность нельзя считать доказательством реального feed.
+- Order Flow Tracker нормализует multi-venue trades/books, строит footprint по цене и времени, delta/imbalance, VWAP, realized volatility, volume z-score и агрегирует стаканы. Его Binance depth сочетает top-20 stream и отдельный REST snapshot для глубины; это не замена нашему строгому sequence-synchronized local book.
+- TradeX имеет plugin contract для источников, REST polling fallback для candle-only feeds, а также feed logger с counters, last-data age, median/p95 lag, reconnects/errors и silent-stream alerts. Его order-flow API честно разделяет real aggressor delta и estimated candle-direction delta. AGPL-3.0: не копировать код без отдельного license review.
+- OpenBB полезен как provider-extension pattern для стандартизации внешних источников, но не заменяет наши low-latency collectors и evidence gates.
+
+Рекомендации записаны в отдельном audit документе: единая цепочка normalized events -> validation -> persistence -> analytics -> API/WebSocket -> renderer; отдельные freshness/coverage rules для trades, books, candles и derivatives; provenance и actual-vs-estimated маркировка каждой статистики; feed observability; history/live gap backfill; deterministic replay; adapter conformance tests.
+
+Изменения только в документации: создан docs/OPEN_SOURCE_MARKET_TERMINALS_AUDIT_2026-12-19.md, добавлена ссылка в README и запись в этот transcript. Никакие сервисы, Railway config, runtime, collectors, стратегии, Paper Observer, Risk Runtime или execution paths не запускались и не менялись. Торговых операций не было.
