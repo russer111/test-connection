@@ -1178,12 +1178,16 @@ class MarketStore:
                         or not all(item.is_finite() and item > 0 for item in (price, quantity, quote_quantity))
                         or side not in {"buy", "sell"}):
                         raise ValueError("Invalid normalized aggregate trade")
+                    # A Binance aggregate-trade ID identifies the economic trade.
+                    # REST recovery omits event time (we use trade time as a fallback)
+                    # and the transport source necessarily differs from the later WS
+                    # replay. Neither field is part of trade identity.
                     canonical = {
                         "symbol": symbol, "aggregate_trade_id": trade_id,
                         "price": str(price), "quantity": str(quantity),
                         "quote_quantity": str(quote_quantity),
-                        "trade_time": trade_time.isoformat(), "event_time": event_time.isoformat(),
-                        "aggressor_side": side, "source": source,
+                        "trade_time": trade_time.isoformat(),
+                        "aggressor_side": side,
                     }
                     digest = hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest()
                     existing = await session.scalar(
@@ -1195,6 +1199,11 @@ class MarketStore:
                     if existing is not None:
                         if existing.payload_hash != digest:
                             raise ValueError("Aggregate trade ID replay has conflicting payload")
+                        # Prefer the live WS event timestamp/source over the REST
+                        # fallback when both transports deliver the same trade.
+                        if existing.source == "binance_spot_aggtrade_rest" and source == "binance_spot_aggtrade":
+                            existing.event_time = event_time
+                            existing.source = source
                         continue
                     if quote_quantity != price * quantity:
                         raise ValueError("Invalid normalized aggregate trade")
