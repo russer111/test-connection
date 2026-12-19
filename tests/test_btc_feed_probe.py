@@ -116,6 +116,7 @@ async def test_concurrent_soak_runs_inside_collector_window(monkeypatch):
 
 def test_concurrent_soak_rejects_schedule_that_outlives_collectors(monkeypatch):
     monkeypatch.setenv("BTC_FEED_PROBE_CONCURRENT_SOAK_ENABLED", "true")
+    monkeypatch.setenv("MARKET_DATA_SOAK_ENABLED", "true")
     monkeypatch.setenv("MARKET_DATA_API_BASE_URL", "http://internal-api")
     monkeypatch.setenv("BTC_FEED_PROBE_SOAK_START_DELAY_SECONDS", "50")
     monkeypatch.setenv("MARKET_DATA_SOAK_MAX_CYCLES", "10")
