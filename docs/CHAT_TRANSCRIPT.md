@@ -2900,3 +2900,29 @@ Important limits and next work:
 - Added a dedicated BTCUSDT 1-minute candle polling task, without enabling THORChain, news, stablecoins, other symbols, strategies, or execution.
 - Raised the opt-in probe hard cap to 3,600 seconds (60 minutes) to fill the API's 240-sample history window. This is code preparation only.
 - The full Python harness must run concurrently with the collectors. No longer Railway worker or API mirror has been started; the earlier approval covered only the 15-minute test.
+
+
+## 2026-12-19 — Диагностика BTCUSDT после неуспешного 60-минутного теста
+
+### Пользователь
+делай
+
+### Ассистент
+Продолжена работа над read-only диагностикой после 60-минутного BTCUSDT feed probe. Сам тест и параллельный 10-cycle API soak завершились без прохождения quality gate: 0 healthy, 10 degraded, 0 blocked. Это не было исправлено простым ослаблением критериев; причина деградации пока не подтверждена.
+
+В код добавлены lifecycle-логи для Binance Spot потоков:
+- order book: попытка соединения и открытие WebSocket, первое depth-событие, REST snapshot update ID, успешный snapshot bridge, счётчики полученных/применённых событий и sample callbacks, последний update ID при завершении;
+- aggregate trades: попытка соединения и открытие WebSocket, первое и далее каждое 1000-е событие, последний aggregate trade ID и чистое завершение потока;
+- существующие supervisor traceback/error logs сохраняют сведения об исключениях и цепочках причин при ошибках соединения, проверки данных и записи.
+
+Добавлены регрессионные тесты на новые диагностические сообщения. Порог свежести, правила последовательности, 15-секундный интервал семплирования и read-only границы не ослаблялись.
+
+Проверки GitHub Actions:
+- CI #1133, run ID 50423629572, code commit e191dc429ae78682d8590885c2709550f972f8ab: SUCCESS — 645 tests passed, Ruff и полный набор инфраструктурных проверок;
+- CI #1135, run ID 50424319195: SUCCESS — 645 tests passed, Ruff, backup/restore, Compose validation и Docker/DEMO smoke checks;
+- CI #1136, run ID 50424596678: SUCCESS — те же тесты, lint и инфраструктурные проверки после обновления runbook;
+- CI #1137, run ID 50424857995: SUCCESS — те же проверки после обновления README.
+
+Обновлены project status audit, DEMO integration audit, read-only market-data soak runbook и README. Изменения сохранены в рабочей ветке foundation/modular-bot. Временные Railway feed worker, API mirror и soak verifier были удалены; исходные API и PostgreSQL не менялись. Нового Railway запуска не делалось.
+
+Следующий шаг — только после отдельного разрешения провести ограниченный read-only тест и проверить новые логи. Не запускать Paper Observer, стратегии, Risk Runtime, PaperExecutionController, paper execution или live trading. Этот этап не доказывает готовность системы к торговле или прибыльность.
