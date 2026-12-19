@@ -261,7 +261,7 @@ class BinanceOrderBookStream:
                         raise OrderBookSequenceError("Could not bridge REST snapshot to diff stream")
 
                 last_sample = time.monotonic()
-                last_event_monotonic = last_sample
+                last_message_monotonic = last_sample
                 while True:
                     try:
                         event = await asyncio.wait_for(
@@ -269,7 +269,7 @@ class BinanceOrderBookStream:
                         )
                     except asyncio.TimeoutError:
                         event = ...
-                    if time.monotonic() - last_event_monotonic > self.max_idle_seconds:
+                    if time.monotonic() - last_message_monotonic > self.max_idle_seconds:
                         raise ConnectionError("Binance depth stream became idle")
                     if event is None:
                         raise ConnectionError("Binance depth stream closed")
@@ -280,6 +280,10 @@ class BinanceOrderBookStream:
                         # Ignore them by sequence identity before checking event
                         # age: an old duplicate must not force a needless reconnect.
                         _, final_id = LocalOrderBook._depth_update_ids(event)
+                        # Transport liveness is based on receiving valid depth messages,
+                        # including harmless sequence duplicates. Data freshness remains
+                        # independently enforced for new updates below.
+                        last_message_monotonic = time.monotonic()
                         if final_id <= book.last_update_id:
                             continue
                         event_time = self._validate_event_time(event)
@@ -287,7 +291,7 @@ class BinanceOrderBookStream:
                         if outcome == "applied":
                             applied_events += 1
                             last_event_time = event_time
-                            last_event_monotonic = time.monotonic()
+                            last_message_monotonic = time.monotonic()
                     now = time.monotonic()
                     if now - last_sample >= sample_interval_seconds:
                         payload = book.as_payload(last_event_time)
