@@ -3080,3 +3080,13 @@ CI #1215 (run ID `50507608314`, commit `0c5102a9a4d497afad37ab50027816df3b2caaa6
 CI #1227 (run ID `50508583815`, commit `ec5afe0da5011cd114be80d794dcf530187d7c56`) завершился SUCCESS. Все 14 основных этапов прошли: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Compose validation, isolated DEMO smoke и full Compose smoke.
 
 Граница безопасности: это schema/repository foundation, а не готовая авторизация. OIDC JWT signature/issuer/audience/expiry/algorithm verification ещё не реализована; resolver должен получать issuer/subject только от будущего доверенного verifier. `VerifiedPrincipal` сам по себе не является доказательством аутентификации. Нет customer login/session, публичных customer routes, tenant-scoped resource API или AI Hub route. Административная Bearer-token auth не менялась. WorkOS не выбран, аккаунт не создан, платные сервисы и Railway не затрагивались. Следующий шаг — AUTH-3: реальная verifier boundary, tenant-scoped доступ к ресурсам, тесты подмены tenant/user в запросах и cross-tenant isolation; только после проверки можно рассматривать закрытый внутренний маршрут AI Hub.
+
+
+
+## 2026-12-19 — AUTH-3: OIDC verifier and session foundation
+
+По команде пользователя продолжил AUTH-3. Добавлены `src/bot/oidc.py` и `tests/test_oidc.py`: проверка JWT access token по фиксированным операторским настройкам issuer/audience/JWKS URL, подписи, разрешённого асимметричного алгоритма, обязательных claims `iss/sub/aud/iat/exp`, срока действия и not-before. JWKS загружается только по фиксированному HTTPS URL, redirects запрещены, размер ответа и token ограничены, ключи кешируются; неизвестный kid не вызывает повторную загрузку в пределах актуального кеша. Добавлен `PyJWT[crypto]` в API dependencies.
+
+Добавлены `src/bot/sessions.py`, `tests/test_sessions.py` и миграция `0026_portal_sessions`: случайные opaque session/CSRF токены, в БД хранятся только SHA-256 hashes, срок сессии ограничен 5 минутами–24 часами, есть revoke, а при каждом resolve повторно проверяются active user, tenant и membership. CSRF hash сравнивается constant-time.
+
+Граница: это только verifier/session foundation, не готовая авторизация. Нет выбранного OIDC-провайдера, discovery, Authorization Code + PKCE, nonce/login/logout flow, browser cookie middleware, CSRF/origin middleware, customer routes, tenant-scoped customer resources или AI Hub route. Существующий admin Bearer auth не менялся. Session repository должен вызываться только доверенным backend после успешной проверки токена и membership. CI для последнего набора изменений ожидает завершения. Railway, платные сервисы, production migration и клиентские данные не затрагивались.
