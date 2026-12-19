@@ -373,3 +373,5 @@ The provider-neutral assistant catalogue and orchestration core are implemented,
 ## THOR AI HUB implementation status (2026-12-19)
 
 AIH-1 orchestration and assistant-specific safety instructions, plus AIH-2 durable usage accounting, are implemented as code foundations. The in-memory and PostgreSQL ledgers now share fail-closed handling for failed/uncertain provider requests. CI #1194 passed all workflow stages. The provider remains a mock; no paid AI API calls, public customer route, production deployment, portal UI, or payment integration is active. Customer authentication and tenant isolation remain prerequisites before public exposure.
+
+- [AI Hub identity-provider comparison (AUTH-1, 2026-12-19)](docs/AI_HUB_IDENTITY_PROVIDER_REVIEW.md)
