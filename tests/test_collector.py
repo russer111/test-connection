@@ -130,7 +130,9 @@ async def test_aggregate_trade_collector_flushes_queued_trade_on_cancellation():
 
     class OneTradeThenCancel:
         async def run_once(self, symbol, on_trade, *, on_connected=None):
-            if on_connected is not None:\n                await on_connected()\n            trade = normalize_aggregate_trade({
+            if on_connected is not None:
+                await on_connected()
+            trade = normalize_aggregate_trade({
                 "e": "aggTrade",
                 "E": 1000,
                 "s": symbol,
@@ -194,7 +196,9 @@ async def test_aggregate_trade_collector_rebaselines_after_restart_and_detects_l
 
     class GapThenCancel:
         async def run_once(self, symbol, on_trade, *, on_connected=None):
-            if on_connected is not None:\n                await on_connected()\n            for trade_id in (11, 12, 14):
+            if on_connected is not None:
+                await on_connected()
+            for trade_id in (11, 12, 14):
                 await on_trade(normalize_aggregate_trade({
                     "e": "aggTrade",
                     "E": 1000 + trade_id,
