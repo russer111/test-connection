@@ -29,6 +29,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Deterministic capital protection engine](docs/CAPITAL_PROTECTION_ENGINE.md)
 - [Multi-source crypto news intelligence](docs/NEWS_INTELLIGENCE_PIPELINE.md)
 - [Mandatory change preservation and backup policy](docs/BACKUP_AND_CHANGE_POLICY.md)
+- [Cloudflare R2 encrypted source backup and recovery](docs/CLOUDFLARE_R2_SOURCE_BACKUP.md)
 - [Commercialisation and monetisation strategy](docs/COMMERCIALISATION_STRATEGY.md)
 - [Portal product master plan: concept, modules, architecture, phases, monetisation and promotion](docs/PORTAL_PRODUCT_MASTER_PLAN.md)
 - [THOR AI HUB: specialist assistants, freemium access, security, architecture and delivery gates](docs/AI_HUB_ARCHITECTURE.md)

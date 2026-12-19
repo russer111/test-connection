@@ -1,6 +1,6 @@
 # Project Change Preservation and Backup Policy
 
-Status: policy approved as a project requirement; off-site automation is not yet configured.
+Status: Cloudflare R2 backup workflow is versioned on the default branch; it is pending bucket credentials, encryption recipient, initial encrypted secrets archive and a successful manual upload/restore verification.
 
 ## 1. Primary source of truth
 
@@ -18,9 +18,9 @@ A second copy must be maintained outside the primary GitHub repository and prefe
 
 Preferred target: a private GitLab repository used as a mirror of the project Git repository. The mirror should preserve branches, tags, and commit history.
 
-Additional recovery copy: periodic encrypted repository archives stored in a separate storage provider or offline location. The archive must include Git history and project files. Database backups are a separate backup stream and must be included once persistent production data exists.
+Additional recovery copy: a scheduled GitHub Actions workflow on the default branch creates a full-history Git bundle from `foundation/modular-bot`, encrypts the recovery package with age, and uploads only ciphertext plus SHA-256 checksum to a private Cloudflare R2 bucket. An optional age-encrypted private configuration archive can be pulled from a separate R2 object and included in each daily recovery package. Database backups remain a separate backup stream.
 
-**Current status:** no external mirror or archive destination has been connected or verified. Do not claim that a second copy exists until a successful mirror/restore check has been completed.
+**Current status:** workflow code is present, but Cloudflare credentials and the encryption recipient have not been configured; no successful R2 upload or restore has been verified yet. Do not claim that a second copy exists until a successful manual run and isolated restore test have completed.
 
 ## 3. Backup cadence and verification
 
@@ -45,9 +45,9 @@ Additional recovery copy: periodic encrypted repository archives stored in a sep
 After the external destination is authorized and connected:
 
 1. A GitHub Actions workflow mirrors all branches and tags to the private external Git repository.
-2. A separate scheduled job creates an encrypted archive and uploads it to independent storage.
-3. Jobs report success/failure and the last verified backup timestamp.
-4. A restore-validation job checks that the mirrored repository can be cloned and that the archive can be listed and verified.
+2. A daily scheduled job creates an encrypted full-history Git archive and uploads it to private Cloudflare R2; the workflow checks the uploaded objects against the local encrypted files.
+3. The workflow reports success/failure; the dated R2 object path includes the source commit SHA and UTC timestamp.
+4. A restore drill decrypts a downloaded archive with the offline age identity and verifies that the Git bundle can be cloned.
 5. The deployment pipeline must never run from an unverified or incomplete backup.
 
 ## 6. Required release checklist
