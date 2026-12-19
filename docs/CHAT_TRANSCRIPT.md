@@ -2957,3 +2957,18 @@ Important limits and next work:
 - OrderCraft: L1/L2 provider capability tiers, normalized tick/trade/depth models, explicit provider routing, LRU/TTL candle cache, SingleFlight, incremental Delta/CVD/footprint. Tick model includes TradeID but the inspected aggregator itself does not deduplicate it; upstream dedup must be verified. DataBridge is a separate service dependency. Its frontend OHLC volume profile is still an approximation.
 
 Detailed findings, caveats, source revisions, implementation recommendations and non-actions are in docs/DEEP_SOURCE_CODE_REVIEW_2026-12-19.md. No external source was copied, no dependency added, no Railway/runtime change, no collectors or execution activated, no orders placed.
+
+
+## 2026-12-19 — Aggregate-trade reconnect recovery and CI follow-up
+
+Пользователь подтвердил продолжение работы после зелёного CI. Выполнена сверка документации с текущим кодом восстановления aggregate trades и последним CI.
+
+- Механизм восстановления после WebSocket reconnect реализован: live события буферизуются, REST `/aggTrades` загружает пропущенные ID начиная со следующего после последнего сохранённого, страницы проверяются на строгую последовательность, overlap с буфером удаляется, live tail обязан продолжиться без разрыва.
+- Ограничение — не более 20 страниц по 1,000 записей за reconnect. При превышении лимита или несовпадении ID восстановление завершается fail-closed, без молчаливого перескакивания.
+- Heartbeat не становится healthy только от REST backfill: нужны минимум два принятых live WebSocket события на активном соединении и непрерывное rolling coverage. После обработанного disconnect отложенный flush не может вернуть healthy.
+- CI #1159 (run ID 50484375596) и CI #1161 (run ID 50486295087, commit d7f47a41eb1bae0bcf31e21583da607ff9140a74) завершились SUCCESS. В #1161 прошли SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation и DEMO/full Docker smoke tests.
+- CI #1160 выявил устаревшую фиксированную дату в тестовой фикстуре BTC-свечи. Исправлена только фикстура — теперь timestamp динамический; production freshness thresholds не ослаблялись.
+- Важное ограничение: backfill начинается от последнего сохранённого ID и не ищет старые внутренние пропуски ниже него. Реальное восстановление после биржевого разрыва WebSocket ещё не проверено; автоматические тесты подтверждают только кодовые сценарии.
+- Нового Railway запуска, deployment или изменения конфигурации не было. Исходные API/PostgreSQL не менялись. Коллекторы, Paper Observer, стратегии, Risk Runtime, paper execution и live orders не запускались.
+
+Следующий этап — подготовить отдельное ограниченное read-only испытание BTCUSDT с перекрытием активных источников и evidence harness. Запускать его можно только после отдельного явного разрешения; все торговые/execution paths остаются отключёнными.

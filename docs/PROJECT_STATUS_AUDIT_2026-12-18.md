@@ -597,3 +597,10 @@ The next full harness must run concurrently with the three active read-only sour
 - Added regression tests asserting the order-book bridge/sample diagnostics and aggregate-trade connection/event/end diagnostics. No freshness thresholds, sequence rules, sampling cadence, or execution boundaries were relaxed.
 - Python CI run #1133 (50423629572) on code commit e191dc429ae78682d8590885c2709550f972f8ab: SUCCESS — 645 tests passed; Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke and full Compose smoke all passed.
 - Next evidence gate: review the new logs during a separately approved bounded read-only test. No new Railway run is authorized by this audit update. Do not start any strategy, Paper Observer, risk runtime or execution path.
+
+## 2026-12-19 — Documentation and CI follow-up for aggregate-trade recovery
+
+- Confirmed CI #1161 (run ID `50486295087`, commit `d7f47a41eb1bae0bcf31e21583da607ff9140a74`) completed SUCCESS. All workflow stages passed: Python tests against SQLite and PostgreSQL, Ruff, shell/portal syntax, encrypted backup and isolated restore, Docker Compose validation, isolated DEMO build/smoke, and full Compose build/smoke.
+- CI #1160 had exposed a time-dependent test fixture, not a recovery defect: the API candle fixture used a fixed historical date that eventually crossed the production freshness threshold. The fixture now derives its candle timestamp relative to the runtime clock; production freshness criteria were not relaxed.
+- The reconnect-recovery implementation remains automated-test verified only. It backfills forward from the latest persisted aggregate-trade ID, with a 20-page/20,000-row fail-closed limit; it does not audit or repair older interior historical holes below that high-water ID. Real WebSocket disconnect/reconnect behavior remains unverified.
+- No Railway deployment/configuration change or new external-feed test was made. Existing API/PostgreSQL services remain untouched. No collector, Paper Observer, strategy, Risk Runtime, paper execution or live order was started.

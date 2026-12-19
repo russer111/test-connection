@@ -93,3 +93,10 @@ The dedicated BTC-only probe has been prepared for three concurrent public-data 
 - Follow-up implementation adds connection lifecycle and event/sample counters to the existing read-only Binance order-book and aggregate-trade clients. The order-book logs expose connection attempt/open, first event, REST snapshot update ID, bridge success, event/sample counters and final sequence cursor. Aggregate-trade logs expose connection attempt/open, first and periodic event counts, latest aggregate ID and clean stream end. Supervisor tracebacks continue to report failures and exception causes.
 - Regression tests assert these diagnostics. Python CI #1133 (run ID 50423629572, commit e191dc429ae78682d8590885c2709550f972f8ab) passed: 645 tests, Ruff, encrypted backup/restore, Compose validation and both Docker smoke checks.
 - This improves observability only; it does not claim that the feed now passes. Next step is a separate, explicitly approved bounded read-only test that captures these logs. No new Railway run, collector activation or execution runtime is authorized by this update.
+
+## 2026-12-19 — Aggregate-trade reconnect recovery: integration status
+
+- Source-level review confirms REST recovery is invoked only after the aggregate-trade WebSocket connection opens; incoming live events are buffered during recovery and reconciled against the recovered high-water ID before delivery.
+- The collector validates contiguous REST IDs, persists recovered rows with explicit REST provenance, requires two accepted live WebSocket events before promoting the active stream heartbeat, and keeps the heartbeat degraded after a handled disconnect even if a pending batch is flushed later.
+- CI #1159 and #1161 completed SUCCESS. #1161 includes SQLite/PostgreSQL tests, lint, syntax checks, encrypted backup/restore, Compose validation and DEMO/full-stack smoke checks.
+- This confirms code and fixture behavior, not a live exchange recovery. No new Railway deployment or external-feed test was performed; no execution components were activated. A bounded read-only external verification remains a separate approval gate.

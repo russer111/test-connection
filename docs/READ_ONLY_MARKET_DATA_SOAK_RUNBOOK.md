@@ -156,3 +156,17 @@ For the next approved run, start the current-code temporary API mirror first, th
 - The 20-page cap is a fail-closed safety bound, not a guarantee that every outage duration can be recovered. An outage requiring more than 20,000 aggregate trades requires operator review; the collector must not silently skip ahead.
 - Automated tests prove deterministic recovery, overlap handling, page boundaries, live-tail continuity and degraded heartbeat behavior. They do not prove sustained connectivity, provider availability, database performance or recovery under a real exchange outage.
 - No Railway deployment or external-feed test was performed for this implementation. A separately approved, read-only Railway run is still required before treating reconnect recovery as operationally verified. No strategy, Paper Observer, Risk Runtime, paper execution or live orders are included.
+
+
+## Aggregate-trade reconnect recovery — operational gate update (2026-12-19)
+
+The recovery path is implemented and its automated checks are green, but it is not yet operationally verified against a real WebSocket interruption.
+
+- CI #1159 (run ID `50484375596`) and CI #1161 (run ID `50486295087`) completed SUCCESS. The latter also validates the time-relative BTC candle test fixture; no production freshness threshold was changed.
+- During a reconnect, the collector buffers live events, requests REST aggregate trades from the next persisted ID, validates exact sequential IDs, persists recovered pages, discards buffered overlap and requires the live tail to continue at the next ID.
+- Hard bounds: 1,000 records/page and 20 pages (20,000 records) per connection. If the bound is exhausted or a sequence mismatch occurs, recovery fails closed; it must not skip forward silently.
+- Coverage limitation: this repairs forward gaps after the latest persisted ID, not arbitrary older interior holes below that ID. A separate historical audit/repair feature would be needed for that stronger guarantee.
+- Heartbeat promotion requires an active WebSocket connection, at least two accepted live events on that connection and contiguous rolling coverage. After a handled disconnect, a delayed batch flush cannot restore healthy status.
+- Automated tests do not establish provider availability, sustained connectivity, database performance under a real interruption or recovery from a real exchange disconnect.
+
+**Next external gate:** only after separate explicit approval, run the existing bounded BTCUSDT read-only worker with the Python evidence harness overlapping the active collectors; capture the lifecycle/recovery logs and require the unchanged data-quality gates to pass. Do not start strategies, Paper Observer, Risk Runtime, paper execution or live orders.

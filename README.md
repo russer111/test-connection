@@ -343,3 +343,11 @@ The dedicated BTC feed probe now includes only BTCUSDT aggregate trades, sequenc
 - Root cause is not confirmed. The Binance order-book and aggregate-trade stream clients now emit lifecycle diagnostics for connection, event receipt, snapshot bridging, sample callbacks and stream termination. Tests cover the new diagnostic events.
 - Python CI #1133 (run ID `50423629572`) passed 645 tests and Ruff; CI #1135 (run ID `50424319195`) passed the same test/lint suite plus backup/restore and Docker/DEMO smoke checks. CI #1136 (run ID `50424596678`) also passed after the runbook update.
 - A further external-feed run requires separate explicit approval. The diagnostics improve observability but do not establish that the feed is healthy, that a strategy is profitable, or that the platform is ready for live trading.
+
+### Aggregate-trade reconnect recovery — CI #1159–#1161 verified
+
+- The existing BTCUSDT aggregate-trade collector now buffers live WebSocket events while it backfills from Binance Spot REST `/aggTrades` starting after the latest persisted aggregate-trade ID.
+- Recovery validates every expected ID, pages at most 1,000 rows per request and fails closed after 20 pages (20,000 rows), on malformed/missing IDs, or on an unreconciled live gap. Buffered WebSocket overlap is discarded; the live tail must continue at exactly the next ID.
+- Heartbeat remains `starting` until two accepted live WebSocket events arrive on an active connection and rolling continuity qualifies. A handled disconnect immediately deactivates the connection; a delayed persistence flush cannot restore `healthy`.
+- CI #1159 (run ID `50484375596`) passed the full test, lint, backup/restore, Compose and DEMO/full smoke workflow. CI #1161 (run ID `50486295087`, commit `d7f47a41eb1bae0bcf31e21583da607ff9140a74`) also completed SUCCESS, including Python tests on SQLite/PostgreSQL, lint, syntax, encrypted backup/restore, Compose validation and both smoke suites.
+- Remaining operational gate: the implementation has deterministic automated coverage, but has not yet been verified during a real exchange WebSocket disconnect/reconnect. No new Railway run, deployment, collector activation, strategy, Paper Observer or execution path was started for this change. A separate explicit approval is required for a bounded read-only external-feed test.
