@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from decimal import Decimal
 
 import pytest
@@ -167,6 +168,7 @@ class StopAfterSample(Exception):
 
 @pytest.mark.asyncio
 async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
     from bot import orderbook_stream
 
     import time
