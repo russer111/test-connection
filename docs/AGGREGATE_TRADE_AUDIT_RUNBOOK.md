@@ -26,3 +26,8 @@ This CLI is exercised against isolated temporary SQLite databases in CI. It has 
 ## Repairing a reported gap
 
 Do not edit database rows manually. For a specific reported interval, use the separate [bounded local recovery guide](AGGREGATE_TRADE_GAP_RECOVERY_RUNBOOK.md). Recovery defaults to dry-run and requires explicit `--apply` to write to local SQLite. Re-run this audit after a repair. Railway/PostgreSQL and production are deliberately unsupported.
+
+
+## Error-output handling
+
+The CLI returns sanitized JSON for filesystem, invalid-path/input and unsupported-runtime failures. Unexpected database/driver exceptions use a generic error message; raw database paths and low-level exception details are not included in the report. CI regression tests cover a directory supplied as the database path and a corrupt SQLite file. CI #1298 (run `50533972462`, commit `a200e7d406c03270d99ed85d2c5bf36fa581d4f8`) completed SUCCESS. This does not change the read-only/local-only operating boundary.
