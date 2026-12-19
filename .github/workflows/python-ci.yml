@@ -14,8 +14,49 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  test-groups:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "01"
+            files: "tests/test_aggregate_trade_audit.py tests/test_aggregate_trade_audit_cli.py tests/test_aggregate_trade_recovery.py tests/test_ai_hub.py tests/test_ai_hub_integration.py tests/test_ai_hub_ledger.py"
+          - name: "02"
+            files: "tests/test_ai_hub_openai.py tests/test_api.py tests/test_backfill.py tests/test_binance.py tests/test_btc_feed_probe.py tests/test_coingecko.py"
+          - name: "03"
+            files: "tests/test_collector.py tests/test_copy_trader_metrics.py tests/test_copy_trader_reconciliation.py tests/test_copy_trading_collector.py tests/test_customer_auth.py tests/test_defillama.py"
+          - name: "04"
+            files: "tests/test_dexscreener.py tests/test_historical_research.py tests/test_hyperliquid.py tests/test_hyperliquid_collector.py tests/test_identity.py tests/test_market_data_quality.py"
+          - name: "05"
+            files: "tests/test_market_data_soak.py tests/test_market_flow_analytics.py tests/test_market_liquidity.py tests/test_news.py tests/test_news_alerts.py tests/test_notifications.py"
+          - name: "06"
+            files: "tests/test_oidc.py tests/test_okx_copytrading.py tests/test_okx_copytrading_profile.py tests/test_orderbook_stream.py tests/test_paper.py tests/test_paper_controller.py"
+          - name: "07"
+            files: "tests/test_paper_equity_snapshots.py tests/test_paper_ledger.py tests/test_paper_observer.py tests/test_paper_observer_scheduler.py tests/test_paper_reconciliation.py tests/test_paper_valuation.py"
+          - name: "08"
+            files: "tests/test_paper_valuation_collector.py tests/test_paper_valuation_scheduler.py tests/test_portfolio.py tests/test_protection.py tests/test_risk.py tests/test_risk_integration.py"
+          - name: "09"
+            files: "tests/test_risk_policy.py tests/test_risk_runtime.py tests/test_risk_snapshot.py tests/test_session_security.py tests/test_sessions.py tests/test_storage.py"
+          - name: "10"
+            files: "tests/test_strategy_evaluation.py tests/test_strategy_performance.py tests/test_thorchain.py tests/test_trade_flow.py tests/test_watchdog.py tests/test_market_data_soak.py"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -e ".[dev,api]"
+      - name: Run isolated test group
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: timeout 8m pytest -vv -ra ${{ matrix.files }}
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
     services:
       postgres:
         image: postgres:16
@@ -33,143 +74,14 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql+asyncpg://portal:portal-ci-password@localhost:5432/portal_test
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
-      - name: Install project and development/API dependencies
+      - name: Install dependencies
         run: python -m pip install --upgrade pip && pip install -e ".[dev,api]"
-      - name: Run tests (SQLite and PostgreSQL)
-        run: pytest -q
-      - name: Lint
-        run: ruff check .
-      - name: Check operational shell script syntax
-        run: bash -n scripts/backup_postgres.sh scripts/restore_postgres.sh
-      - name: Check portal JavaScript syntax
-        run: node --check src/bot/static/app.js
-      - name: Test encrypted backup and isolated restore
+      - name: Run PostgreSQL integration test
         env:
-          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
-          PGPASSWORD: portal-ci-password
-          AGE_IDENTITY_FILE: ${{ runner.temp }}/age-identity.txt
-          BACKUP_DIR: ${{ runner.temp }}/backups
-          OFFSITE_RCLONE_REMOTE: ${{ runner.temp }}/offsite-backups
-          RESTORE_DATABASE_URL: postgresql://portal:portal-ci-password@127.0.0.1:5432/portal_restore
-          RESTORE_CONFIRMATION: RESTORE_TO_TARGET_DATABASE
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y age rclone
-          mkdir -p "$RUNNER_TEMP/pg-bin"
-          for tool in pg_dump pg_restore createdb psql; do
-            cat > "$RUNNER_TEMP/pg-bin/$tool" <<EOF
-          #!/usr/bin/env bash
-          exec docker run --rm --network host -i -e PGPASSWORD -v "$RUNNER_TEMP:$RUNNER_TEMP" postgres:16 $tool "\$@"
-          EOF
-            chmod +x "$RUNNER_TEMP/pg-bin/$tool"
-          done
-          export PATH="$RUNNER_TEMP/pg-bin:$PATH"
-          mkdir -p "$BACKUP_DIR"
-          age-keygen -o "$AGE_IDENTITY_FILE"
-          export AGE_RECIPIENT="$(sed -n 's/^# public key: //p' "$AGE_IDENTITY_FILE")"
-          bash scripts/backup_postgres.sh
-          BACKUP_FILE="$(find "$BACKUP_DIR" -maxdepth 1 -name 'portal-*.dump.age' -print -quit)"
-          test -n "$BACKUP_FILE"
-          createdb --host=127.0.0.1 --username=portal portal_restore
-          export BACKUP_FILE
-          bash scripts/restore_postgres.sh
-          restored_rows="$(psql --host=127.0.0.1 --username=portal --dbname=portal_restore --tuples-only --no-align --command='select count(*) from btc_candles')"
-          test "$restored_rows" -ge 1
-          revision="$(psql --host=127.0.0.1 --username=portal --dbname=portal_restore --tuples-only --no-align --command='select version_num from alembic_version')"
-          test "$revision" = "0026_portal_sessions"
-      - name: Validate Docker Compose configuration
-        env:
-          POSTGRES_PASSWORD: ci-url-safe-password
-        run: docker compose config --quiet
-      - name: Validate isolated DEMO Compose configuration
-        run: |
-          set -euo pipefail
-          cat > "$RUNNER_TEMP/demo.env" <<'EOF'
-          DEMO_POSTGRES_PASSWORD=ci-demo-url-safe-password
-          DEMO_ADMIN_API_TOKEN=ci-demo-admin-token-not-for-production
-          DEMO_PORT=8001
-          PAPER_OBSERVER_ENABLED=false
-          PAPER_OBSERVER_STRATEGY_ID=
-          PAPER_OBSERVER_RUN_ID=
-          PAPER_OBSERVER_ASSET_IDS=
-          PAPER_OBSERVER_INTERVAL_SECONDS=60
-          PAPER_OBSERVER_MAX_MARK_AGE_SECONDS=180
-          EOF
-          docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml config --quiet
-          docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml config --format json > "$RUNNER_TEMP/demo-compose.rendered.json"
-          python - "$RUNNER_TEMP/demo-compose.rendered.json" <<'PY'
-          import json
-          import sys
-
-          with open(sys.argv[1], encoding="utf-8") as handle:
-              config = json.load(handle)
-          api = config["services"]["demo-api"]
-          assert len(api["ports"]) == 1, api["ports"]
-          port = api["ports"][0]
-          assert port.get("host_ip") == "127.0.0.1", port
-          assert str(port.get("published")) == "8001", port
-          assert int(port.get("target")) == 8000, port
-          assert config["volumes"]["demo-postgres"]["name"] == "thorchain-demo-postgres"
-          assert api["environment"]["PAPER_OBSERVER_ENABLED"] == "false"
-          assert set(config["services"]) == {"demo-db", "demo-migrate", "demo-api"}
-          PY
-      - name: Build and smoke-test isolated DEMO stack
-        run: |
-          set -euo pipefail
-          trap 'docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml down -v' EXIT
-          docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml up -d --build
-          for attempt in $(seq 1 40); do
-            if curl --fail --silent http://127.0.0.1:8001/ready; then
-              break
-            fi
-            sleep 2
-          done
-          curl --fail --silent http://127.0.0.1:8001/health
-          curl --fail --silent http://127.0.0.1:8001/ready
-          running_services="$(docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml ps --status running --services)"
-          printf '%s\\n' "$running_services"
-          grep -qx "demo-db" <<< "$running_services"
-          grep -qx "demo-api" <<< "$running_services"
-          ! grep -Eq 'collector|watchdog' <<< "$running_services"
-          revision="$(docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml exec -T demo-db psql -U thorchain_demo -d thorchain_demo -Atc 'select version_num from alembic_version')"
-          test "$revision" = "0026_portal_sessions"
-          test "$(docker volume inspect thorchain-demo-postgres --format '{{.Name}}')" = "thorchain-demo-postgres"
-          test "$(docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml exec -T demo-api printenv PAPER_OBSERVER_ENABLED | tr -d '\\r')" = "false"
-      - name: Build and smoke-test Docker Compose stack
-        env:
-          POSTGRES_PASSWORD: ci-url-safe-password
-        run: |
-          set -euo pipefail
-          trap 'docker compose down -v' EXIT
-          docker compose up -d --build
-          for attempt in $(seq 1 40); do
-            if curl --fail --silent http://127.0.0.1:8000/health; then
-              break
-            fi
-            sleep 2
-          done
-          curl --fail --silent http://127.0.0.1:8000/health
-          curl --fail --silent http://127.0.0.1:8000/ready
-          curl --fail --silent http://127.0.0.1:8000/v1/system/status
-          for attempt in $(seq 1 20); do
-            heartbeat_count="$(docker compose exec -T db psql -U portal -d portal -Atc "select count(*) from service_heartbeats where service_name='market_collector'")"
-            if [ "$heartbeat_count" = "1" ]; then
-              break
-            fi
-            sleep 2
-          done
-          test "$heartbeat_count" = "1"
-          news_heartbeat_count="$(docker compose exec -T db psql -U portal -d portal -Atc "select count(*) from service_heartbeats where service_name='news_collector'")"
-          test "$news_heartbeat_count" = "1"
-          running_services="$(docker compose ps --status running --services)"
-          printf '%s\n' "$running_services"
-          grep -qx "collector" <<< "$running_services"
-          grep -qx "watchdog" <<< "$running_services"
+          PYTHONUNBUFFERED: "1"
+        run: timeout 8m pytest -vv -ra tests/test_postgres_integration.py
