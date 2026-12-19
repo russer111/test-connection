@@ -3071,3 +3071,12 @@ ok
 CI #1215 (run ID `50507608314`, commit `0c5102a9a4d497afad37ab50027816df3b2caaa6`) завершился SUCCESS. Это проверка репозитория, а не подтверждение соответствия провайдеров GDPR или production readiness. Обновлены README, AUTH-0 design, AI Hub implementation notes, architecture и portal master plan со ссылками на обзор.
 
 Аккаунты провайдеров не создавались, клиентские данные не передавались, платные планы/услуги не подключались. Клиентская авторизация и tenant isolation ещё не реализованы. Railway, существующие сервисы и торговые/execution paths не менялись и не запускались.
+
+
+## 2026-12-19 — AUTH-2 identity and tenant schema foundation
+
+После CI #1221 SUCCESS продолжена работа над AUTH-2. В GitHub добавлены `src/bot/identity.py`, миграция `0025_portal_identity_tenants`, тесты `tests/test_identity.py`; Alembic настроен на импорт новых моделей. Схема включает внутренние UUID пользователей, уникальную внешнюю OIDC identity по паре issuer/subject, tenants и memberships с ограниченными ролями и статусами. `IdentityRepository` разрешает только активного пользователя с активным членством в выбранном активном tenant. Неизвестные identity и приостановленные user/tenant/membership отклоняются.
+
+CI #1227 (run ID `50508583815`, commit `ec5afe0da5011cd114be80d794dcf530187d7c56`) завершился SUCCESS. Все 14 основных этапов прошли: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Compose validation, isolated DEMO smoke и full Compose smoke.
+
+Граница безопасности: это schema/repository foundation, а не готовая авторизация. OIDC JWT signature/issuer/audience/expiry/algorithm verification ещё не реализована; resolver должен получать issuer/subject только от будущего доверенного verifier. `VerifiedPrincipal` сам по себе не является доказательством аутентификации. Нет customer login/session, публичных customer routes, tenant-scoped resource API или AI Hub route. Административная Bearer-token auth не менялась. WorkOS не выбран, аккаунт не создан, платные сервисы и Railway не затрагивались. Следующий шаг — AUTH-3: реальная verifier boundary, tenant-scoped доступ к ресурсам, тесты подмены tenant/user в запросах и cross-tenant isolation; только после проверки можно рассматривать закрытый внутренний маршрут AI Hub.
