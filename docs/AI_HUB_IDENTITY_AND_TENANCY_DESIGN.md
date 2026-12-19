@@ -118,3 +118,9 @@ No production deployment, provider spend, customer data migration or identity-ve
 The current `src/bot/api.py` defines `require_admin_token` using `ADMIN_API_TOKEN` and applies it to administrative endpoints. The AI Hub modules remain unexposed from the API. `src/bot/ai_hub.py` requires a caller-supplied `principal_id`; that value is not authentication. Migration `0024_ai_hub_usage_ledger` stores a generic principal key and does not yet model tenant/user ownership. These are foundation components only, not a customer identity system.
 
 **Non-negotiable:** no public AI route until verified customer identity, server-side membership checks, tenant-scoped storage, privacy/retention controls and cross-tenant isolation tests are implemented and reviewed. No trade execution, wallet signing, withdrawals or risk-control tools are introduced.
+
+## 10. AUTH-1 provider comparison (2026-12-19)
+
+The comparative review is recorded in [AI_HUB_IDENTITY_PROVIDER_REVIEW.md](AI_HUB_IDENTITY_PROVIDER_REVIEW.md). WorkOS AuthKit is the leading candidate for a controlled technical evaluation, not a selected provider. Its EU processing footprint and DPA/subprocessor/transfer terms still require written verification. Supabase offers selectable EU project regions for core services but has residency caveats, a $25/month Pro starting price and additional platform implications. Auth0's published Essentials price is $35/month. Clerk is deprioritized because regional residency selection is not offered.
+
+No vendor account was created, no provider selected or purchased, and no customer data was sent. Before a technical evaluation, obtain written privacy/security answers and explicit user approval. The existing admin token remains separate; all AUTH-0 security gates remain unchanged.
