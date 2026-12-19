@@ -3006,3 +3006,13 @@ Detailed findings, caveats, source revisions, implementation recommendations and
 Первый CI #1177 выявил только устаревшие hard-coded ожидания версии миграции в backup/restore и DEMO smoke checks (они ожидали 0023). Оба ожидания обновлены до 0024. CI #1178 (run ID `50500808373`, commit `da655e660ef027eea9ed234253c04673964d47bb`) завершился SUCCESS: SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke и full Compose build/smoke прошли.
 
 Документация AI Hub и README синхронизированы с фактическим состоянием. Важно: ledger пока не подключён к customer-facing API или production service factory; customer authentication/tenant isolation, UI, provider adapter, payment/billing и Railway deployment отсутствуют. Используется только mock provider; внешних/платных AI вызовов нет. AI не имеет trade execution, wallet signing, withdrawal или secret access. Никакие Railway services, рабочие API/PostgreSQL, collectors, стратегии, Paper Observer, Risk Runtime или execution paths не запускались и не менялись.
+
+
+## 2026-12-19 — Исправление оркестрации read-only BTC soak
+
+В предыдущем Railway-тесте итоговый 10-цикловый soak был запущен после завершения двух 30-минутных процессов сборщиков. Поэтому проверки heartbeat/свежести в финальной части видели уже остановленные потоки; это дефект последовательности теста, а не доказательство неисправности самих потоков.
+
+В `src/bot/btc_feed_probe.py` добавлен опциональный concurrent soak: он стартует отдельной asyncio-задачей внутри жизненного цикла BTCUSDT collectors (aggTrades, sequence-checked diff-depth, 1m candles). Нужны два явных opt-in флага, частный API URL и расписание, которое по расчёту укладывается минимум за 30 секунд до остановки сборщиков. По умолчанию функция выключена. Runbook обновлён: для следующего одобренного прогона использовать один непрерывный 60-минутный процесс и запуск soak после 51-й минуты, а не два последовательных 30-минутных процесса с проверкой после остановки.
+
+Добавлены тесты concurrent orchestration и отказа при расписании, выходящем за окно сборщиков. Это подготовка кода и тестов, не новый Railway запуск. Новых расходов, деплоя и изменений рабочих сервисов нет. AI Hub остаётся на паузе. Следующий внешний тест требует отдельного явного одобрения пользователя.
+
