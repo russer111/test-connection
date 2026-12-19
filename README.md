@@ -332,3 +332,12 @@ This proves bounded feed reachability and sustained persisted trade/book evidenc
 ### BTCUSDT read-only data qualification
 
 The dedicated BTC feed probe now includes only BTCUSDT aggregate trades, sequence-checked order-book depth, and 1-minute candles. Its bounded test configuration retains the normal 15-second order-book sample cadence and allows up to 3,600 seconds (60 minutes), filling at most the API's 240-sample history window and comfortably meeting the unchanged 200-sample / 2,700-second qualification. This mode is disabled unless explicitly enabled and separately approved; it has not been run.
+
+
+## Verified status (2026-12-19 — BTC feed diagnostics)
+
+- The 60-minute BTCUSDT-only read-only feed probe and concurrent 10-cycle evidence soak completed, but the soak gate failed (0 healthy, 10 degraded, 0 blocked). The result is recorded in the project status audit, DEMO integration audit and read-only soak runbook.
+- The temporary Railway feed worker, API mirror and soak verifier were deleted. The existing API/PostgreSQL services were left unchanged. No collector, Paper Observer, strategy, Risk Runtime or execution path was left running; no live orders or paper fills were created.
+- Root cause is not confirmed. The Binance order-book and aggregate-trade stream clients now emit lifecycle diagnostics for connection, event receipt, snapshot bridging, sample callbacks and stream termination. Tests cover the new diagnostic events.
+- Python CI #1133 (run ID `50423629572`) passed 645 tests and Ruff; CI #1135 (run ID `50424319195`) passed the same test/lint suite plus backup/restore and Docker/DEMO smoke checks. CI #1136 (run ID `50424596678`) also passed after the runbook update.
+- A further external-feed run requires separate explicit approval. The diagnostics improve observability but do not establish that the feed is healthy, that a strategy is profitable, or that the platform is ready for live trading.
