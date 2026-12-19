@@ -1,0 +1,51 @@
+name: Order Book Test Isolation
+
+on:
+  push:
+    branches:
+      - foundation/orderbook-test-isolation-20261220
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-tests:
+    name: orderbook (${{ matrix.test }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        test:
+          - test_local_book_bridges_overlapping_update_and_applies_absolute_quantities
+          - test_local_book_ignores_duplicate_updates
+          - test_local_book_rejects_sequence_gap_and_does_not_apply_event
+          - test_local_book_rejects_malformed_event_atomically
+          - test_local_book_rejects_crossed_update_atomically
+          - test_local_book_rejects_crossed_rest_snapshot
+          - test_local_book_rejects_invalid_sequence_range_without_mutation
+          - test_local_book_rejects_non_integer_or_negative_update_identity_atomically
+          - test_local_book_rejects_boolean_snapshot_update_identity
+          - test_local_book_bounds_levels_and_validates_limit
+          - test_local_book_removes_zero_levels_and_exports_sorted_payload
+          - test_websocket_stream_bridges_snapshot_then_samples_synchronised_book
+          - test_websocket_snapshot_bridge_rejects_malformed_update_identity
+          - test_orderbook_stream_ignores_stale_duplicate_after_sequence_application
+          - test_orderbook_stream_rejects_stale_depth_events
+          - test_orderbook_stream_rejects_future_depth_events
+          - test_orderbook_stream_keeps_sampling_during_quiet_period_after_fresh_bridge
+          - test_orderbook_stream_requires_idle_timeout_not_shorter_than_event_age
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install project and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run one test function with a hard timeout
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: timeout 120s pytest -vv -ra -o faulthandler_timeout=30 "tests/test_orderbook_stream.py::${{ matrix.test }}"
