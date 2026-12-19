@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 
@@ -45,7 +47,7 @@ async def test_responses_api_request_and_response_contract():
     def handler(request: httpx.Request) -> httpx.Response:
         captured["url"] = str(request.url)
         captured["authorization"] = request.headers.get("Authorization")
-        captured["payload"] = __import__("json").loads(request.content)
+        captured["payload"] = json.loads(request.content)
         return httpx.Response(200, json=response_body())
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
