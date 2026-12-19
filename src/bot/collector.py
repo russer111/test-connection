@@ -220,6 +220,8 @@ async def run_aggregate_trade_symbol(
     # REST backfill can prove historical ID continuity, but only fresh live
     # WebSocket events may promote this connection's heartbeat to healthy.
     live_events_since_connect = 0
+    connection_active = False
+    connection_failed = False
     await store.update_service_heartbeat(service_name, "starting", started=True)
 
     async def persist_batch(batch: list[AggregateTrade]) -> None:
@@ -228,10 +230,7 @@ async def run_aggregate_trade_symbol(
         saved = await store.save_aggregate_trades(batch)
         quality = flow.snapshot()
         coverage = quality["coverage"]
-        if coverage == "observed_contiguous" and live_events_since_connect >= 2:
-            status = "healthy"
-            last_error = None
-        elif coverage == "incomplete":
+        if coverage == "incomplete":
             status = "degraded"
             last_error = (
                 "aggregate_trade_coverage_incomplete:"
@@ -239,18 +238,28 @@ async def run_aggregate_trade_symbol(
                 f"out_of_order={quality['out_of_order_count']},"
                 f"dropped={quality['dropped_count']}"
             )
-        else:
-            status = "starting"
+        elif not connection_active:
+            status = "degraded" if connection_failed else "starting"
             last_error = (
-                "awaiting_two_live_websocket_events"
-                if live_events_since_connect < 2
-                else "aggregate_trade_sequence_baseline_pending"
+                "aggregate_trade_websocket_disconnected"
+                if connection_failed
+                else "aggregate_trade_websocket_connecting"
             )
+        elif live_events_since_connect < 2:
+            status = "starting"
+            last_error = "awaiting_two_live_websocket_events"
+        else:
+            status = "healthy"
+            last_error = None
         await store.update_service_heartbeat(
             service_name,
             status,
             last_error=last_error,
-            mark_success=(coverage == "observed_contiguous" and live_events_since_connect >= 2),
+            mark_success=(
+                coverage == "observed_contiguous"
+                and connection_active
+                and live_events_since_connect >= 2
+            ),
         )
         logger.debug(
             "Aggregate-trade batch persisted for %s: received=%d inserted=%d flow=%s",
@@ -325,13 +334,21 @@ async def run_aggregate_trade_symbol(
                 live_events_since_connect += 1
             await queue.put(trade)
 
+    async def prepare_connected() -> int | None:
+        nonlocal connection_active, connection_failed, live_events_since_connect
+        connection_active = False
+        live_events_since_connect = 0
+        high_water = await recover_trade_history()
+        connection_active = True
+        connection_failed = False
+        return high_water
+
     writer_task = asyncio.create_task(writer(), name=f"aggtrade-writer-{market}")
     backoff = 1.0
     try:
         while True:
-            live_events_since_connect = 0
             stream_task = asyncio.create_task(
-                stream.run_once(market, on_trade, on_connected=recover_trade_history),
+                stream.run_once(market, on_trade, on_connected=prepare_connected),
                 name=f"aggtrade-stream-{market}",
             )
             try:
@@ -345,10 +362,13 @@ async def run_aggregate_trade_symbol(
                 await stream_task
                 raise TradeStreamError("Aggregate-trade stream ended unexpectedly")
             except asyncio.CancelledError:
+                connection_active = False
                 stream_task.cancel()
                 await asyncio.gather(stream_task, return_exceptions=True)
                 raise
             except Exception as exc:
+                connection_active = False
+                connection_failed = True
                 if writer_task.done():
                     raise
                 logger.exception("Aggregate-trade stream failed for %s; reconnecting", market)
