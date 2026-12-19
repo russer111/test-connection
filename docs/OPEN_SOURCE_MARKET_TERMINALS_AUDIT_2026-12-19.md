@@ -105,3 +105,8 @@ Adopt the **engineering patterns**, not entire terminals:
 - OpenBB-style provider extension boundary where useful.
 
 No external repository was copied into the project. No dependency, service, Railway configuration, API runtime, collector, strategy, paper execution or trading path was changed or launched by this audit. No live or paper orders were placed.
+
+
+## Deep source-code review addendum — 2026-12-19
+
+A deeper static source review is recorded in docs/DEEP_SOURCE_CODE_REVIEW_2026-12-19.md. It covers concrete OpenAlgo Charts feed lifecycle and candle builder code, OpenCharts adapter/demo implementation, and OrderCraft Go L1/L2/DeltaAggregator/DataBridge source. It explicitly distinguishes inferred trade side, approximate OHLC volume profiles, synthetic demo replay and real exchange evidence. The review also records that full local git clone was blocked by the container's inability to resolve GitHub DNS; selected source files were fetched through the connected GitHub integration instead. No external code was copied or run.

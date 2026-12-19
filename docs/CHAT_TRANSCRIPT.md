@@ -2942,3 +2942,18 @@ Important limits and next work:
 Рекомендации записаны в отдельном audit документе: единая цепочка normalized events -> validation -> persistence -> analytics -> API/WebSocket -> renderer; отдельные freshness/coverage rules для trades, books, candles и derivatives; provenance и actual-vs-estimated маркировка каждой статистики; feed observability; history/live gap backfill; deterministic replay; adapter conformance tests.
 
 Изменения только в документации: создан docs/OPEN_SOURCE_MARKET_TERMINALS_AUDIT_2026-12-19.md, добавлена ссылка в README и запись в этот transcript. Никакие сервисы, Railway config, runtime, collectors, стратегии, Paper Observer, Risk Runtime или execution paths не запускались и не менялись. Торговых операций не было.
+
+
+## 2026-12-19 — Deep source-code review of open-source charting and market-data terminals
+
+Пользователь попросил скачать исходники и подробно разобраться в реализации. Выполнена попытка `git clone --depth 1` OpenAlgo Charts в локальный контейнер, но DNS/network среды не разрешает `github.com`; архивы целиком локально скачать не удалось. Не выдаём это за успешное клонирование. В качестве альтернативы через GitHub source integration рекурсивно просмотрены деревья трёх репозиториев и извлечены для чтения полные выбранные исходные файлы и тесты.
+
+Изучены OpenAlgo Charts (feed types, CandleBuilder, OpenAlgo WS/REST feed, request pool, DataLoadingController, timeframe feed/live, footprint classifier/aggregator, volume profile, indicators, tests), OpenCharts (adapter contract, conformance tests, Binance example adapter, demo feed, MarketDataBridge) и OrderCraft (Go L1/L2 interfaces, provider coordinator, cache, timeframe aggregation, Binance/DataBridge providers, DeltaAggregator, frontend candle merge and volume profile, tests/provider guide).
+
+Существенные выводы:
+- OpenAlgo: auth-ack gate, heartbeat watchdog, jittered reconnect, ref-counted subscriptions, shared/cancellable history requests, deadline, generation guard, stale/error states, paging and live/history reconciliation. CandleBuilder distinguishes LTQ vs cumulative day volume, marks partial bars provisional, reconciles history. Default late-tick policy can fold old ticks into active candle, which is not suitable for our strict evidence/continuity path.
+- OpenAlgo footprint explicitly requires classified trade-by-trade bid/ask events. Tick-rule fallback is inference. OHLC volume profile is approximate. OI missing readings remain gaps, not zero.
+- OpenCharts: backend-neutral contract with oldest-first history, from/to paging, live subscription and connection state; conformance checks timestamps, ordering, limits, paging and unsubscribe. Binance sample is top-of-book `@bookTicker`, not trade tape/depth. Demo replays real historical closes backwards at current timestamps and adds synthetic spread: visually live is not connected live evidence.
+- OrderCraft: L1/L2 provider capability tiers, normalized tick/trade/depth models, explicit provider routing, LRU/TTL candle cache, SingleFlight, incremental Delta/CVD/footprint. Tick model includes TradeID but the inspected aggregator itself does not deduplicate it; upstream dedup must be verified. DataBridge is a separate service dependency. Its frontend OHLC volume profile is still an approximation.
+
+Detailed findings, caveats, source revisions, implementation recommendations and non-actions are in docs/DEEP_SOURCE_CODE_REVIEW_2026-12-19.md. No external source was copied, no dependency added, no Railway/runtime change, no collectors or execution activated, no orders placed.
