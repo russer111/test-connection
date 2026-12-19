@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from bot.identity import ExternalIdentity, IdentityRepository, PortalUser, Tenant, TenantMembership
@@ -87,7 +88,7 @@ async def test_membership_suspension_invalidates_existing_session(session_db):
     async with session_db() as session:
         async with session.begin():
             membership = await session.scalar(
-                __import__("sqlalchemy").select(TenantMembership).where(
+                select(TenantMembership).where(
                     TenantMembership.user_id == principal.user_id,
                     TenantMembership.tenant_id == principal.tenant_id,
                 )
