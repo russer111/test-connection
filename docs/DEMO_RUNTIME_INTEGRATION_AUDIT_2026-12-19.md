@@ -100,3 +100,12 @@ The dedicated BTC-only probe has been prepared for three concurrent public-data 
 - The collector validates contiguous REST IDs, persists recovered rows with explicit REST provenance, requires two accepted live WebSocket events before promoting the active stream heartbeat, and keeps the heartbeat degraded after a handled disconnect even if a pending batch is flushed later.
 - CI #1159 and #1161 completed SUCCESS. #1161 includes SQLite/PostgreSQL tests, lint, syntax checks, encrypted backup/restore, Compose validation and DEMO/full-stack smoke checks.
 - This confirms code and fixture behavior, not a live exchange recovery. No new Railway deployment or external-feed test was performed; no execution components were activated. A bounded read-only external verification remains a separate approval gate.
+
+
+## 2026-12-19 — REST-to-WebSocket duplicate metadata upgrade
+
+- The first Railway diagnostic run reached Binance REST recovery and received buffered/live WebSocket events, then stopped because the same aggregate ID was hashed with different transport metadata.
+- REST rows use trade time as event-time fallback and carry REST source provenance; the later WebSocket replay carries Binance event time and WebSocket provenance. These are not conflicting economic trades.
+- Storage now compares the economic identity fields only. On a matching replay it retains one row and upgrades REST metadata to the WebSocket timestamp/source. Price/quantity/side/trade-time conflicts still raise an error.
+- Regression test and full CI #1165 (run ID `50493186250`) passed, including SQLite/PostgreSQL, lint, backup/restore, Compose and DEMO/full smoke.
+- This is code-level evidence only. The Railway run did not complete its planned duration. Temporary runner and database service were deleted; detached-volume deletion was submitted and was still applying at the last status check. Original API/PostgreSQL remained Online and unchanged. No execution components were activated.

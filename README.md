@@ -351,3 +351,13 @@ The dedicated BTC feed probe now includes only BTCUSDT aggregate trades, sequenc
 - Heartbeat remains `starting` until two accepted live WebSocket events arrive on an active connection and rolling continuity qualifies. A handled disconnect immediately deactivates the connection; a delayed persistence flush cannot restore `healthy`.
 - CI #1159 (run ID `50484375596`) passed the full test, lint, backup/restore, Compose and DEMO/full smoke workflow. CI #1161 (run ID `50486295087`, commit `d7f47a41eb1bae0bcf31e21583da607ff9140a74`) also completed SUCCESS, including Python tests on SQLite/PostgreSQL, lint, syntax, encrypted backup/restore, Compose validation and both smoke suites.
 - Remaining operational gate: the implementation has deterministic automated coverage, but has not yet been verified during a real exchange WebSocket disconnect/reconnect. No new Railway run, deployment, collector activation, strategy, Paper Observer or execution path was started for this change. A separate explicit approval is required for a bounded read-only external-feed test.
+
+
+### REST/WebSocket duplicate reconciliation — CI #1165 verified
+
+- A Binance Spot REST `/aggTrades` row and the later WebSocket `aggTrade` event may describe the same aggregate trade while differing in transport provenance and event timestamp: REST has no `E` field, so its normalized event time falls back to trade time.
+- Aggregate-trade identity now hashes the economic fields (symbol, aggregate ID, price, quantity, quote quantity, trade time and aggressor side), not transport source or event time.
+- When the same economic trade is replayed from live WebSocket after REST recovery, it is treated as an idempotent duplicate and the stored REST provenance/fallback timestamp is upgraded to the WebSocket source/event timestamp. Conflicting economic payloads (for example changed quantity) still fail closed.
+- Regression coverage explicitly tests REST-first insertion, duplicate REST replay, WebSocket upgrade, and rejection of a conflicting quantity.
+- CI #1165 (run ID `50493186250`, commit `4585a8f6b60b328c7d92c983a6b4ebe6284e3cde`) passed SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation and DEMO/full-stack smoke checks.
+- The follow-up Railway attempt was not a successful 60-minute soak: the first process exposed this conflict and exited. Its temporary runner and test database were removed; cleanup of the detached temporary database volume was submitted to Railway. Original API/PostgreSQL remained Online and unchanged. No trading or execution path ran.

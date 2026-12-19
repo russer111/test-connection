@@ -170,3 +170,16 @@ The recovery path is implemented and its automated checks are green, but it is n
 - Automated tests do not establish provider availability, sustained connectivity, database performance under a real interruption or recovery from a real exchange disconnect.
 
 **Next external gate:** only after separate explicit approval, run the existing bounded BTCUSDT read-only worker with the Python evidence harness overlapping the active collectors; capture the lifecycle/recovery logs and require the unchanged data-quality gates to pass. Do not start strategies, Paper Observer, Risk Runtime, paper execution or live orders.
+
+
+## 2026-12-19 — REST/WS replay conflict fix and retest gate
+
+A prior Railway diagnostic reached successful REST recovery (23 aggregate trades recovered) and initial order-book/candle activity, but stopped when the same aggregate trade ID arrived again from WebSocket with a different event timestamp and source label.
+
+- Root cause: REST `/aggTrades` has no event-time `E`; normalization uses trade time as a fallback. The prior storage hash included both this fallback and transport source, so a valid WebSocket replay looked like a conflicting trade.
+- Fix: hash economic identity only (symbol, aggregate ID, price, quantity, quote quantity, trade time, aggressor side). Matching WebSocket replay upgrades the stored source and event time. Economic-field mismatches still fail closed.
+- Regression: REST-first insert, REST replay, WebSocket replay/upgrade, and conflicting quantity rejection.
+- CI #1165 (run ID `50493186250`) passed all workflow stages including SQLite/PostgreSQL tests, lint, backup/restore, Compose and DEMO/full smoke.
+- The Railway attempt was not a 60-minute pass. The runner and test PostgreSQL service were deleted; detached-volume deletion was submitted and was still applying at last check. Production API/PostgreSQL were untouched.
+
+**Retest gate:** first verify the temporary detached volume is gone and the temporary project is clean. Then run the read-only BTCUSDT test again with isolated PostgreSQL, including a forced collector restart/recovery and the existing 10-cycle final soak verifier. No strategy, Paper Observer, Risk Runtime, paper execution or order path.

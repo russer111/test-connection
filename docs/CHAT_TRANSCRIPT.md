@@ -2972,3 +2972,14 @@ Detailed findings, caveats, source revisions, implementation recommendations and
 - Нового Railway запуска, deployment или изменения конфигурации не было. Исходные API/PostgreSQL не менялись. Коллекторы, Paper Observer, стратегии, Risk Runtime, paper execution и live orders не запускались.
 
 Следующий этап — подготовить отдельное ограниченное read-only испытание BTCUSDT с перекрытием активных источников и evidence harness. Запускать его можно только после отдельного явного разрешения; все торговые/execution paths остаются отключёнными.
+
+
+## 2026-12-19 — Исправление конфликта REST/WebSocket и результат CI #1165
+
+- В диагностическом Railway-запуске REST backfill успешно восстановил 23 aggregate-сделки, затем сборщик получил повтор той же сделки через WebSocket и завершился с `Aggregate trade ID replay has conflicting payload`.
+- Причина: REST Binance не содержит event-time `E`; нормализатор подставляет trade time и ставит source `binance_spot_aggtrade_rest`. WebSocket присылает event time и source `binance_spot_aggtrade`. Старый хеш ошибочно считал эти транспортные метаданные частью экономической идентичности.
+- Исправлено: хеш идентичности включает symbol, aggregate ID, price, quantity, quote quantity, trade time и aggressor side; source/event_time исключены. При совпадении WebSocket-копия обновляет REST source/event_time, но не создаёт вторую запись. Реальное расхождение экономических полей остаётся fail-closed.
+- Добавлен тест: REST-first запись, повтор REST, повтор WebSocket с обновлением метаданных и отклонение изменённого quantity.
+- CI #1165 (run ID `50493186250`, commit `4585a8f6b60b328c7d92c983a6b4ebe6284e3cde`) завершился SUCCESS: SQLite/PostgreSQL tests, Ruff, syntax checks, encrypted backup/restore, Compose, DEMO и full-stack smoke.
+- Railway 60-минутный тест не пройден и не завершён: диагностический процесс остановился на найденном дефекте. Временный runner и тестовый PostgreSQL удалены; удаление отсоединённого временного volume было отправлено Railway и на последней проверке ещё применялось. Исходные API/PostgreSQL оставались Online и не изменялись. Торговые и execution-компоненты не запускались.
+- Следующий шаг: проверить завершение удаления временного volume и чистоту временного проекта, затем повторить ограниченный read-only BTCUSDT soak. Успешный CI не заменяет реального длительного теста биржевых потоков.

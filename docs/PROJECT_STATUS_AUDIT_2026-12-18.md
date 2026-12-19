@@ -604,3 +604,14 @@ The next full harness must run concurrently with the three active read-only sour
 - CI #1160 had exposed a time-dependent test fixture, not a recovery defect: the API candle fixture used a fixed historical date that eventually crossed the production freshness threshold. The fixture now derives its candle timestamp relative to the runtime clock; production freshness criteria were not relaxed.
 - The reconnect-recovery implementation remains automated-test verified only. It backfills forward from the latest persisted aggregate-trade ID, with a 20-page/20,000-row fail-closed limit; it does not audit or repair older interior historical holes below that high-water ID. Real WebSocket disconnect/reconnect behavior remains unverified.
 - No Railway deployment/configuration change or new external-feed test was made. Existing API/PostgreSQL services remain untouched. No collector, Paper Observer, strategy, Risk Runtime, paper execution or live order was started.
+
+
+## 2026-12-19 — REST/WebSocket aggregate-trade replay reconciliation
+
+- Railway diagnostic logs exposed `ValueError: Aggregate trade ID replay has conflicting payload` after REST backfill succeeded and the buffered/live WebSocket stream delivered the same aggregate ID.
+- Root cause confirmed by source review: REST normalization substitutes trade time for missing Binance event time `E` and tags source `binance_spot_aggtrade_rest`; WebSocket uses the exchange event time and source `binance_spot_aggtrade`. The old payload hash incorrectly treated these transport metadata fields as economic identity.
+- Fixed `MarketStore.save_aggregate_trades`: identity hash now includes symbol, aggregate ID, price, quantity, quote quantity, trade time and aggressor side; source and event time are excluded. A matching WebSocket replay upgrades an existing REST row to WebSocket provenance/event time. Economic conflicts remain fail-closed.
+- Regression test covers REST-first insert, REST duplicate, WebSocket replay/metadata upgrade, and rejection of a changed quantity.
+- CI #1165 (run ID `50493186250`, commit `4585a8f6b60b328c7d92c983a6b4ebe6284e3cde`) completed SUCCESS: SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation, DEMO smoke and full Compose smoke all passed.
+- Railway attempt was diagnostic, not a passed soak: runner stopped on the defect. Temporary runner and PostgreSQL service were deleted; deletion of its detached volume was submitted and was still applying at last status check. Original API and PostgreSQL stayed Online and were not reconfigured. No strategies, Paper Observer, Risk Runtime, paper execution or live orders were started.
+- Next gate: after confirming temporary volume cleanup and reviewing the final CI, repeat the bounded read-only external-feed test. Do not treat automated CI as evidence of real-world feed continuity.
