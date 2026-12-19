@@ -3027,3 +3027,12 @@ Detailed findings, caveats, source revisions, implementation recommendations and
 CI #1194 (run ID `50504504211`, commit `0c629a81d9b83965bdfc0da89ed1fa01a4d58523`) завершился SUCCESS. Все этапы прошли: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation, isolated DEMO build/smoke и full Compose build/smoke.
 
 Документация синхронизирована. Следующий безопасный этап — изучить существующие HTTP/provider patterns и подготовить OpenAI Responses API adapter с локальными mock HTTP tests. Реальных API-вызовов, платных расходов, API key/secrets, публичного подключения, customer billing или Railway изменений не делалось. Customer auth и tenant isolation остаются обязательными до public route. AIH не имеет торговых, wallet или execution capabilities.
+
+
+## 2026-12-19 — AIH-3 OpenAI Responses adapter foundation
+
+После успешного CI #1197 (run ID `50505093844`, commit `8e5d4a7f9b28b00aa75b0d8a7091cdea78eeb70f`) начата реализация отдельного provider adapter. Добавлен `src/bot/ai_hub_openai.py`, реализующий provider protocol через фиксированный официальный `https://api.openai.com/v1/responses`. Запрос передаёт инструкции конкретного ассистента, пользовательский input, модель и лимит output tokens из entitlement. Ответ проверяется по тексту и usage.
+
+Защитные свойства: нельзя передать произвольный base URL; ключ не логируется и не попадает в ошибки; provider response body не раскрывается; нет автоматических повторов после HTTP error, timeout или transport failure, поскольку исход вызова/оплаты может быть неопределённым; пустой/невалидный ответ и превышение токен-лимита отклоняются. Добавлены mock HTTP tests через `httpx.MockTransport` для корректного запроса/ответа, usage, 429 без retry, timeout без retry, malformed/empty responses и валидации параметров.
+
+Это только локально тестируемая основа: adapter не подключён к AIHubService factory, customer-facing API, порталу или Railway. Реальных OpenAI запросов, API key, платных расходов и production deployment нет. Код и тесты закоммичены; CI после этих новых изменений ещё должен завершиться успешно. Customer auth, tenant isolation, spend caps и операционный lifecycle остаются отдельными обязательными воротами.
