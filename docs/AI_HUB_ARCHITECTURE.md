@@ -138,3 +138,5 @@ This is a **design-only module** as of 2026-12-19. No AI gateway, provider API i
 The AI Hub architecture is not customer-ready until the portal has verified customer identity and server-side tenant authorization. The current admin Bearer token is administrative-only and must not be reused as customer authentication. The AI Hub's caller-supplied `principal_id` is not proof of identity.
 
 See [AI Hub identity and tenant isolation design](AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md) for the proposed OIDC boundary, internal UUID users, tenant memberships, server-derived request context, scoped conversations/usage, privacy controls and cross-tenant acceptance tests. No public AI route should be enabled before these controls are implemented and reviewed.
+
+The provider shortlist and privacy due-diligence gates are documented in [AI Hub identity-provider review](AI_HUB_IDENTITY_PROVIDER_REVIEW.md). No identity vendor is selected.
