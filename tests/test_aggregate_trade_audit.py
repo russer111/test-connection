@@ -104,3 +104,17 @@ async def test_history_audit_reports_empty_store_without_claiming_market_history
 async def test_history_audit_rejects_unbounded_or_invalid_configuration(kwargs, message):
     with pytest.raises(ValueError, match=message):
         await audit_aggregate_trade_history(FakeAggregateTradeIdStore([1, 2]), **kwargs)
+
+
+@pytest.mark.asyncio
+async def test_history_audit_handles_zero_as_first_persisted_id():
+    store = FakeAggregateTradeIdStore([0, 1, 2])
+    report = await audit_aggregate_trade_history(store, page_size=2, max_pages=3)
+
+    assert report.status == "complete"
+    assert report.scan_complete is True
+    assert report.first_id == 0
+    assert report.last_id == 2
+    assert report.expected_count == report.observed_count == 3
+    assert report.missing_count == 0
+    assert store.calls[0][1] is None

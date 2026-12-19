@@ -118,7 +118,8 @@ async def audit_aggregate_trade_history(
 
     while pages_scanned < max_pages and cursor < last_id:
         ids = await store.get_aggregate_trade_ids(
-            normalized, after_id=cursor, through_id=last_id, limit=page_size
+            normalized, after_id=cursor if cursor >= 0 else None,
+            through_id=last_id, limit=page_size
         )
         pages_scanned += 1
         if not ids:
