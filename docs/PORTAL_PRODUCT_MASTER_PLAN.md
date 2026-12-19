@@ -507,3 +507,8 @@ Commercial packaging is Free / Pro / Premium / VIP-Team. Free retains useful beg
 This is a partially implemented engineering foundation but remains unavailable to customers: no public AI route, customer authentication, tenant-scoped storage, chatbot UI, subscription checkout or runtime integration is implemented. The current admin Bearer token is not customer authentication. The identity/tenant design is a required gate before any customer-facing route. No model API, billing system or production runtime is deployed. No assistant receives trading, wallet, signing, order or risk-control tools. Public launch requires privacy, security, data-licensing and EU/NL legal review.
 
 Identity-provider candidates and the AUTH-1 decision gates are recorded in [AI Hub identity-provider review](AI_HUB_IDENTITY_PROVIDER_REVIEW.md); no vendor has been selected.
+
+
+### THOR AI HUB AUTH-2 update (2026-12-19)
+
+The first vendor-neutral identity schema foundation is implemented: internal users, external issuer/subject mapping, tenants, memberships and active membership resolution. Migration `0025_portal_identity_tenants` follows the AI usage ledger migration. CI #1227 passed SQLite/PostgreSQL tests, lint, encrypted backup/restore, Compose validation and both smoke suites. This remains backend foundation only: no OIDC token verifier, customer login/session, tenant-scoped customer resource API or public AI route exists. AUTH-3 remains a security gate; no production deployment or provider selection is implied.
