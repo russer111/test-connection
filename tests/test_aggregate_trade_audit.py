@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from datetime import UTC, datetime
 
 from bot.aggregate_trade_audit import audit_aggregate_trade_history
 
@@ -166,7 +167,7 @@ async def test_storage_audit_uses_one_sqlite_snapshot_during_concurrent_delete(t
             "price": "65000",
             "quantity": "0.01",
             "quote_quantity": "650",
-            "trade_time": __import__("datetime").datetime(2026, 12, 19, tzinfo=__import__("datetime").UTC),
+            "trade_time": datetime(2026, 12, 19, tzinfo=UTC),
             "event_time": __import__("datetime").datetime(2026, 12, 19, tzinfo=__import__("datetime").UTC),
             "aggressor_side": "buy",
             "source": "snapshot_test",
