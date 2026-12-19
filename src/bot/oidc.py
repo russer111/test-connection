@@ -42,6 +42,7 @@ class OIDCVerifierConfig:
                 or parsed.username is not None
                 or parsed.password is not None
                 or parsed.fragment
+                or parsed.query
             ):
                 raise ValueError(f"{name} must be a fixed HTTPS URL without userinfo or fragment")
         if not self.audience or len(self.audience) > 512:
@@ -142,6 +143,8 @@ class OIDCAccessTokenVerifier:
                 raise OIDCAuthenticationError("trusted signing-key identifiers are duplicated")
             if item.get("use", "sig") != "sig":
                 continue
+            if any(name in item for name in ("d", "p", "q", "dp", "dq", "qi", "oth")):
+                raise OIDCAuthenticationError("private material must not appear in a signing-key set")
             key_ops = item.get("key_ops")
             if key_ops is not None and (not isinstance(key_ops, list) or "verify" not in key_ops):
                 continue
@@ -154,7 +157,7 @@ class OIDCAccessTokenVerifier:
     async def _signing_key(self, kid: str, algorithm: str) -> Any:
         async with self._lock:
             key_data = self._jwks.get(kid)
-            if time.monotonic() >= self._jwks_expires_at or key_data is None:
+            if time.monotonic() >= self._jwks_expires_at:
                 await self._refresh_jwks()
                 key_data = self._jwks.get(kid)
             if key_data is None:
@@ -176,6 +179,8 @@ class OIDCAccessTokenVerifier:
             raise OIDCAuthenticationError("access token header is invalid") from exc
         algorithm = header.get("alg")
         kid = header.get("kid")
+        if "crit" in header or header.get("b64") is False:
+            raise OIDCAuthenticationError("critical or unencoded token headers are not supported")
         if algorithm not in self.config.allowed_algorithms:
             raise OIDCAuthenticationError("access token algorithm is not allowed")
         if not isinstance(kid, str) or not kid or len(kid) > 128:
