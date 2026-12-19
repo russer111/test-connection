@@ -132,6 +132,12 @@ def _start_concurrent_soak(duration_seconds: int) -> asyncio.Task[int] | None:
     if enabled not in {"1", "true", "yes"}:
         return None
 
+    soak_enabled = os.getenv("MARKET_DATA_SOAK_ENABLED", "false").strip().lower()
+    if soak_enabled not in {"1", "true", "yes"}:
+        raise RuntimeError(
+            "Concurrent BTC feed soak requires MARKET_DATA_SOAK_ENABLED=true"
+        )
+
     base_url = os.getenv("MARKET_DATA_API_BASE_URL", "").strip()
     if not base_url.startswith(("https://", "http://")):
         raise RuntimeError(
