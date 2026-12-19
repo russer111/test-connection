@@ -90,4 +90,19 @@ Safety and operational properties:
 
 Tests use `httpx.MockTransport` only. They cover request shape, endpoint/auth header, response and usage parsing, sanitized HTTP failure, no retry after 429 or timeout, malformed/empty responses, token limits, and constructor validation. No real OpenAI request or paid API usage was performed.
 
-CI #1197 (run ID `50505093844`, documentation sync commit `8e5d4a7f9b28b00aa75b0d8a7091cdea78eeb70f`) completed successfully with all workflow stages green. The adapter and its tests are new commits after that run; their CI validation is pending and must pass before this foundation is considered validated.
+CI #1197 (run ID `50505093844`, documentation sync commit `8e5d4a7f9b28b00aa75b0d8a7091cdea78eeb70f`) completed successfully with all workflow stages green. The adapter and its tests were subsequently validated by CI #1204 (run ID `50506099438`, commit `48ce66e76b6f46c4cac1db83073146210965e3ba`), which passed all workflow stages. A further hardening change was validated by CI #1206 (run ID `50506394483`, commit `ed45f30daeed35987c44688b3b77c99055ff204d`), also with all workflow stages successful.
+
+
+## AIH-3 hardening and validation update (2026-12-19)
+
+The OpenAI Responses adapter now enforces local input bounds before any HTTP request:
+- maximum output tokens: 4,096;
+- maximum user message length: 8,000 characters;
+- maximum assistant instruction length: 12,000 characters;
+- timeout must be a finite positive number.
+
+Regression tests verify that oversized inputs, an output-token request above the cap, and non-finite timeouts are rejected before transport is invoked. The adapter still makes at most one provider request and does not retry ambiguous failures.
+
+CI #1206 (run ID `50506394483`, commit `ed45f30daeed35987c44688b3b77c99055ff204d`) completed successfully. All workflow stages passed: SQLite/PostgreSQL tests, lint, shell and portal syntax checks, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke test, and full Compose build/smoke test.
+
+This confirms repository-level automated validation only. It does not establish production readiness, real-provider behavior, customer authentication, tenant isolation, billing correctness, or long-running reliability. No real OpenAI request, API key, paid usage, customer-facing route, portal integration, or Railway deployment was performed.
