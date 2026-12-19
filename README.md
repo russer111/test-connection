@@ -375,3 +375,8 @@ The provider-neutral assistant catalogue and orchestration core are implemented,
 AIH-1 orchestration and assistant-specific safety instructions, plus AIH-2 durable usage accounting, are implemented as code foundations. The in-memory and PostgreSQL ledgers now share fail-closed handling for failed/uncertain provider requests. CI #1194 passed all workflow stages. The provider remains a mock; no paid AI API calls, public customer route, production deployment, portal UI, or payment integration is active. Customer authentication and tenant isolation remain prerequisites before public exposure.
 
 - [AI Hub identity-provider comparison (AUTH-1, 2026-12-19)](docs/AI_HUB_IDENTITY_PROVIDER_REVIEW.md)
+
+
+### THOR AI HUB identity and tenant foundation (AUTH-2)
+
+The vendor-neutral schema foundation is implemented: internal users, external OIDC identity mapping, tenants and memberships, with fail-closed active-membership resolution in `src/bot/identity.py` and migration `0025_portal_identity_tenants`. CI #1227 passed the full SQLite/PostgreSQL, lint, backup/restore, Compose and DEMO smoke workflow. This is not customer authentication: OIDC token verification, tenant-scoped customer endpoints and cross-tenant resource isolation remain to be implemented and reviewed. No provider has been selected and no customer-facing route is enabled. See [identity and tenant-isolation design](docs/AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md) and [implementation notes](docs/AI_HUB_IMPLEMENTATION_NOTES.md).
