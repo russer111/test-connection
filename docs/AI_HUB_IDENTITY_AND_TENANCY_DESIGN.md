@@ -136,3 +136,18 @@ Implemented the first vendor-neutral identity/tenant schema foundation:
 - CI #1227 (run ID `50508583815`, commit `ec5afe0da5011cd114be80d794dcf530187d7c56`) completed SUCCESS: SQLite/PostgreSQL test suite, lint, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke and full Compose build/smoke all passed.
 
 **Security boundary still incomplete:** this is a schema and repository foundation, not a working customer login system. No OIDC JWT signature/issuer/audience/expiry/algorithm verification adapter exists; the resolver's `verified_issuer` and `verified_subject` arguments must only ever be supplied by a future trusted verifier. The `VerifiedPrincipal` dataclass is not itself proof of authentication. No customer-facing route, session, signup/login, tenant-scoped customer resource API, or AI Hub route has been exposed. No production migration/deployment was run. AUTH-3 must add and test a real verifier boundary, tenant-scoped resource access and request-tampering/cross-tenant isolation before any customer route is enabled.
+
+
+
+## 12. AUTH-3 security foundation implementation (2026-12-19)
+
+A first provider-neutral authentication/session foundation has been added, without selecting or contacting an identity vendor:
+
+- `src/bot/oidc.py` validates signed JWT access tokens against an explicitly configured issuer, audience and fixed HTTPS JWKS URL. It allows only configured asymmetric algorithms (RS256/ES256), requires `iss`, `sub`, `aud`, `iat` and `exp`, validates signature/time/issuer/audience, rejects unsupported critical headers, malformed/private JWKS material, oversized documents/tokens and redirects. JWKS responses are size-bounded and cached; unknown key IDs do not trigger repeated refresh requests inside the cache lifetime.
+- `src/bot/sessions.py` creates opaque high-entropy session and CSRF tokens, persists only SHA-256 hashes, bounds session lifetime to 5 minutes–24 hours, supports revocation, and rechecks user, tenant and active membership on every session resolution. CSRF verification uses constant-time comparison.
+- Migration `0026_portal_sessions` adds tenant-bound session records; Alembic imports the model. `PyJWT[crypto]` is included in the API dependency extra.
+- Tests cover valid/invalid claims, unsigned tokens, JWKS failures/redirects/unknown key IDs, session hashing, CSRF, expiry, revocation and membership suspension.
+
+**This is not yet a customer login system or a complete AUTH-3 release.** There is no authorization-code/PKCE flow, OIDC discovery, nonce handling, selected provider, browser cookie middleware, CSRF middleware, login/logout route, customer resource API, or tenant-scoped conversion of existing customer data. No public customer endpoint consumes this code. The verifier only authenticates configured JWT access tokens; it does not initiate login or establish a browser session by itself. Session creation must only be called by trusted backend code after successful token verification and membership resolution.
+
+The fixed JWKS URL and issuer/audience must be deployment configuration controlled by operators, never request parameters. Before any route is enabled, add a provider-specific integration decision, secure cookie flags (Secure/HttpOnly/SameSite), origin/CSRF enforcement, rate limiting, session rotation/re-authentication policy, cross-tenant resource authorization tests and a reviewed migration/rollback plan. Existing admin Bearer-token authentication remains unchanged. No provider account, customer data, paid service, production migration, Railway deployment or AI route was created.
