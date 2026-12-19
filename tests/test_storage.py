@@ -1527,12 +1527,27 @@ async def test_aggregate_trade_storage_is_idempotent_and_rejects_conflicting_rep
     assert await store.save_aggregate_trades([event]) == 1
     assert await store.get_latest_aggregate_trade_id("BTCUSDT") == 123
     assert await store.save_aggregate_trades([event]) == 0
+    # REST recovery and the later live WS event carry the same economic trade
+    # but differ in source and event_time (REST has no Binance E field).
+    rest_event = {
+        **event,
+        "event_time": event["trade_time"],
+        "source": "binance_spot_aggtrade_rest",
+    }
+    assert await store.save_aggregate_trades([rest_event]) == 0
+    ws_replay = {
+        **event,
+        "event_time": datetime(2026, 12, 18, 10, 0, 2, tzinfo=UTC),
+        "source": "binance_spot_aggtrade",
+    }
+    assert await store.save_aggregate_trades([ws_replay]) == 0
     rows = await store.get_aggregate_trades("BTCUSDT")
     assert len(rows) == 1
     assert rows[0].aggregate_trade_id == 123
     assert rows[0].quote_quantity == Decimal("650.002500000000")
     assert rows[0].trade_time.tzinfo is UTC
-    assert rows[0].event_time.tzinfo is UTC
+    assert rows[0].event_time == ws_replay["event_time"]
+    assert rows[0].source == "binance_spot_aggtrade"
     with pytest.raises(ValueError, match="conflicting payload"):
         await store.save_aggregate_trades([{**event, "quantity": Decimal("0.02")}])
     assert len(await store.get_aggregate_trades("BTCUSDT")) == 1
