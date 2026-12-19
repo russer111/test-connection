@@ -347,3 +347,98 @@ async def test_aggregate_trade_collector_backfills_persisted_gap_before_live_eve
     assert [item.source for item in store.saved[:2]] == [
         "binance_spot_aggtrade_rest", "binance_spot_aggtrade_rest"
     ]
+
+
+
+@pytest.mark.asyncio
+async def test_aggregate_trade_recovery_paginates_full_pages_and_delivers_live_tail():
+    class RecoveryStore:
+        def __init__(self):
+            self.latest_id = 10
+            self.saved = []
+        async def get_latest_aggregate_trade_id(self, symbol):
+            return self.latest_id
+        async def save_aggregate_trades(self, trades):
+            self.saved.extend(trades)
+            self.latest_id = max(item.aggregate_trade_id for item in trades)
+            return len(trades)
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            pass
+
+    class HistoryClient:
+        def __init__(self):
+            self.calls = []
+        async def get_aggregate_trades(self, symbol, from_id, limit):
+            self.calls.append((symbol, from_id, limit))
+            end = min(from_id + limit, 1013)
+            return [
+                {"a": trade_id, "p": "100", "q": "1",
+                 "T": 1_000 + trade_id, "m": False}
+                for trade_id in range(from_id, end)
+            ]
+
+    class LiveTail:
+        async def run_once(self, symbol, on_trade, *, on_connected=None):
+            high_water = await on_connected()
+            assert high_water == 1012
+            for trade_id in (1013, 1014):
+                await on_trade(normalize_aggregate_trade({
+                    "e": "aggTrade", "E": 2_000 + trade_id, "s": symbol,
+                    "a": trade_id, "p": "100", "q": "1",
+                    "T": 2_000 + trade_id, "m": False,
+                }))
+            raise asyncio.CancelledError
+
+    store = RecoveryStore()
+    history = HistoryClient()
+    with pytest.raises(asyncio.CancelledError):
+        await run_aggregate_trade_symbol(
+            "BTCUSDT", LiveTail(), store,
+            batch_size=2000, flush_interval_seconds=0.01,
+            history_client=history,
+        )
+
+    assert history.calls == [
+        ("BTCUSDT", 11, 1000),
+        ("BTCUSDT", 1011, 1000),
+    ]
+    assert [item.aggregate_trade_id for item in store.saved] == list(range(11, 1015))
+    assert all(item.source == "binance_spot_aggtrade_rest" for item in store.saved[:1002])
+    assert [item.source for item in store.saved[-2:]] == [
+        "binance_spot_aggtrade", "binance_spot_aggtrade"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_aggregate_trade_recovery_fails_closed_on_rest_id_gap():
+    class RecoveryStore:
+        async def get_latest_aggregate_trade_id(self, symbol):
+            return 10
+        async def save_aggregate_trades(self, trades):
+            pytest.fail("No rows may be persisted after an invalid REST recovery page")
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            pass
+
+    class HistoryClient:
+        async def get_aggregate_trades(self, symbol, from_id, limit):
+            return [{"a": 12, "p": "100", "q": "1", "T": 1000, "m": False}]
+
+    class CaptureRecoveryError:
+        def __init__(self):
+            self.error = None
+        async def run_once(self, symbol, on_trade, *, on_connected=None):
+            try:
+                await on_connected()
+            except Exception as exc:
+                self.error = exc
+                raise asyncio.CancelledError
+
+    stream = CaptureRecoveryError()
+    with pytest.raises(asyncio.CancelledError):
+        await run_aggregate_trade_symbol(
+            "BTCUSDT", stream, RecoveryStore(),
+            batch_size=1, flush_interval_seconds=0.01,
+            history_client=HistoryClient(),
+        )
+    assert stream.error is not None
+    assert "REST recovery sequence mismatch: expected 11, received 12" in str(stream.error)
