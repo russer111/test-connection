@@ -3142,3 +3142,12 @@ CI #1278 (run ID `50521022413`, commit `c7ba6ad5f4b759910ec4df931dd20166ada0e857
 При повторном просмотре кода обнаружено важное ограничение: границы min/max и страницы ID сейчас читаются отдельными storage sessions, а не в рамках одного repeatable-read snapshot. Поэтому инструкция аудита усилена: до запуска необходимо остановить абсолютно все процессы, которые пишут в `aggregate_trade_records` для выбранного символа — live collectors, REST recovery, backfills и maintenance — и не запускать их до завершения сканирования. SQLite `mode=ro` защищает от записи самим CLI, но не блокирует параллельного писателя.
 
 Следующий инженерный этап — спроектировать и покрыть тестами единый транзакционный snapshot scan с явными гарантиями для SQLite/PostgreSQL. До этого аудит нельзя считать согласованным снимком при работающих писателях. Railway/production не затрагивались, AIH остаётся на паузе.
+
+
+## 2026-12-19 — Single-snapshot aggregate-trade audit and CI #1291
+
+После CI #1290 (764 passed, 1 failed) по логам обнаружена ошибка размещения: `aggregate_trade_id_snapshot()` оказался внутри `AggregateTradeIdSnapshot`, а должен быть методом `MarketStore`. Исправлено коммитом `188138774cfad73a191db10c8be9fde1b6e47838`.
+
+Теперь весь аудит использует один connection/transaction snapshot: SQLite начинает явную read-транзакцию до первого SELECT (включая WAL), PostgreSQL — `REPEATABLE READ` + `READ ONLY`. Добавлен тест конкурентного удаления ID в SQLite WAL: аудит продолжает видеть исходный ID в том же снимке, новая транзакция уже видит удаление. CI #1291, run ID `50531297696`, завершился SUCCESS: SQLite/PostgreSQL tests, Ruff, shell/JS syntax, encrypted backup/restore, Compose validation и DEMO/full Compose smoke прошли.
+
+Операторский audit CLI остаётся локальным SQLite-only и read-only. Гарантия snapshot относится к сканированию; recovery/apply по-прежнему требует остановки writers на время repair. Аудит ограничен сохранённым min-to-max ID диапазоном и не доказывает полноту всей истории биржи. Railway и production не затрагивались. AI Hub остаётся на паузе.
