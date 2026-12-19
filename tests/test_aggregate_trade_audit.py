@@ -118,3 +118,32 @@ async def test_history_audit_handles_zero_as_first_persisted_id():
     assert report.expected_count == report.observed_count == 3
     assert report.missing_count == 0
     assert store.calls[0][1] is None
+
+
+@pytest.mark.asyncio
+async def test_history_audit_marks_missing_page_as_inconsistent_not_complete():
+    class VanishingRowsStore(FakeAggregateTradeIdStore):
+        async def get_aggregate_trade_ids(self, symbol, *, after_id=None, through_id=None, limit=5000):
+            self.calls.append((symbol, after_id, through_id, limit))
+            return []
+
+    report = await audit_aggregate_trade_history(VanishingRowsStore([10, 12]))
+
+    assert report.status == "inconsistent"
+    assert report.scan_complete is False
+    assert report.observed_count == 0
+    assert report.missing_count == 0
+
+
+@pytest.mark.asyncio
+async def test_history_audit_marks_out_of_order_or_duplicate_ids_inconsistent():
+    class UnorderedRowsStore(FakeAggregateTradeIdStore):
+        async def get_aggregate_trade_ids(self, symbol, *, after_id=None, through_id=None, limit=5000):
+            self.calls.append((symbol, after_id, through_id, limit))
+            return [10, 10]
+
+    report = await audit_aggregate_trade_history(UnorderedRowsStore([10, 11]))
+
+    assert report.status == "inconsistent"
+    assert report.scan_complete is False
+    assert report.observed_count == 1
