@@ -148,7 +148,7 @@ async def test_unknown_key_refreshes_once_then_rejects(signing_material):
 
 @pytest.mark.asyncio
 async def test_jwks_http_failure_is_sanitized_and_redirects_are_not_followed(signing_material):
-    _, jwk = signing_material
+    private_key, _ = signing_material
     calls = 0
     def handler(request):
         nonlocal calls
@@ -158,12 +158,10 @@ async def test_jwks_http_failure_is_sanitized_and_redirects_are_not_followed(sig
     verifier = OIDCAccessTokenVerifier(_config(), client=client)
     try:
         with pytest.raises(OIDCAuthenticationError, match="endpoint"):
-            await verifier.verify("not.a.jwt")
-    except AssertionError:
-        raise
+            await verifier.verify(_token(private_key))
     finally:
         await client.aclose()
-    assert calls == 0
+    assert calls == 1
 
 
 def test_verifier_rejects_non_https_or_unbounded_configuration():
