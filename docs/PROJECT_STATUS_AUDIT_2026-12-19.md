@@ -93,3 +93,10 @@ This is automated repository validation only; it is not evidence of profitable s
 - No new Railway test, deployment or spending without separate approval.
 - Keep secrets, database backups and private data out of public GitHub.
 - AIH remains paused; no provider spend or customer-facing AI/auth routes.
+
+
+## Historical aggregate-trade ID audit — code foundation update
+
+Added a bounded read-only historical ID coverage audit in `src/bot/aggregate_trade_audit.py` and keyset ID-page queries in `MarketStore`. It scans the persisted minimum-to-maximum aggregate-trade ID range, reports missing intervals/counts and bounds its work (default 20 pages × 5,000 IDs). It never repairs data. A partial scan is explicitly `truncated`; inconsistent bounds/page results are `inconsistent`. This is not scheduled, not exposed through the API and has not been run against Railway production storage.
+
+CI #1271 (run ID `50515848673`, commit `0fc6dac03eb6d8f7b5e3230f62ea653531d6e028`) completed SUCCESS: 748 tests passed and Ruff, SQLite/PostgreSQL, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Compose smoke all passed.

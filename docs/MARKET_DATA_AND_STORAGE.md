@@ -150,3 +150,12 @@ the seller is treated as aggressor. Stream ID discontinuities and local buffer
 drops must remain visible as coverage limitations; CVD is not a standalone
 directional signal and does not establish spoofing, manipulation, or executable
 liquidity. All collection is public, read-only, and separate from order execution.
+
+
+## Bounded aggregate-trade history ID audit (2026-12-19)
+
+A read-only audit primitive is available in `src/bot/aggregate_trade_audit.py`. It reads only aggregate-trade IDs using bounded ascending pages from the persisted minimum ID through the persisted maximum ID. It reports exact missing ranges and counts when the scan completes; it reports `truncated` or `inconsistent` rather than claiming completeness when bounds cannot be reconciled or the page cap is reached. The output contains no trade payloads and explicitly marks `read_only=true` and `execution_authorized=false`.
+
+Storage exposes `get_aggregate_trade_id_bounds()` and `get_aggregate_trade_ids()` for bounded keyset pagination. Defaults are 5,000 IDs per page and 20 pages (up to 100,000 IDs); caller limits are validated and bounded. The audit is a callable service foundation only: it is not scheduled, not exposed as an API route, does not repair or rewrite history, and has not been run against the production Railway database. Pause concurrent historical backfills during a scan; the audit does not claim a transactional snapshot across the entire scan.
+
+CI #1271 (run ID `50515848673`, commit `0fc6dac03eb6d8f7b5e3230f62ea653531d6e028`) passed: 748 tests, Ruff, SQLite/PostgreSQL, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Compose smoke.

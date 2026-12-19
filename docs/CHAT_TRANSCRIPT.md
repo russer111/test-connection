@@ -3106,3 +3106,10 @@ AIH и дальнейшая интеграция customer auth поставле�
 CI #1267 (run ID `50515015637`, commit `4e206e705981c9f4a0472f8787d6c9d0e4820728`) завершился SUCCESS: 737 tests passed, Ruff и все workflow этапы успешны, включая SQLite/PostgreSQL, encrypted backup/restore, Compose и DEMO/full smoke.
 
 Последний внешний Railway 60-минутный тест по-прежнему классифицируется как частично/неуспешный по quality gate: 0 healthy / 10 degraded, точная причина не установлена. Исправленная конкурентная оркестрация soak и расширенные логи пока не прошли повторную Railway-проверку. Временные runner/API mirror/test PostgreSQL/volume удалены; основные API/PostgreSQL не менялись. Новых Railway действий и запусков торговых компонентов не было. AIH остаётся на паузе.
+
+
+## 2026-12-19 — Read-only audit of historical aggregate-trade ID gaps
+
+В продолжение работы над надёжностью данных добавлен `src/bot/aggregate_trade_audit.py` и bounded keyset ID queries в `MarketStore`. Аудит проходит от минимального до максимального сохранённого aggregate_trade_id, вычисляет пропущенные диапазоны и количество недостающих ID. По умолчанию ограничен 20 страницами по 5,000 ID. Неполное сканирование возвращает `truncated`, а несогласованные результаты — `inconsistent`; неполный результат не объявляется полным. Функция только читает ID, не загружает payload сделок и ничего не исправляет. Не подключена к API, не запланирована и не запускалась на Railway production.
+
+CI #1271 (run ID `50515848673`, commit `0fc6dac03eb6d8f7b5e3230f62ea653531d6e028`) завершился SUCCESS: 748 tests passed, Ruff и все workflow этапы успешны.
