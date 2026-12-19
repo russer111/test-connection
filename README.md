@@ -411,3 +411,6 @@ The audit remains local-SQLite-only and read-only at the operator CLI. Its stora
 
 
 Historical aggregate-trade audit enforces its configured page bound: an oversized response from a storage adapter is rejected as inconsistent before any IDs from that page are counted. See [operator runbook](docs/AGGREGATE_TRADE_AUDIT_RUNBOOK.md).
+
+
+The local audit CLI also sanitizes filesystem/path/runtime failures so database paths and low-level details are not exposed in its JSON error output. Regression tests cover directory input and a corrupt SQLite file. CI #1298 (run `50533972462`, commit `a200e7d406c03270d99ed85d2c5bf36fa581d4f8`) completed SUCCESS.
