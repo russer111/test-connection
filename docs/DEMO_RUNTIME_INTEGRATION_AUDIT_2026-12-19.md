@@ -109,3 +109,11 @@ The dedicated BTC-only probe has been prepared for three concurrent public-data 
 - Storage now compares the economic identity fields only. On a matching replay it retains one row and upgrades REST metadata to the WebSocket timestamp/source. Price/quantity/side/trade-time conflicts still raise an error.
 - Regression test and full CI #1165 (run ID `50493186250`) passed, including SQLite/PostgreSQL, lint, backup/restore, Compose and DEMO/full smoke.
 - This is code-level evidence only. The Railway run did not complete its planned duration. Temporary runner and database service were deleted; detached-volume deletion was submitted and was still applying at the last status check. Original API/PostgreSQL remained Online and unchanged. No execution components were activated.
+
+
+## Concurrent BTC feed soak orchestration — preparation only (2026-12-19)
+
+The previous Railway retest's final soak ran after the two 30-minute collectors had exited. The final stale-stream/heartbeat findings therefore cannot be used as evidence of feed failure or readiness. The bounded BTC probe now optionally runs the read-only API evidence soak concurrently within the collector process lifetime. Both soak opt-ins and an explicit private API URL are required; the scheduling budget is validated so the soak finishes at least 30 seconds before collector shutdown. The updated runbook uses one continuous 60-minute BTCUSDT collector process and schedules the 10-cycle soak at elapsed second 3,060. This does not relax any candle, trade continuity, order-book sequence, freshness or 200-sample/2,700-second qualification gate.
+
+No Railway deployment, service/config change, or external-feed test was performed for this code change. A new Railway run still requires separate explicit user approval. Paper Observer, strategies, Risk Runtime and execution remain off.
+
