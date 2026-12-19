@@ -148,3 +148,12 @@ Reviewed the local SQLite-only operator CLI and its integration tests. Filesyste
 ## 2026-12-19 — Order-book quiet-period sampling — CI #1305
 
 Market-data reliability review found that the order-book collector treated a period without depth deltas as stale after the event-age threshold, even if the WebSocket remained connected and the synchronized book was unchanged. Separated event freshness from transport idleness: snapshots continue at the configured sample interval during a quiet period; a longer independent idle timeout triggers reconnect if the stream remains silent. Added regression tests for quiet-period sampling after snapshot bridging and invalid timeout configuration. CI #1305 (run `50535608265`, commit `07cd9a634cd80c3b56d4593e508104bfa7239da5`) completed SUCCESS. No Railway, production, or trading runtime was touched. AI Hub remains paused.
+
+
+## 2026-12-19 — Bounded one-minute candle gap recovery — CI #1312
+
+Implemented targeted recovery for missing 1-minute candle timestamps. The collector identifies gaps at the persisted-history boundary and within the latest fetched batch, groups adjacent missing minutes into exact ranges, and requests only those ranges from Binance. Recovery is bounded to five missing candles per collection pass. A response is accepted only if the count and ordered open timestamps exactly match the expected opens and every row has the requested symbol and `1m` interval. Incomplete, malformed or out-of-range responses fail closed: source quality remains `degraded`, and the failure is recorded. The original valid fetched candles may still be persisted, but the collector does not claim the gap was repaired.
+
+Added mocked-provider tests for successful persisted-boundary repair, exact request bounds, incomplete-source behavior and compatibility/fail-closed behavior for lightweight test adapters. CI #1312 (run ID `50537580342`, commit `121295ee36576ccaecf9832a8a8fecd159d01d6b`) completed SUCCESS. All workflow stages passed, including SQLite/PostgreSQL tests, lint, encrypted backup/isolated restore, Compose validation and DEMO/full Compose smoke tests.
+
+Verification is repository/CI-only. No live Binance soak, Railway/production database access, deployment, collector runtime, paper execution or trading operation was performed. AI Hub remains paused. Next priority is review of candle recovery edge cases and cross-checking candle, aggregate-trade and order-book freshness/continuity metrics.

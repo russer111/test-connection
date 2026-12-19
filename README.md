@@ -417,3 +417,8 @@ The local audit CLI also sanitizes filesystem/path/runtime failures so database 
 
 
 Order-book sampling distinguishes an unchanged but connected depth stream from stale market events: periodic snapshots continue during quiet periods, while an independent idle timeout triggers reconnection if transport silence persists. The event-age limit remains strict. Regression coverage passed in CI #1305 (run `50535608265`, commit `07cd9a634cd80c3b56d4593e508104bfa7239da5`).
+
+
+### Bounded one-minute candle gap recovery — CI #1312
+
+The collector now attempts a bounded repair when it detects missing 1-minute candle opens at the persisted-history boundary or inside the latest batch. Binance range requests are restricted to the exact missing timestamps; a single collection pass is capped at five missing candles. Returned rows must match the requested timestamps, symbol and interval exactly. Incomplete, malformed or out-of-range responses fail closed and keep the source degraded; the original valid batch may still be persisted, but it is not represented as fully repaired. This is deterministic mocked-provider coverage, not a live Binance soak. CI #1312 (run `50537580342`, commit `121295ee36576ccaecf9832a8a8fecd159d01d6b`) completed SUCCESS across tests, lint, backup/restore and Compose/DEMO smoke stages. No Railway or production data was accessed; AI Hub remains paused.

@@ -36,3 +36,10 @@ The CLI returns sanitized JSON for filesystem, invalid-path/input and unsupporte
 ## Order-book quiet-period handling
 
 A quiet depth stream is not automatically stale market data. The stream collector keeps sampling the last synchronized book during short periods without depth deltas, while retaining a separate maximum idle timeout for reconnecting a silent transport. Event freshness validation remains independent and strict. Regression tests cover periodic sampling after a valid snapshot bridge and reject an idle timeout shorter than the event-age threshold. CI #1305 (run `50535608265`, commit `07cd9a634cd80c3b56d4593e508104bfa7239da5`) completed SUCCESS. This code-level change was validated in CI only; it was not deployed or exercised on Railway/production.
+
+
+## One-minute candle gap recovery — implementation boundary
+
+The market-data collector now attempts targeted recovery for gaps in 1-minute candles, both between the latest persisted candle and the new batch and within that batch. It requests only the exact missing time range from Binance and caps the total missing candles at five per collection pass. The response is accepted only when its row count, ordered open timestamps, symbol and interval exactly match the expected range. Any provider error, incomplete response, extra/out-of-range row or invalid sequence leaves the source degraded; a valid original batch may still be stored, but a failed repair is never reported as complete.
+
+CI #1312 (run `50537580342`, commit `121295ee36576ccaecf9832a8a8fecd159d01d6b`) passed. Tests use mocked Binance responses and isolated test stores. This is not a live-feed soak and does not authorize or perform Railway/production repair. The aggregate-trade audit/recovery procedures above remain separate tools with their existing SQLite-only boundaries.
