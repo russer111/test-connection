@@ -341,6 +341,11 @@ async def run_aggregate_trade_symbol(
         high_water = await recover_trade_history()
         connection_active = True
         connection_failed = False
+        await store.update_service_heartbeat(
+            service_name,
+            "starting",
+            last_error="awaiting_two_live_websocket_events",
+        )
         return high_water
 
     writer_task = asyncio.create_task(writer(), name=f"aggtrade-writer-{market}")
