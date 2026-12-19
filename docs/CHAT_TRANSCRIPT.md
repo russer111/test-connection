@@ -3045,3 +3045,18 @@ CI #1194 (run ID `50504504211`, commit `0c629a81d9b83965bdfc0da89ed1fa01a4d58523
 CI #1206 (run ID `50506394483`, commit `ed45f30daeed35987c44688b3b77c99055ff204d`) завершился SUCCESS. Все этапы прошли: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation, isolated DEMO smoke и full Compose build/smoke.
 
 Документация AI Hub синхронизирована отдельным commit `a9291d6303874317bdc2f7bc9f7c0c7c1666c9ba`. Это подтверждает автоматическую проверку репозитория, но не production readiness. Реальных OpenAI API calls, API key, платных расходов, customer-facing route, portal integration или Railway deployment нет. Следующий этап — спроектировать customer authentication, tenant isolation и серверное получение principal; до этого AI Hub нельзя открывать клиентам. Торговые и wallet/execution capabilities остаются запрещены.
+
+
+## 2026-12-19 — AUTH-0: customer identity and tenant-isolation design
+
+### Пользователь
+ok
+
+### Ассистент
+Подтвердил продолжение после успешной синхронизации документации AI Hub. Проверил CI #1208: SUCCESS, все этапы workflow прошли.
+
+Проверил текущую авторизацию портала: в `src/bot/api.py` существует административная Bearer-token dependency на `ADMIN_API_TOKEN`; клиентской регистрации/авторизации, внутренних пользовательских ID, tenant membership и tenant-scoped authorization пока нет. AI Hub принимает `principal_id` от вызывающего кода, но это не удостоверяет личность.
+
+Создан документ `docs/AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md`. Предложены managed OIDC identity provider (выбор поставщика отложен), внутренние UUID пользователей, tenants и memberships, серверное формирование principal context, разделение личных и tenant данных, раздельные лимиты пользователя и биллингового tenant, защита диалогов и usage ledger, privacy/retention и тесты cross-tenant isolation. Административный токен остаётся отдельным и не используется как клиентский login.
+
+Документ добавлен в README, Portal Product Master Plan, AI Hub Architecture и Implementation Notes. Это проектирование, не реализация: код авторизации, миграции пользовательских таблиц, клиентские маршруты, провайдер идентификации и деплой не создавались. Следующий шаг — сверить схему с текущими storage/migration patterns и подготовить AUTH-1 сравнение OIDC-поставщиков с точки зрения GDPR/EU, MFA, восстановления аккаунта, экспорта/удаления, цены и зависимости от поставщика. Никаких платных услуг и production-изменений не запускалось.
