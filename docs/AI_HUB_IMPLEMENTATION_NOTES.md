@@ -75,3 +75,19 @@ CI #1178 (run ID `50500808373`, commit `da655e660ef027eea9ed234253c04673964d47bb
 The in-memory ledger now retains a failed/uncertain reservation and its idempotency key rather than removing it. Failed reservations count against the request quota, cannot be settled later, and cannot be reused with the same request ID; successful identical settlement remains idempotent. This matches the durable ledger's conservative behavior.
 
 This is automated repository validation only. It does not prove a live provider integration, production customer isolation, billing correctness, long-running runtime reliability, or commercial readiness.
+
+
+## OpenAI Responses adapter foundation (AIH-3, 2026-12-19)
+
+Added `src/bot/ai_hub_openai.py`, implementing the existing provider protocol against the fixed official Responses API endpoint. The adapter sends the assistant-specific instructions, user input, configured model, and entitlement-bounded `max_output_tokens`; it parses response output text and token usage and validates the response contract.
+
+Safety and operational properties:
+- The endpoint is fixed to `https://api.openai.com/v1/responses`; callers cannot redirect credentials to a custom host.
+- The API key is supplied at construction time and is not included in error messages or logs. No key is committed or configured in the repository.
+- A single HTTP request is made. HTTP errors, timeouts, and transport failures are not automatically retried because provider-side execution/billing may be uncertain.
+- Provider error response bodies are not exposed. Missing output/usage, invalid token counts, empty text, and output exceeding the caller's token cap fail closed.
+- The adapter is not wired into the AI Hub service factory, public API, portal, customer auth, or production runtime.
+
+Tests use `httpx.MockTransport` only. They cover request shape, endpoint/auth header, response and usage parsing, sanitized HTTP failure, no retry after 429 or timeout, malformed/empty responses, token limits, and constructor validation. No real OpenAI request or paid API usage was performed.
+
+CI #1197 (run ID `50505093844`, documentation sync commit `8e5d4a7f9b28b00aa75b0d8a7091cdea78eeb70f`) completed successfully with all workflow stages green. The adapter and its tests are new commits after that run; their CI validation is pending and must pass before this foundation is considered validated.
