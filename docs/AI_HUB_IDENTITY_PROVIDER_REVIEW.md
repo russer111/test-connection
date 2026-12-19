@@ -59,3 +59,8 @@ If the user approves a technical evaluation, run a local/disposable WorkOS AuthK
 - No customer-facing AI endpoint until tenant-scoped storage, privacy/retention controls and cross-tenant tests are implemented.
 - No live trading, wallet signing, withdrawals or execution capabilities are exposed to AI.
 - No vendor has been selected, purchased or integrated by this research.
+
+
+## AUTH-2 implementation status (2026-12-19)
+
+The first vendor-neutral schema foundation is now in the repository: internal users, external OIDC identities, tenants, memberships and a fail-closed membership resolver, with migration `0025_portal_identity_tenants`. CI #1227 passed all stages. This does not select WorkOS or another provider and does not add token verification, customer login or public routes. Provider selection remains gated on written privacy/security diligence and explicit approval.
