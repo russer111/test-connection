@@ -124,3 +124,15 @@ The current `src/bot/api.py` defines `require_admin_token` using `ADMIN_API_TOKE
 The comparative review is recorded in [AI_HUB_IDENTITY_PROVIDER_REVIEW.md](AI_HUB_IDENTITY_PROVIDER_REVIEW.md). WorkOS AuthKit is the leading candidate for a controlled technical evaluation, not a selected provider. Its EU processing footprint and DPA/subprocessor/transfer terms still require written verification. Supabase offers selectable EU project regions for core services but has residency caveats, a $25/month Pro starting price and additional platform implications. Auth0's published Essentials price is $35/month. Clerk is deprioritized because regional residency selection is not offered.
 
 No vendor account was created, no provider selected or purchased, and no customer data was sent. Before a technical evaluation, obtain written privacy/security answers and explicit user approval. The existing admin token remains separate; all AUTH-0 security gates remain unchanged.
+
+
+## 11. AUTH-2 schema foundation implementation (2026-12-19)
+
+Implemented the first vendor-neutral identity/tenant schema foundation:
+- `src/bot/identity.py` defines internal portal users, external OIDC identities keyed uniquely by (issuer, subject), tenants, memberships, allowed membership roles/statuses, and a typed `VerifiedPrincipal` value.
+- `IdentityRepository.resolve_principal` maps an issuer/subject supplied by a trusted verifier boundary to an active user and active membership in the explicitly selected active tenant. Unknown identities, suspended users/tenants/memberships and non-member tenant selections fail closed.
+- Migration `0025_portal_identity_tenants` follows `0024_ai_hub_usage_ledger`; Alembic imports the identity models. Existing administrative Bearer-token auth was not changed.
+- `tests/test_identity.py` covers active resolution, unknown issuer/subject, unrelated tenant, suspended user, tenant and membership, and uniqueness of external identity mapping.
+- CI #1227 (run ID `50508583815`, commit `ec5afe0da5011cd114be80d794dcf530187d7c56`) completed SUCCESS: SQLite/PostgreSQL test suite, lint, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke and full Compose build/smoke all passed.
+
+**Security boundary still incomplete:** this is a schema and repository foundation, not a working customer login system. No OIDC JWT signature/issuer/audience/expiry/algorithm verification adapter exists; the resolver's `verified_issuer` and `verified_subject` arguments must only ever be supplied by a future trusted verifier. The `VerifiedPrincipal` dataclass is not itself proof of authentication. No customer-facing route, session, signup/login, tenant-scoped customer resource API, or AI Hub route has been exposed. No production migration/deployment was run. AUTH-3 must add and test a real verifier boundary, tenant-scoped resource access and request-tampering/cross-tenant isolation before any customer route is enabled.
