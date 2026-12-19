@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from datetime import UTC, datetime
 from collections.abc import Awaitable, Callable
@@ -10,6 +11,8 @@ from decimal import Decimal
 from typing import Any
 
 import websockets
+
+logger = logging.getLogger(__name__)
 
 
 class OrderBookSequenceError(RuntimeError):
@@ -184,17 +187,25 @@ class BinanceOrderBookStream:
             raise ValueError("Invalid Binance symbol")
         uri = f"{self.ws_base}/{market}@depth@100ms"
         queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=10000)
+        received_events = 0
+        applied_events = 0
+        persisted_samples = 0
+        snapshot_update_id: int | None = None
+        logger.info("Order-book WebSocket connecting symbol=%s stream=diff-depth", symbol.upper())
 
         async with websockets.connect(
             uri, ping_interval=20, ping_timeout=60, close_timeout=5, max_queue=10000
         ) as websocket:
+            logger.info("Order-book WebSocket connected symbol=%s", symbol.upper())
             async def receive() -> None:
+                nonlocal received_events
                 try:
                     async for raw in websocket:
                         payload = json.loads(raw)
                         if not isinstance(payload, dict) or payload.get("e") != "depthUpdate":
                             continue
                         await queue.put(payload)
+                        received_events += 1
                 except Exception as exc:
                     await queue.put(exc)
                 finally:
@@ -207,10 +218,16 @@ class BinanceOrderBookStream:
             try:
                 first = await self._next_event(queue, timeout=10)
                 # The stream is already buffering before this REST snapshot request.
+                logger.info("Order-book first depth event received symbol=%s", symbol.upper())
                 snapshot = await self.snapshot_client.get_order_book(
                     symbol=symbol, limit=self.snapshot_limit
                 )
                 book = LocalOrderBook(snapshot)
+                snapshot_update_id = book.last_update_id
+                logger.info(
+                    "Order-book REST snapshot loaded symbol=%s update_id=%d",
+                    symbol.upper(), snapshot_update_id,
+                )
                 pending = [first]
                 synced = False
                 last_event_time: int | None = None
@@ -224,7 +241,12 @@ class BinanceOrderBookStream:
                     if first_id <= book.last_update_id + 1 <= final_id:
                         last_event_time = self._validate_event_time(event)
                         book.apply_event(event)
+                        applied_events += 1
                         synced = True
+                        logger.info(
+                            "Order-book snapshot bridge synchronized symbol=%s snapshot_update_id=%d bridged_update_id=%d",
+                            symbol.upper(), snapshot_update_id, book.last_update_id,
+                        )
                     else:
                         raise OrderBookSequenceError("Could not bridge REST snapshot to diff stream")
 
@@ -245,6 +267,7 @@ class BinanceOrderBookStream:
                         event_time = self._validate_event_time(event)
                         outcome = book.apply_event(event)
                         if outcome == "applied":
+                            applied_events += 1
                             last_event_time = event_time
                             last_event_monotonic = time.monotonic()
                     now = time.monotonic()
@@ -253,8 +276,19 @@ class BinanceOrderBookStream:
                         payload["symbol"] = symbol.upper()
                         payload["sampled_at"] = datetime.now(UTC).isoformat()
                         await on_sample(payload)
+                        persisted_samples += 1
+                        if persisted_samples == 1 or persisted_samples % 10 == 0:
+                            logger.info(
+                                "Order-book sample callback completed symbol=%s samples=%d received_events=%d applied_events=%d update_id=%d",
+                                symbol.upper(), persisted_samples, received_events, applied_events, book.last_update_id,
+                            )
                         last_sample = now
             finally:
+                logger.info(
+                    "Order-book WebSocket session ending symbol=%s received_events=%d applied_events=%d sample_callbacks=%d last_update_id=%s",
+                    symbol.upper(), received_events, applied_events, persisted_samples,
+                    book.last_update_id if "book" in locals() else None,
+                )
                 receiver.cancel()
                 await asyncio.gather(receiver, return_exceptions=True)
 
