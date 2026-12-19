@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -175,6 +176,7 @@ def test_trade_flow_validates_persisted_sequence_baseline():
 
 @pytest.mark.asyncio
 async def test_aggregate_trade_stream_logs_connection_and_first_delivered_event(monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
     import time
     from bot import trade_flow
 
