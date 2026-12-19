@@ -86,3 +86,40 @@ async def test_probe_runs_only_three_btc_sources_and_cancels_at_limit(monkeypatc
 def test_probe_is_disabled_without_explicit_opt_in(monkeypatch):
     monkeypatch.delenv("BTC_FEED_PROBE_ENABLED", raising=False)
     assert asyncio.run(btc_feed_probe._run_from_environment()) == 0
+
+
+@pytest.mark.asyncio
+async def test_concurrent_soak_runs_inside_collector_window(monkeypatch):
+    monkeypatch.setenv("BTC_FEED_PROBE_CONCURRENT_SOAK_ENABLED", "true")
+    monkeypatch.setenv("MARKET_DATA_API_BASE_URL", "http://internal-api")
+    monkeypatch.setenv("BTC_FEED_PROBE_SOAK_START_DELAY_SECONDS", "0")
+    monkeypatch.setenv("MARKET_DATA_SOAK_MAX_CYCLES", "1")
+    monkeypatch.setenv("MARKET_DATA_SOAK_INTERVAL_SECONDS", "0")
+    monkeypatch.setenv("MARKET_DATA_SOAK_REQUEST_TIMEOUT_SECONDS", "0.1")
+
+    from bot import market_data_soak
+
+    called = []
+
+    async def fake_soak():
+        called.append(True)
+        return 0
+
+    monkeypatch.setattr(market_data_soak, "_run_http_soak", fake_soak)
+    task = btc_feed_probe._start_concurrent_soak(duration_seconds=60)
+
+    assert task is not None
+    assert await task == 0
+    assert called == [True]
+
+
+def test_concurrent_soak_rejects_schedule_that_outlives_collectors(monkeypatch):
+    monkeypatch.setenv("BTC_FEED_PROBE_CONCURRENT_SOAK_ENABLED", "true")
+    monkeypatch.setenv("MARKET_DATA_API_BASE_URL", "http://internal-api")
+    monkeypatch.setenv("BTC_FEED_PROBE_SOAK_START_DELAY_SECONDS", "50")
+    monkeypatch.setenv("MARKET_DATA_SOAK_MAX_CYCLES", "10")
+    monkeypatch.setenv("MARKET_DATA_SOAK_INTERVAL_SECONDS", "15")
+    monkeypatch.setenv("MARKET_DATA_SOAK_REQUEST_TIMEOUT_SECONDS", "5")
+
+    with pytest.raises(ValueError, match="finish at least 30 seconds"):
+        btc_feed_probe._start_concurrent_soak(duration_seconds=60)
