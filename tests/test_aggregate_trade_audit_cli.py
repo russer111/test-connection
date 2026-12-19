@@ -85,3 +85,29 @@ async def test_cli_does_not_change_database_rows(tmp_path):
     await check.close()
     assert result.returncode == 2
     assert after == before == [1, 2, 4]
+
+
+def test_cli_does_not_disclose_database_path_for_directory_input(tmp_path):
+    directory = tmp_path / "private-database-location"
+    directory.mkdir()
+    result = invoke_cli(directory)
+    payload = json.loads(result.stdout)
+    assert result.returncode == 4
+    assert payload == {
+        "status": "error",
+        "error": "invalid database path or audit input",
+    }
+    assert str(tmp_path) not in result.stdout
+    assert str(directory) not in result.stderr
+
+
+def test_cli_sanitizes_corrupt_database_errors(tmp_path):
+    db = tmp_path / "private-corrupt-market.db"
+    db.write_text("not a sqlite database", encoding="utf-8")
+    result = invoke_cli(db)
+    payload = json.loads(result.stdout)
+    assert result.returncode == 4
+    assert payload["status"] == "error"
+    assert payload["error"] == "audit failed; database details were intentionally omitted"
+    assert str(tmp_path) not in result.stdout
+    assert str(db) not in result.stderr
