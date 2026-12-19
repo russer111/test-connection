@@ -3097,3 +3097,12 @@ CI #1227 (run ID `50508583815`, commit `ec5afe0da5011cd114be80d794dcf530187d7c56
 Пользователь распорядился поставить AIH на паузу, зафиксировать прогресс и продолжить основную работу. Зафиксировано: CI #1257 (run ID `50513258937`) завершился SUCCESS; тесты новой FastAPI session dependency и проверок cookie-session, Origin и CSRF прошли вместе с полным workflow. В AIH сохранены provider-neutral core, durable usage ledger, mock-tested OpenAI Responses adapter, identity/tenant schema, OIDC verifier, opaque sessions и session-security dependency. Это фундамент, а не готовая клиентская авторизация или production AI Hub: identity provider не выбран, login/logout и PKCE flow отсутствуют, dependency не подключена к публичным маршрутам, реальных/платных AI вызовов не было.
 
 AIH и дальнейшая интеграция customer auth поставлены на паузу. Приоритет возвращён THORCHAIN BTC ACCUMULATOR: аудит существующих модулей, качество/восстановление рыночных данных, хранилище, аналитика, стратегии, независимый риск-менеджмент, терминал и длительные DEMO/Paper тесты. Никаких Railway действий, деплоев, новых расходов или торговых/execution запусков этим решением не разрешено.
+
+
+## 2026-12-19 — BTC candle continuity quality gate
+
+После фиксации паузы AIH основной фокус возвращён к рыночным данным THORCHAIN BTC ACCUMULATOR. При аудите обнаружено, что общий BTC quality gate проверял свежесть минутной свечи, но не включал полноценную проверку непрерывности истории. Исправлено: `/v1/system/status` теперь передаёт состояние последних пяти сохранённых 1m свечей; gate требует минимум две последовательные свечи, ноль пропусков/нарушений порядка и отсутствие будущих временных меток. Свежесть по-прежнему оценивается по времени открытия свечи. В soak отчёте возраст источников отделён от счётчиков диагностики.
+
+CI #1250? (run ID `50515015637`, commit `4e206e705981c9f4a0472f8787d6c9d0e4820728`) завершился SUCCESS: 737 tests passed, Ruff и все workflow этапы успешны, включая SQLite/PostgreSQL, encrypted backup/restore, Compose и DEMO/full smoke.
+
+Последний внешний Railway 60-минутный тест по-прежнему классифицируется как частично/неуспешный по quality gate: 0 healthy / 10 degraded, точная причина не установлена. Исправленная конкурентная оркестрация soak и расширенные логи пока не прошли повторную Railway-проверку. Временные runner/API mirror/test PostgreSQL/volume удалены; основные API/PostgreSQL не менялись. Новых Railway действий и запусков торговых компонентов не было. AIH остаётся на паузе.

@@ -209,3 +209,12 @@ A prior Railway diagnostic reached successful REST recovery (23 aggregate trades
 - The Railway attempt was not a 60-minute pass. The runner and test PostgreSQL service were deleted; detached-volume deletion was submitted and was still applying at last check. Production API/PostgreSQL were untouched.
 
 **Retest gate:** first verify the temporary detached volume is gone and the temporary project is clean. Then run the read-only BTCUSDT test again with isolated PostgreSQL, including a forced collector restart/recovery and the existing 10-cycle final soak verifier. No strategy, Paper Observer, Risk Runtime, paper execution or order path.
+
+
+## BTC candle continuity gate — implementation update (2026-12-19)
+
+The read-only system-status response now includes recent 1-minute candle continuity evidence from the five most recent persisted BTCUSDT candles: continuity status, sample count, gap count and future-dated status. The common market-data quality gate requires at least two ordered samples, zero interval gaps and no future-dated candle timestamps, in addition to the existing candle freshness, aggregate-trade continuity/heartbeat, and sequence-synchronised order-book freshness checks. Candle age is measured from candle open time, consistent with the system-status contract for an in-progress kline. Duplicate, out-of-order or missing minute buckets are classified as continuity gaps. The soak report keeps age measurements separate from diagnostic counts.
+
+CI #125? (run ID `50515015637`, commit `4e206e705981c9f4a0472f8787d6c9d0e4820728`) completed SUCCESS: 737 tests passed, Ruff passed, SQLite/PostgreSQL test execution, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke and full Compose smoke all passed.
+
+This is code and fixture validation only. The previous 60-minute Railway run remained degraded (0 healthy / 10 degraded cycles); root cause was not established. The later concurrent-soak orchestration and diagnostic logging improvements have not been re-verified on Railway. No new Railway run, deployment, collector, Paper Observer, strategy or execution path was started.

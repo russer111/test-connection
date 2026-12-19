@@ -1,0 +1,95 @@
+# THORCHAIN BTC ACCUMULATOR — Project Status Audit (2026-12-19)
+
+**Repository:** `russer111/test-connection`  
+**Branch:** `foundation/modular-bot`  
+**Code commit audited:** `4e206e705981c9f4a0472f8787d6c9d0e4820728`  
+**CI:** run `50515015637` — SUCCESS, 737 tests passed  
+**Audit type:** read-only code, tests, CI and operational-history review  
+**Trading boundary:** DEMO/Paper/research only; no live trading authorization.
+
+## Executive status
+
+The repository contains a substantial modular read-only market-data and research foundation, persistent PostgreSQL/SQLite storage, market-flow and liquidity analytics, deterministic risk-policy components, virtual portfolio accounting, paper execution primitives, API/portal, migrations and CI coverage.
+
+It is **not yet an autonomous trading system**. There is no approved autonomous strategy loop connecting live market observations to the PaperExecutionController. Paper Observer, Risk Runtime, PaperExecutionController, strategies and live execution were not launched by this work. Live exchange orders, wallet signing and funded account access remain outside scope.
+
+AIH is paused by user direction. Existing AIH code/design is retained; no further AIH development is in the active work queue.
+
+## Verified core components
+
+### Market data
+
+- Binance Spot BTCUSDT aggregate trades: WebSocket ingestion, bounded writer queue, idempotent persistence, reconnect recovery through REST aggregate-trade IDs, live overlap deduplication and a live-tail continuity gate.
+- Binance Spot order book: REST snapshot plus sequence-checked diff-depth updates, bounded local book, crossed/invalid update rejection and persisted periodic samples.
+- BTC candles: public Binance REST kline collection and persistent history.
+- Market-flow and liquidity analytics: aggregate trade coverage, buy/sell aggressor flow, CVD, trade gaps/duplicates, time-bucketed order-book context and liquidity-history analysis.
+- THORChain, stablecoin, news and Hyperliquid research collectors are separate modules; their existence does not imply complete coverage of every asset or protocol risk input.
+
+### BTC quality gate — latest code change
+
+The system-status payload now includes continuity evidence for the five most recent persisted 1-minute BTC candles. The common quality gate requires:
+- at least two samples;
+- no missing, duplicate or out-of-order minute intervals;
+- no future-dated candle open time;
+- existing candle freshness check;
+- contiguous, non-truncated aggregate-trade evidence and healthy live heartbeat;
+- fresh, sequence-synchronised order-book sample and healthy heartbeat.
+
+Soak diagnostics keep source ages separate from candle-history counts.
+
+### Storage and historical limitations
+
+- Aggregate-trade reconnect recovery resumes from the latest persisted aggregate-trade ID and is bounded to 20 pages × 1,000 records per connection.
+- This does **not** scan for arbitrary older interior holes below the latest persisted ID. A separate bounded historical continuity audit/repair design is still needed.
+- REST recovery does not guarantee recovery of outages larger than its cap; it fails closed.
+- Order-book history readiness requires at least 200 samples spanning 2,700 seconds; the threshold has not been relaxed.
+- CI tests validate deterministic fixture behavior, not sustained external feed availability or production DB performance.
+
+### Risk, paper and strategies
+
+- Deterministic risk policy/runtime and append-only risk audit persistence exist.
+- Virtual portfolio ledger, mark-to-market valuation, equity snapshots, reconciliation and PaperExecutionController primitives exist.
+- Strategy evaluation/performance modules provide eligibility and scoring primitives.
+- No autonomous strategy submits proposals to PaperBroker. The complete market ingestion → evidence → strategy adapter → risk gateway → paper controller chain remains an integration gap.
+- No third-party trading engine has been installed/run as an integrated engine in this repository. Freqtrade/Hummingbot remain candidates requiring version, connector, mode and adapter review.
+- No live execution capability is authorized.
+
+## Railway external-test status
+
+The latest 60-minute BTCUSDT read-only Railway test returned **0 healthy / 10 degraded** soak cycles. It did not establish a root cause: candle polling and initial depth snapshot returned HTTP 200, but aggregate-trade freshness/heartbeat/continuity and order-book validity/readiness did not pass.
+
+After that run, bounded lifecycle diagnostics were added to the existing feed clients and the soak was corrected to run concurrently within the collector lifetime. These changes have passed repository CI but have **not** been re-verified on Railway.
+
+Temporary feed worker, API mirror, test PostgreSQL and volume were deleted. The original Railway API and PostgreSQL services were left unchanged; no temporary runner remains. No further Railway deployment or external test is included in this audit. A new external run requires separate explicit user approval.
+
+## CI evidence
+
+CI run `50515015637`, commit `4e206e705981c9f4a0472f8787d6c9d0e4820728`: **SUCCESS**.
+- 737 tests passed across SQLite and PostgreSQL.
+- Ruff passed.
+- Shell and portal JavaScript syntax checks passed.
+- Encrypted backup and isolated restore passed.
+- Docker Compose and isolated DEMO Compose validation passed.
+- Isolated DEMO and full Compose build/smoke tests passed.
+
+This is automated repository validation only; it is not evidence of profitable strategies, continuous external data availability or production readiness.
+
+## Priority roadmap
+
+1. **Historical trade continuity audit:** design a bounded, read-only scan for interior aggregate-trade ID gaps below the latest persisted ID; produce explicit coverage and repair proposals. Do not silently rewrite history.
+2. **Feed observability and recovery:** preserve independent trade/depth/candle lifecycle, heartbeat, event-time, receive-time, persistence-time and recovery metrics; use the existing read-only evidence gate.
+3. **Storage/retention and recovery:** verify indexing, bounded queries, pruning, backup and restore behavior with realistic history sizes.
+4. **Analytics:** strengthen market regime, liquidity, volatility and flow analytics only on validated inputs.
+5. **Risk and paper integration:** design the controlled strategy-to-paper vertical slice only after data qualification and a separate explicit authorization; do not activate any runtime automatically.
+6. **Terminal:** expose source health, data quality, market structure, paper metrics and risk reasons transparently.
+7. **Long-duration DEMO/Paper observation:** no real funds until the acceptance policy, sample size, observation window and separate human approval are satisfied.
+
+## Guardrails
+
+- Preserve capital; no live trading without separate explicit approval.
+- No automatic strategy promotion or capital scaling.
+- Fail closed on missing, stale, future-dated, conflicting or incomplete data.
+- No Paper Observer, Risk Runtime, PaperExecutionController or strategy activation by implication.
+- No new Railway test, deployment or spending without separate approval.
+- Keep secrets, database backups and private data out of public GitHub.
+- AIH remains paused; no provider spend or customer-facing AI/auth routes.
