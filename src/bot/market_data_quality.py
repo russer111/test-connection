@@ -397,7 +397,7 @@ class MarketDataQualityReport:
 
         # Cross-feed consistency: a fresh trade cannot be newer than the close
         # boundary of the latest candle returned by the candle provider.
-        candle_close_time = _timestamp(candle.get("last_observed_at"))
+        candle_close_time = _timestamp(candle.get("last_candle_close_time"))
         if candle_close_time is None:
             fail("bitcoin_candle_close_timestamp_missing_or_invalid")
         elif last_trade_time is not None and last_trade_time > candle_close_time + timedelta(seconds=1):
