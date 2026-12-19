@@ -18,7 +18,7 @@ def payloads(now=None):
         "storage": "ready",
         "live_execution_enabled": False,
         "market_data": {
-            "bitcoin_1m": {"status": "healthy", "age_seconds": 30, "future_dated": False, "history_status": "healthy", "history_count": 5, "history_gap_count": 0, "history_future_dated": False}
+            "bitcoin_1m": {"status": "healthy", "age_seconds": 30, "future_dated": False, "history_status": "healthy", "history_count": 5, "history_gap_count": 0, "history_future_dated": False, "last_observed_at": timestamp}
         },
         "stream_health": {
             "aggtrade_btcusdt": deepcopy(healthy_stream),
@@ -100,6 +100,22 @@ def test_market_data_quality_blocks_missing_stale_or_partial_evidence(mutate, re
     assert report.status == "blocked"
     assert reason in report.reasons
 
+
+
+def test_market_data_quality_blocks_candle_history_that_lags_latest_trade():
+    system, flow, now = payloads()
+    system["market_data"]["bitcoin_1m"]["last_observed_at"] = (
+        now.replace(microsecond=0) - __import__("datetime").timedelta(seconds=60)
+    ).isoformat()
+    report = MarketDataQualityReport.from_payload(system, flow, now=now)
+    assert report.is_healthy is False
+    assert "bitcoin_candle_lags_latest_trade" in report.reasons
+
+    system, flow, now = payloads()
+    system["market_data"]["bitcoin_1m"].pop("last_observed_at")
+    report = MarketDataQualityReport.from_payload(system, flow, now=now)
+    assert report.is_healthy is False
+    assert "bitcoin_candle_close_timestamp_missing_or_invalid" in report.reasons
 
 
 def test_market_data_quality_blocks_missing_or_invalid_depth_update_identity():
