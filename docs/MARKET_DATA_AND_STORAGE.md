@@ -159,3 +159,6 @@ A read-only audit primitive is available in `src/bot/aggregate_trade_audit.py`. 
 Storage exposes `get_aggregate_trade_id_bounds()` and `get_aggregate_trade_ids()` for bounded keyset pagination. Defaults are 5,000 IDs per page and 20 pages (up to 100,000 IDs); caller limits are validated and bounded. The audit is a callable service foundation only: it is not scheduled, not exposed as an API route, does not repair or rewrite history, and has not been run against the production Railway database. Pause concurrent historical backfills during a scan; the audit does not claim a transactional snapshot across the entire scan.
 
 CI #1271 (run ID `50515848673`, commit `0fc6dac03eb6d8f7b5e3230f62ea653531d6e028`) passed: 748 tests, Ruff, SQLite/PostgreSQL, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Compose smoke.
+
+
+The audit also handles a persisted first ID of zero without using an invalid negative pagination cursor. CI #1273 (run ID `50516463704`, commit `5e87da1d4f51ff400c8068189bc19268c9033470`) passed: 749 tests, Ruff and all repository/DEMO smoke stages.

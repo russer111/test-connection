@@ -100,3 +100,6 @@ This is automated repository validation only; it is not evidence of profitable s
 Added a bounded read-only historical ID coverage audit in `src/bot/aggregate_trade_audit.py` and keyset ID-page queries in `MarketStore`. It scans the persisted minimum-to-maximum aggregate-trade ID range, reports missing intervals/counts and bounds its work (default 20 pages × 5,000 IDs). It never repairs data. A partial scan is explicitly `truncated`; inconsistent bounds/page results are `inconsistent`. This is not scheduled, not exposed through the API and has not been run against Railway production storage.
 
 CI #1271 (run ID `50515848673`, commit `0fc6dac03eb6d8f7b5e3230f62ea653531d6e028`) completed SUCCESS: 748 tests passed and Ruff, SQLite/PostgreSQL, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Compose smoke all passed.
+
+
+The historical audit cursor was additionally hardened for a valid persisted first aggregate-trade ID of zero; the first page now uses an unbounded lower cursor rather than a negative ID. CI #1273 (run ID `50516463704`, commit `5e87da1d4f51ff400c8068189bc19268c9033470`) passed: 749 tests and all CI stages.
