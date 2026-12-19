@@ -70,6 +70,7 @@ async def run_btc_feed_probe(
 
     store = store_factory()
     tasks: list[asyncio.Task[None]] = []
+    soak_task: asyncio.Task[int] | None = None
     try:
         # Never create or migrate production tables from a collector process.
         await store.check_ready()
@@ -88,9 +89,11 @@ async def run_btc_feed_probe(
                 name="btc-usdt-one-minute-candle-probe",
             ),
         ]
+        soak_task = _start_concurrent_soak(duration_seconds)
         logger.info(
-            "BTCUSDT read-only feed probe started duration_seconds=%d sources=3 orderbook_sample_interval_seconds=15",
+            "BTCUSDT read-only feed probe started duration_seconds=%d sources=3 orderbook_sample_interval_seconds=15 concurrent_soak=%s",
             duration_seconds,
+            soak_task is not None,
         )
         done, pending = await asyncio.wait(
             tasks,
@@ -104,7 +107,16 @@ async def run_btc_feed_probe(
             raise RuntimeError("A BTC feed collector stopped before the duration limit")
         if pending:
             logger.info("BTCUSDT read-only feed probe reached its duration limit")
+        if soak_task is not None:
+            soak_exit_code = await soak_task
+            logger.info(
+                "BTCUSDT concurrent read-only soak finished while collectors were active exit_code=%d",
+                soak_exit_code,
+            )
     finally:
+        if soak_task is not None and not soak_task.done():
+            soak_task.cancel()
+            await asyncio.gather(soak_task, return_exceptions=True)
         for task in tasks:
             if not task.done():
                 task.cancel()
@@ -112,6 +124,53 @@ async def run_btc_feed_probe(
             await asyncio.gather(*tasks, return_exceptions=True)
         await store.close()
         logger.info("BTCUSDT read-only feed probe stopped; database connection closed")
+
+
+def _start_concurrent_soak(duration_seconds: int) -> asyncio.Task[int] | None:
+    """Start the API evidence soak inside the collector lifetime, never after shutdown."""
+    enabled = os.getenv("BTC_FEED_PROBE_CONCURRENT_SOAK_ENABLED", "false").strip().lower()
+    if enabled not in {"1", "true", "yes"}:
+        return None
+
+    base_url = os.getenv("MARKET_DATA_API_BASE_URL", "").strip()
+    if not base_url.startswith(("https://", "http://")):
+        raise RuntimeError(
+            "Concurrent BTC feed soak requires an explicit MARKET_DATA_API_BASE_URL"
+        )
+
+    def read_number(name: str, default: float, minimum: float, maximum: float) -> float:
+        raw = os.getenv(name, str(default))
+        try:
+            value = float(raw)
+        except ValueError as exc:
+            raise ValueError(f"{name} must be numeric") from exc
+        if not minimum <= value <= maximum:
+            raise ValueError(f"{name} must be between {minimum} and {maximum}")
+        return value
+
+    delay = read_number("BTC_FEED_PROBE_SOAK_START_DELAY_SECONDS", 3060, 0, 3300)
+    cycles = read_number("MARKET_DATA_SOAK_MAX_CYCLES", 10, 1, 1000)
+    interval = read_number("MARKET_DATA_SOAK_INTERVAL_SECONDS", 15, 0, 3600)
+    timeout = read_number("MARKET_DATA_SOAK_REQUEST_TIMEOUT_SECONDS", 5, 0.1, 30)
+    # Two sequential endpoint requests can each consume the full timeout.
+    estimated_seconds = delay + cycles * (interval + 2 * timeout)
+    if estimated_seconds >= duration_seconds - 30:
+        raise ValueError(
+            "Concurrent soak schedule must finish at least 30 seconds before the probe ends"
+        )
+
+    async def run_after_delay() -> int:
+        if delay:
+            logger.info(
+                "Concurrent read-only API soak scheduled after %d seconds; collectors remain active",
+                int(delay),
+            )
+            await asyncio.sleep(delay)
+        from bot.market_data_soak import _run_http_soak
+
+        return await _run_http_soak()
+
+    return asyncio.create_task(run_after_delay(), name="btc-feed-concurrent-api-soak")
 
 
 async def _run_from_environment() -> int:
