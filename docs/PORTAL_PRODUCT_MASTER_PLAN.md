@@ -520,3 +520,8 @@ The first vendor-neutral identity schema foundation is implemented: internal use
 A provider-neutral access-token verifier and tenant-bound opaque session repository have been added, together with migration `0026_portal_sessions`. Token verification is pinned to configured issuer/audience and a fixed HTTPS JWKS endpoint; sessions store only hashes, are short-lived/revocable and revalidate active membership. Test coverage has been added; the latest CI run is pending.
 
 AUTH-3 is not complete and does not enable customer login: no identity provider, authorization-code/PKCE flow, browser session cookie/CSRF middleware, customer resource API, tenant-scoped data migration or public AI route exists. Continue only after CI passes and the next security slice covers browser session handling, cross-tenant resource authorization, request tampering and rollback. No production migration or Railway change.
+
+
+## Delivery priority update — 2026-12-19
+
+THOR AI HUB is retained as a future portal module but is paused. Current engineering priority is the THORCHAIN BTC ACCUMULATOR core: reliable market-data ingestion and reconciliation, durable historical storage, data-quality observability, analytics, strategy validation, independent risk controls, terminal visibility and extended DEMO/Paper testing. Do not expand AIH, add provider spend, or deploy AI/customer-auth changes until the core work is advanced and the user explicitly reprioritizes it. AIH implementation status and limitations are recorded in `docs/AI_HUB_IMPLEMENTATION_NOTES.md`.
