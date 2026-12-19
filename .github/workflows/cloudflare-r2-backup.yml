@@ -1,0 +1,109 @@
+name: Cloudflare R2 source backup
+
+on:
+  schedule:
+    - cron: "35 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-r2-source-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOURCE_REF: foundation/modular-bot
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+      PRIVATE_SECRETS_ARCHIVE_B64: ${{ secrets.PRIVATE_SECRETS_ARCHIVE_B64 }}
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ENV_AUTH: "false"
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      RCLONE_CONFIG_R2_REGION: auto
+    steps:
+      - name: Check out the current working branch with full Git history
+        uses: actions/checkout@v4
+        with:
+          ref: foundation/modular-bot
+          fetch-depth: 0
+
+      - name: Validate required configuration and prepare tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in R2_BUCKET R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY AGE_RECIPIENT; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing required Actions secret: $name"
+              exit 1
+            fi
+          done
+          sudo apt-get update
+          sudo apt-get install -y age rclone
+          age --version
+          rclone version
+
+      - name: Create full-history bundle and encrypted recovery package
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          sha="$(git rev-parse HEAD)"
+          package="$RUNNER_TEMP/r2-package"
+          mkdir -p "$package"
+
+          git bundle create "$package/project.bundle" --all
+          git bundle verify "$package/project.bundle"
+
+          cat > "$package/manifest.txt" <<EOF
+          repository=russer111/test-connection
+          source_ref=$SOURCE_REF
+          commit=$sha
+          created_utc=$stamp
+          contains=full_git_history_and_all_fetched_refs
+          secrets_bundle=optional_age_encrypted_payload
+          EOF
+
+          if [[ -n "$PRIVATE_SECRETS_ARCHIVE_B64" ]]; then
+            printf '%s' "$PRIVATE_SECRETS_ARCHIVE_B64" | base64 --decode > "$package/private-secrets.age"
+            if ! head -c 20 "$package/private-secrets.age" | grep -q 'age-encryption.org'; then
+              echo "::error::Optional private secrets payload is not an age-encrypted file"
+              exit 1
+            fi
+          fi
+
+          tar -C "$package" -czf "$RUNNER_TEMP/project-recovery.tar.gz" .
+          age --encrypt --recipient "$AGE_RECIPIENT" \
+            --output "$RUNNER_TEMP/project-recovery.tar.gz.age" \
+            "$RUNNER_TEMP/project-recovery.tar.gz"
+          rm -f "$RUNNER_TEMP/project-recovery.tar.gz"
+
+          cd "$RUNNER_TEMP"
+          sha256sum project-recovery.tar.gz.age > project-recovery.tar.gz.age.sha256
+          sha256sum -c project-recovery.tar.gz.age.sha256
+          mv project-recovery.tar.gz.age "$package/"
+          mv project-recovery.tar.gz.age.sha256 "$package/"
+
+          echo "BACKUP_STAMP=$stamp" >> "$GITHUB_ENV"
+          echo "BACKUP_SHA=$sha" >> "$GITHUB_ENV"
+
+      - name: Upload to private Cloudflare R2 and verify remote objects
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote="r2:$R2_BUCKET/project/daily/$BACKUP_STAMP-$BACKUP_SHA"
+          rclone mkdir "$remote"
+          rclone copy "$RUNNER_TEMP/r2-package" "$remote" --immutable
+          rclone check "$RUNNER_TEMP/r2-package" "$remote" --one-way
+          echo "Verified encrypted source backup: $remote"
