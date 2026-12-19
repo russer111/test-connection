@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -11,6 +12,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import websockets
+
+logger = logging.getLogger(__name__)
 
 
 class TradeStreamError(RuntimeError):
@@ -228,9 +231,12 @@ class BinanceAggregateTradeStream:
         if not market.isalnum() or not 5 <= len(market) <= 20:
             raise ValueError("Invalid Binance Spot symbol")
         uri = f"{self.ws_base}/{market.lower()}@aggTrade"
+        logger.info("Aggregate-trade WebSocket connecting symbol=%s stream=aggTrade", market)
         async with websockets.connect(
             uri, ping_interval=20, ping_timeout=60, close_timeout=5, max_queue=10000
         ) as websocket:
+            received = 0
+            logger.info("Aggregate-trade WebSocket connected symbol=%s", market)
             async for raw in websocket:
                 try:
                     payload = json.loads(raw)
@@ -239,3 +245,12 @@ class BinanceAggregateTradeStream:
                 except (json.JSONDecodeError, ValueError, TradeStreamError) as exc:
                     raise TradeStreamError("Invalid Binance aggregate-trade payload") from exc
                 await on_trade(trade)
+                received += 1
+                if received == 1 or received % 1000 == 0:
+                    logger.info(
+                        "Aggregate-trade events delivered symbol=%s received=%d last_aggregate_trade_id=%d",
+                        market, received, trade.aggregate_trade_id,
+                    )
+            logger.warning(
+                "Aggregate-trade WebSocket ended symbol=%s delivered_events=%d", market, received
+            )
