@@ -322,8 +322,8 @@ async def test_aggregate_trade_collector_backfills_persisted_gap_before_live_eve
         async def get_aggregate_trades(self, symbol, from_id, limit):
             assert (symbol, from_id, limit) == ("BTCUSDT", 11, 1000)
             return [
-                {"a": 11, "p": "100", "q": "1", "T": 1000, "m": False},
-                {"a": 12, "p": "101", "q": "1", "T": 2000, "m": True},
+                {"a": 11, "p": "100", "q": "1", "T": base_ms + 1000, "m": False},
+                {"a": 12, "p": "101", "q": "1", "T": base_ms + 2000, "m": True},
             ]
 
     class LiveThenCancel:
@@ -352,6 +352,8 @@ async def test_aggregate_trade_collector_backfills_persisted_gap_before_live_eve
 
 @pytest.mark.asyncio
 async def test_aggregate_trade_recovery_paginates_full_pages_and_delivers_live_tail():
+    base_ms = int(datetime.now(UTC).timestamp() * 1000) - 10_000
+
     class RecoveryStore:
         def __init__(self):
             self.latest_id = 10
@@ -374,7 +376,7 @@ async def test_aggregate_trade_recovery_paginates_full_pages_and_delivers_live_t
             end = min(from_id + limit, 1013)
             return [
                 {"a": trade_id, "p": "100", "q": "1",
-                 "T": 1_000 + trade_id, "m": False}
+                 "T": base_ms + trade_id, "m": False}
                 for trade_id in range(from_id, end)
             ]
 
@@ -384,10 +386,11 @@ async def test_aggregate_trade_recovery_paginates_full_pages_and_delivers_live_t
             assert high_water == 1012
             for trade_id in (1013, 1014):
                 await on_trade(normalize_aggregate_trade({
-                    "e": "aggTrade", "E": 2_000 + trade_id, "s": symbol,
+                    "e": "aggTrade", "E": base_ms + 2_000 + trade_id, "s": symbol,
                     "a": trade_id, "p": "100", "q": "1",
-                    "T": 2_000 + trade_id, "m": False,
+                    "T": base_ms + 2_000 + trade_id, "m": False,
                 }))
+            await asyncio.sleep(0.02)
             raise asyncio.CancelledError
 
     store = RecoveryStore()
@@ -414,6 +417,8 @@ async def test_aggregate_trade_recovery_paginates_full_pages_and_delivers_live_t
 @pytest.mark.parametrize("live_count", [0, 1])
 @pytest.mark.asyncio
 async def test_aggregate_trade_rest_backfill_alone_does_not_mark_live_heartbeat_healthy(live_count):
+    base_ms = int(datetime.now(UTC).timestamp() * 1000) - 10_000
+
     class RecoveryStore:
         def __init__(self):
             self.heartbeats = []
@@ -436,9 +441,9 @@ async def test_aggregate_trade_rest_backfill_alone_does_not_mark_live_heartbeat_
             await on_connected()
             for trade_id in range(13, 13 + live_count):
                 await on_trade(normalize_aggregate_trade({
-                    "e": "aggTrade", "E": 3000 + trade_id, "s": symbol,
+                    "e": "aggTrade", "E": base_ms + 3000 + trade_id, "s": symbol,
                     "a": trade_id, "p": "102", "q": "1",
-                    "T": 3000 + trade_id, "m": False,
+                    "T": base_ms + 3000 + trade_id, "m": False,
                 }))
             raise asyncio.CancelledError
 
