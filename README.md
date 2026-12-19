@@ -33,6 +33,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Portal product master plan: concept, modules, architecture, phases, monetisation and promotion](docs/PORTAL_PRODUCT_MASTER_PLAN.md)
 - [THOR AI HUB: specialist assistants, freemium access, security, architecture and delivery gates](docs/AI_HUB_ARCHITECTURE.md)
 - [THOR AI HUB implementation notes: orchestration, durable usage ledger, OpenAI Responses adapter foundation and validation](docs/AI_HUB_IMPLEMENTATION_NOTES.md)
+- [THOR AI HUB identity, customer authentication and tenant isolation design](docs/AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md)
 - [Market data ingestion and storage](docs/MARKET_DATA_AND_STORAGE.md)
 - [Open-source market terminals and charting architecture audit (2026-12-19)](docs/OPEN_SOURCE_MARKET_TERMINALS_AUDIT_2026-12-19.md)
 - [Deep source-code review: feed, candles, order flow and chart terminals (2026-12-19)](docs/DEEP_SOURCE_CODE_REVIEW_2026-12-19.md)
@@ -366,7 +367,7 @@ The dedicated BTC feed probe now includes only BTCUSDT aggregate trades, sequenc
 
 ## THOR AI HUB implementation status
 
-The provider-neutral assistant catalogue and orchestration core are implemented, together with a durable PostgreSQL/SQLite usage ledger and migration `0024_ai_hub_usage_ledger`. CI #1178 passed the complete test, lint, backup/restore, Compose and smoke-test workflow. This remains an engineering foundation: no customer-facing AI route, public customer authentication, portal chat UI, external model provider, subscription billing or Railway deployment is connected. The mock provider is used in tests; no paid model calls are made. Assistant access remains read-only and cannot execute trades, sign wallets or access secrets. See [implementation notes](docs/AI_HUB_IMPLEMENTATION_NOTES.md) and [architecture](docs/AI_HUB_ARCHITECTURE.md).
+The provider-neutral assistant catalogue and orchestration core are implemented, together with a durable PostgreSQL/SQLite usage ledger and migration `0024_ai_hub_usage_ledger`. CI #1178 passed the complete test, lint, backup/restore, Compose and smoke-test workflow. This remains an engineering foundation: no customer-facing AI route, public customer authentication, portal chat UI, external model provider, subscription billing or Railway deployment is connected. The mock provider is used in tests; no paid model calls are made. Assistant access remains read-only and cannot execute trades, sign wallets or access secrets. See [implementation notes](docs/AI_HUB_IMPLEMENTATION_NOTES.md), [architecture](docs/AI_HUB_ARCHITECTURE.md), and the [identity and tenant-isolation design](docs/AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md).
 
 
 ## THOR AI HUB implementation status (2026-12-19)
