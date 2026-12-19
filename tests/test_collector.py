@@ -546,3 +546,70 @@ async def test_aggregate_trade_recovery_fails_closed_on_rest_id_gap():
         )
     assert stream.error is not None
     assert "REST recovery sequence mismatch: expected 11, received 12" in str(stream.error)
+
+
+
+@pytest.mark.asyncio
+async def test_collect_once_recovers_exact_missing_minute_at_persisted_boundary():
+    class RecoveringBitcoin(FakeBitcoin):
+        def __init__(self):
+            self.calls = []
+
+        async def get_klines(
+            self, symbol="BTCUSDT", interval="1m", limit=3, *,
+            start_time=None, end_time=None,
+        ):
+            self.calls.append((limit, start_time, end_time))
+            if start_time is None:
+                return [_candle_at(2), _candle_at(3), _candle_at(4)]
+            assert limit == 1
+            assert start_time == _candle_at(1)["open_time"]
+            assert end_time == _candle_at(1)["close_time"]
+            return [_candle_at(1)]
+
+    class StoreWithPrevious(FakeStore):
+        async def get_latest_btc_candle(self, symbol="BTCUSDT", interval="1m"):
+            return type("PersistedCandle", (), {
+                "open_time": _candle_at(0)["open_time"],
+                "interval": "1m",
+            })()
+
+    bitcoin = RecoveringBitcoin()
+    store = StoreWithPrevious()
+    result = await collect_once(bitcoin, FakeThorchain(), store)
+    assert result["source_status"]["bitcoin"] == "ok"
+    assert result["errors"] == []
+    assert [row["open_time"] for row in store.candles] == [
+        _candle_at(minute)["open_time"] for minute in (1, 2, 3, 4)
+    ]
+    assert len(bitcoin.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_collect_once_keeps_gap_degraded_when_targeted_recovery_is_incomplete():
+    class IncompleteRecoveryBitcoin(FakeBitcoin):
+        async def get_klines(
+            self, symbol="BTCUSDT", interval="1m", limit=3, *,
+            start_time=None, end_time=None,
+        ):
+            if start_time is not None:
+                return []
+            return [_candle_at(2), _candle_at(3), _candle_at(4)]
+
+    class StoreWithPrevious(FakeStore):
+        async def get_latest_btc_candle(self, symbol="BTCUSDT", interval="1m"):
+            return type("PersistedCandle", (), {
+                "open_time": _candle_at(0)["open_time"],
+                "interval": "1m",
+            })()
+
+    store = StoreWithPrevious()
+    result = await collect_once(IncompleteRecoveryBitcoin(), FakeThorchain(), store)
+    assert result["source_status"]["bitcoin"] == "degraded"
+    assert result["errors"] == [
+        "btcusdt: kline_gaps=1",
+        "btcusdt: kline_recovery_failed=ValueError",
+    ]
+    assert [row["open_time"] for row in store.candles] == [
+        _candle_at(minute)["open_time"] for minute in (2, 3, 4)
+    ]
