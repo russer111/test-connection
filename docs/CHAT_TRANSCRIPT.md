@@ -3060,3 +3060,14 @@ ok
 Создан документ `docs/AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md`. Предложены managed OIDC identity provider (выбор поставщика отложен), внутренние UUID пользователей, tenants и memberships, серверное формирование principal context, разделение личных и tenant данных, раздельные лимиты пользователя и биллингового tenant, защита диалогов и usage ledger, privacy/retention и тесты cross-tenant isolation. Административный токен остаётся отдельным и не используется как клиентский login.
 
 Документ добавлен в README, Portal Product Master Plan, AI Hub Architecture и Implementation Notes. Это проектирование, не реализация: код авторизации, миграции пользовательских таблиц, клиентские маршруты, провайдер идентификации и деплой не создавались. Следующий шаг — сверить схему с текущими storage/migration patterns и подготовить AUTH-1 сравнение OIDC-поставщиков с точки зрения GDPR/EU, MFA, восстановления аккаунта, экспорта/удаления, цены и зависимости от поставщика. Никаких платных услуг и production-изменений не запускалось.
+
+
+## 2026-12-19 — AUTH-1: identity-provider comparison and CI #1215
+
+Проверен результат CI #1214: SUCCESS, job завершился без ошибок. Затем создан `docs/AI_HUB_IDENTITY_PROVIDER_REVIEW.md` с сравнением WorkOS AuthKit, Supabase Auth, Auth0 и Clerk по опубликованным возможностям, стоимости, EU data processing и архитектурным ограничениям.
+
+Предварительный кандидат для отдельной технической оценки — WorkOS AuthKit: опубликованная бесплатная квота и функции organizations/MFA/RBAC выглядят подходящими. Но провайдер НЕ выбран: до этого нужны письменные подтверждения по EU processing locations, DPA, subprocessors, международным передачам, retention/deletion и support access. Supabase требует учитывать цену Pro от $25/месяц, residency caveats и дополнительную платформу; Auth0 Essentials опубликован от $35/месяц; Clerk отложен из-за отсутствия выбора регионального размещения.
+
+CI #1215 (run ID `50507608314`, commit `0c5102a9a4d497afad37ab50027816df3b2caaa6`) завершился SUCCESS. Это проверка репозитория, а не подтверждение соответствия провайдеров GDPR или production readiness. Обновлены README, AUTH-0 design, AI Hub implementation notes, architecture и portal master plan со ссылками на обзор.
+
+Аккаунты провайдеров не создавались, клиентские данные не передавались, платные планы/услуги не подключались. Клиентская авторизация и tenant isolation ещё не реализованы. Railway, существующие сервисы и торговые/execution paths не менялись и не запускались.
