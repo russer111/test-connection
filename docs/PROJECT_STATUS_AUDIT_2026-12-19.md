@@ -138,3 +138,8 @@ CI #1291 (run ID `50531297696`, commit `188138774cfad73a191db10c8be9fde1b6e47838
 ## 2026-12-19 — Aggregate-trade audit page-size contract
 
 A final bounded-scan review found that the audit trusted the storage adapter to honor the requested page size. The scanner now rejects an oversized page as `inconsistent` before counting any IDs, so a faulty adapter cannot silently exceed the configured per-page work bound or produce a false complete report. A dedicated regression test verifies fail-closed behavior and zero IDs counted from the invalid page. This is a local algorithm/test change only; no database, Railway service, production data, recovery path or execution component was touched. CI result will be recorded after the new commit completes.
+
+
+## 2026-12-19 — Aggregate-trade audit CLI error sanitization and CI #1298
+
+Reviewed the local SQLite-only operator CLI and its integration tests. Filesystem, invalid-path/input and unsupported-runtime failures now return stable sanitized JSON messages; unexpected database/driver errors remain generic. This avoids leaking local database paths or low-level driver details in operator output. Added regression tests for directory input and a corrupt SQLite file. CI #1298 (run `50533972462`, commit `a200e7d406c03270d99ed85d2c5bf36fa581d4f8`) completed SUCCESS. The CLI remains read-only, local-SQLite-only and unconnected to API/Railway. No production data, Railway service, recovery operation or trading runtime was accessed. AI Hub remains paused.
