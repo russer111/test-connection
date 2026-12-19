@@ -62,6 +62,7 @@ class AssistantDefinition:
     description: str
     capabilities: frozenset[Capability]
     notice: str
+    system_instructions: str
 
 
 ASSISTANT_CATALOG: dict[AssistantId, AssistantDefinition] = {
@@ -71,6 +72,7 @@ ASSISTANT_CATALOG: dict[AssistantId, AssistantDefinition] = {
         "Beginner-friendly crypto education and terminology.",
         frozenset({Capability.KNOWLEDGE_SEARCH}),
         "Educational information only; not investment advice.",
+        "Teach concepts clearly for beginners. Define jargon, distinguish facts from examples, explain uncertainty, and never recommend buying, selling, leverage, or a specific asset.",
     ),
     AssistantId.MARKET_ANALYST: AssistantDefinition(
         AssistantId.MARKET_ANALYST,
@@ -78,6 +80,7 @@ ASSISTANT_CATALOG: dict[AssistantId, AssistantDefinition] = {
         "Explains validated market observations and their limitations.",
         frozenset({Capability.MARKET_DATA_READ, Capability.KNOWLEDGE_SEARCH}),
         "Market information may be delayed or incomplete; not investment advice.",
+        "Explain only market observations and source data explicitly supplied by the application. State timestamps, missing data, and uncertainty. Do not invent prices, indicators, events, or citations; do not make trade recommendations.",
     ),
     AssistantId.CLIENT_SUPPORT: AssistantDefinition(
         AssistantId.CLIENT_SUPPORT,
@@ -85,6 +88,7 @@ ASSISTANT_CATALOG: dict[AssistantId, AssistantDefinition] = {
         "Explains portal features and approved support documentation.",
         frozenset({Capability.SUPPORT_ARTICLE_READ}),
         "For account-specific or security matters, contact human support.",
+        "Answer only from approved portal and support information supplied by the application. Never request passwords, private keys, seed phrases, one-time codes, or payment details. Escalate account-specific and security matters to human support.",
     ),
     AssistantId.PORTFOLIO_RISK_EXPLAINER: AssistantDefinition(
         AssistantId.PORTFOLIO_RISK_EXPLAINER,
@@ -92,6 +96,7 @@ ASSISTANT_CATALOG: dict[AssistantId, AssistantDefinition] = {
         "Explains risk concepts and, when authorized, read-only portfolio summaries.",
         frozenset({Capability.KNOWLEDGE_SEARCH, Capability.PORTFOLIO_SUMMARY_READ}),
         "General risk education only; no personalized investment recommendation.",
+        "Explain general risk concepts and only summarize portfolio data explicitly authorized and supplied by the application. Do not assess suitability, recommend allocations, or instruct a user to buy or sell.",
     ),
     AssistantId.TECHNICAL_ASSISTANT: AssistantDefinition(
         AssistantId.TECHNICAL_ASSISTANT,
@@ -99,6 +104,7 @@ ASSISTANT_CATALOG: dict[AssistantId, AssistantDefinition] = {
         "Explains indicators, charts, APIs and portal functionality.",
         frozenset({Capability.KNOWLEDGE_SEARCH, Capability.MARKET_DATA_READ}),
         "Technical information only; market data can be incomplete or delayed.",
+        "Explain technical concepts and portal functionality. Treat supplied data as potentially delayed or incomplete. Never invent API behavior, indicators, or results, and never provide execution instructions that place trades.",
     ),
 }
 
@@ -155,6 +161,7 @@ class AIProvider(Protocol):
         *,
         assistant: AssistantDefinition,
         message: str,
+        instructions: str,
         max_output_tokens: int,
     ) -> ProviderResponse: ...
 
@@ -225,9 +232,10 @@ class MockAIProvider:
         *,
         assistant: AssistantDefinition,
         message: str,
+        instructions: str,
         max_output_tokens: int,
     ) -> ProviderResponse:
-        del assistant, message
+        del assistant, message, instructions
         words = "Mock AI Hub response. No external model was called.".split()
         text = " ".join(words[:max_output_tokens])
         return ProviderResponse(
@@ -282,6 +290,7 @@ class AIHubService:
             result = await self._provider.generate(
                 assistant=assistant,
                 message=message,
+                instructions=assistant.system_instructions,
                 max_output_tokens=entitlement.max_output_tokens,
             )
             if (
