@@ -172,3 +172,38 @@ def test_provider_requires_key_model_and_positive_timeout():
         OpenAIResponsesProvider(api_key="key", model="")
     with pytest.raises(ValueError):
         OpenAIResponsesProvider(api_key="key", model="gpt-test", timeout_seconds=0)
+
+
+
+@pytest.mark.asyncio
+async def test_provider_rejects_input_and_output_limits_before_network_call():
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=response_body())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        instance = provider(client)
+        args = {
+            "assistant": ASSISTANT_CATALOG[AssistantId.CRYPTO_TUTOR],
+            "message": "Question",
+            "instructions": "Instructions",
+        }
+        with pytest.raises(ValueError, match="max_output_tokens"):
+            await instance.generate(**args, max_output_tokens=4097)
+        with pytest.raises(ValueError, match="message"):
+            await instance.generate(**{**args, "message": "x" * 8001}, max_output_tokens=32)
+        with pytest.raises(ValueError, match="instructions"):
+            await instance.generate(**{**args, "instructions": "x" * 12001}, max_output_tokens=32)
+
+    assert calls == 0
+
+
+def test_provider_rejects_non_finite_timeout():
+    import math
+
+    for timeout in (math.inf, math.nan, -math.inf):
+        with pytest.raises(ValueError, match="finite positive"):
+            OpenAIResponsesProvider(api_key="key", model="gpt-test", timeout_seconds=timeout)
