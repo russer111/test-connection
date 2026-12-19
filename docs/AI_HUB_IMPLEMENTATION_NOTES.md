@@ -119,3 +119,12 @@ No customer route or auth code was added. Keep the existing admin token separate
 ## Identity-provider research (AUTH-1, 2026-12-19)
 
 See [AI_HUB_IDENTITY_PROVIDER_REVIEW.md](AI_HUB_IDENTITY_PROVIDER_REVIEW.md) for the WorkOS AuthKit, Supabase Auth, Auth0 and Clerk comparison. WorkOS is only a candidate for a future disposable technical evaluation; it is not selected. EU processing locations, DPA, subprocessors, international transfers, retention/deletion and support access must be verified before any production decision. No provider account, customer-data transfer, paid plan or integration was created. CI #1215 passed for the provider-review document commit; this validates repository workflow only, not vendor compliance or production readiness.
+
+
+## AUTH-2 identity schema foundation (2026-12-19)
+
+Added `src/bot/identity.py` and migration `0025_portal_identity_tenants` for internal users, unique external OIDC issuer/subject identities, tenants and role/status-controlled memberships. `IdentityRepository` resolves a trusted verifier's issuer/subject to an active user and active membership in an explicitly selected active tenant; unresolved and suspended identities fail closed. Existing admin token authentication is unchanged. Tests cover valid resolution, unknown identity, unrelated tenant, suspended user/tenant/membership and external identity uniqueness.
+
+CI #1227 (run ID `50508583815`, commit `ec5afe0da5011cd114be80d794dcf530187d7c56`) passed every workflow stage: SQLite/PostgreSQL tests, lint, shell and portal syntax, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Compose smoke.
+
+This does not implement OIDC token verification or customer login. Resolver inputs are trusted only if a future provider adapter validates signature, algorithm, issuer, audience, expiry and not-before. `VerifiedPrincipal` is a typed context object, not authentication proof. No public route, customer resource API, AI route, provider account, customer-data transfer, production migration or Railway deployment exists. Do not expose customer endpoints until AUTH-3 closes these gates.
