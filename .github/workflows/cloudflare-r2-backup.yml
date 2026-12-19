@@ -89,11 +89,12 @@ jobs:
             "$RUNNER_TEMP/project-recovery.tar.gz"
           rm -f "$RUNNER_TEMP/project-recovery.tar.gz"
 
-          cd "$RUNNER_TEMP"
+          upload="$RUNNER_TEMP/upload"
+          mkdir -p "$upload"
+          cp "$RUNNER_TEMP/project-recovery.tar.gz.age" "$upload/"
+          cd "$upload"
           sha256sum project-recovery.tar.gz.age > project-recovery.tar.gz.age.sha256
           sha256sum -c project-recovery.tar.gz.age.sha256
-          mv project-recovery.tar.gz.age "$package/"
-          mv project-recovery.tar.gz.age.sha256 "$package/"
 
           echo "BACKUP_STAMP=$stamp" >> "$GITHUB_ENV"
           echo "BACKUP_SHA=$sha" >> "$GITHUB_ENV"
@@ -104,6 +105,6 @@ jobs:
           set -euo pipefail
           remote="r2:$R2_BUCKET/project/daily/$BACKUP_STAMP-$BACKUP_SHA"
           rclone mkdir "$remote"
-          rclone copy "$RUNNER_TEMP/r2-package" "$remote" --immutable
-          rclone check "$RUNNER_TEMP/r2-package" "$remote" --one-way
+          rclone copy "$RUNNER_TEMP/upload" "$remote" --immutable
+          rclone check "$RUNNER_TEMP/upload" "$remote" --one-way
           echo "Verified encrypted source backup: $remote"
