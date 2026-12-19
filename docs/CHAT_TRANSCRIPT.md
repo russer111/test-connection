@@ -3186,3 +3186,11 @@ CI #1305 (run ID `50535608265`, commit `07cd9a634cd80c3b56d4593e508104bfa7239da5
 Следующий крайний случай в аудите свечей: пустой ответ Binance мог пройти анализатор непрерывности как `contiguous` и получить статус `ok`. Теперь сборщик отклоняет пустую выборку до проверки истории и записи, выставляя источнику статус `error`. Добавлен регрессионный тест: ноль сохранённых свечей и отсутствие здорового статуса.
 
 CI #1315 (run ID `50538803071`, SHA `ba7cd993142c2ced19a5ac2c48d4ecf2f35205b5`) завершился SUCCESS. Проверка выполнена на mock-провайдере и тестовом хранилище; реальный Binance, Railway/production, collector runtime и торговые механизмы не запускались. AI Hub остаётся на паузе.
+
+
+
+## 2026-12-20 — Order-book duplicate-message sampling starvation fixed — CI #1336
+
+During CI hang isolation, two individual WebSocket tests timed out. The root cause was identified in the stream loop: an already-applied duplicate sequence message triggered `continue`, skipping the periodic sampling check. Repeated duplicate messages could therefore starve scheduled order-book samples. Fixed in commit `7f5c0b415caaa8710b2f7741ab0a47a1b03ee88b`: duplicates remain ignored, but the sampling schedule is evaluated on every loop iteration. Transport liveness is refreshed on valid received depth messages, including duplicates; event freshness remains strict for new sequence updates.
+
+Full CI #1336 (run ID `50551413233`) completed SUCCESS. SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke and full Compose smoke all passed. Validation was limited to GitHub CI and isolated test infrastructure. No live Binance feed, Railway/production service or database, deployment, collector runtime, paper execution or trading path was used. AI Hub remains paused.
