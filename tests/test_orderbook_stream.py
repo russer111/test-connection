@@ -262,3 +262,63 @@ async def test_orderbook_stream_rejects_future_depth_events():
     future_ms = int((time.time() + 10) * 1000)
     with pytest.raises(ConnectionError, match="Future-dated"):
         stream._validate_event_time({"E": future_ms})
+
+
+@pytest.mark.asyncio
+async def test_orderbook_stream_keeps_sampling_during_quiet_period_after_fresh_bridge(monkeypatch):
+    from bot import orderbook_stream
+    import time
+
+    class QuietWebSocket:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return None
+
+        def __aiter__(self):
+            async def generate():
+                yield json.dumps({
+                    "e": "depthUpdate",
+                    "U": 99,
+                    "u": 100,
+                    "E": int(time.time() * 1000),
+                    "b": [],
+                    "a": [],
+                })
+                while True:
+                    await asyncio.sleep(10)
+            return generate()
+
+    monkeypatch.setattr(
+        orderbook_stream.websockets,
+        "connect",
+        lambda *args, **kwargs: QuietWebSocket(),
+    )
+    received = []
+
+    async def on_sample(payload):
+        received.append(payload)
+        raise StopAfterSample
+
+    stream = orderbook_stream.BinanceOrderBookStream(
+        FakeSnapshotClient(),
+        max_event_age_seconds=0.05,
+        max_idle_seconds=0.2,
+    )
+    with pytest.raises(StopAfterSample):
+        await stream.run_once("BTCUSDT", on_sample, sample_interval_seconds=0.08)
+
+    assert len(received) == 1
+    assert received[0]["sequence_status"] == "synchronised"
+    assert received[0]["event_time_ms"] is not None
+
+
+def test_orderbook_stream_requires_idle_timeout_not_shorter_than_event_age():
+    with pytest.raises(ValueError, match="event freshness limits"):
+        from bot.orderbook_stream import BinanceOrderBookStream
+        BinanceOrderBookStream(
+            FakeSnapshotClient(),
+            max_event_age_seconds=5,
+            max_idle_seconds=4,
+        )
