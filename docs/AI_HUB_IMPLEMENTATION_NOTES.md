@@ -1,51 +1,81 @@
-# THOR AI HUB — implementation notes (AIH-1)
+# THOR AI HUB — implementation notes (AIH-2)
 
-## Scope of this increment
+## Scope and current state
 
-AIH-1 adds a provider-neutral orchestration core in `src/bot/ai_hub.py`. It is not
-connected to FastAPI routes, the portal UI, a customer identity provider, persistent
-storage, billing, or any external model API. No Railway service or runtime configuration
-is changed.
+AIH-1 introduced the provider-neutral orchestration core in `src/bot/ai_hub.py`.
+AIH-2 adds a durable SQLAlchemy usage ledger in `src/bot/ai_hub_ledger.py`
+and PostgreSQL migration `0024_ai_hub_usage_ledger`.
+
+The durable ledger implements the existing `UsageLedger` protocol and supports
+PostgreSQL and SQLite. It is not yet wired into a customer-facing route or a
+production application lifecycle. No external model API, paid provider, public
+customer authentication, portal UI, billing integration, or Railway runtime
+was configured or deployed.
 
 ## What exists
 
 - A typed catalogue for Crypto Tutor, Market Analyst, Client Support,
   Portfolio & Risk Explainer, and Technical Assistant, each with explicit
   assistant-specific system instructions and user-facing notices.
-- Provider-neutral delivery of those instructions to the provider adapter; a
-  regression test verifies that the selected assistant's policy reaches the provider.
-- Explicit plan entitlements supplied by the caller. No subscription prices or
-  commercial quotas are hard-coded; these remain subject to cost and margin testing.
-- An AI provider protocol and deterministic `MockAIProvider` that makes no network calls.
-- A usage-ledger protocol and atomic in-memory implementation for tests/local development.
-- Per-principal daily request reservations, duplicate request-ID rejection, token
-  accounting, and reservation release when the provider fails.
-- Assistant capability allow-lists. Trade execution, wallet signing, withdrawals,
-  and secret access are not granted to any assistant.
-- Response notices describing educational, market-data, and support boundaries.
+- Provider-neutral delivery of assistant instructions to the provider adapter.
+- Explicit plan entitlements supplied by the caller; commercial prices and
+  quotas are not hard-coded.
+- An AI provider protocol and deterministic `MockAIProvider` that makes no
+  network calls.
+- A usage-ledger protocol, an in-memory implementation for tests/local
+  development, and a durable SQLAlchemy implementation.
+- Daily per-principal quota buckets with atomic conditional reservation,
+  unique request idempotency, persistent request status and token settlement.
+- Repeated identical settlement is idempotent; a conflicting token settlement
+  is rejected.
+- Failed or uncertain provider requests retain their quota reservation and
+  idempotency key. This is intentionally conservative: an uncertain provider
+  outcome must not silently refund usage.
+- Capability allow-lists deny trade execution, wallet signing, withdrawals,
+  and secret access.
+- Migration `0024_ai_hub_usage_ledger` is registered with Alembic metadata.
 
 ## Important limitations and next gates
 
 1. `principal_id` is an opaque caller-supplied identifier, not authentication.
-   Do not expose this service through a route until a real customer identity and
-   tenant-isolation layer is implemented and reviewed.
-2. The in-memory ledger is not durable, distributed, or suitable for billing.
-   A later increment must add persistent idempotent reservations, tenant-scoped
-   usage records, retention rules, reconciliation, and hard provider spend limits.
-3. No customer-facing assistant route or frontend integration is added here.
-4. No OpenAI or other provider adapter, API key, vector store, or external call is
-   configured. The mock provider is the only provider used by tests.
-5. The capability catalogue is a deny-by-default boundary, not a complete tool
-   authorization framework. Future read tools must be separately reviewed and
-   tenant-scoped. No model receives database credentials or direct database access.
-6. Assistant instructions are a safety layer, not a substitute for provider-side
-   controls, output validation, source grounding, human escalation, or legal review.
+   Do not expose this service through a route until customer identity,
+   authorization, tenant isolation, and account lifecycle are implemented
+   and reviewed.
+2. The durable ledger is a foundation for quota accounting, not a complete
+   billing system. Reconciliation, retention/deletion policy, operational
+   monitoring, provider-cost settlement, and hard spend limits still need
+   design and tests.
+3. The SQLAlchemy ledger is not yet selected by a production service factory
+   or wired to a customer-facing route. No frontend or payment/subscription
+   integration is present.
+4. No OpenAI or other provider adapter, API key, vector store, or external
+   model call is configured. Tests use the mock provider.
+5. The capability catalogue is a deny-by-default boundary, not a complete
+   tool authorization framework. Future read tools must be separately
+   reviewed and tenant-scoped. No model receives database credentials or
+   direct database access.
+6. Assistant instructions are a safety layer, not a substitute for provider
+   controls, output validation, source grounding, human escalation, or legal
+   review.
 7. Portfolio explanations remain general risk education. Personalized crypto
-   investment advice or portfolio management requires separate legal and compliance
-   review before any such feature is designed or enabled.
+   investment advice or portfolio management requires separate legal and
+   compliance review before any such feature is designed or enabled.
+8. No AI assistant can authorize or initiate a trade. Trading and wallet
+   capabilities remain unavailable.
 
 ## Validation
 
-The new tests cover plan gating, daily request limits, idempotency, provider failure
-release, output-token bounds, and forbidden execution/wallet capabilities. Full CI
-must pass before this increment is considered complete.
+Tests cover plan gating, per-principal daily limits, idempotency, provider
+failure handling, output-token bounds, forbidden execution/wallet capabilities,
+durable persistence, isolation between principals/dates, duplicate settlement,
+failed-request reservation retention, and concurrent quota reservations.
+
+CI #1178 (run ID `50500808373`, commit
+`da655e660ef027eea9ed234253c04673964d47bb`) completed successfully. Its
+workflow passed the SQLite/PostgreSQL test stage, lint, shell and portal
+JavaScript checks, encrypted backup/isolated restore, Compose validation,
+isolated DEMO smoke test, and full Compose build/smoke test.
+
+This is automated repository validation only. It does not prove a live
+provider integration, production customer isolation, billing correctness,
+long-running runtime reliability, or commercial readiness.
