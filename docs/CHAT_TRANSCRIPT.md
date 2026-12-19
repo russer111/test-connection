@@ -2998,3 +2998,11 @@ Detailed findings, caveats, source revisions, implementation recommendations and
 
 Добавлен самостоятельный проектный документ docs/AI_HUB_ARCHITECTURE.md; мастер-план портала и коммерциализация дополнены описанием, README обновлён. Это пока архитектурный модуль: API интеграция, интерфейс, аккаунты, платежи и вызовы моделей не реализованы и не развёрнуты. Railway-тест и рабочие сервисы не менялись.
 
+
+## 2026-12-19 — AIH-2 durable usage ledger and CI #1178
+
+Продолжена реализация THOR AI HUB после AIH-1. Добавлены SQLAlchemy-модели ежедневных usage buckets и отдельных request reservations, миграция Alembic `0024_ai_hub_usage_ledger`, атомарное ограничение дневной квоты, уникальность request ID в рамках principal, idempotent token settlement и консервативная обработка failed/uncertain запросов (резерв квоты и ключ идемпотентности не возвращаются автоматически). Поддержаны PostgreSQL и SQLite; Alembic metadata включает новые модели.
+
+Первый CI #1177 выявил только устаревшие hard-coded ожидания версии миграции в backup/restore и DEMO smoke checks (они ожидали 0023). Оба ожидания обновлены до 0024. CI #1178 (run ID `50500808373`, commit `da655e660ef027eea9ed234253c04673964d47bb`) завершился SUCCESS: SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke и full Compose build/smoke прошли.
+
+Документация AI Hub и README синхронизированы с фактическим состоянием. Важно: ledger пока не подключён к customer-facing API или production service factory; customer authentication/tenant isolation, UI, provider adapter, payment/billing и Railway deployment отсутствуют. Используется только mock provider; внешних/платных AI вызовов нет. AI не имеет trade execution, wallet signing, withdrawal или secret access. Никакие Railway services, рабочие API/PostgreSQL, collectors, стратегии, Paper Observer, Risk Runtime или execution paths не запускались и не менялись.
