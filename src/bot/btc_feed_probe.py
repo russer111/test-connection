@@ -113,6 +113,10 @@ async def run_btc_feed_probe(
                 "BTCUSDT concurrent read-only soak finished while collectors were active exit_code=%d",
                 soak_exit_code,
             )
+            if soak_exit_code != 0:
+                raise RuntimeError(
+                    f"Concurrent BTC market-data soak did not pass (exit_code={soak_exit_code})"
+                )
     finally:
         if soak_task is not None and not soak_task.done():
             soak_task.cancel()
