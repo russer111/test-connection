@@ -70,6 +70,10 @@ class MarketDataQualityReport:
     book_sample_venue: str | None = None
     book_sample_source: str | None = None
     book_exchange_event_time: datetime | None = None
+    candle_history_status: str = "unknown"
+    candle_history_count: int = 0
+    candle_history_gap_count: int = 0
+    candle_history_future_dated: bool = False
     market_observation: MarketObservation | None = None
     market_observation_fingerprint: str | None = None
 
@@ -90,11 +94,19 @@ class MarketDataQualityReport:
         )
         if any(value is not None and _age(value) is None for value in ages):
             raise ValueError("market-data quality ages must be finite non-negative numbers")
+        if type(self.candle_history_count) is not int or self.candle_history_count < 0:
+            raise ValueError("candle history count must be a non-negative integer")
+        if type(self.candle_history_gap_count) is not int or self.candle_history_gap_count < 0:
+            raise ValueError("candle history gap count must be a non-negative integer")
         if self.status == "healthy":
             if self.reasons:
                 raise ValueError("healthy market-data evidence cannot contain block reasons")
             if (
                 self.candle_status != "healthy"
+                or self.candle_history_status != "healthy"
+                or self.candle_history_count < 2
+                or self.candle_history_gap_count != 0
+                or self.candle_history_future_dated
                 or self.aggregate_trade_stream_status != "healthy"
                 or self.orderbook_stream_status != "healthy"
                 or self.flow_trade_status != "fresh"
@@ -208,6 +220,10 @@ class MarketDataQualityReport:
             "status": self.status,
             "reasons": list(self.reasons),
             "candle_status": self.candle_status,
+            "candle_history_status": self.candle_history_status,
+            "candle_history_count": self.candle_history_count,
+            "candle_history_gap_count": self.candle_history_gap_count,
+            "candle_history_future_dated": self.candle_history_future_dated,
             "aggregate_trade_stream_status": self.aggregate_trade_stream_status,
             "orderbook_stream_status": self.orderbook_stream_status,
             "flow_trade_status": self.flow_trade_status,
@@ -271,6 +287,28 @@ class MarketDataQualityReport:
         candle = _mapping(market_data.get("bitcoin_1m"))
         candle_status = str(candle.get("status") or "unknown")
         candle_age = _age(candle.get("age_seconds"))
+        candle_history_status = str(candle.get("history_status") or "unknown")
+        raw_candle_history_count = candle.get("history_count")
+        candle_history_count = (
+            raw_candle_history_count
+            if type(raw_candle_history_count) is int and raw_candle_history_count >= 0
+            else 0
+        )
+        raw_candle_gap_count = candle.get("history_gap_count")
+        candle_history_gap_count = (
+            raw_candle_gap_count
+            if type(raw_candle_gap_count) is int and raw_candle_gap_count >= 0
+            else -1
+        )
+        candle_history_future_dated = candle.get("history_future_dated") is not False
+        if candle_history_status != "healthy":
+            fail("bitcoin_candle_history_not_contiguous")
+        if candle_history_count < 2:
+            fail("bitcoin_candle_history_insufficient")
+        if candle_history_gap_count != 0:
+            fail("bitcoin_candle_history_gap_count_invalid_or_nonzero")
+        if candle_history_future_dated:
+            fail("bitcoin_candle_history_future_or_unknown")
         if candle_status != "healthy":
             fail("bitcoin_candle_not_healthy")
         if candle.get("future_dated") is not False:
@@ -426,6 +464,10 @@ class MarketDataQualityReport:
             status=status,
             reasons=tuple(reasons),
             candle_status=candle_status,
+            candle_history_status=candle_history_status,
+            candle_history_count=candle_history_count,
+            candle_history_gap_count=max(0, candle_history_gap_count),
+            candle_history_future_dated=candle_history_future_dated,
             aggregate_trade_stream_status=trade_stream_status,
             orderbook_stream_status=orderbook_stream_status,
             flow_trade_status=flow_trade_status,
