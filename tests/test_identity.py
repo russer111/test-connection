@@ -92,7 +92,6 @@ async def test_suspended_user_and_tenant_are_denied(identity_db):
     user_id, tenant_id = await _seed_identity(identity_db)
     async with identity_db() as session:
         async with session.begin():
-            await session.get(PortalUser, user_id)
             user = await session.get(PortalUser, user_id)
             user.status = "suspended"
     assert await IdentityRepository(identity_db).resolve_principal(
@@ -104,14 +103,24 @@ async def test_suspended_user_and_tenant_are_denied(identity_db):
 async def test_external_identity_cannot_be_linked_to_two_users(identity_db):
     user_id, _ = await _seed_identity(identity_db)
     now = datetime.now(UTC)
+    second_user_id = str(uuid4())
     async with identity_db() as session:
-        session.add(PortalUser(id=str(uuid4()), status="active", created_at=now, updated_at=now))
+        session.add(PortalUser(id=second_user_id, status="active", created_at=now, updated_at=now))
         await session.commit()
     with pytest.raises(IntegrityError):
         async with identity_db() as session:
             session.add(ExternalIdentity(
-                id=str(uuid4()), user_id=str(uuid4()), issuer="https://issuer.example/",
+                id=str(uuid4()), user_id=second_user_id, issuer="https://issuer.example/",
                 subject="subject-123", created_at=now,
             ))
             await session.commit()
     assert user_id
+
+
+
+@pytest.mark.asyncio
+async def test_suspended_tenant_is_denied(identity_db):
+    _, tenant_id = await _seed_identity(identity_db, tenant_status="suspended")
+    assert await IdentityRepository(identity_db).resolve_principal(
+        verified_issuer="https://issuer.example/", verified_subject="subject-123", tenant_id=tenant_id
+    ) is None
