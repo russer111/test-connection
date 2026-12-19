@@ -123,6 +123,6 @@ No Railway deployment, service/config change, or external-feed test was performe
 
 The read-only BTC quality gate now consumes continuity evidence for the five most recent persisted 1-minute candles exposed by `/v1/system/status`. It requires at least two samples, zero gaps/non-monotonic intervals and no future-dated candle open times. The existing candle freshness, aggregate-trade coverage/heartbeat and order-book sequence/sample/heartbeat checks remain strict. The soak result schema now separates source ages from diagnostic counts.
 
-CI #1250? (run ID `50515015637`, commit `4e206e705981c9f4a0472f8787d6c9d0e4820728`) passed all workflow stages: 737 tests, Ruff, SQLite/PostgreSQL, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Compose smoke.
+CI #1267 (run ID `50515015637`, commit `4e206e705981c9f4a0472f8787d6c9d0e4820728`) passed all workflow stages: 737 tests, Ruff, SQLite/PostgreSQL, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Compose smoke.
 
 External verification remains incomplete: the last 60-minute BTCUSDT Railway run reported 0 healthy, 10 degraded cycles and did not establish a root cause. The later logging and concurrent orchestration changes have not been tested on Railway. The temporary runner, mirror, test database and volume were removed; the original API and PostgreSQL services were left unchanged. No collector remains active. Any further external run requires separate explicit approval. Paper Observer, strategies, Risk Runtime and execution remain off.
