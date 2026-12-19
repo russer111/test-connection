@@ -128,3 +128,13 @@ Added `src/bot/identity.py` and migration `0025_portal_identity_tenants` for int
 CI #1227 (run ID `50508583815`, commit `ec5afe0da5011cd114be80d794dcf530187d7c56`) passed every workflow stage: SQLite/PostgreSQL tests, lint, shell and portal syntax, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Compose smoke.
 
 This does not implement OIDC token verification or customer login. Resolver inputs are trusted only if a future provider adapter validates signature, algorithm, issuer, audience, expiry and not-before. `VerifiedPrincipal` is a typed context object, not authentication proof. No public route, customer resource API, AI route, provider account, customer-data transfer, production migration or Railway deployment exists. Do not expose customer endpoints until AUTH-3 closes these gates.
+
+
+
+## AUTH-3 — OIDC verification and opaque session foundation (2026-12-19)
+
+Added a vendor-neutral, configuration-pinned JWT access-token verifier in `src/bot/oidc.py` and opaque tenant-bound session persistence in `src/bot/sessions.py`. The verifier requires signature, issuer, audience, subject, issued-at and expiry checks; permits only configured asymmetric algorithms; uses a fixed HTTPS JWKS URL; bounds token/JWKS size, timeout and cache; disables redirects; and avoids repeated unknown-`kid` refreshes during a live cache window. The session repository stores only SHA-256 hashes of high-entropy session/CSRF tokens, bounds lifetime to 24 hours, supports revocation, and rechecks active user/tenant/membership on each resolve. Migration `0026_portal_sessions` adds the session table. API dependencies now include `PyJWT[crypto]`.
+
+Automated tests were added for token claims/signature failure paths and session creation, hashing, CSRF, expiry, revocation and membership suspension. CI for this change is pending at the time of this documentation update; do not treat code as validated until the latest branch workflow finishes successfully.
+
+Scope remains deliberately limited: no identity provider selected, no OIDC discovery or authorization-code/PKCE login flow, no login/logout endpoint, no browser cookie/CSRF middleware, no public customer route, no tenant-scoped customer resource migration and no AI Hub route. The verifier is only an access-token validation primitive; the session repository must be called only by trusted backend code after verification and membership resolution. No production migration, provider account, customer-data transfer, paid API call or Railway change was made.
