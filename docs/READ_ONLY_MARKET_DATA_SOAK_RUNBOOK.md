@@ -138,3 +138,21 @@ For the next approved run, start the current-code temporary API mirror first, th
 - Regression tests verify the new lifecycle logs. CI #1133 (50423629572) and documentation follow-up CI #1135 (50424319195) both passed with 645 tests and Ruff; #1135 also passed backup/restore and all Compose smoke checks.
 
 **Next approval gate:** do not repeat the Railway run automatically. First review the new diagnostics in a separately approved, bounded read-only test. Keep all strategy and execution paths disabled.
+
+## Aggregate-trade reconnect recovery — implementation audit (2026-12-19)
+
+- On each established Binance Spot aggTrade WebSocket connection, the reader starts buffering validated live events before the recovery callback runs.
+- When a persisted aggregate-trade ID exists, the collector requests public REST `/aggTrades` pages beginning at the next ID. Each page is bounded to 1,000 rows; each row is normalized and checked against the exact expected next ID before it is queued for persistence.
+- Recovery is capped at 20 pages (20,000 rows) per connection. If the cap is exhausted, a page is malformed, the first ID differs from the requested ID, or any ID is missing, recovery fails closed and the supervisor reconnects with backoff. HTTP 429/5xx and transient transport failures have bounded retries.
+- Buffered WebSocket events at or below the recovered high-water ID are discarded as overlap. The next event must be exactly high-water + 1; a live gap fails the connection rather than being silently accepted.
+- REST rows use exchange trade time for both trade_time and event_time because the REST response does not provide the WebSocket event timestamp. Source provenance remains `binance_spot_aggtrade_rest`; only accepted live WebSocket events count toward the two-event live-heartbeat promotion rule.
+- Heartbeat remains `starting` after REST recovery until at least two accepted live events have arrived and the rolling flow window is contiguous. A handled disconnect marks the connection inactive immediately; a delayed batch flush cannot promote it back to healthy.
+- CI #1159 (run ID 50484375596, commit `dd953c95b18cc740578254e3cfb6af1a1759511f`) completed SUCCESS. SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, Compose validation and both DEMO/full Compose smoke checks all passed.
+
+### Explicit limitations and live verification gate
+
+- Recovery resumes from the latest persisted aggregate-trade ID. It does not scan for interior historical holes whose IDs are lower than that latest ID. A separate bounded historical audit/repair mechanism is still required if that guarantee is needed.
+- If no persisted ID exists, the first live session establishes its baseline from WebSocket data; this path does not backfill an arbitrary initial history window.
+- The 20-page cap is a fail-closed safety bound, not a guarantee that every outage duration can be recovered. An outage requiring more than 20,000 aggregate trades requires operator review; the collector must not silently skip ahead.
+- Automated tests prove deterministic recovery, overlap handling, page boundaries, live-tail continuity and degraded heartbeat behavior. They do not prove sustained connectivity, provider availability, database performance or recovery under a real exchange outage.
+- No Railway deployment or external-feed test was performed for this implementation. A separately approved, read-only Railway run is still required before treating reconnect recovery as operationally verified. No strategy, Paper Observer, Risk Runtime, paper execution or live orders are included.
