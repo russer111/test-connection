@@ -356,6 +356,7 @@ async def test_aggregate_trade_recovery_paginates_full_pages_and_delivers_live_t
         def __init__(self):
             self.latest_id = 10
             self.saved = []
+            self.heartbeats = []
         async def get_latest_aggregate_trade_id(self, symbol):
             return self.latest_id
         async def save_aggregate_trades(self, trades):
@@ -363,7 +364,7 @@ async def test_aggregate_trade_recovery_paginates_full_pages_and_delivers_live_t
             self.latest_id = max(item.aggregate_trade_id for item in trades)
             return len(trades)
         async def update_service_heartbeat(self, service_name, status, **kwargs):
-            pass
+            self.heartbeats.append((status, kwargs))
 
     class HistoryClient:
         def __init__(self):
@@ -407,6 +408,53 @@ async def test_aggregate_trade_recovery_paginates_full_pages_and_delivers_live_t
     assert [item.source for item in store.saved[-2:]] == [
         "binance_spot_aggtrade", "binance_spot_aggtrade"
     ]
+    assert any(status == "healthy" for status, _ in store.heartbeats)
+
+
+@pytest.mark.parametrize("live_count", [0, 1])
+@pytest.mark.asyncio
+async def test_aggregate_trade_rest_backfill_alone_does_not_mark_live_heartbeat_healthy(live_count):
+    class RecoveryStore:
+        def __init__(self):
+            self.heartbeats = []
+        async def get_latest_aggregate_trade_id(self, symbol):
+            return 10
+        async def save_aggregate_trades(self, trades):
+            return len(trades)
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            self.heartbeats.append((status, kwargs))
+
+    class HistoryClient:
+        async def get_aggregate_trades(self, symbol, from_id, limit):
+            return [
+                {"a": 11, "p": "100", "q": "1", "T": 1000, "m": False},
+                {"a": 12, "p": "101", "q": "1", "T": 2000, "m": True},
+            ]
+
+    class StopAfterRecovery:
+        async def run_once(self, symbol, on_trade, *, on_connected=None):
+            await on_connected()
+            for trade_id in range(13, 13 + live_count):
+                await on_trade(normalize_aggregate_trade({
+                    "e": "aggTrade", "E": 3000 + trade_id, "s": symbol,
+                    "a": trade_id, "p": "102", "q": "1",
+                    "T": 3000 + trade_id, "m": False,
+                }))
+            raise asyncio.CancelledError
+
+    store = RecoveryStore()
+    with pytest.raises(asyncio.CancelledError):
+        await run_aggregate_trade_symbol(
+            "BTCUSDT", StopAfterRecovery(), store,
+            batch_size=1, flush_interval_seconds=0.01,
+            history_client=HistoryClient(),
+        )
+    assert store.heartbeats
+    assert all(status != "healthy" for status, _ in store.heartbeats)
+    assert any(
+        kwargs.get("last_error") == "awaiting_two_live_websocket_events"
+        for _, kwargs in store.heartbeats
+    )
 
 
 @pytest.mark.asyncio

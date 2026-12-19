@@ -217,6 +217,9 @@ async def run_aggregate_trade_symbol(
     # Start a new in-memory continuity baseline for this live session. The
     # API separately audits persisted IDs inside its requested time window.
     flow = TradeFlowWindow(window_seconds=300, max_events=100_000)
+    # REST backfill can prove historical ID continuity, but only fresh live
+    # WebSocket events may promote this connection's heartbeat to healthy.
+    live_events_since_connect = 0
     await store.update_service_heartbeat(service_name, "starting", started=True)
 
     async def persist_batch(batch: list[AggregateTrade]) -> None:
@@ -225,7 +228,7 @@ async def run_aggregate_trade_symbol(
         saved = await store.save_aggregate_trades(batch)
         quality = flow.snapshot()
         coverage = quality["coverage"]
-        if coverage == "observed_contiguous":
+        if coverage == "observed_contiguous" and live_events_since_connect >= 2:
             status = "healthy"
             last_error = None
         elif coverage == "incomplete":
@@ -238,12 +241,16 @@ async def run_aggregate_trade_symbol(
             )
         else:
             status = "starting"
-            last_error = "aggregate_trade_sequence_baseline_pending"
+            last_error = (
+                "awaiting_two_live_websocket_events"
+                if live_events_since_connect < 2
+                else "aggregate_trade_sequence_baseline_pending"
+            )
         await store.update_service_heartbeat(
             service_name,
             status,
             last_error=last_error,
-            mark_success=coverage == "observed_contiguous",
+            mark_success=(coverage == "observed_contiguous" and live_events_since_connect >= 2),
         )
         logger.debug(
             "Aggregate-trade batch persisted for %s: received=%d inserted=%d flow=%s",
@@ -311,14 +318,18 @@ async def run_aggregate_trade_symbol(
         )
 
     async def on_trade(trade: AggregateTrade) -> None:
+        nonlocal live_events_since_connect
         outcome = flow.add(trade)
         if outcome == "accepted":
+            if trade.source == "binance_spot_aggtrade":
+                live_events_since_connect += 1
             await queue.put(trade)
 
     writer_task = asyncio.create_task(writer(), name=f"aggtrade-writer-{market}")
     backoff = 1.0
     try:
         while True:
+            live_events_since_connect = 0
             stream_task = asyncio.create_task(
                 stream.run_once(market, on_trade, on_connected=recover_trade_history),
                 name=f"aggtrade-stream-{market}",
