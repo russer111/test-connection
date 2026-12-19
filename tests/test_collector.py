@@ -616,3 +616,17 @@ async def test_collect_once_keeps_gap_degraded_when_targeted_recovery_is_incompl
     assert [row["open_time"] for row in store.candles] == [
         _candle_at(minute)["open_time"] for minute in (2, 3, 4)
     ]
+
+
+
+@pytest.mark.asyncio
+async def test_collect_once_does_not_mark_empty_candle_batch_healthy():
+    class EmptyBitcoin(FakeBitcoin):
+        async def get_klines(self, symbol="BTCUSDT", interval="1m", limit=3):
+            return []
+
+    result = await collect_once(EmptyBitcoin(), FakeThorchain(), FakeStore())
+
+    assert result["source_status"]["bitcoin"] == "error"
+    assert result["btc_candles"] == 0
+    assert any("ValueError: Binance returned no klines" in error for error in result["errors"])
