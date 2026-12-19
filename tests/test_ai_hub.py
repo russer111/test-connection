@@ -116,7 +116,7 @@ async def test_duplicate_request_id_is_rejected():
 
 
 @pytest.mark.asyncio
-async def test_provider_failure_releases_reservation():
+async def test_provider_failure_retains_reservation_and_idempotency_key():
     class FailingProvider:
         async def generate(self, **kwargs):
             raise RuntimeError("provider unavailable")
@@ -128,7 +128,9 @@ async def test_provider_failure_releases_reservation():
     usage = await ledger.snapshot(
         principal_id="customer-1", day=datetime.now(UTC).date()
     )
-    assert usage.request_count == 0
+    assert usage.request_count == 1
+    with pytest.raises(UsageLimitExceeded):
+        await hub.respond(principal_id="customer-1", plan=PlanTier.FREE, request=request)
 
 
 @pytest.mark.asyncio
@@ -147,7 +149,7 @@ async def test_provider_cannot_exceed_output_token_entitlement():
     usage = await ledger.snapshot(
         principal_id="customer-1", day=datetime.now(UTC).date()
     )
-    assert usage.request_count == 0
+    assert usage.request_count == 1
 
 
 def test_assistants_have_no_trade_or_wallet_capabilities():
