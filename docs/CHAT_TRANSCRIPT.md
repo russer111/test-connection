@@ -3156,3 +3156,10 @@ CI #1278 (run ID `50521022413`, commit `c7ba6ad5f4b759910ec4df931dd20166ada0e857
 ## 2026-12-19 — Aggregate-trade audit page-size contract
 
 During the post-snapshot audit review, identified that the algorithm assumed every storage adapter returned no more than the requested `page_size`. The scanner now checks page length before consuming any ID and returns `inconsistent` if the adapter violates that contract. This preserves the configured page/work bound and avoids accepting malformed adapter output as a valid scan. Added a regression test asserting the oversized page is rejected before any IDs are counted. The change is confined to code/tests/docs; no Railway/production access, recovery, live feed, or trading runtime was used.
+
+
+## 2026-12-19 — Aggregate-trade audit CLI safe error reporting — CI #1298
+
+Провёл финальную проверку операторского CLI и его тестов. Исправлено раскрытие локальных путей и низкоуровневых деталей ошибок: ошибки файловой системы, некорректного пути/ввода и неподдерживаемого режима теперь возвращают безопасные JSON-сообщения; неожиданные ошибки базы/драйвера выводятся обобщённо. Добавлены тесты для каталога вместо файла БД и повреждённой SQLite-базы.
+
+CI #1298 (run ID `50533972462`, commit `a200e7d406c03270d99ed85d2c5bf36fa581d4f8`) завершился SUCCESS. Операторский инструмент по-прежнему работает только с существующей локальной SQLite в read-only режиме, не подключён к API и не поддерживает Railway/PostgreSQL. Никакие production-данные, Railway-сервисы, recovery/apply и торговые компоненты не запускались. AI Hub остаётся на паузе.
