@@ -5,6 +5,7 @@ a timeout or transport failure can leave provider-side execution/billing uncerta
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import httpx
@@ -25,6 +26,9 @@ class OpenAIResponsesProvider:
     """Minimal raw-HTTP adapter for the official OpenAI Responses API."""
 
     ENDPOINT = "https://api.openai.com/v1/responses"
+    MAX_OUTPUT_TOKENS = 4096
+    MAX_MESSAGE_CHARS = 8000
+    MAX_INSTRUCTION_CHARS = 12000
 
     def __init__(
         self,
@@ -38,8 +42,8 @@ class OpenAIResponsesProvider:
             raise ValueError("An OpenAI API key is required")
         if not model or not model.strip() or len(model) > 128:
             raise ValueError("A valid OpenAI model name is required")
-        if timeout_seconds <= 0:
-            raise ValueError("timeout_seconds must be positive")
+        if not isinstance(timeout_seconds, (int, float)) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be a finite positive number")
         self._api_key = api_key.strip()
         self._model = model.strip()
         self._timeout_seconds = timeout_seconds
@@ -53,12 +57,15 @@ class OpenAIResponsesProvider:
         instructions: str,
         max_output_tokens: int,
     ) -> ProviderResponse:
-        if not message.strip():
-            raise ValueError("message cannot be empty")
-        if not instructions.strip():
-            raise ValueError("instructions cannot be empty")
-        if type(max_output_tokens) is not int or max_output_tokens < 1:
-            raise ValueError("max_output_tokens must be a positive integer")
+        if not isinstance(message, str) or not message.strip() or len(message) > self.MAX_MESSAGE_CHARS:
+            raise ValueError("message must contain 1..8000 characters")
+        if not isinstance(instructions, str) or not instructions.strip() or len(instructions) > self.MAX_INSTRUCTION_CHARS:
+            raise ValueError("instructions must contain 1..12000 characters")
+        if (
+            type(max_output_tokens) is not int
+            or not 1 <= max_output_tokens <= self.MAX_OUTPUT_TOKENS
+        ):
+            raise ValueError("max_output_tokens must be an integer from 1 to 4096")
 
         payload = {
             "model": self._model,
