@@ -261,7 +261,10 @@ async def test_collect_once_marks_gap_from_last_persisted_candle_degraded():
     store = StoreWithPrevious()
     result = await collect_once(GapBitcoin(), FakeThorchain(), store)
     assert result["source_status"]["bitcoin"] == "degraded"
-    assert result["errors"] == ["btcusdt: kline_gaps=1"]
+    assert result["errors"] == [
+        "btcusdt: kline_gaps=1",
+        "btcusdt: kline_recovery_failed=TypeError",
+    ]
 
 
 @pytest.mark.asyncio
