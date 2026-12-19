@@ -1,0 +1,23 @@
+name: Runner Health Check
+
+on:
+  push:
+    branches: ["foundation/runner-healthcheck-20261220"]
+
+permissions:
+  contents: read
+
+jobs:
+  runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Basic runner diagnostics
+        run: |
+          set -euo pipefail
+          echo "runner-started"
+          date -u
+          python --version
+          git --version
+          sleep 2
+          echo "runner-finished"
