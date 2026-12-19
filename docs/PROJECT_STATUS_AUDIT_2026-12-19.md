@@ -117,3 +117,12 @@ CI #1275 (run ID `50520167974`, commit `5d0b9194f90f6ef0da5461b24bda6cfc5d88505f
 Added `src/bot/aggregate_trade_recovery.py` and `scripts/recover_aggregate_trade_gap.py`. Recovery is limited to one explicitly specified interval of at most 20,000 IDs. It fetches public Binance REST pages (max 1,000), validates the complete ID sequence and all normalized trade fields before writing, and never commits partial pages. Default is dry-run; local SQLite writes require explicit `--apply`. Existing IDs, short source pages and malformed/mismatched responses fail closed. It does not target PostgreSQL/Railway and has not been run on production data.
 
 CI #1278 (run ID `50521022413`, commit `c7ba6ad5f4b759910ec4df931dd20166ada0e857`) completed SUCCESS: 759 tests passed; Ruff, SQLite/PostgreSQL, encrypted backup/restore, Compose validation and DEMO/Compose smoke all passed.
+
+
+## 2026-12-19 — Audit page-integrity hardening and concurrency limitation
+
+The latest audit test change adds explicit cases for a disappearing/empty page and duplicate or out-of-order IDs. Both must return `inconsistent`, never `complete`. CI run `50525354949`, commit `375056751783bc180db106b980481b577f7b8bdd`, completed SUCCESS: **764 tests passed**, Ruff passed, SQLite/PostgreSQL, encrypted backup/restore, Compose validation, isolated DEMO smoke and full Compose smoke all passed.
+
+A code review identified a remaining consistency boundary: bounds and keyset pages are currently read through separate storage sessions, so the scan is not one repeatable-read snapshot. The operator runbook now explicitly requires stopping every writer to `aggregate_trade_records` for the symbol (live collectors, recovery jobs, backfills and maintenance) for the entire scan. Read-only SQLite mode does not block concurrent writers. If writers cannot be stopped, the report must not be treated as a definitive snapshot.
+
+Next engineering task: design and test a single-transaction snapshot scan with backend-specific isolation guarantees, without enabling a PostgreSQL/Railway operator path or touching production. Historical scope remains the persisted min-to-max ID interval only; exchange-history boundaries are not proven.
