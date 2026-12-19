@@ -36,6 +36,7 @@ class SoakCycle:
     duration_ms: int
     reason_codes: tuple[str, ...]
     source_ages_seconds: tuple[tuple[str, float | None], ...] = ()
+    source_metrics: tuple[tuple[str, int | float | bool | str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +73,7 @@ class SoakSummary:
                     "duration_ms": item.duration_ms,
                     "reason_codes": list(item.reason_codes),
                     "source_ages_seconds": dict(item.source_ages_seconds),
+                    "source_metrics": dict(item.source_metrics),
                 }
                 for item in self.cycles
             ],
@@ -140,18 +142,21 @@ async def run_market_data_soak(
             status = _cycle_status(reasons)
             checked_at = report.checked_at
             source_ages_seconds = (
-                ("candle_history_count", float(report.candle_history_count)),
-                ("candle_history_gaps", float(report.candle_history_gap_count)),
                 ("trade", report.trade_age_seconds),
                 ("trade_heartbeat", report.trade_heartbeat_age_seconds),
                 ("orderbook_sample", report.book_sample_age_seconds),
                 ("orderbook_heartbeat", report.book_heartbeat_age_seconds),
+            )
+            source_metrics = (
+                ("candle_history_count", report.candle_history_count),
+                ("candle_history_gap_count", report.candle_history_gap_count),
             )
         except asyncio.CancelledError:
             cancelled = True
             break
         except Exception:
             source_ages_seconds = ()
+            source_metrics = ()
             reasons = ("soak_cycle_failed",)
             status = "blocked"
             try:
@@ -175,6 +180,7 @@ async def run_market_data_soak(
                 duration_ms=duration_ms,
                 reason_codes=reason_codes,
                 source_ages_seconds=source_ages_seconds,
+                source_metrics=source_metrics,
             )
         )
         logger.info(

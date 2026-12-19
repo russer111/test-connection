@@ -842,6 +842,26 @@ def test_portal_homepage_is_served():
         assert "Состояние кэша:" in script.text
 
 
+def test_btc_data_quality_rejects_future_dated_candles():
+    now = datetime.now(UTC)
+    future = now + timedelta(minutes=5)
+    candle = SimpleNamespace(open_time=future, close_time=future + timedelta(minutes=1))
+    quality = _btc_data_quality([candle], "1m", stale_fallback=False, now=now)
+    assert quality["future_dated"] is True
+    assert quality["is_stale"] is True
+    assert quality["status"] == "stale"
+
+
+def test_btc_data_quality_requires_two_ordered_candles_for_continuity():
+    now = datetime.now(UTC)
+    first = SimpleNamespace(open_time=now - timedelta(minutes=2), close_time=now - timedelta(minutes=1))
+    duplicate = SimpleNamespace(open_time=first.open_time, close_time=first.close_time)
+    quality = _btc_data_quality([first, duplicate], "1m", stale_fallback=False, now=now)
+    assert quality["sample_count"] == 2
+    assert quality["continuity_status"] == "gaps_detected"
+    assert quality["gap_count"] == 1
+
+
 def test_btc_data_quality_marks_old_observations_stale():
     old = datetime.now(UTC) - timedelta(days=3)
     candle = SimpleNamespace(open_time=old, close_time=old)
@@ -1946,6 +1966,33 @@ def test_system_status_rejects_future_dated_market_data_and_collector_heartbeat(
     assert body["market_data"]["thorchain_pools"]["future_dated"] is True
     assert body["collector"]["status"] == "stale"
     assert body["collector"]["future_dated"] is True
+
+
+def test_system_status_reports_recent_btc_candle_continuity():
+    class CandleHistoryStore(MarketStore):
+        def __init__(self, database_url):
+            super().__init__(database_url)
+            now = datetime.now(UTC)
+            first = now - timedelta(minutes=2)
+            self.candles = [
+                SimpleNamespace(open_time=first + timedelta(minutes=i), close_time=first + timedelta(minutes=i + 1) - timedelta(milliseconds=1))
+                for i in range(3)
+            ]
+
+        async def get_latest_btc_candle(self, symbol="BTCUSDT", interval="1m"):
+            return self.candles[-1]
+
+        async def get_btc_candles(self, symbol="BTCUSDT", interval="1m", limit=365):
+            return self.candles[-limit:]
+
+    with make_client(store=CandleHistoryStore("sqlite+aiosqlite:///:memory:")) as client:
+        body = client.get("/v1/system/status").json()
+
+    btc = body["market_data"]["bitcoin_1m"]
+    assert btc["history_status"] == "healthy"
+    assert btc["history_count"] == 3
+    assert btc["history_gap_count"] == 0
+    assert btc["history_future_dated"] is False
 
 
 def test_system_status_uses_candle_open_time_when_current_kline_close_is_in_future():

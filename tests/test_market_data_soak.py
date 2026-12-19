@@ -19,7 +19,7 @@ def healthy_payloads():
         "storage": "ready",
         "live_execution_enabled": False,
         "market_data": {
-            "bitcoin_1m": {"status": "healthy", "age_seconds": 30, "future_dated": False}
+            "bitcoin_1m": {"status": "healthy", "age_seconds": 30, "future_dated": False, "history_status": "healthy", "history_count": 5, "history_gap_count": 0, "history_future_dated": False}
         },
         "stream_health": {
             "aggtrade_btcusdt": stream,
@@ -97,6 +97,8 @@ async def test_soak_runs_bounded_healthy_cycles_and_only_fetches_read_only_evide
     assert calls == ["system", ("flow", "BTCUSDT")] * 3
     assert summary.to_payload()["completed_cycles"] == 3
     assert summary.to_payload()["cycles"][0]["source_ages_seconds"]["trade"] == 1
+    assert summary.to_payload()["cycles"][0]["source_metrics"]["candle_history_count"] == 5
+    assert summary.to_payload()["cycles"][0]["source_metrics"]["candle_history_gap_count"] == 0
     assert 0 <= summary.to_payload()["cycles"][0]["source_ages_seconds"]["orderbook_sample"] <= 1
 
 

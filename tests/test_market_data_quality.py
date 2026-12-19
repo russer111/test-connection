@@ -18,7 +18,7 @@ def payloads(now=None):
         "storage": "ready",
         "live_execution_enabled": False,
         "market_data": {
-            "bitcoin_1m": {"status": "healthy", "age_seconds": 30, "future_dated": False}
+            "bitcoin_1m": {"status": "healthy", "age_seconds": 30, "future_dated": False, "history_status": "healthy", "history_count": 5, "history_gap_count": 0, "history_future_dated": False}
         },
         "stream_health": {
             "aggtrade_btcusdt": deepcopy(healthy_stream),
@@ -80,6 +80,10 @@ def test_market_data_quality_requires_all_current_btc_sources():
     ("mutate", "reason"),
     [
         (lambda s, f: s.update(storage="unavailable"), "storage_not_ready"),
+        (lambda s, f: s["market_data"]["bitcoin_1m"].update(history_status="gaps_detected"), "bitcoin_candle_history_not_contiguous"),
+        (lambda s, f: s["market_data"]["bitcoin_1m"].update(history_count=1), "bitcoin_candle_history_insufficient"),
+        (lambda s, f: s["market_data"]["bitcoin_1m"].update(history_gap_count=1), "bitcoin_candle_history_gap_count_invalid_or_nonzero"),
+        (lambda s, f: s["market_data"]["bitcoin_1m"].update(history_future_dated=True), "bitcoin_candle_history_future_or_unknown"),
         (lambda s, f: s["stream_health"]["aggtrade_btcusdt"].update(status="degraded"), "aggregate_trade_stream_not_healthy"),
         (lambda s, f: s["stream_health"]["orderbook_btcusdt"]["heartbeat"].update(future_dated=True), "orderbook_heartbeat_future_or_unknown"),
         (lambda s, f: f["data"].update(trade_coverage="incomplete"), "trade_coverage_not_contiguous"),
