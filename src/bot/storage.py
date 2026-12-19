@@ -668,37 +668,6 @@ class AggregateTradeIdSnapshot:
             raise ValueError("Invalid aggregate-trade symbol")
         return normalized
 
-    @asynccontextmanager
-    async def aggregate_trade_id_snapshot(self):
-        """Yield a read-only, repeatable snapshot for a complete aggregate-ID audit.
-
-        SQLite uses an explicit read transaction (and therefore a stable WAL snapshot).
-        PostgreSQL uses REPEATABLE READ + READ ONLY. No general store isolation settings
-        or write paths are changed.
-        """
-        async with self.engine.connect() as connection:
-            dialect = self.engine.dialect.name
-            if dialect == "sqlite":
-                # SQLite's legacy driver does not begin a transaction for SELECT.
-                # Explicit BEGIN is required before the first bounds query.
-                await connection.exec_driver_sql("BEGIN")
-            elif dialect == "postgresql":
-                connection = await connection.execution_options(
-                    isolation_level="REPEATABLE READ"
-                )
-                await connection.begin()
-                # Must be the first SQL statement in the PostgreSQL transaction.
-                await connection.exec_driver_sql("SET TRANSACTION READ ONLY")
-            else:
-                raise RuntimeError(
-                    f"Aggregate-trade snapshot audit is unsupported for {dialect!r}"
-                )
-            try:
-                yield AggregateTradeIdSnapshot(connection)
-            finally:
-                if connection.in_transaction():
-                    await connection.rollback()
-
     async def get_aggregate_trade_id_bounds(self, symbol: str) -> tuple[int, int] | None:
         normalized = self._normalize_symbol(symbol)
         bounds = (
@@ -750,6 +719,37 @@ class MarketStore:
             url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
         self.engine = create_async_engine(url, pool_pre_ping=True)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def aggregate_trade_id_snapshot(self):
+        """Yield a read-only, repeatable snapshot for a complete aggregate-ID audit.
+
+        SQLite uses an explicit read transaction (and therefore a stable WAL snapshot).
+        PostgreSQL uses REPEATABLE READ + READ ONLY. No general store isolation settings
+        or write paths are changed.
+        """
+        async with self.engine.connect() as connection:
+            dialect = self.engine.dialect.name
+            if dialect == "sqlite":
+                # SQLite's legacy driver does not begin a transaction for SELECT.
+                # Explicit BEGIN is required before the first bounds query.
+                await connection.exec_driver_sql("BEGIN")
+            elif dialect == "postgresql":
+                connection = await connection.execution_options(
+                    isolation_level="REPEATABLE READ"
+                )
+                await connection.begin()
+                # Must be the first SQL statement in the PostgreSQL transaction.
+                await connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+            else:
+                raise RuntimeError(
+                    f"Aggregate-trade snapshot audit is unsupported for {dialect!r}"
+                )
+            try:
+                yield AggregateTradeIdSnapshot(connection)
+            finally:
+                if connection.in_transaction():
+                    await connection.rollback()
 
     @property
     def is_sqlite(self) -> bool:
