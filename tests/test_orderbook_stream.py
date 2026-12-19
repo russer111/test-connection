@@ -245,6 +245,69 @@ async def test_websocket_snapshot_bridge_rejects_malformed_update_identity(
 
 
 @pytest.mark.asyncio
+async def test_orderbook_stream_ignores_stale_duplicate_after_sequence_application(monkeypatch):
+    from bot import orderbook_stream
+    import time
+
+    fresh_ms = int(time.time() * 1000)
+    stale_duplicate = {
+        "e": "depthUpdate", "U": 99, "u": 101, "E": 1, "b": [], "a": []
+    }
+    events = [
+        {
+            "e": "depthUpdate", "U": 101, "u": 101,
+            "E": fresh_ms, "b": [], "a": [],
+        },
+        stale_duplicate,
+        {
+            "e": "depthUpdate", "U": 102, "u": 102,
+            "E": fresh_ms, "b": [["100", "1.5"]], "a": [],
+        },
+    ]
+
+    class ReplayWebSocket:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return None
+
+        def __aiter__(self):
+            async def generate():
+                for event in events:
+                    yield json.dumps(event)
+                    await asyncio.sleep(0.002)
+                while True:
+                    await asyncio.sleep(0.002)
+                    yield json.dumps({
+                        "e": "depthUpdate", "U": 102, "u": 102,
+                        "E": int(time.time() * 1000), "b": [], "a": [],
+                    })
+            return generate()
+
+    monkeypatch.setattr(
+        orderbook_stream.websockets,
+        "connect",
+        lambda *args, **kwargs: ReplayWebSocket(),
+    )
+    received = []
+
+    async def on_sample(payload):
+        received.append(payload)
+        raise StopAfterSample
+
+    stream = orderbook_stream.BinanceOrderBookStream(
+        FakeSnapshotClient(), max_event_age_seconds=0.05, max_idle_seconds=0.2
+    )
+    with pytest.raises(StopAfterSample):
+        await stream.run_once("BTCUSDT", on_sample, sample_interval_seconds=0.02)
+
+    assert len(received) == 1
+    assert received[0]["lastUpdateId"] == 102
+    assert received[0]["event_time_ms"] == fresh_ms
+
+
+@pytest.mark.asyncio
 async def test_orderbook_stream_rejects_stale_depth_events():
     from bot.orderbook_stream import BinanceOrderBookStream
 
