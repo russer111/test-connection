@@ -7,6 +7,7 @@ import os
 import random
 import re
 import time
+from datetime import UTC, timedelta
 
 from bot.news import NewsAggregator, load_news_sources
 from bot.notifications import TelegramNotifier
@@ -67,6 +68,71 @@ async def send_news_alerts(store: MarketStore, notifier: TelegramNotifier) -> in
     return sent
 
 
+def _missing_1m_candle_opens(
+    candles: list[dict[str, object]], previous_candle: object | None
+) -> list[object]:
+    """Return exact missing minute opens at the persisted boundary and within a batch."""
+    anchors: list[object] = []
+    if previous_candle is not None:
+        previous_open = (
+            previous_candle["open_time"]
+            if isinstance(previous_candle, dict)
+            else previous_candle.open_time
+        )
+        if previous_open.tzinfo is None or previous_open.utcoffset() is None:
+            previous_open = previous_open.replace(tzinfo=UTC)
+        else:
+            previous_open = previous_open.astimezone(UTC)
+        anchors.append(previous_open)
+    anchors.extend(row["open_time"] for row in candles)
+    missing: list[object] = []
+    for left, right in zip(anchors, anchors[1:]):
+        expected = left + timedelta(minutes=1)
+        while expected < right:
+            missing.append(expected)
+            if len(missing) > 5:
+                raise ValueError("kline gap exceeds bounded recovery limit")
+            expected += timedelta(minutes=1)
+    return missing
+
+
+async def _recover_missing_1m_candles(
+    bitcoin: BinanceMarketDataClient,
+    symbol: str,
+    candles: list[dict[str, object]],
+    missing_opens: list[object],
+) -> list[dict[str, object]]:
+    """Fetch only exact missing minute ranges and accept them only as a complete sequence."""
+    if not missing_opens:
+        return candles
+    recovered: list[dict[str, object]] = []
+    groups: list[list[object]] = []
+    for open_time in missing_opens:
+        if not groups or open_time != groups[-1][-1] + timedelta(minutes=1):
+            groups.append([open_time])
+        else:
+            groups[-1].append(open_time)
+    for group in groups:
+        rows = await bitcoin.get_klines(
+            symbol=symbol,
+            interval="1m",
+            limit=len(group),
+            start_time=group[0],
+            end_time=group[-1] + timedelta(minutes=1) - timedelta(milliseconds=1),
+        )
+        expected_opens = [row for row in group]
+        actual_opens = [row["open_time"] for row in rows]
+        if (
+            len(rows) != len(expected_opens)
+            or actual_opens != expected_opens
+            or any(row.get("symbol") != symbol or row.get("interval") != "1m" for row in rows)
+        ):
+            raise ValueError("Binance kline recovery returned an incomplete or out-of-range sequence")
+        recovered.extend(rows)
+    merged = sorted([*candles, *recovered], key=lambda row: row["open_time"])
+    return merged
+
+
 async def collect_once(
     bitcoin: BinanceMarketDataClient,
     thorchain: ThorchainClient,
@@ -95,9 +161,26 @@ async def collect_once(
             previous_candle = await store.get_latest_btc_candle(
                 symbol=symbol, interval="1m"
             )
+            recovery_error = None
+            try:
+                missing_opens = _missing_1m_candle_opens(candles, previous_candle)
+                candles = await _recover_missing_1m_candles(
+                    bitcoin, symbol, candles, missing_opens
+                )
+            except Exception as exc:
+                recovery_error = type(exc).__name__
+                logger.warning(
+                    "Bounded Binance kline recovery failed for %s (%s)",
+                    symbol,
+                    recovery_error,
+                )
             quality = analyze_kline_continuity(candles, previous_candle=previous_candle)
             saved = await store.save_btc_candles(candles)
-            status = "ok" if quality["coverage"] == "contiguous" else "degraded"
+            status = (
+                "ok"
+                if quality["coverage"] == "contiguous" and recovery_error is None
+                else "degraded"
+            )
             if symbol == "BTCUSDT":
                 results["btc_candles"] = saved
                 source_status["bitcoin"] = status
@@ -108,6 +191,8 @@ async def collect_once(
                 errors.append(
                     f"{symbol.lower()}: kline_gaps={quality['gap_count']}"
                 )
+            if recovery_error is not None:
+                errors.append(f"{symbol.lower()}: kline_recovery_failed={recovery_error}")
         except Exception as exc:
             status_key = "bitcoin" if symbol == "BTCUSDT" else f"binance_{symbol.lower()}"
             source_status[status_key] = "error"
