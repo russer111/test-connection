@@ -94,9 +94,15 @@ async def recover_aggregate_trade_gap(
     next_id = first_missing_id
     while next_id <= last_missing_id:
         page_limit = min(1000, last_missing_id - next_id + 1)
-        rows = await client.get_aggregate_trades(
-            symbol=market, from_id=next_id, limit=page_limit
-        )
+        try:
+            rows = await client.get_aggregate_trades(
+                symbol=market, from_id=next_id, limit=page_limit
+            )
+        except ValueError as exc:
+            return AggregateTradeGapRecovery(
+                market, first_missing_id, last_missing_id, "invalid_source",
+                len(recovered), 0, False, str(exc),
+            )
         if not isinstance(rows, list) or len(rows) != page_limit:
             return AggregateTradeGapRecovery(
                 market, first_missing_id, last_missing_id, "incomplete_source",

@@ -107,7 +107,7 @@ async def test_gap_recovery_rejects_provider_sequence_mismatch_without_writes():
             store, BinanceMarketDataClient(client=http), symbol="BTCUSDT",
             first_missing_id=101, last_missing_id=102, apply=True,
         )
-    assert result.status == "sequence_mismatch"
+    assert result.status == "invalid_source"
     assert result.inserted_count == 0
     assert await store.get_aggregate_trade_ids("BTCUSDT", after_id=100, through_id=102) == []
     await store.close()
@@ -122,6 +122,6 @@ async def test_gap_recovery_enforces_hard_maximum_range_before_network():
         with pytest.raises(ValueError, match="bounded recovery limit"):
             await recover_aggregate_trade_gap(
                 store, BinanceMarketDataClient(client=http), symbol="BTCUSDT",
-                first_missing_id=101, last_missing_id=20100, max_trade_ids=20000,
+                first_missing_id=101, last_missing_id=20101, max_trade_ids=20000,
             )
     await store.close()
