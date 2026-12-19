@@ -155,14 +155,22 @@ class BinanceOrderBookStream:
         snapshot_limit: int = 5000,
         max_event_age_seconds: float = 5.0,
         max_future_skew_seconds: float = 2.0,
+        max_idle_seconds: float = 25.0,
     ) -> None:
-        if max_event_age_seconds <= 0 or max_future_skew_seconds < 0:
+        if (
+            max_event_age_seconds <= 0
+            or max_future_skew_seconds < 0
+            or max_idle_seconds < max_event_age_seconds
+        ):
             raise ValueError("Invalid order-book event freshness limits")
         self.snapshot_client = snapshot_client
         self.ws_base = ws_base.rstrip("/")
         self.snapshot_limit = snapshot_limit
         self.max_event_age_seconds = max_event_age_seconds
         self.max_future_skew_seconds = max_future_skew_seconds
+        # A quiet book is not necessarily stale: event age and transport silence
+        # are separate signals. Keep sampling an unchanged book while connected.
+        self.max_idle_seconds = max_idle_seconds
 
     def _validate_event_time(self, event: dict[str, Any]) -> int:
         event_time = event.get("E")
@@ -182,6 +190,8 @@ class BinanceOrderBookStream:
         *,
         sample_interval_seconds: float = 15.0,
     ) -> None:
+        if sample_interval_seconds <= 0:
+            raise ValueError("sample_interval_seconds must be positive")
         market = symbol.lower()
         if not market.isalnum():
             raise ValueError("Invalid Binance symbol")
@@ -254,11 +264,13 @@ class BinanceOrderBookStream:
                 last_event_monotonic = last_sample
                 while True:
                     try:
-                        event = await asyncio.wait_for(queue.get(), timeout=1.0)
+                        event = await asyncio.wait_for(
+                            queue.get(), timeout=min(1.0, sample_interval_seconds)
+                        )
                     except asyncio.TimeoutError:
                         event = ...
-                    if time.monotonic() - last_event_monotonic > self.max_event_age_seconds:
-                        raise ConnectionError("Binance depth stream became stale")
+                    if time.monotonic() - last_event_monotonic > self.max_idle_seconds:
+                        raise ConnectionError("Binance depth stream became idle")
                     if event is None:
                         raise ConnectionError("Binance depth stream closed")
                     if isinstance(event, Exception):
