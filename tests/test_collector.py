@@ -154,7 +154,9 @@ async def test_aggregate_trade_collector_flushes_queued_trade_on_cancellation():
         )
     assert len(store.saved) == 1
     assert store.saved[0].symbol == "BTCUSDT"
-    assert any(status == "healthy" for _, status, _ in store.heartbeats)
+    # A single trade cannot prove continuity; the collector must remain warming up.
+    assert any(status == "starting" for _, status, _ in store.heartbeats)
+    assert not any(status == "healthy" for _, status, _ in store.heartbeats)
 
 
 def test_orderbook_symbol_defaults_include_btc_and_eth():
@@ -203,6 +205,9 @@ async def test_aggregate_trade_collector_rebaselines_after_restart_and_detects_l
                     "T": 1000 + trade_id,
                     "m": False,
                 }))
+                if trade_id == 12:
+                    # Allow the writer to persist the contiguous prefix before the gap.
+                    await asyncio.sleep(0.02)
             raise asyncio.CancelledError
 
     store = FakeStore()
