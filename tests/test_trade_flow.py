@@ -206,3 +206,14 @@ async def test_aggregate_trade_stream_logs_connection_and_first_delivered_event(
     assert "Aggregate-trade WebSocket connected symbol=BTCUSDT" in caplog.text
     assert "Aggregate-trade events delivered symbol=BTCUSDT received=1 last_aggregate_trade_id=42" in caplog.text
     assert "Aggregate-trade WebSocket ended symbol=BTCUSDT delivered_events=1" in caplog.text
+
+
+def test_trade_flow_classifies_replayed_older_id_as_duplicate():
+    flow = TradeFlowWindow()
+    assert flow.add(normalize_aggregate_trade(payload(10, time_ms=2000))) == "accepted"
+    replay = normalize_aggregate_trade(payload(10, time_ms=1000))
+    assert flow.add(replay) == "duplicate"
+    snapshot = flow.snapshot()
+    assert snapshot["duplicate_count"] == 1
+    assert snapshot["out_of_order_count"] == 0
+    assert snapshot["trade_count"] == 1

@@ -118,20 +118,19 @@ class TradeFlowWindow:
         self._duplicate_count = 0
 
     def add(self, trade: AggregateTrade) -> str:
-        if self._events and trade.trade_time < self._events[-1].trade_time:
-            self._out_of_order_times.append(self._events[-1].trade_time)
-            self._prune(self._events[-1].trade_time)
-            return "out_of_order"
-
-        # Expire old samples and anomalies before comparing IDs. If the
-        # previous sample is outside the window, this event starts a new
-        # in-window baseline rather than creating a permanent false gap.
+        # Aggregate IDs are the primary identity. Check them before event-time
+        # ordering so a replayed older event is counted as a duplicate, not as
+        # a late, previously unseen trade.
         self._prune(trade.trade_time)
         if self._events:
             last_id = self._events[-1].aggregate_trade_id
             if trade.aggregate_trade_id <= last_id:
                 self._duplicate_count += 1
                 return "duplicate"
+            if trade.trade_time < self._events[-1].trade_time:
+                self._out_of_order_times.append(self._events[-1].trade_time)
+                self._prune(self._events[-1].trade_time)
+                return "out_of_order"
             if trade.aggregate_trade_id != last_id + 1:
                 self._gap_times.append(trade.trade_time)
 
