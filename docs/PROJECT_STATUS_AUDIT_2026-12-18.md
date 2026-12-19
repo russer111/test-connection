@@ -615,3 +615,11 @@ The next full harness must run concurrently with the three active read-only sour
 - CI #1165 (run ID `50493186250`, commit `4585a8f6b60b328c7d92c983a6b4ebe6284e3cde`) completed SUCCESS: SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation, DEMO smoke and full Compose smoke all passed.
 - Railway attempt was diagnostic, not a passed soak: runner stopped on the defect. Temporary runner and PostgreSQL service were deleted; deletion of its detached volume was submitted and was still applying at last status check. Original API and PostgreSQL stayed Online and were not reconfigured. No strategies, Paper Observer, Risk Runtime, paper execution or live orders were started.
 - Next gate: after confirming temporary volume cleanup and reviewing the final CI, repeat the bounded read-only external-feed test. Do not treat automated CI as evidence of real-world feed continuity.
+
+
+## 2026-12-19 — Concurrent BTC feed soak orchestration prepared
+
+The previous 60-minute Railway run's final soak was launched after both collector probe processes had stopped, so stale/inactive heartbeat results were not a valid concurrent feed-quality measurement. The bounded probe now supports an explicitly opt-in concurrent API soak task that runs inside the same process lifetime as the BTCUSDT aggregate-trade, sequence-checked depth and 1-minute candle collectors. It requires both `BTC_FEED_PROBE_CONCURRENT_SOAK_ENABLED=true` and `MARKET_DATA_SOAK_ENABLED=true`, an explicit private API base URL, and a schedule that fits at least 30 seconds before collector shutdown. Default remains disabled. The runbook now prescribes one continuous 3,600-second probe with the 10-cycle soak scheduled after 3,060 seconds; it rejects a schedule that cannot finish within the collector window.
+
+This is code and fixture-test preparation only. No Railway services were started, no deployment/configuration changed, and no new external-feed test was authorized or run. AI Hub remains paused. Next step after CI: request a separate explicit approval for one isolated read-only Railway run (max cost and duration stated before launch). No strategies, Paper Observer, Risk Runtime or execution paths.
+
