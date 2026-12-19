@@ -146,7 +146,7 @@ async def test_gap_recovery_fetches_ranges_across_multiple_rest_pages():
 
     assert calls == [(101, 1000), (1101, 100)]
     assert result.status == "validated_not_applied"
-    assert result.fetched_count == 1000
+    assert result.fetched_count == 1100
     assert result.inserted_count == 0
     assert await store.get_aggregate_trade_ids("BTCUSDT", after_id=100, through_id=1200) == []
     await store.close()
