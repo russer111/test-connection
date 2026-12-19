@@ -72,6 +72,8 @@ def _missing_1m_candle_opens(
     candles: list[dict[str, object]], previous_candle: object | None
 ) -> list[object]:
     """Return exact missing minute opens at the persisted boundary and within a batch."""
+    if any(not isinstance(row, dict) or "open_time" not in row for row in candles):
+        return []
     anchors: list[object] = []
     if previous_candle is not None:
         previous_open = (
