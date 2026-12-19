@@ -3016,3 +3016,14 @@ Detailed findings, caveats, source revisions, implementation recommendations and
 
 Добавлены тесты concurrent orchestration и отказа при расписании, выходящем за окно сборщиков. Это подготовка кода и тестов, не новый Railway запуск. Новых расходов, деплоя и изменений рабочих сервисов нет. AI Hub остаётся на паузе. Следующий внешний тест требует отдельного явного одобрения пользователя.
 
+
+
+## 2026-12-19 — AIH-2 fail-closed ledger consistency and CI #1194
+
+Продолжена работа над THOR AI HUB после возобновления пользователем. Найдено расхождение: in-memory ledger при ошибке провайдера удалял reservation, тогда как durable PostgreSQL ledger сохранял failed/uncertain reservation и idempotency key. Это могло освобождать дневную квоту и допускать повторное использование request ID только в тестовой/локальной реализации.
+
+Исправлено: in-memory ledger теперь сохраняет failed reservation как неопределённый результат; он учитывается в квоте, не может быть повторно использован и не может быть позднее ошибочно settled. Успешный одинаковый settlement остаётся идемпотентным. Добавлены regression tests для provider failure и нарушения provider response contract.
+
+CI #1194 (run ID `50504504211`, commit `0c629a81d9b83965bdfc0da89ed1fa01a4d58523`) завершился SUCCESS. Все этапы прошли: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Docker Compose validation, isolated DEMO build/smoke и full Compose build/smoke.
+
+Документация синхронизирована. Следующий безопасный этап — изучить существующие HTTP/provider patterns и подготовить OpenAI Responses API adapter с локальными mock HTTP tests. Реальных API-вызовов, платных расходов, API key/secrets, публичного подключения, customer billing или Railway изменений не делалось. Customer auth и tenant isolation остаются обязательными до public route. AIH не имеет торговых, wallet или execution capabilities.
