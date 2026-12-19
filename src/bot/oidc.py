@@ -84,6 +84,8 @@ class OIDCAccessTokenVerifier:
         *,
         client: httpx.AsyncClient | None = None,
     ) -> None:
+        if client is not None and client.follow_redirects:
+            raise ValueError("OIDC verifier HTTP client must not follow redirects")
         self.config = config
         self._client = client or httpx.AsyncClient(
             timeout=httpx.Timeout(config.timeout_seconds),
@@ -106,6 +108,8 @@ class OIDCAccessTokenVerifier:
                 self.config.jwks_uri,
                 headers={"Accept": "application/json"},
             ) as response:
+                if response.history or str(response.url) != self.config.jwks_uri:
+                    raise OIDCAuthenticationError("trusted signing-key endpoint redirected")
                 if response.status_code != 200:
                     raise OIDCAuthenticationError("trusted signing-key endpoint is unavailable")
                 content_length = response.headers.get("content-length")
