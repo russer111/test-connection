@@ -49,7 +49,10 @@ async def test_probe_runs_only_three_btc_sources_and_cancels_at_limit(monkeypatc
     async def orderbook(client, selected_store, symbols):
         await wait_forever("orderbook", symbols)
 
-    async def trades(selected_store, symbols):
+    probe_client = object()
+
+    async def trades(selected_store, symbols, *, history_client=None):
+        assert history_client is probe_client
         await wait_forever("aggtrade", symbols)
 
     async def candles(client, selected_store):
@@ -67,7 +70,7 @@ async def test_probe_runs_only_three_btc_sources_and_cancels_at_limit(monkeypatc
     await btc_feed_probe.run_btc_feed_probe(
         duration_seconds=30,
         store_factory=lambda: store,
-        client_factory=lambda: object(),
+        client_factory=lambda: probe_client,
     )
 
     assert store.ready is True
