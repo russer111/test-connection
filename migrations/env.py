@@ -9,6 +9,7 @@ from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from bot.storage import Base
+import bot.ai_hub_ledger  # noqa: F401 — register AI Hub tables in shared metadata
 
 config = context.config
 if config.config_file_name is not None:
