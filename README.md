@@ -380,3 +380,11 @@ AIH-1 orchestration and assistant-specific safety instructions, plus AIH-2 durab
 ### THOR AI HUB identity and tenant foundation (AUTH-2)
 
 The vendor-neutral schema foundation is implemented: internal users, external OIDC identity mapping, tenants and memberships, with fail-closed active-membership resolution in `src/bot/identity.py` and migration `0025_portal_identity_tenants`. CI #1227 passed the full SQLite/PostgreSQL, lint, backup/restore, Compose and DEMO smoke workflow. This is not customer authentication: OIDC token verification, tenant-scoped customer endpoints and cross-tenant resource isolation remain to be implemented and reviewed. No provider has been selected and no customer-facing route is enabled. See [identity and tenant-isolation design](docs/AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md) and [implementation notes](docs/AI_HUB_IMPLEMENTATION_NOTES.md).
+
+
+
+### THOR AI HUB authentication foundation (AUTH-3 — in progress)
+
+Added a provider-neutral JWT access-token verifier and tenant-bound opaque session repository as code foundations: `src/bot/oidc.py`, `src/bot/sessions.py`, and migration `0026_portal_sessions`. Sessions store only token hashes, expire within 24 hours, can be revoked, and revalidate active tenant membership. The verifier uses configured issuer/audience and a fixed HTTPS JWKS URL with strict algorithm, claim, size and redirect checks. Tests have been added; the latest CI run is pending.
+
+This is not a customer login or public API: no identity vendor, OIDC login/PKCE flow, browser cookie/CSRF middleware, customer routes, tenant-scoped resource migration or AI Hub route is enabled. Existing admin authentication is unchanged. No Railway deployment, provider account or paid API usage.
