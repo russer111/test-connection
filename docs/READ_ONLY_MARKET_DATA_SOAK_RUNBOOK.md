@@ -127,3 +127,14 @@ The dedicated BTCUSDT probe has therefore been prepared to:
 For the next approved run, start the current-code temporary API mirror first, then start the 3,600-second BTC-only worker. At approximately elapsed second 3,060 (51 minutes), while the worker is still active, start the Python harness for 10 cycles at 15-second intervals. This leaves about nine minutes before the worker's hard stop, providing ample margin for bounded endpoint requests; if the harness has not completed before shutdown, mark the run inconclusive rather than accepting stale final cycles.
 
 **Not yet authorized or executed:** no 60-minute Railway worker, API mirror, or external-feed soak has been started. The previous approval covered only the 15-minute probe. This preparation changes code only; a separate explicit approval is still required before the longer Railway run.
+
+
+## 60-minute BTCUSDT read-only feed probe — result and next diagnostics (2026-12-19)
+
+- The separately approved 60-minute run collected BTCUSDT aggregate trades, sequence-checked diff-depth and one-minute candles. The concurrent 10-cycle API soak returned 0 healthy, 10 degraded and 0 blocked cycles; the data-quality gate did not pass.
+- Candle polling and the initial REST depth snapshot returned HTTP 200, but aggregate-trade stream freshness/continuity/heartbeat and order-book validity/stream/sample readiness did not qualify. The root cause is not confirmed; the temporary logs were insufficient to distinguish transport, payload/sequence, persistence or freshness-gate failures.
+- All temporary Railway services (feed worker, read-only API mirror and soak verifier) were deleted. The existing API and PostgreSQL services were left unchanged. No collector remains running and no Paper Observer, strategy, Risk Runtime, PaperExecutionController, paper execution or live orders were started.
+- The Binance Spot stream clients now log connection attempt/open, first received depth event, REST snapshot update ID, successful snapshot bridge, event/sample counters, latest update ID, and clean aggregate-trade stream end. These diagnostics are structured and bounded; they do not log credentials or full payloads.
+- Regression tests verify the new lifecycle logs. CI #1133 (50423629572) and documentation follow-up CI #1135 (50424319195) both passed with 645 tests and Ruff; #1135 also passed backup/restore and all Compose smoke checks.
+
+**Next approval gate:** do not repeat the Railway run automatically. First review the new diagnostics in a separately approved, bounded read-only test. Keep all strategy and execution paths disabled.
