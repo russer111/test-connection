@@ -129,8 +129,8 @@ async def test_aggregate_trade_collector_flushes_queued_trade_on_cancellation():
             self.heartbeats.append((service_name, status, kwargs))
 
     class OneTradeThenCancel:
-        async def run_once(self, symbol, on_trade):
-            trade = normalize_aggregate_trade({
+        async def run_once(self, symbol, on_trade, *, on_connected=None):
+            if on_connected is not None:\n                await on_connected()\n            trade = normalize_aggregate_trade({
                 "e": "aggTrade",
                 "E": 1000,
                 "s": symbol,
@@ -184,7 +184,7 @@ async def test_aggregate_trade_collector_rebaselines_after_restart_and_detects_l
             self.heartbeats = []
 
         async def get_latest_aggregate_trade_id(self, symbol):
-            raise AssertionError("collector must not compare a new session to an old persisted ID")
+            return None
 
         async def save_aggregate_trades(self, trades):
             return len(trades)
@@ -194,7 +194,7 @@ async def test_aggregate_trade_collector_rebaselines_after_restart_and_detects_l
 
     class GapThenCancel:
         async def run_once(self, symbol, on_trade):
-            for trade_id in (11, 12, 14):
+            if on_connected is not None:\n                await on_connected()\n            for trade_id in (11, 12, 14):
                 await on_trade(normalize_aggregate_trade({
                     "e": "aggTrade",
                     "E": 1000 + trade_id,
@@ -295,3 +295,51 @@ async def test_collect_once_rejects_stale_candle_batch_behind_persisted_data():
     result = await collect_once(StaleBitcoin(), FakeThorchain(), StoreWithPrevious())
     assert result["source_status"]["bitcoin"] == "error"
     assert any("older than persisted data" in error for error in result["errors"])
+
+
+@pytest.mark.asyncio
+async def test_aggregate_trade_collector_backfills_persisted_gap_before_live_events():
+    class RecoveryStore:
+        def __init__(self):
+            self.latest_id = 10
+            self.saved = []
+            self.heartbeats = []
+        async def get_latest_aggregate_trade_id(self, symbol):
+            assert symbol == "BTCUSDT"
+            return self.latest_id
+        async def save_aggregate_trades(self, trades):
+            self.saved.extend(trades)
+            self.latest_id = max(item.aggregate_trade_id for item in trades)
+            return len(trades)
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            self.heartbeats.append((status, kwargs))
+
+    class HistoryClient:
+        async def get_aggregate_trades(self, symbol, from_id, limit):
+            assert (symbol, from_id, limit) == ("BTCUSDT", 11, 1000)
+            return [
+                {"a": 11, "p": "100", "q": "1", "T": 1000, "m": False},
+                {"a": 12, "p": "101", "q": "1", "T": 2000, "m": True},
+            ]
+
+    class LiveThenCancel:
+        async def run_once(self, symbol, on_trade, *, on_connected=None):
+            high_water = await on_connected() if on_connected is not None else None
+            assert high_water == 12
+            await on_trade(normalize_aggregate_trade({
+                "e": "aggTrade", "E": 3000, "s": symbol, "a": 13,
+                "p": "102", "q": "1", "T": 3000, "m": False,
+            }))
+            raise asyncio.CancelledError
+
+    store = RecoveryStore()
+    with pytest.raises(asyncio.CancelledError):
+        await run_aggregate_trade_symbol(
+            "BTCUSDT", LiveThenCancel(), store,
+            batch_size=1, flush_interval_seconds=0.01,
+            history_client=HistoryClient(),
+        )
+    assert [item.aggregate_trade_id for item in store.saved] == [11, 12, 13]
+    assert [item.source for item in store.saved[:2]] == [
+        "binance_spot_aggtrade_rest", "binance_spot_aggtrade_rest"
+    ]

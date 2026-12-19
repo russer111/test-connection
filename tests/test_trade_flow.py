@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from datetime import UTC, datetime
@@ -8,6 +9,7 @@ import pytest
 from bot.trade_flow import (
     TradeFlowWindow,
     normalize_aggregate_trade,
+    normalize_rest_aggregate_trade,
 )
 
 
@@ -217,3 +219,51 @@ def test_trade_flow_classifies_replayed_older_id_as_duplicate():
     assert snapshot["duplicate_count"] == 1
     assert snapshot["out_of_order_count"] == 0
     assert snapshot["trade_count"] == 1
+
+
+def test_rest_aggregate_trade_marks_trade_time_fallback_and_source():
+    trade = normalize_rest_aggregate_trade(
+        {"a": 77, "p": "10", "q": "2", "T": 5000, "m": True},
+        expected_symbol="BTCUSDT",
+    )
+    assert trade.aggregate_trade_id == 77
+    assert trade.trade_time == datetime.fromtimestamp(5, tz=UTC)
+    assert trade.event_time == trade.trade_time
+    assert trade.source == "binance_spot_aggtrade_rest"
+    assert trade.aggressor_side == "sell"
+
+
+@pytest.mark.asyncio
+async def test_aggregate_trade_stream_buffers_websocket_until_recovery_finishes(monkeypatch):
+    import time
+    from bot import trade_flow
+
+    now_ms = int(time.time() * 1000)
+    events = [payload(trade_id=101, time_ms=now_ms), payload(trade_id=102, time_ms=now_ms + 1)]
+
+    class TwoEventWebSocket:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, exc_type, exc, tb):
+            return None
+        def __aiter__(self):
+            async def generate():
+                for event in events:
+                    yield json.dumps(event)
+            return generate()
+
+    monkeypatch.setattr(
+        trade_flow.websockets, "connect", lambda *args, **kwargs: TwoEventWebSocket()
+    )
+    order = []
+    async def on_connected():
+        await asyncio.sleep(0)
+        order.append("recovery")
+        return 100
+    async def on_trade(trade):
+        order.append(trade.aggregate_trade_id)
+
+    await trade_flow.BinanceAggregateTradeStream().run_once(
+        "BTCUSDT", on_trade, on_connected=on_connected
+    )
+    assert order == ["recovery", 101, 102]

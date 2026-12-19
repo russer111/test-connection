@@ -210,6 +210,67 @@ class BinanceMarketDataClient:
             })
         return candles
 
+
+    async def get_aggregate_trades(
+        self, symbol: str = "BTCUSDT", from_id: int = 0, limit: int = 1000
+    ) -> list[dict[str, Any]]:
+        """Fetch a bounded page of public Spot aggregate trades from an inclusive ID."""
+        if not symbol or len(symbol) > 20 or not symbol.isalnum():
+            raise ValueError("Invalid market symbol")
+        if type(from_id) is not int or from_id < 0:
+            raise ValueError("from_id must be a non-negative integer")
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        params = {"symbol": symbol.upper(), "fromId": from_id, "limit": limit}
+
+        async def fetch(client: httpx.AsyncClient) -> Any:
+            for attempt in range(3):
+                try:
+                    response = await client.get(f"{self.base_url}/aggTrades", params=params)
+                    if response.status_code == 429 or response.status_code >= 500:
+                        if attempt == 2:
+                            response.raise_for_status()
+                        retry_after = response.headers.get("Retry-After")
+                        try:
+                            delay = min(5.0, float(retry_after)) if retry_after else 0.25 * (2 ** attempt)
+                        except ValueError:
+                            delay = 0.25 * (2 ** attempt)
+                        await asyncio.sleep(delay + random.uniform(0, 0.1))
+                        continue
+                    response.raise_for_status()
+                    return response.json()
+                except httpx.TransportError:
+                    if attempt == 2:
+                        raise
+                    await asyncio.sleep(0.25 * (2 ** attempt) + random.uniform(0, 0.1))
+            raise RuntimeError("Binance aggregate-trade retry loop exhausted")
+
+        if self._client is not None:
+            raw = await fetch(self._client)
+        else:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                raw = await fetch(client)
+        if not isinstance(raw, list) or len(raw) > limit:
+            raise ValueError("Unexpected Binance aggregate-trade response")
+        previous_id: int | None = None
+        for item in raw:
+            if not isinstance(item, dict):
+                raise ValueError("Malformed Binance aggregate-trade row")
+            trade_id = item.get("a")
+            trade_time = item.get("T")
+            if type(trade_id) is not int or trade_id < 0:
+                raise ValueError("Invalid Binance aggregate-trade ID")
+            if type(trade_time) is not int or trade_time < 0:
+                raise ValueError("Invalid Binance aggregate-trade timestamp")
+            if not isinstance(item.get("m"), bool):
+                raise ValueError("Invalid Binance aggregate-trade maker flag")
+            if previous_id is not None and trade_id != previous_id + 1:
+                raise ValueError("Binance aggregate-trade page has an ID gap")
+            previous_id = trade_id
+        if raw and raw[0]["a"] != from_id:
+            raise ValueError("Binance aggregate-trade page does not start at requested ID")
+        return raw
+
     async def get_order_book(self, symbol: str = "BTCUSDT", limit: int = 1000) -> dict[str, Any]:
         """Fetch a public Spot order-book snapshot; this is not a synchronised live book."""
         if not symbol or len(symbol) > 20 or not symbol.isalnum():

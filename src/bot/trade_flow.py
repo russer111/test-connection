@@ -1,6 +1,7 @@
 """Read-only Binance Spot aggregate-trade stream normalization and flow metrics."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -91,6 +92,40 @@ def normalize_aggregate_trade(payload: dict[str, Any], expected_symbol: str | No
         trade_time=_event_datetime(payload.get("T"), "trade time"),
         event_time=_event_datetime(payload.get("E"), "event time"),
         buyer_is_maker=buyer_is_maker,
+    )
+
+
+
+def normalize_rest_aggregate_trade(
+    payload: dict[str, Any], expected_symbol: str | None = None
+) -> AggregateTrade:
+    """Normalize REST aggTrades; event_time falls back to trade_time because REST omits E."""
+    if not isinstance(payload, dict):
+        raise ValueError("Malformed Binance REST aggregate-trade row")
+    trade_time = _event_datetime(payload.get("T"), "trade time")
+    normalized = normalize_aggregate_trade(
+        {
+            "e": "aggTrade",
+            "E": payload.get("T"),
+            "s": expected_symbol or payload.get("s", ""),
+            "a": payload.get("a"),
+            "p": payload.get("p"),
+            "q": payload.get("q"),
+            "T": payload.get("T"),
+            "m": payload.get("m"),
+        },
+        expected_symbol=expected_symbol,
+    )
+    return AggregateTrade(
+        symbol=normalized.symbol,
+        aggregate_trade_id=normalized.aggregate_trade_id,
+        price=normalized.price,
+        quantity=normalized.quantity,
+        quote_quantity=normalized.quote_quantity,
+        trade_time=trade_time,
+        event_time=trade_time,
+        buyer_is_maker=normalized.buyer_is_maker,
+        source="binance_spot_aggtrade_rest",
     )
 
 
@@ -227,7 +262,10 @@ class BinanceAggregateTradeStream:
         self,
         symbol: str,
         on_trade: Callable[[AggregateTrade], Awaitable[None]],
+        *,
+        on_connected: Callable[[], Awaitable[int | None]] | None = None,
     ) -> None:
+        """Buffer live events while an optional REST recovery callback runs."""
         market = symbol.upper()
         if not market.isalnum() or not 5 <= len(market) <= 20:
             raise ValueError("Invalid Binance Spot symbol")
@@ -237,21 +275,59 @@ class BinanceAggregateTradeStream:
             uri, ping_interval=20, ping_timeout=60, close_timeout=5, max_queue=10000
         ) as websocket:
             received = 0
+            delivered = 0
+            queue: asyncio.Queue[AggregateTrade | Exception | None] = asyncio.Queue(maxsize=5000)
             logger.info("Aggregate-trade WebSocket connected symbol=%s", market)
-            async for raw in websocket:
+
+            async def receive() -> None:
+                nonlocal received
                 try:
-                    payload = json.loads(raw)
-                    trade = normalize_aggregate_trade(payload, expected_symbol=market)
-                    self._validate_freshness(trade)
-                except (json.JSONDecodeError, ValueError, TradeStreamError) as exc:
-                    raise TradeStreamError("Invalid Binance aggregate-trade payload") from exc
-                await on_trade(trade)
-                received += 1
-                if received == 1 or received % 1000 == 0:
-                    logger.info(
-                        "Aggregate-trade events delivered symbol=%s received=%d last_aggregate_trade_id=%d",
-                        market, received, trade.aggregate_trade_id,
-                    )
-            logger.warning(
-                "Aggregate-trade WebSocket ended symbol=%s delivered_events=%d", market, received
-            )
+                    async for raw in websocket:
+                        try:
+                            payload = json.loads(raw)
+                            trade = normalize_aggregate_trade(payload, expected_symbol=market)
+                            self._validate_freshness(trade)
+                        except (json.JSONDecodeError, ValueError, TradeStreamError) as exc:
+                            await queue.put(TradeStreamError("Invalid Binance aggregate-trade payload"))
+                            raise exc
+                        await queue.put(trade)
+                        received += 1
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    await queue.put(exc)
+                finally:
+                    await queue.put(None)
+
+            receiver = asyncio.create_task(receive(), name=f"aggtrade-reader-{market}")
+            try:
+                last_id = await on_connected() if on_connected is not None else None
+                while True:
+                    item = await queue.get()
+                    if item is None:
+                        break
+                    if isinstance(item, Exception):
+                        raise TradeStreamError("Binance aggregate-trade WebSocket receiver failed") from item
+                    if last_id is not None:
+                        if item.aggregate_trade_id <= last_id:
+                            continue
+                        if item.aggregate_trade_id != last_id + 1:
+                            raise TradeStreamError(
+                                f"Live aggregate-trade sequence gap: expected {last_id + 1}, "
+                                f"received {item.aggregate_trade_id}"
+                            )
+                    await on_trade(item)
+                    last_id = item.aggregate_trade_id
+                    delivered += 1
+                    if delivered == 1 or delivered % 1000 == 0:
+                        logger.info(
+                            "Aggregate-trade events delivered symbol=%s received=%d delivered=%d last_aggregate_trade_id=%d",
+                            market, received, delivered, item.aggregate_trade_id,
+                        )
+                logger.warning(
+                    "Aggregate-trade WebSocket ended symbol=%s received_events=%d delivered_events=%d",
+                    market, received, delivered,
+                )
+            finally:
+                receiver.cancel()
+                await asyncio.gather(receiver, return_exceptions=True)

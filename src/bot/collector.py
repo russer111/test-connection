@@ -12,7 +12,7 @@ from bot.news import NewsAggregator, load_news_sources
 from bot.notifications import TelegramNotifier
 from bot.providers.binance import BinanceMarketDataClient, analyze_kline_continuity
 from bot.orderbook_stream import BinanceOrderBookStream
-from bot.trade_flow import AggregateTrade, BinanceAggregateTradeStream, TradeFlowWindow, TradeStreamError
+from bot.trade_flow import (AggregateTrade, BinanceAggregateTradeStream, TradeFlowWindow, TradeStreamError, normalize_rest_aggregate_trade)
 from bot.market_liquidity import analyze_order_book
 from bot.providers.defillama import DefiLlamaStablecoinClient
 from bot.providers.thorchain import ThorchainClient
@@ -204,6 +204,7 @@ async def run_aggregate_trade_symbol(
     batch_size: int = 250,
     flush_interval_seconds: float = 1.0,
     queue_maxsize: int = 5000,
+    history_client: BinanceMarketDataClient | None = None,
 ) -> None:
     """Collect public aggTrade events through a bounded queue and idempotent batch writer."""
     if not 1 <= batch_size <= 2000 or flush_interval_seconds <= 0 or queue_maxsize < batch_size:
@@ -269,6 +270,46 @@ async def run_aggregate_trade_symbol(
                 await persist_batch(pending)
                 pending.clear()
 
+    async def recover_trade_history() -> int | None:
+        """Backfill persisted-ID gaps while the connected WebSocket buffers live events."""
+        if history_client is None:
+            return None
+        latest_id = await store.get_latest_aggregate_trade_id(market)
+        if latest_id is None:
+            return None
+        next_id = latest_id + 1
+        high_water = latest_id
+        page_limit = 1000
+        max_pages = 20
+        for page_number in range(max_pages):
+            rows = await history_client.get_aggregate_trades(
+                symbol=market, from_id=next_id, limit=page_limit
+            )
+            if not rows:
+                return high_water
+            recovered: list[AggregateTrade] = []
+            for row in rows:
+                trade = normalize_rest_aggregate_trade(row, expected_symbol=market)
+                if trade.aggregate_trade_id != next_id:
+                    raise TradeStreamError(
+                        f"REST recovery sequence mismatch: expected {next_id}, "
+                        f"received {trade.aggregate_trade_id}"
+                    )
+                recovered.append(trade)
+                next_id += 1
+            for trade in recovered:
+                await on_trade(trade)
+            high_water = recovered[-1].aggregate_trade_id
+            logger.info(
+                "Aggregate-trade REST recovery symbol=%s page=%d recovered=%d through_id=%d",
+                market, page_number + 1, len(recovered), high_water,
+            )
+            if len(rows) < page_limit:
+                return high_water
+        raise TradeStreamError(
+            f"REST recovery exceeded safety cap of {max_pages * page_limit} aggregate trades"
+        )
+
     async def on_trade(trade: AggregateTrade) -> None:
         outcome = flow.add(trade)
         if outcome == "accepted":
@@ -279,7 +320,7 @@ async def run_aggregate_trade_symbol(
     try:
         while True:
             stream_task = asyncio.create_task(
-                stream.run_once(market, on_trade),
+                stream.run_once(market, on_trade, on_connected=recover_trade_history),
                 name=f"aggtrade-stream-{market}",
             )
             try:
@@ -320,12 +361,13 @@ async def run_aggregate_trade_symbol(
 async def run_aggregate_trade_collector(
     store: MarketStore,
     symbols: list[str],
+    history_client: BinanceMarketDataClient | None = None,
 ) -> None:
     """Run one supervised public aggregate-trade stream per configured Spot symbol."""
     stream = BinanceAggregateTradeStream()
     tasks = [
         asyncio.create_task(
-            run_aggregate_trade_symbol(symbol, stream, store),
+            run_aggregate_trade_symbol(symbol, stream, store, history_client=history_client),
             name=f"aggtrade-collector-{symbol.lower()}",
         )
         for symbol in sorted({item.upper() for item in symbols if item.strip()})
@@ -373,7 +415,7 @@ async def run_collector() -> None:
         name="order-book-collector",
     )
     trade_flow_task = asyncio.create_task(
-        run_aggregate_trade_collector(store, trade_flow_symbols),
+        run_aggregate_trade_collector(store, trade_flow_symbols, bitcoin),
         name="aggregate-trade-collector",
     )
     last_news_poll = 0.0
