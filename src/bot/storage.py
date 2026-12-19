@@ -1222,6 +1222,55 @@ class MarketStore:
                     saved += 1
         return saved
 
+    async def get_aggregate_trade_id_bounds(self, symbol: str) -> tuple[int, int] | None:
+        """Return the persisted minimum and maximum aggregate IDs for a symbol."""
+        normalized = str(symbol).strip().upper()
+        if not normalized or not normalized.isalnum() or len(normalized) > 20:
+            raise ValueError("Invalid aggregate-trade symbol")
+        async with self.sessions() as session:
+            bounds = (
+                await session.execute(
+                    select(
+                        func.min(AggregateTradeRecord.aggregate_trade_id),
+                        func.max(AggregateTradeRecord.aggregate_trade_id),
+                    ).where(AggregateTradeRecord.symbol == normalized)
+                )
+            ).one()
+            if bounds[0] is None or bounds[1] is None:
+                return None
+            return int(bounds[0]), int(bounds[1])
+
+    async def get_aggregate_trade_ids(
+        self,
+        symbol: str,
+        *,
+        after_id: int | None = None,
+        through_id: int | None = None,
+        limit: int = 5000,
+    ) -> list[int]:
+        """Read a bounded ascending page of IDs without loading trade payloads."""
+        normalized = str(symbol).strip().upper()
+        if not normalized or not normalized.isalnum() or len(normalized) > 20:
+            raise ValueError("Invalid aggregate-trade symbol")
+        if type(limit) is not int or not 1 <= limit <= 20_000:
+            raise ValueError("limit must be between 1 and 20000")
+        if after_id is not None and (type(after_id) is not int or after_id < 0):
+            raise ValueError("after_id must be a non-negative integer")
+        if through_id is not None and (type(through_id) is not int or through_id < 0):
+            raise ValueError("through_id must be a non-negative integer")
+        if after_id is not None and through_id is not None and after_id >= through_id:
+            return []
+        statement = select(AggregateTradeRecord.aggregate_trade_id).where(
+            AggregateTradeRecord.symbol == normalized
+        )
+        if after_id is not None:
+            statement = statement.where(AggregateTradeRecord.aggregate_trade_id > after_id)
+        if through_id is not None:
+            statement = statement.where(AggregateTradeRecord.aggregate_trade_id <= through_id)
+        statement = statement.order_by(AggregateTradeRecord.aggregate_trade_id.asc()).limit(limit)
+        async with self.sessions() as session:
+            return [int(value) for value in (await session.scalars(statement)).all()]
+
     async def get_latest_aggregate_trade_id(self, symbol: str) -> int | None:
         """Return the persisted high-water aggregate ID for safe stream resumption."""
         async with self.sessions() as session:

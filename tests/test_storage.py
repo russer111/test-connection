@@ -1759,3 +1759,30 @@ async def test_aggregate_trade_history_limit_returns_latest_rows_chronologically
     assert [row.aggregate_trade_id for row in rows] == [3, 4, 5]
     assert [row.trade_time for row in rows] == sorted(row.trade_time for row in rows)
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_aggregate_trade_id_bounds_and_bounded_id_pages():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    events = []
+    for trade_id in (14, 10, 12, 11):
+        events.append({
+            "symbol": "BTCUSDT",
+            "aggregate_trade_id": trade_id,
+            "price": Decimal("100"),
+            "quantity": Decimal("1"),
+            "quote_quantity": Decimal("100"),
+            "trade_time": datetime(2026, 12, 19, 12, 0, tzinfo=UTC) + timedelta(seconds=trade_id),
+            "event_time": datetime(2026, 12, 19, 12, 0, tzinfo=UTC) + timedelta(seconds=trade_id),
+            "aggressor_side": "buy",
+            "source": "binance_spot_aggtrade",
+        })
+    await store.save_aggregate_trades(events)
+
+    assert await store.get_aggregate_trade_id_bounds("BTCUSDT") == (10, 14)
+    assert await store.get_aggregate_trade_ids("BTCUSDT", after_id=9, through_id=14, limit=2) == [10, 11]
+    assert await store.get_aggregate_trade_ids("BTCUSDT", after_id=11, through_id=14, limit=2) == [12, 14]
+    assert await store.get_aggregate_trade_ids("BTCUSDT", after_id=14, through_id=14, limit=2) == []
+    assert await store.get_aggregate_trade_id_bounds("ETHUSDT") is None
+    await store.close()
