@@ -425,3 +425,7 @@ The collector now attempts a bounded repair when it detects missing 1-minute can
 
 
 The collector now fails closed when Binance returns an empty 1-minute candle batch: the source is marked `error` rather than treating an empty batch as contiguous/healthy. Regression test `test_collect_once_does_not_mark_empty_candle_batch_healthy` passed in CI #1315 (run `50538803071`, commit `ba7cd993142c2ced19a5ac2c48d4ecf2f35205b5`). This is mocked-provider CI coverage only; no live feed or Railway/production runtime was used.
+
+### Order-book duplicate-message resilience — CI #1336
+
+The Binance depth stream now continues its periodic synchronized-book sampling even when the transport repeatedly delivers already-applied duplicate update IDs. Duplicate sequence updates remain ignored; transport liveness is refreshed on valid received messages, while event freshness and sequence validation remain strict for new updates. Regression coverage includes sustained duplicate delivery without starving the sample callback. CI #1336 (run `50551413233`, commit `7f5c0b415caaa8710b2f7741ab0a47a1b03ee88b`) completed SUCCESS across SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Compose validation and DEMO/full Compose smoke tests. This is CI validation only; no live Binance soak, Railway/production access, deployment or trading runtime was performed. AI Hub remains paused.
