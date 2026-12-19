@@ -104,7 +104,13 @@ class BinanceMarketDataClient:
         self._client = client
 
     async def get_klines(
-        self, symbol: str = "BTCUSDT", interval: str = "1d", limit: int = 365
+        self,
+        symbol: str = "BTCUSDT",
+        interval: str = "1d",
+        limit: int = 365,
+        *,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
     ) -> list[dict[str, Any]]:
         if interval not in self.INTERVALS:
             raise ValueError(f"Unsupported Binance kline interval: {interval}")
@@ -112,7 +118,21 @@ class BinanceMarketDataClient:
             raise ValueError("Invalid market symbol")
         if not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
+        if (start_time is None) != (end_time is None):
+            raise ValueError("start_time and end_time must be provided together")
         params = {"symbol": symbol.upper(), "interval": interval, "limit": limit}
+        if start_time is not None and end_time is not None:
+            if (
+                start_time.tzinfo is None or start_time.utcoffset() is None
+                or end_time.tzinfo is None or end_time.utcoffset() is None
+            ):
+                raise ValueError("kline range timestamps must be timezone-aware")
+            start_utc = start_time.astimezone(UTC)
+            end_utc = end_time.astimezone(UTC)
+            if start_utc > end_utc:
+                raise ValueError("start_time must not be after end_time")
+            params["startTime"] = int(start_utc.timestamp() * 1000)
+            params["endTime"] = int(end_utc.timestamp() * 1000)
         async def fetch(client: httpx.AsyncClient) -> Any:
             for attempt in range(3):
                 try:
@@ -140,7 +160,7 @@ class BinanceMarketDataClient:
         else:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
                 raw = await fetch(client)
-        if not isinstance(raw, list):
+        if not isinstance(raw, list) or len(raw) > limit:
             raise ValueError("Unexpected Binance klines response")
         candles = []
         previous_open: datetime | None = None
