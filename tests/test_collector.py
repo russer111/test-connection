@@ -303,6 +303,8 @@ async def test_collect_once_rejects_stale_candle_batch_behind_persisted_data():
 
 @pytest.mark.asyncio
 async def test_aggregate_trade_collector_backfills_persisted_gap_before_live_events():
+    base_ms = int(datetime.now(UTC).timestamp() * 1000) - 10_000
+
     class RecoveryStore:
         def __init__(self):
             self.latest_id = 10
@@ -432,8 +434,8 @@ async def test_aggregate_trade_rest_backfill_alone_does_not_mark_live_heartbeat_
     class HistoryClient:
         async def get_aggregate_trades(self, symbol, from_id, limit):
             return [
-                {"a": 11, "p": "100", "q": "1", "T": 1000, "m": False},
-                {"a": 12, "p": "101", "q": "1", "T": 2000, "m": True},
+                {"a": 11, "p": "100", "q": "1", "T": base_ms + 1000, "m": False},
+                {"a": 12, "p": "101", "q": "1", "T": base_ms + 2000, "m": True},
             ]
 
     class StopAfterRecovery:
