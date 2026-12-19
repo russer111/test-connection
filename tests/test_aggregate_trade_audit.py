@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import pytest
+
+from bot.aggregate_trade_audit import audit_aggregate_trade_history
+
+
+class FakeAggregateTradeIdStore:
+    def __init__(self, ids):
+        self.ids = list(ids)
+        self.calls = []
+
+    async def get_aggregate_trade_id_bounds(self, symbol):
+        assert symbol == "BTCUSDT"
+        if not self.ids:
+            return None
+        return min(self.ids), max(self.ids)
+
+    async def get_aggregate_trade_ids(self, symbol, *, after_id=None, through_id=None, limit=5000):
+        self.calls.append((symbol, after_id, through_id, limit))
+        rows = [value for value in self.ids if (after_id is None or value > after_id)
+                and (through_id is None or value <= through_id)]
+        return sorted(rows)[:limit]
+
+
+@pytest.mark.asyncio
+async def test_history_audit_reports_complete_contiguous_id_range_across_pages():
+    store = FakeAggregateTradeIdStore([10, 11, 12, 13])
+    report = await audit_aggregate_trade_history(store, page_size=2, max_pages=5)
+
+    assert report.status == "complete"
+    assert report.scan_complete is True
+    assert report.first_id == 10
+    assert report.last_id == 13
+    assert report.expected_count == report.observed_count == 4
+    assert report.missing_count == 0
+    assert report.pages_scanned == 2
+    assert report.gap_ranges == ()
+    assert report.to_payload()["read_only"] is True
+    assert report.to_payload()["execution_authorized"] is False
+
+
+@pytest.mark.asyncio
+async def test_history_audit_reports_exact_missing_ranges_and_counts():
+    store = FakeAggregateTradeIdStore([10, 11, 14, 18])
+    report = await audit_aggregate_trade_history(store, page_size=2, max_pages=5)
+
+    assert report.status == "gaps_detected"
+    assert report.scan_complete is True
+    assert report.expected_count == 9
+    assert report.observed_count == 4
+    assert report.missing_count == 5
+    assert [(gap.first_missing_id, gap.last_missing_id) for gap in report.gap_ranges] == [
+        (12, 13), (15, 17)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_history_audit_never_calls_a_truncated_scan_complete():
+    store = FakeAggregateTradeIdStore([1, 2, 3, 4, 5])
+    report = await audit_aggregate_trade_history(store, page_size=2, max_pages=1)
+
+    assert report.status == "truncated"
+    assert report.scan_complete is False
+    assert report.observed_count == 2
+    assert report.expected_count == 5
+    assert report.missing_count == 0
+
+
+@pytest.mark.asyncio
+async def test_history_audit_bounds_reported_gap_ranges_without_losing_total_count():
+    store = FakeAggregateTradeIdStore([1, 3, 5, 7])
+    report = await audit_aggregate_trade_history(
+        store, page_size=2, max_pages=5, max_gap_ranges=1
+    )
+
+    assert report.status == "gaps_detected"
+    assert report.missing_count == 3
+    assert len(report.gap_ranges) == 1
+    assert report.gap_ranges_truncated is True
+
+
+@pytest.mark.asyncio
+async def test_history_audit_reports_empty_store_without_claiming_market_history():
+    report = await audit_aggregate_trade_history(FakeAggregateTradeIdStore([]))
+    assert report.status == "no_data"
+    assert report.scan_complete is True
+    assert report.first_id is None
+    assert report.last_id is None
+    assert report.expected_count == 0
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"symbol": "BTC/USDT"}, "normalized market symbol"),
+        ({"page_size": 0}, "page_size"),
+        ({"page_size": True}, "page_size"),
+        ({"max_pages": 0}, "max_pages"),
+        ({"max_gap_ranges": -1}, "max_gap_ranges"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_history_audit_rejects_unbounded_or_invalid_configuration(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        await audit_aggregate_trade_history(FakeAggregateTradeIdStore([1, 2]), **kwargs)
