@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -170,3 +171,39 @@ def test_trade_flow_validates_persisted_sequence_baseline():
         TradeFlowWindow(last_aggregate_trade_id=True)
     with pytest.raises(ValueError, match="last_aggregate_trade_id"):
         TradeFlowWindow(last_aggregate_trade_id=-1)
+
+
+@pytest.mark.asyncio
+async def test_aggregate_trade_stream_logs_connection_and_first_delivered_event(monkeypatch, caplog):
+    import time
+    from bot import trade_flow
+
+    now_ms = int(time.time() * 1000)
+    event = payload(trade_id=42, time_ms=now_ms)
+
+    class OneEventWebSocket:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return None
+
+        def __aiter__(self):
+            async def generate():
+                yield json.dumps(event)
+            return generate()
+
+    monkeypatch.setattr(
+        trade_flow.websockets, "connect", lambda *args, **kwargs: OneEventWebSocket()
+    )
+    received = []
+
+    async def on_trade(trade):
+        received.append(trade)
+
+    await trade_flow.BinanceAggregateTradeStream().run_once("BTCUSDT", on_trade)
+
+    assert [trade.aggregate_trade_id for trade in received] == [42]
+    assert "Aggregate-trade WebSocket connected symbol=BTCUSDT" in caplog.text
+    assert "Aggregate-trade events delivered symbol=BTCUSDT received=1 last_aggregate_trade_id=42" in caplog.text
+    assert "Aggregate-trade WebSocket ended symbol=BTCUSDT delivered_events=1" in caplog.text
