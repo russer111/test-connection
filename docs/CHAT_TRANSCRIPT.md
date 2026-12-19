@@ -3118,3 +3118,10 @@ CI #1271 (run ID `50515848673`, commit `0fc6dac03eb6d8f7b5e3230f62ea653531d6e028
 ## 2026-12-19 — Historical audit cursor edge case
 
 Дополнительно закрыт крайний случай, когда минимальный сохранённый aggregate_trade_id равен нулю: первая страница запрашивается без отрицательного after_id. CI #1273 (run ID `50516463704`, commit `5e87da1d4f51ff400c8068189bc19268c9033470`) завершился SUCCESS: 749 tests passed, Ruff и все остальные CI этапы успешны.
+
+
+## 2026-12-19 — Local read-only operator CLI for historical ID audit
+
+Создан `scripts/audit_aggregate_trade_history.py` и `docs/AGGREGATE_TRADE_AUDIT_RUNBOOK.md`. CLI принимает только уже существующий локальный SQLite-файл и открывает его через SQLite URI `mode=ro`. Он не создаёт БД/схему, не меняет записи, не запускает восстановление и намеренно не принимает PostgreSQL/Railway URL. Выводит JSON и разные exit codes для полной локальной непрерывности, найденных пропусков, неполного сканирования и ошибок. Проверены сценарии: непрерывные ID, точные пропуски, отказ создавать отсутствующую БД, отсутствие изменений данных. Тесты выполнялись только на изолированных временных SQLite-БД; Railway/production не затрагивались.
+
+CI #1275 (run ID `50520167974`, commit `5d0b9194f90f6ef0da5461b24bda6cfc5d88505f`) завершился SUCCESS: 753 tests passed, Ruff и все workflow/DEMO/Compose smoke этапы прошли.

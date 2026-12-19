@@ -162,3 +162,10 @@ CI #1271 (run ID `50515848673`, commit `0fc6dac03eb6d8f7b5e3230f62ea653531d6e028
 
 
 The audit also handles a persisted first ID of zero without using an invalid negative pagination cursor. CI #1273 (run ID `50516463704`, commit `5e87da1d4f51ff400c8068189bc19268c9033470`) passed: 749 tests, Ruff and all repository/DEMO smoke stages.
+
+
+## Local operator CLI for aggregate-trade ID audit
+
+The audit is now available through `scripts/audit_aggregate_trade_history.py` for existing local SQLite databases only. SQLite is opened with URI `mode=ro`; missing files are refused, schema is not initialized, and no data repair/backfill is performed. PostgreSQL/Railway URLs are deliberately unsupported. See [Aggregate-trade audit operator guide](AGGREGATE_TRADE_AUDIT_RUNBOOK.md).
+
+CLI tests create isolated temporary SQLite databases, verify complete and gapped ID ranges, confirm a missing database is not created, and compare rows before/after the audit. CI #1275 (run ID `50520167974`, commit `5d0b9194f90f6ef0da5461b24bda6cfc5d88505f`) passed: 753 tests, Ruff, SQLite/PostgreSQL, encrypted backup/restore, isolated DEMO smoke and full Compose smoke.

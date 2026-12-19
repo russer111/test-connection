@@ -103,3 +103,10 @@ CI #1271 (run ID `50515848673`, commit `0fc6dac03eb6d8f7b5e3230f62ea653531d6e028
 
 
 The historical audit cursor was additionally hardened for a valid persisted first aggregate-trade ID of zero; the first page now uses an unbounded lower cursor rather than a negative ID. CI #1273 (run ID `50516463704`, commit `5e87da1d4f51ff400c8068189bc19268c9033470`) passed: 749 tests and all CI stages.
+
+
+## Aggregate-trade audit operator CLI update
+
+Added `scripts/audit_aggregate_trade_history.py` and `docs/AGGREGATE_TRADE_AUDIT_RUNBOOK.md`. The operator CLI accepts only an existing local SQLite file, enforces SQLite URI read-only mode, does not initialize schema or mutate data, and deliberately refuses PostgreSQL/Railway targets. Four CLI integration tests exercise complete coverage, exact gaps, refusal to create a missing database, and unchanged rows. This has been tested on isolated temporary SQLite databases in CI only; it has not been run on Railway or production.
+
+CI #1275 (run ID `50520167974`, commit `5d0b9194f90f6ef0da5461b24bda6cfc5d88505f`) completed SUCCESS: 753 tests passed; Ruff, SQLite/PostgreSQL, encrypted backup/restore, Compose validation and both DEMO/Compose smoke stages passed.

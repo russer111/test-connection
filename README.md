@@ -393,3 +393,8 @@ This is not a customer login or public API: no identity vendor, OIDC login/PKCE 
 ## THOR AI HUB — current status
 
 AI Hub development is **paused** while priority returns to the THORCHAIN BTC ACCUMULATOR trading core. The repository contains a provider-neutral assistant foundation, durable usage ledger, a mock-tested OpenAI Responses adapter, identity/tenant schema, OIDC verification and opaque-session security foundations. These are not a complete customer login system or a production AI service. No public AI/customer route is mounted, no identity vendor is selected, and no live/paid AI API or Railway deployment is active. See [AI Hub implementation notes](docs/AI_HUB_IMPLEMENTATION_NOTES.md) and [identity/tenancy design](docs/AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md).
+
+
+### Aggregate-trade history audit (read-only operator utility)
+
+The bounded aggregate-trade ID audit can be run locally against an existing SQLite copy using `scripts/audit_aggregate_trade_history.py`. It opens the file in SQLite read-only mode, does not create schema or change rows, and returns JSON plus distinct exit codes for clean coverage, detected gaps, incomplete scans and errors. It deliberately does not accept PostgreSQL/Railway targets. Its scope is only the persisted minimum-to-maximum ID range, not all exchange history. See [operator runbook](docs/AGGREGATE_TRADE_AUDIT_RUNBOOK.md). CI #1275 passed: 753 tests and all repository/DEMO smoke stages.
