@@ -160,6 +160,8 @@ async def collect_once(
             candles = await bitcoin.get_klines(
                 symbol=symbol, interval="1m", limit=3
             )
+            if not candles:
+                raise ValueError("Binance returned no klines")
             previous_candle = await store.get_latest_btc_candle(
                 symbol=symbol, interval="1m"
             )
