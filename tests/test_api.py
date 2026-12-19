@@ -48,11 +48,15 @@ class FakeBTCClient:
         }
 
     async def get_klines(self, symbol: str = "BTCUSDT", interval: str = "1d", limit: int = 365):
+        # Keep the fixture fresh relative to the runtime clock; a fixed historical
+        # date eventually crosses the production staleness threshold and flakes CI.
+        candle_open = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+        candle_close = candle_open + timedelta(days=1) - timedelta(minutes=1)
         return [{
             "symbol": symbol,
             "interval": interval,
-            "open_time": datetime(2026, 12, 16, tzinfo=UTC),
-            "close_time": datetime(2026, 12, 16, 23, 59, tzinfo=UTC),
+            "open_time": candle_open,
+            "close_time": candle_close,
             "open": Decimal("64000"),
             "high": Decimal("66000"),
             "low": Decimal("63500"),
