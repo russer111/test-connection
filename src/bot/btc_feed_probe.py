@@ -80,7 +80,7 @@ async def run_btc_feed_probe(
                 name="btc-usdt-orderbook-probe",
             ),
             asyncio.create_task(
-                run_aggregate_trade_collector(store, [SYMBOL]),
+                run_aggregate_trade_collector(store, [SYMBOL], history_client=client),
                 name="btc-usdt-aggregate-trades-probe",
             ),
             asyncio.create_task(
