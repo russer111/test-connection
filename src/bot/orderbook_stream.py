@@ -276,6 +276,12 @@ class BinanceOrderBookStream:
                     if isinstance(event, Exception):
                         raise ConnectionError("Binance depth stream receiver failed") from event
                     if event is not ...:
+                        # Fully applied updates can be replayed by the transport.
+                        # Ignore them by sequence identity before checking event
+                        # age: an old duplicate must not force a needless reconnect.
+                        _, final_id = LocalOrderBook._depth_update_ids(event)
+                        if final_id <= book.last_update_id:
+                            continue
                         event_time = self._validate_event_time(event)
                         outcome = book.apply_event(event)
                         if outcome == "applied":
