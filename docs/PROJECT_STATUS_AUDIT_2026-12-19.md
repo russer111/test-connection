@@ -143,3 +143,8 @@ A final bounded-scan review found that the audit trusted the storage adapter to 
 ## 2026-12-19 — Aggregate-trade audit CLI error sanitization and CI #1298
 
 Reviewed the local SQLite-only operator CLI and its integration tests. Filesystem, invalid-path/input and unsupported-runtime failures now return stable sanitized JSON messages; unexpected database/driver errors remain generic. This avoids leaking local database paths or low-level driver details in operator output. Added regression tests for directory input and a corrupt SQLite file. CI #1298 (run `50533972462`, commit `a200e7d406c03270d99ed85d2c5bf36fa581d4f8`) completed SUCCESS. The CLI remains read-only, local-SQLite-only and unconnected to API/Railway. No production data, Railway service, recovery operation or trading runtime was accessed. AI Hub remains paused.
+
+
+## 2026-12-19 — Order-book quiet-period sampling — CI #1305
+
+Market-data reliability review found that the order-book collector treated a period without depth deltas as stale after the event-age threshold, even if the WebSocket remained connected and the synchronized book was unchanged. Separated event freshness from transport idleness: snapshots continue at the configured sample interval during a quiet period; a longer independent idle timeout triggers reconnect if the stream remains silent. Added regression tests for quiet-period sampling after snapshot bridging and invalid timeout configuration. CI #1305 (run `50535608265`, commit `07cd9a634cd80c3b56d4593e508104bfa7239da5`) completed SUCCESS. No Railway, production, or trading runtime was touched. AI Hub remains paused.

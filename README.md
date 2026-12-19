@@ -414,3 +414,6 @@ Historical aggregate-trade audit enforces its configured page bound: an oversize
 
 
 The local audit CLI also sanitizes filesystem/path/runtime failures so database paths and low-level details are not exposed in its JSON error output. Regression tests cover directory input and a corrupt SQLite file. CI #1298 (run `50533972462`, commit `a200e7d406c03270d99ed85d2c5bf36fa581d4f8`) completed SUCCESS.
+
+
+Order-book sampling distinguishes an unchanged but connected depth stream from stale market events: periodic snapshots continue during quiet periods, while an independent idle timeout triggers reconnection if transport silence persists. The event-age limit remains strict. Regression coverage passed in CI #1305 (run `50535608265`, commit `07cd9a634cd80c3b56d4593e508104bfa7239da5`).

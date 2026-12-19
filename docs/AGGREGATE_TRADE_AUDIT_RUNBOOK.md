@@ -31,3 +31,8 @@ Do not edit database rows manually. For a specific reported interval, use the se
 ## Error-output handling
 
 The CLI returns sanitized JSON for filesystem, invalid-path/input and unsupported-runtime failures. Unexpected database/driver exceptions use a generic error message; raw database paths and low-level exception details are not included in the report. CI regression tests cover a directory supplied as the database path and a corrupt SQLite file. CI #1298 (run `50533972462`, commit `a200e7d406c03270d99ed85d2c5bf36fa581d4f8`) completed SUCCESS. This does not change the read-only/local-only operating boundary.
+
+
+## Order-book quiet-period handling
+
+A quiet depth stream is not automatically stale market data. The stream collector keeps sampling the last synchronized book during short periods without depth deltas, while retaining a separate maximum idle timeout for reconnecting a silent transport. Event freshness validation remains independent and strict. Regression tests cover periodic sampling after a valid snapshot bridge and reject an idle timeout shorter than the event-age threshold. CI #1305 (run `50535608265`, commit `07cd9a634cd80c3b56d4593e508104bfa7239da5`) completed SUCCESS. This code-level change was validated in CI only; it was not deployed or exercised on Railway/production.
