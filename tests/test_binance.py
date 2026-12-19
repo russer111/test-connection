@@ -143,3 +143,41 @@ async def test_binance_rejects_malformed_order_book_snapshot_update_id(update_id
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         with pytest.raises(ValueError, match="Invalid Binance order-book snapshot update ID"):
             await BinanceMarketDataClient(client=http).get_order_book()
+
+
+
+@pytest.mark.asyncio
+async def test_binance_klines_support_exact_bounded_time_range():
+    from datetime import UTC, datetime, timedelta
+
+    open_ms = 1797379200000
+    start = datetime.fromtimestamp(open_ms / 1000, tz=UTC)
+    end = start + timedelta(minutes=1) - timedelta(milliseconds=1)
+    payload = [_valid_kline(open_ms)]
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["startTime"] == str(open_ms)
+        assert request.url.params["endTime"] == str(open_ms + 59_999)
+        assert request.url.params["limit"] == "1"
+        return httpx.Response(200, json=payload)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        rows = await BinanceMarketDataClient(client=http).get_klines(
+            interval="1m", limit=1, start_time=start, end_time=end
+        )
+    assert [row["open_time"] for row in rows] == [start]
+
+
+@pytest.mark.asyncio
+async def test_binance_klines_reject_incomplete_or_naive_time_range():
+    from datetime import datetime, timezone
+
+    client = BinanceMarketDataClient()
+    with pytest.raises(ValueError, match="provided together"):
+        await client.get_klines(interval="1m", start_time=datetime.now(timezone.utc))
+    with pytest.raises(ValueError, match="timezone-aware"):
+        await client.get_klines(
+            interval="1m",
+            start_time=datetime(2026, 1, 1),
+            end_time=datetime(2026, 1, 1, 0, 0, 59),
+        )
