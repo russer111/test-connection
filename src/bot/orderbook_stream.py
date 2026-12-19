@@ -284,14 +284,16 @@ class BinanceOrderBookStream:
                         # including harmless sequence duplicates. Data freshness remains
                         # independently enforced for new updates below.
                         last_message_monotonic = time.monotonic()
-                        if final_id <= book.last_update_id:
-                            continue
-                        event_time = self._validate_event_time(event)
-                        outcome = book.apply_event(event)
-                        if outcome == "applied":
-                            applied_events += 1
-                            last_event_time = event_time
-                            last_message_monotonic = time.monotonic()
+                        if final_id > book.last_update_id:
+                            event_time = self._validate_event_time(event)
+                            outcome = book.apply_event(event)
+                            if outcome == "applied":
+                                applied_events += 1
+                                last_event_time = event_time
+                                last_message_monotonic = time.monotonic()
+                    # Sampling must continue even when the stream only replays
+                    # already-applied sequence updates. A duplicate is not a
+                    # reason to skip the periodic sample callback.
                     now = time.monotonic()
                     if now - last_sample >= sample_interval_seconds:
                         payload = book.as_payload(last_event_time)
