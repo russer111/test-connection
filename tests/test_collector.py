@@ -458,6 +458,48 @@ async def test_aggregate_trade_rest_backfill_alone_does_not_mark_live_heartbeat_
 
 
 @pytest.mark.asyncio
+async def test_aggregate_trade_pending_batch_cannot_restore_healthy_after_disconnect():
+    class RecoveryStore:
+        def __init__(self):
+            self.heartbeats = []
+        async def get_latest_aggregate_trade_id(self, symbol):
+            return 10
+        async def save_aggregate_trades(self, trades):
+            return len(trades)
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            self.heartbeats.append((status, kwargs))
+            if status == "degraded" and kwargs.get("last_error", "").startswith("RuntimeError:"):
+                raise asyncio.CancelledError
+
+    class HistoryClient:
+        async def get_aggregate_trades(self, symbol, from_id, limit):
+            return []
+
+    class DisconnectAfterTwoLiveEvents:
+        async def run_once(self, symbol, on_trade, *, on_connected=None):
+            await on_connected()
+            for trade_id in (11, 12):
+                await on_trade(normalize_aggregate_trade({
+                    "e": "aggTrade", "E": 3000 + trade_id, "s": symbol,
+                    "a": trade_id, "p": "102", "q": "1",
+                    "T": 3000 + trade_id, "m": False,
+                }))
+            raise RuntimeError("websocket disconnected")
+
+    store = RecoveryStore()
+    with pytest.raises(asyncio.CancelledError):
+        await run_aggregate_trade_symbol(
+            "BTCUSDT", DisconnectAfterTwoLiveEvents(), store,
+            batch_size=100, flush_interval_seconds=60,
+            history_client=HistoryClient(),
+        )
+    assert store.heartbeats
+    assert all(status != "healthy" for status, _ in store.heartbeats)
+    assert store.heartbeats[-1][0] == "degraded"
+    assert store.heartbeats[-1][1]["last_error"] == "aggregate_trade_websocket_disconnected"
+
+
+@pytest.mark.asyncio
 async def test_aggregate_trade_recovery_fails_closed_on_rest_id_gap():
     class RecoveryStore:
         async def get_latest_aggregate_trade_id(self, symbol):
