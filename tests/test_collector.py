@@ -392,7 +392,14 @@ async def test_aggregate_trade_recovery_paginates_full_pages_and_delivers_live_t
                     "a": trade_id, "p": "100", "q": "1",
                     "T": base_ms + 2_000 + trade_id, "m": False,
                 }))
-            await asyncio.sleep(0.02)
+            # Keep the mock WebSocket active until the writer has persisted
+            # the recovered history and live tail, then assert the healthy
+            # transition before simulating a disconnect.
+            for _ in range(200):
+                if any(status == "healthy" for status, _ in store.heartbeats):
+                    break
+                await asyncio.sleep(0.01)
+            assert any(status == "healthy" for status, _ in store.heartbeats)
             raise asyncio.CancelledError
 
     store = RecoveryStore()
