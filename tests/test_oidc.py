@@ -92,7 +92,7 @@ async def test_invalid_claims_fail_closed(signing_material, claims):
 
 @pytest.mark.asyncio
 async def test_unsigned_or_disallowed_algorithm_is_rejected_before_jwks_fetch(signing_material):
-    private_key, jwk = signing_material
+    _, jwk = signing_material
     calls = 0
     def handler(request):
         nonlocal calls
