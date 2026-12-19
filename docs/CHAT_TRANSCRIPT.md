@@ -3090,3 +3090,10 @@ CI #1227 (run ID `50508583815`, commit `ec5afe0da5011cd114be80d794dcf530187d7c56
 Добавлены `src/bot/sessions.py`, `tests/test_sessions.py` и миграция `0026_portal_sessions`: случайные opaque session/CSRF токены, в БД хранятся только SHA-256 hashes, срок сессии ограничен 5 минутами–24 часами, есть revoke, а при каждом resolve повторно проверяются active user, tenant и membership. CSRF hash сравнивается constant-time.
 
 Граница: это только verifier/session foundation, не готовая авторизация. Нет выбранного OIDC-провайдера, discovery, Authorization Code + PKCE, nonce/login/logout flow, browser cookie middleware, CSRF/origin middleware, customer routes, tenant-scoped customer resources или AI Hub route. Существующий admin Bearer auth не менялся. Session repository должен вызываться только доверенным backend после успешной проверки токена и membership. CI для последнего набора изменений ожидает завершения. Railway, платные сервисы, production migration и клиентские данные не затрагивались.
+
+
+## 2026-12-19 — AIH paused; priority returned to trading core
+
+Пользователь распорядился поставить AIH на паузу, зафиксировать прогресс и продолжить основную работу. Зафиксировано: CI #1257 (run ID `50513258937`) завершился SUCCESS; тесты новой FastAPI session dependency и проверок cookie-session, Origin и CSRF прошли вместе с полным workflow. В AIH сохранены provider-neutral core, durable usage ledger, mock-tested OpenAI Responses adapter, identity/tenant schema, OIDC verifier, opaque sessions и session-security dependency. Это фундамент, а не готовая клиентская авторизация или production AI Hub: identity provider не выбран, login/logout и PKCE flow отсутствуют, dependency не подключена к публичным маршрутам, реальных/платных AI вызовов не было.
+
+AIH и дальнейшая интеграция customer auth поставлены на паузу. Приоритет возвращён THORCHAIN BTC ACCUMULATOR: аудит существующих модулей, качество/восстановление рыночных данных, хранилище, аналитика, стратегии, независимый риск-менеджмент, терминал и длительные DEMO/Paper тесты. Никаких Railway действий, деплоев, новых расходов или торговых/execution запусков этим решением не разрешено.
