@@ -52,8 +52,23 @@ def main(argv: list[str] | None = None) -> int:
             args.sqlite_file, symbol=args.symbol,
             page_size=args.page_size, max_pages=args.max_pages,
         ))
-    except (OSError, ValueError, RuntimeError) as exc:
-        print(json.dumps({"status": "error", "error": str(exc)}, indent=2))
+    except OSError:
+        print(json.dumps({
+            "status": "error",
+            "error": "database file could not be accessed",
+        }, indent=2))
+        return 4
+    except ValueError:
+        print(json.dumps({
+            "status": "error",
+            "error": "invalid database path or audit input",
+        }, indent=2))
+        return 4
+    except RuntimeError:
+        print(json.dumps({
+            "status": "error",
+            "error": "audit could not be completed for this database",
+        }, indent=2))
         return 4
     except Exception:
         print(json.dumps({
