@@ -131,3 +131,10 @@ Do not set public AI quotas or prices until provider cost, average conversation 
 ## 10. Current implementation status
 
 This is a **design-only module** as of 2026-12-19. No AI gateway, provider API integration, chatbot UI, user account entitlement system, subscription checkout, payment processor, AI usage ledger or customer-facing assistant has been implemented or deployed by this change. Existing API/DB and Railway services are not modified. The current Railway read-only market-data test is independent and remains untouched.
+
+
+## 11. Customer identity and tenant-isolation prerequisite
+
+The AI Hub architecture is not customer-ready until the portal has verified customer identity and server-side tenant authorization. The current admin Bearer token is administrative-only and must not be reused as customer authentication. The AI Hub's caller-supplied `principal_id` is not proof of identity.
+
+See [AI Hub identity and tenant isolation design](AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md) for the proposed OIDC boundary, internal UUID users, tenant memberships, server-derived request context, scoped conversations/usage, privacy controls and cross-tenant acceptance tests. No public AI route should be enabled before these controls are implemented and reviewed.
