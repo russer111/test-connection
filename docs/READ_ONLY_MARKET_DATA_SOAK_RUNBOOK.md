@@ -32,6 +32,8 @@ Defaults:
 | `MARKET_DATA_SOAK_MAX_CYCLES` | `10` | 1–1,000 |
 | `MARKET_DATA_SOAK_INTERVAL_SECONDS` | `15` | 0–3,600 |
 | `MARKET_DATA_SOAK_REQUEST_TIMEOUT_SECONDS` | `5` | 0.1–30 seconds |
+| `BTC_FEED_PROBE_CONCURRENT_SOAK_ENABLED` | `false` | Explicit opt-in to run API soak inside the collector process lifetime |
+| `BTC_FEED_PROBE_SOAK_START_DELAY_SECONDS` | `3060` | 0–3,300 seconds after collectors start; schedule must finish at least 30 seconds before probe shutdown |
 
 ## Start procedure — approval required
 
@@ -50,6 +52,30 @@ python -m bot.market_data_soak
 ```
 
 If the base URL is unavailable or access is not approved, do not run the command. No endpoint URL is currently configured in this runbook.
+
+## Corrected concurrent orchestration
+
+The BTC probe can now start the API evidence soak as an asyncio task inside the same process lifetime as the three collectors. It never schedules a post-shutdown soak. The default remains disabled.
+
+For an approved 60-minute run, use one continuous probe process rather than two 30-minute processes followed by a separate soak:
+
+```bash
+export BTC_FEED_PROBE_ENABLED=true
+export BTC_FEED_PROBE_DURATION_SECONDS=3600
+export BTC_FEED_PROBE_CONCURRENT_SOAK_ENABLED=true
+export BTC_FEED_PROBE_SOAK_START_DELAY_SECONDS=3060
+export MARKET_DATA_SOAK_ENABLED=true
+export MARKET_DATA_API_BASE_URL="http://<verified-private-api-host>"
+export MARKET_DATA_SOAK_MAX_CYCLES=10
+export MARKET_DATA_SOAK_INTERVAL_SECONDS=15
+export MARKET_DATA_SOAK_REQUEST_TIMEOUT_SECONDS=5
+
+python -m bot.btc_feed_probe
+```
+
+The soak starts after 51 minutes, while BTCUSDT aggregate trades, depth and candles are still running, and has an enforced time budget to finish at least 30 seconds before the 60-minute collector deadline. The schedule is rejected before launch if the configured delay/cycle/interval/request budget cannot fit. A soak error is visible in the probe log and fails the bounded run; it is not silently treated as a successful test. The internal API URL must be verified and approved for the test environment; do not expose a public domain for this purpose.
+
+The previous Railway run did not validate this corrected orchestration: its final soak started after both collectors had stopped. This code change is preparation only. It has not been run on Railway, and does not authorize or trigger another external-feed test.
 
 ## Stop procedure
 
