@@ -157,3 +157,10 @@ Implemented targeted recovery for missing 1-minute candle timestamps. The collec
 Added mocked-provider tests for successful persisted-boundary repair, exact request bounds, incomplete-source behavior and compatibility/fail-closed behavior for lightweight test adapters. CI #1312 (run ID `50537580342`, commit `121295ee36576ccaecf9832a8a8fecd159d01d6b`) completed SUCCESS. All workflow stages passed, including SQLite/PostgreSQL tests, lint, encrypted backup/isolated restore, Compose validation and DEMO/full Compose smoke tests.
 
 Verification is repository/CI-only. No live Binance soak, Railway/production database access, deployment, collector runtime, paper execution or trading operation was performed. AI Hub remains paused. Next priority is review of candle recovery edge cases and cross-checking candle, aggregate-trade and order-book freshness/continuity metrics.
+
+
+## 2026-12-19 — Empty candle batch fail-closed guard — CI #1315
+
+A further candle audit found that an empty provider response could pass the continuity analyzer as `contiguous` and be reported as `ok`. The collector now rejects an empty kline batch before history comparison or persistence, marking that symbol's source `error`. Added a regression test asserting zero persisted candles and a non-healthy source status. CI #1315 (run `50538803071`, commit `ba7cd993142c2ced19a5ac2c48d4ecf2f35205b5`) completed SUCCESS.
+
+This was verified only with mocked provider/test-store inputs in GitHub CI. No live Binance feed, Railway/production service, collector runtime, paper execution or trading operation was used. AI Hub remains paused.

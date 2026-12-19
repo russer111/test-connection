@@ -43,3 +43,8 @@ A quiet depth stream is not automatically stale market data. The stream collecto
 The market-data collector now attempts targeted recovery for gaps in 1-minute candles, both between the latest persisted candle and the new batch and within that batch. It requests only the exact missing time range from Binance and caps the total missing candles at five per collection pass. The response is accepted only when its row count, ordered open timestamps, symbol and interval exactly match the expected range. Any provider error, incomplete response, extra/out-of-range row or invalid sequence leaves the source degraded; a valid original batch may still be stored, but a failed repair is never reported as complete.
 
 CI #1312 (run `50537580342`, commit `121295ee36576ccaecf9832a8a8fecd159d01d6b`) passed. Tests use mocked Binance responses and isolated test stores. This is not a live-feed soak and does not authorize or perform Railway/production repair. The aggregate-trade audit/recovery procedures above remain separate tools with their existing SQLite-only boundaries.
+
+
+## Empty candle response handling
+
+A successful HTTP request that returns an empty candle list is not evidence of healthy market data. The collector now marks this source `error` and records a stable validation failure instead of passing an empty list through the continuity analyzer. Regression test `test_collect_once_does_not_mark_empty_candle_batch_healthy` passed in CI #1315 (run `50538803071`, commit `ba7cd993142c2ced19a5ac2c48d4ecf2f35205b5`). Validation is mocked-provider CI only; it is not a live Binance test.
