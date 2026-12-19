@@ -213,12 +213,9 @@ async def run_aggregate_trade_symbol(
         raise ValueError("Invalid aggregate-trade symbol")
     service_name = "aggtrade_" + market.lower()
     queue: asyncio.Queue[AggregateTrade | None] = asyncio.Queue(maxsize=queue_maxsize)
-    last_saved_id = await store.get_latest_aggregate_trade_id(market)
-    flow = TradeFlowWindow(
-        window_seconds=300,
-        max_events=100_000,
-        last_aggregate_trade_id=last_saved_id,
-    )
+    # Start a new in-memory continuity baseline for this live session. The
+    # API separately audits persisted IDs inside its requested time window.
+    flow = TradeFlowWindow(window_seconds=300, max_events=100_000)
     await store.update_service_heartbeat(service_name, "starting", started=True)
 
     async def persist_batch(batch: list[AggregateTrade]) -> None:

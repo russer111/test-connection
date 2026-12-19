@@ -154,24 +154,21 @@ def test_trade_flow_requires_sequence_confirmation_before_contiguous_coverage():
     assert flow.snapshot()["coverage"] == "observed_contiguous"
 
 
-def test_trade_flow_resumes_from_persisted_id_and_detects_restart_gap():
-    flow = TradeFlowWindow(last_aggregate_trade_id=100)
+def test_trade_flow_reestablishes_contiguous_coverage_after_window_expires():
+    flow = TradeFlowWindow(window_seconds=5)
+    assert flow.add(normalize_aggregate_trade(payload(100, time_ms=1000))) == "accepted"
+    assert flow.add(normalize_aggregate_trade(payload(102, time_ms=2000))) == "accepted"
+    assert flow.snapshot()["coverage"] == "incomplete"
+    assert flow.snapshot()["gap_count"] == 1
+
+    # Once the old gap and trades leave the five-second event-time window,
+    # the next two sequential live events establish a clean new baseline.
+    assert flow.add(normalize_aggregate_trade(payload(500, time_ms=8000))) == "accepted"
     assert flow.snapshot()["coverage"] == "warming_up"
-    assert flow.add(normalize_aggregate_trade(payload(101))) == "accepted"
-    assert flow.snapshot()["coverage"] == "observed_contiguous"
-
-    gap_flow = TradeFlowWindow(last_aggregate_trade_id=100)
-    assert gap_flow.add(normalize_aggregate_trade(payload(103))) == "accepted"
-    snapshot = gap_flow.snapshot()
-    assert snapshot["gap_count"] == 1
-    assert snapshot["coverage"] == "incomplete"
-
-
-def test_trade_flow_validates_persisted_sequence_baseline():
-    with pytest.raises(ValueError, match="last_aggregate_trade_id"):
-        TradeFlowWindow(last_aggregate_trade_id=True)
-    with pytest.raises(ValueError, match="last_aggregate_trade_id"):
-        TradeFlowWindow(last_aggregate_trade_id=-1)
+    assert flow.add(normalize_aggregate_trade(payload(501, time_ms=9000))) == "accepted"
+    snapshot = flow.snapshot()
+    assert snapshot["coverage"] == "observed_contiguous"
+    assert snapshot["gap_count"] == 0
 
 
 @pytest.mark.asyncio

@@ -176,13 +176,13 @@ def test_orderbook_symbol_parser_rejects_malformed_symbols():
 
 
 @pytest.mark.asyncio
-async def test_aggregate_trade_collector_marks_restart_sequence_gap_degraded():
+async def test_aggregate_trade_collector_rebaselines_after_restart_and_detects_live_gap():
     class FakeStore:
         def __init__(self):
             self.heartbeats = []
 
         async def get_latest_aggregate_trade_id(self, symbol):
-            return 10
+            raise AssertionError("collector must not compare a new session to an old persisted ID")
 
         async def save_aggregate_trades(self, trades):
             return len(trades)
@@ -192,7 +192,7 @@ async def test_aggregate_trade_collector_marks_restart_sequence_gap_degraded():
 
     class GapThenCancel:
         async def run_once(self, symbol, on_trade):
-            for trade_id in (11, 13):
+            for trade_id in (11, 12, 14):
                 await on_trade(normalize_aggregate_trade({
                     "e": "aggTrade",
                     "E": 1000 + trade_id,
@@ -214,6 +214,7 @@ async def test_aggregate_trade_collector_marks_restart_sequence_gap_degraded():
             batch_size=1,
             flush_interval_seconds=0.01,
         )
+    assert any(status == "healthy" for status, _ in store.heartbeats)
     assert any(
         status == "degraded" and "gaps=1" in (kwargs.get("last_error") or "")
         for status, kwargs in store.heartbeats
