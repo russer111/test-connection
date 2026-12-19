@@ -267,3 +267,40 @@ async def test_aggregate_trade_stream_buffers_websocket_until_recovery_finishes(
         "BTCUSDT", on_trade, on_connected=on_connected
     )
     assert order == ["recovery", 101, 102]
+
+
+
+@pytest.mark.asyncio
+async def test_aggregate_trade_stream_fails_closed_when_empty_recovery_leaves_live_id_gap(monkeypatch):
+    import time
+    from bot import trade_flow
+    from bot.trade_flow import BinanceAggregateTradeStream, TradeStreamError
+
+    now_ms = int(time.time() * 1000)
+    event = payload(trade_id=12, time_ms=now_ms)
+
+    class OneEventWebSocket:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, exc_type, exc, tb):
+            return None
+        def __aiter__(self):
+            async def generate():
+                yield json.dumps(event)
+            return generate()
+
+    monkeypatch.setattr(
+        trade_flow.websockets, "connect", lambda *args, **kwargs: OneEventWebSocket()
+    )
+
+    async def empty_recovery():
+        # REST returned no rows; the persisted high-water mark was 10.
+        return 10
+
+    async def on_trade(trade):
+        pytest.fail("A non-contiguous buffered live event must never be delivered")
+
+    with pytest.raises(TradeStreamError, match="expected 11, received 12"):
+        await BinanceAggregateTradeStream().run_once(
+            "BTCUSDT", on_trade, on_connected=empty_recovery
+        )
