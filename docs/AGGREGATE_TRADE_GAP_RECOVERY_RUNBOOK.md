@@ -24,4 +24,4 @@ python scripts/recover_aggregate_trade_gap.py \
   --first-missing-id 123456 --last-missing-id 123460 --apply
 ```
 
-Pause other local backfills/collectors while repairing the interval. Re-run the read-only audit after apply. Do not treat successful local repair as proof that all exchange history is present; the audit covers only the persisted min-to-max range. Never point this CLI at a production copy unless a separate data-handling and operational approval explicitly permits it.
+Before repair, stop *all processes writing `aggregate_trade_records` for the symbol*, including live collectors, other recovery jobs, backfills and maintenance scripts; keep them stopped through the final audit. A concurrent writer can invalidate the precheck or race the apply operation. The local unique key is a final guard, not a substitute for writer coordination. Re-run the read-only audit after apply. Do not treat successful local repair as proof that all exchange history is present; the audit covers only the persisted min-to-max range. Never point this CLI at a production copy unless a separate data-handling and operational approval explicitly permits it.
