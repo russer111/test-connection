@@ -512,3 +512,11 @@ Identity-provider candidates and the AUTH-1 decision gates are recorded in [AI H
 ### THOR AI HUB AUTH-2 update (2026-12-19)
 
 The first vendor-neutral identity schema foundation is implemented: internal users, external issuer/subject mapping, tenants, memberships and active membership resolution. Migration `0025_portal_identity_tenants` follows the AI usage ledger migration. CI #1227 passed SQLite/PostgreSQL tests, lint, encrypted backup/restore, Compose validation and both smoke suites. This remains backend foundation only: no OIDC token verifier, customer login/session, tenant-scoped customer resource API or public AI route exists. AUTH-3 remains a security gate; no production deployment or provider selection is implied.
+
+
+
+### THOR AI HUB AUTH-3 update (2026-12-19 — foundation in progress)
+
+A provider-neutral access-token verifier and tenant-bound opaque session repository have been added, together with migration `0026_portal_sessions`. Token verification is pinned to configured issuer/audience and a fixed HTTPS JWKS endpoint; sessions store only hashes, are short-lived/revocable and revalidate active membership. Test coverage has been added; the latest CI run is pending.
+
+AUTH-3 is not complete and does not enable customer login: no identity provider, authorization-code/PKCE flow, browser session cookie/CSRF middleware, customer resource API, tenant-scoped data migration or public AI route exists. Continue only after CI passes and the next security slice covers browser session handling, cross-tenant resource authorization, request tampering and rollback. No production migration or Railway change.
