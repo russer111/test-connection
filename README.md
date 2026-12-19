@@ -32,7 +32,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Commercialisation and monetisation strategy](docs/COMMERCIALISATION_STRATEGY.md)
 - [Portal product master plan: concept, modules, architecture, phases, monetisation and promotion](docs/PORTAL_PRODUCT_MASTER_PLAN.md)
 - [THOR AI HUB: specialist assistants, freemium access, security, architecture and delivery gates](docs/AI_HUB_ARCHITECTURE.md)
-- [THOR AI HUB implementation notes: orchestration core, durable usage ledger and validation](docs/AI_HUB_IMPLEMENTATION_NOTES.md)
+- [THOR AI HUB implementation notes: orchestration, durable usage ledger, OpenAI Responses adapter foundation and validation](docs/AI_HUB_IMPLEMENTATION_NOTES.md)
 - [Market data ingestion and storage](docs/MARKET_DATA_AND_STORAGE.md)
 - [Open-source market terminals and charting architecture audit (2026-12-19)](docs/OPEN_SOURCE_MARKET_TERMINALS_AUDIT_2026-12-19.md)
 - [Deep source-code review: feed, candles, order flow and chart terminals (2026-12-19)](docs/DEEP_SOURCE_CODE_REVIEW_2026-12-19.md)
