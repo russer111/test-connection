@@ -241,6 +241,11 @@ def analyze_flow_liquidity(
                 "spread_bps": spread_bps,
                 "depth_imbalance": depth_imbalance,
                 "quote_currency": payload.get("quote_currency") if isinstance(payload, dict) else None,
+                "last_update_id": (
+                    _get(sample, "last_update_id")
+                    if type(_get(sample, "last_update_id")) is int and _get(sample, "last_update_id") >= 0
+                    else None
+                ),
                 "data_status": sample_status,
             }
 
