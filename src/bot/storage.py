@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Integer, Numeric, String, Text, UniqueConstraint, delete, func, inspect, select, text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Index, Integer, Numeric, String, Text, UniqueConstraint, delete, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -578,6 +578,13 @@ class PaperLedgerEvent(Base):
     __tablename__ = "paper_ledger_events"
     __table_args__ = (
         UniqueConstraint("event_key", name="uq_paper_ledger_events_event_key"),
+        Index(
+            "uq_paper_ledger_events_risk_event_id",
+            "risk_event_id",
+            unique=True,
+            sqlite_where=text("risk_event_id IS NOT NULL"),
+            postgresql_where=text("risk_event_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -3282,6 +3289,14 @@ class MarketStore:
                     or risk_event.payload.get("decision", {}).get("allow_new_simulated_entries") is not True
                 ):
                     raise ValueError("matching persisted NORMAL risk authorization is required")
+
+                consumed_risk_event = await session.scalar(
+                    select(PaperLedgerEvent.id).where(
+                        PaperLedgerEvent.risk_event_id == risk_event_id
+                    )
+                )
+                if consumed_risk_event is not None:
+                    raise ValueError("risk authorization has already been consumed by a paper fill")
 
                 portfolio = await session.get(PaperPortfolio, strategy)
                 if portfolio is None or portfolio.status != "ACTIVE":

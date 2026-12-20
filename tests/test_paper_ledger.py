@@ -154,6 +154,32 @@ async def test_simulation_bridge_persists_fill_and_updates_virtual_cash():
 
 
 @pytest.mark.asyncio
+async def test_paper_ledger_allows_only_one_fill_per_risk_authorization():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="opening-single-use-risk"
+    )
+    risk = await make_authorized_risk_event(store)
+    args = {
+        "strategy_id": STRATEGY,
+        "risk_event_key": risk.event_key,
+        "risk_event_id": risk.audit_event_id,
+        "asset": "BTC",
+        "side": "BUY",
+        "quantity": "0.01",
+        "price": "10000",
+    }
+    await store.record_paper_fill(**{**args, "event_key": "single-use-fill-1"})
+    with pytest.raises(ValueError, match="already been consumed"):
+        await store.record_paper_fill(**{**args, "event_key": "single-use-fill-2"})
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert Decimal(portfolio["cash_balance"]) == Decimal("899")
+    assert len(portfolio["events"]) == 2  # initial deposit + exactly one fill
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_paper_ledger_rejects_missing_or_non_normal_risk_authorization():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
