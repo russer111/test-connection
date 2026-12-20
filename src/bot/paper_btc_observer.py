@@ -57,6 +57,10 @@ async def start_paper_btc_run(
     if not isinstance(config, dict):
         raise ValueError("run config must be a JSON object")
     config_payload = json.loads(json.dumps(config, sort_keys=True, allow_nan=False))
+    configured_currency = config_payload.get("observer_base_currency")
+    if configured_currency not in (None, "BTC"):
+        raise ValueError("BTC observer config cannot claim another base currency")
+    config_payload["observer_base_currency"] = "BTC"
     config_hash = _canonical_hash(config_payload)
     timestamp = _input_utc(started_at or datetime.now(UTC))
     if timestamp > datetime.now(UTC):
