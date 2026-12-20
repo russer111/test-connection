@@ -606,8 +606,9 @@ async def test_high_precision_btc_sell_pnl_matches_rounded_cash_proceeds():
 
 
 @pytest.mark.asyncio
-async def test_concurrent_distinct_authorizations_cannot_overspend_one_portfolio():
-    store = MarketStore("sqlite+aiosqlite:///:memory:")
+async def test_concurrent_distinct_authorizations_cannot_overspend_one_portfolio(tmp_path):
+    database_url = f"sqlite+aiosqlite:///{tmp_path / 'paper-concurrency.db'}"
+    store = MarketStore(database_url)
     await store.initialize()
     await store.open_paper_portfolio(
         strategy_id=STRATEGY,
