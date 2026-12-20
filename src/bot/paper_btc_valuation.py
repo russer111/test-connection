@@ -76,14 +76,50 @@ def value_paper_positions_in_btc(
         source_id = str(quote.get("source_id") or "").strip()
         source_version = quote.get("source_version")
         upstream_ids = quote.get("upstream_ids")
+        quorum_evidence = quote.get("quorum_evidence")
+        quorum_valid = False
+        if isinstance(quorum_evidence, list) and quorum_evidence:
+            evidence_sources: set[str] = set()
+            evidence_valid = True
+            for evidence in quorum_evidence:
+                if not isinstance(evidence, Mapping):
+                    evidence_valid = False
+                    break
+                evidence_source = str(evidence.get("source_id") or "").strip()
+                evidence_version = evidence.get("source_version")
+                evidence_upstream = evidence.get("upstream_ids")
+                evidence_price = evidence.get("price_btc")
+                evidence_time = evidence.get("event_time")
+                if (
+                    not evidence_source or evidence_source not in approved_source_ids
+                    or evidence_source in evidence_sources
+                    or not isinstance(evidence_version, int) or isinstance(evidence_version, bool)
+                    or evidence_version < 1
+                    or not isinstance(evidence_upstream, list) or not evidence_upstream
+                    or any(not isinstance(item, str) or not item.strip() for item in evidence_upstream)
+                    or not isinstance(evidence_time, str)
+                ):
+                    evidence_valid = False
+                    break
+                try:
+                    _positive_decimal(evidence_price, "quorum evidence price")
+                    _aware_timestamp(evidence_time)
+                except ValueError:
+                    evidence_valid = False
+                    break
+                evidence_sources.add(evidence_source)
+            quorum_valid = evidence_valid and len(evidence_sources) >= int(quote.get("required_sources", 1))
+        single_source_valid = (
+            source_id in approved_source_ids
+            and isinstance(source_version, int) and not isinstance(source_version, bool)
+            and source_version >= 1
+            and isinstance(upstream_ids, list) and bool(upstream_ids)
+            and all(isinstance(item, str) and item.strip() for item in upstream_ids)
+        )
         if (
             str(quote.get("quote_asset") or "").strip().upper() != "BTC"
             or str(quote.get("market_type") or "").strip().lower() != "spot"
-            or source_id not in approved_source_ids
-            or not isinstance(source_version, int) or isinstance(source_version, bool)
-            or source_version < 1
-            or not isinstance(upstream_ids, list) or not upstream_ids
-            or any(not isinstance(item, str) or not item.strip() for item in upstream_ids)
+            or not (single_source_valid or quorum_valid)
         ):
             missing.append(asset)
             continue
@@ -110,6 +146,8 @@ def value_paper_positions_in_btc(
             "cost_basis_btc": str(cost_basis), "unrealized_pnl_btc": str(pnl),
             "source_id": source_id, "source_version": source_version,
             "upstream_ids": list(upstream_ids), "quote_timestamp": quoted_at.isoformat(),
+            "quorum_evidence": list(quorum_evidence) if quorum_valid else None,
+            "required_sources": int(quote.get("required_sources", 1)) if quorum_valid else 1,
             "quote_age_seconds": int(age), "market_type": "spot", "status": "fresh",
         })
 
