@@ -61,6 +61,24 @@ def _decimal(value: Any, field: str, *, positive: bool = False) -> Decimal:
     return result
 
 
+def _source_version_payload(source: Any) -> dict[str, Any]:
+    """Rebuild the exact canonical payload protected by a source-version hash."""
+    return {
+        "source_id": source.source_id,
+        "version": source.version,
+        "provider_id": source.provider_id,
+        "market_type": source.market_type,
+        "upstream_ids": sorted(str(item).strip().lower() for item in source.upstream_ids),
+        "instrument_scope": sorted(str(item).strip().upper() for item in source.instrument_scope),
+        "endpoint": source.endpoint,
+        "methodology_url": source.methodology_url,
+        "terms_url": source.terms_url,
+        "licence_class": source.licence_class,
+        "declared_at": _stored_utc(source.declared_at, "declared_at").isoformat(),
+        "details": _json_copy(source.details),
+    }
+
+
 class MarketSourceVersion(Base):
     """Immutable version of a source's declared lineage and access conditions."""
     __tablename__ = "market_source_versions"
@@ -360,12 +378,18 @@ class MarketResearchStore:
             )).all()
         results: list[dict[str, Any]] = []
         for observation, source in reversed(rows):
+            # The stored entry hash is an integrity check, not proof that the
+            # original provider declaration was truthful. It does detect
+            # later edits to lineage metadata before it can affect quorum.
+            lineage_integrity_valid = _digest(_source_version_payload(source)) == source.entry_hash
             results.append({
                 "id": observation.id,
                 "event_key": observation.event_key,
                 "source_id": observation.source_id,
                 "source_version": observation.source_version,
                 "provider_id": source.provider_id,
+                "lineage_integrity_valid": lineage_integrity_valid,
+                "source_entry_hash": source.entry_hash,
                 "instrument": observation.instrument,
                 "market_type": observation.market_type,
                 "base_asset": observation.base_asset,
