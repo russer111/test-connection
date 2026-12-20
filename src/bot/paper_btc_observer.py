@@ -256,6 +256,25 @@ async def get_paper_btc_run_status(
         "awaiting_first_cycle" if age is None else
         "late" if age > interval * 2 else "healthy"
     )
+    latest_cycle = rows[-1] if rows else None
+    latest_valuation = snapshots[-1] if snapshots else None
+    valuation_observed_at = (
+        _utc(latest_valuation.observed_at) if latest_valuation is not None else None
+    )
+    valuation_age = (
+        max(0, int((datetime.now(UTC) - valuation_observed_at).total_seconds()))
+        if valuation_observed_at is not None else None
+    )
+    if run.status != "RUNNING":
+        valuation_health = "stopped"
+    elif latest_cycle is not None and latest_cycle.status == "BLOCKED":
+        valuation_health = "blocked"
+    elif valuation_age is None:
+        valuation_health = "awaiting_first_valuation"
+    elif valuation_age > interval * 2:
+        valuation_health = "stale"
+    else:
+        valuation_health = "healthy"
     result = {
         "run_id": run.run_id, "strategy_id": run.strategy_id, "status": run.status,
         "started_at": _utc(run.started_at).isoformat(),
@@ -289,6 +308,15 @@ async def get_paper_btc_run_status(
         "scheduler_health": {
             "status": scheduler, "last_cycle_age_seconds": age,
             "expected_interval_seconds": interval, "late_after_seconds": interval * 2,
+        },
+        "valuation_health": {
+            "status": valuation_health,
+            "last_valuation_observed_at": (
+                valuation_observed_at.isoformat() if valuation_observed_at else None
+            ),
+            "last_valuation_age_seconds": valuation_age,
+            "latest_cycle_status": latest_cycle.status if latest_cycle is not None else None,
+            "stale_after_seconds": interval * 2,
         },
         "live_execution_enabled": False,
     }
