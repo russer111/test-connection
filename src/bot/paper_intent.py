@@ -60,6 +60,30 @@ def fingerprint_paper_intent(payload: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+
+def paper_intent_matches_market(
+    payload: dict[str, Any], market: MarketObservation | None
+) -> bool:
+    """Ensure the persisted intent carries the exact market snapshot risk evaluated."""
+    if not isinstance(market, MarketObservation):
+        return False
+    expected = {
+        "venue": market.venue,
+        "symbol": market.symbol,
+        "observed_at": market.observed_at.isoformat(),
+        "bid": _decimal_text(market.bid),
+        "ask": _decimal_text(market.ask),
+        "last": _decimal_text(market.last),
+        "volume_24h": _decimal_text(market.volume_24h),
+        "liquidity_usd": _decimal_text(market.liquidity_usd),
+        "metadata": dict(sorted(market.metadata.items())),
+    }
+    return (
+        payload.get("venue") == market.venue
+        and payload.get("symbol") == market.symbol
+        and payload.get("market") == expected
+    )
+
 def paper_intent_matches_fill(
     payload: dict[str, Any],
     *,
