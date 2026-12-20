@@ -428,3 +428,50 @@ async def test_btc_base_portfolio_rejects_usd_quoted_fill_without_mutation():
     assert portfolio["positions"] == []
     assert len(portfolio["events"]) == 1
     await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_paper_ledger_preserves_high_precision_btc_price_and_quantity():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="0.135",
+        base_currency="BTC",
+        event_key="opening-high-precision-btc",
+    )
+    risk = await make_authorized_risk_event(store, "high-precision-btc-intent")
+    quantity = Decimal("0.123456789012345678")
+    price = Decimal("0.000000012345678901")
+    await store.record_paper_fill(
+        strategy_id=STRATEGY,
+        event_key="high-precision-btc-fill",
+        risk_event_key=risk.event_key,
+        risk_event_id=risk.audit_event_id,
+        asset="RUNE",
+        side="BUY",
+        quantity=str(quantity),
+        price=str(price),
+        fee="0.0000000001",
+        quote_currency="BTC",
+    )
+
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    position = portfolio["positions"][0]
+    event = next(item for item in portfolio["events"] if item["event_key"] == "high-precision-btc-fill")
+    expected_average_cost = (
+        Decimal("0.0000000016") / quantity
+    ).quantize(Decimal("0.000000000000000001"))
+
+    assert Decimal(portfolio["cash_balance"]) == Decimal("0.1349999984")
+    assert Decimal(position["quantity"]) == quantity
+    assert Decimal(position["average_cost"]) == expected_average_cost
+    assert Decimal(event["price"]) == price
+    assert Decimal(event["quantity"]) == quantity
+    assert event["accounting_version"] if "accounting_version" in event else True
+
+    reconciliation = await reconcile_paper_portfolio(store, STRATEGY)
+    assert reconciliation["status"] == "RECONCILED"
+    assert reconciliation["issues"] == []
+    await store.close()

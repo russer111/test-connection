@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 
 from sqlalchemy import select
 
@@ -17,7 +17,8 @@ from bot.storage import (
 
 
 ZERO = Decimal("0")
-QUANTUM = Decimal("0.0000000001")
+CASH_QUANTUM = Decimal("0.0000000001")
+UNIT_QUANTUM = Decimal("0.000000000000000001")
 
 
 def _amount(value: object) -> Decimal:
@@ -30,8 +31,13 @@ def _amount(value: object) -> Decimal:
     return result
 
 
-def _rounded(value: Decimal) -> Decimal:
-    return value.quantize(QUANTUM)
+def _rounded_cash(value: Decimal) -> Decimal:
+    return value.quantize(CASH_QUANTUM, rounding=ROUND_HALF_EVEN)
+
+
+def _rounded_unit(value: Decimal, *, legacy: bool = False) -> Decimal:
+    quantum = CASH_QUANTUM if legacy else UNIT_QUANTUM
+    return value.quantize(quantum, rounding=ROUND_HALF_EVEN)
 
 
 def _payload_hash(payload: dict) -> str:
@@ -147,6 +153,8 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
             # Preserve compatibility with pre-currency-tag USD ledger events.
             if "quote_currency" in event.payload:
                 expected_payload["quote_currency"] = quote_currency
+            if "accounting_version" in event.payload:
+                expected_payload["accounting_version"] = accounting_version
             if event.payload != expected_payload:
                 issues.append(f"fill_payload_mismatch:{event.id}")
             if not event.risk_event_key or not event.risk_event_id:
@@ -164,36 +172,51 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
                 ):
                     issues.append(f"risk_authorization_invalid:{event.id}")
 
-            position = positions.setdefault(event.asset, {"quantity": ZERO, "average_cost": ZERO})
-            notional = quantity * price
-            if event.side == "BUY":
-                total_cost = notional + fee
-                if expected_cash < total_cost:
-                    issues.append(f"negative_rebuilt_cash:{event.id}")
-                new_quantity = position["quantity"] + quantity
-                if new_quantity <= ZERO:
-                    issues.append(f"invalid_rebuilt_position:{event.id}")
-                    continue
-                position["average_cost"] = _rounded(
-                    (position["quantity"] * position["average_cost"] + total_cost) / new_quantity
-                )
-                position["quantity"] = new_quantity
-                expected_cash -= total_cost
-                expected_event_realized = ZERO
-            else:
-                if position["quantity"] < quantity:
-                    issues.append(f"sell_exceeds_rebuilt_position:{event.id}")
-                    continue
-                if fee > notional:
-                    issues.append(f"sell_fee_exceeds_proceeds:{event.id}")
-                    continue
-                expected_event_realized = _rounded(
-                    (price - position["average_cost"]) * quantity - fee
-                )
-                position["quantity"] -= quantity
-                expected_cash += notional - fee
-                if position["quantity"] == ZERO:
-                    positions.pop(event.asset, None)
+            accounting_version = event.payload.get("accounting_version", 1)
+            if accounting_version not in {1, 2}:
+                issues.append(f"unsupported_accounting_version:{event.id}")
+                continue
+            position = positions.setdefault(
+                event.asset,
+                {"quantity": ZERO, "average_cost": ZERO, "has_v2": False},
+            )
+            with localcontext() as context:
+                context.prec = 80
+                raw_notional = quantity * price
+                notional = _rounded_cash(raw_notional) if accounting_version == 2 else raw_notional
+                if event.side == "BUY":
+                    total_cost = notional + fee
+                    if expected_cash < total_cost:
+                        issues.append(f"negative_rebuilt_cash:{event.id}")
+                    new_quantity = position["quantity"] + quantity
+                    if new_quantity <= ZERO:
+                        issues.append(f"invalid_rebuilt_position:{event.id}")
+                        continue
+                    average_cost = (
+                        (position["quantity"] * position["average_cost"] + total_cost)
+                        / new_quantity
+                    )
+                    position["average_cost"] = _rounded_unit(
+                        average_cost, legacy=accounting_version == 1
+                    )
+                    position["quantity"] = new_quantity
+                    position["has_v2"] = position["has_v2"] or accounting_version == 2
+                    expected_cash -= total_cost
+                    expected_event_realized = ZERO
+                else:
+                    if position["quantity"] < quantity:
+                        issues.append(f"sell_exceeds_rebuilt_position:{event.id}")
+                        continue
+                    if fee > notional:
+                        issues.append(f"sell_fee_exceeds_proceeds:{event.id}")
+                        continue
+                    expected_event_realized = _rounded_cash(
+                        (price - position["average_cost"]) * quantity - fee
+                    )
+                    position["quantity"] -= quantity
+                    expected_cash += notional - fee
+                    if position["quantity"] == ZERO:
+                        positions.pop(event.asset, None)
             if cash_delta != (-(notional + fee) if event.side == "BUY" else notional - fee):
                 issues.append(f"cash_delta_mismatch:{event.id}")
             if event_realized != expected_event_realized:
@@ -206,8 +229,7 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
             issues.append("negative_initial_cash")
 
         stored_cash = _amount(portfolio.cash_balance)
-        tolerance = QUANTUM
-        if abs(stored_cash - expected_cash) > tolerance:
+        if abs(stored_cash - expected_cash) > CASH_QUANTUM:
             issues.append("cash_balance_mismatch")
 
         stored = {
@@ -224,11 +246,17 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
             expected = rebuilt.get(asset)
             if actual is None or expected is None:
                 issues.append(f"position_presence_mismatch:{asset}")
-            elif (
-                abs(actual[0] - expected[0]) > tolerance
-                or abs(actual[1] - expected[1]) > tolerance
-            ):
-                issues.append(f"position_value_mismatch:{asset}")
+            else:
+                precision = (
+                    UNIT_QUANTUM if positions.get(asset, {}).get("has_v2")
+                    else CASH_QUANTUM
+                )
+                if (
+                    abs(actual[0] - expected[0]) > precision
+                    or abs(actual[1] - expected[1]) > precision
+                ):
+                    issues.append(f"position_value_mismatch:{asset}")
+
 
         return {
             "status": "RECONCILED" if not issues else "BLOCKED",

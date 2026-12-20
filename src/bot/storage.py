@@ -10,7 +10,7 @@ import uuid
 from contextlib import asynccontextmanager
 from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 from typing import Any
 
 from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Index, Integer, Numeric, String, Text, UniqueConstraint, delete, func, inspect, select, text
@@ -567,8 +567,8 @@ class PaperPosition(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     strategy_id: Mapped[str] = mapped_column(String(80), index=True)
     asset: Mapped[str] = mapped_column(String(40), index=True)
-    quantity: Mapped[Decimal] = mapped_column(Numeric(28, 10))
-    average_cost: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(38, 18))
+    average_cost: Mapped[Decimal] = mapped_column(Numeric(38, 18))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -594,8 +594,8 @@ class PaperLedgerEvent(Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     asset: Mapped[str | None] = mapped_column(String(40), nullable=True)
     side: Mapped[str | None] = mapped_column(String(8), nullable=True)
-    quantity: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
-    price: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(38, 18), nullable=True)
+    price: Mapped[Decimal | None] = mapped_column(Numeric(38, 18), nullable=True)
     fee: Mapped[Decimal] = mapped_column(Numeric(28, 10), default=Decimal("0"))
     cash_delta: Mapped[Decimal] = mapped_column(Numeric(28, 10))
     realized_pnl: Mapped[Decimal] = mapped_column(Numeric(28, 10), default=Decimal("0"))
@@ -3140,6 +3140,40 @@ class MarketStore:
         return rounded
 
     @staticmethod
+    def _paper_unit_amount(value: Any, *, allow_zero: bool = False) -> Decimal:
+        try:
+            amount = Decimal(str(value))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("paper unit amounts must be valid decimals") from exc
+        if not amount.is_finite() or amount.adjusted() > 19:
+            raise ValueError("paper unit amount is non-finite or exceeds storage precision")
+        if max(0, -amount.as_tuple().exponent) > 18:
+            raise ValueError("paper unit amounts support at most 18 decimal places")
+        if amount < 0 or (amount == 0 and not allow_zero):
+            raise ValueError("paper unit amount must be positive")
+        return amount
+
+    @staticmethod
+    def _paper_unit_signed_amount(value: Decimal) -> Decimal:
+        try:
+            rounded = value.quantize(Decimal("0.000000000000000001"), rounding=ROUND_HALF_EVEN)
+        except InvalidOperation as exc:
+            raise ValueError("paper unit result exceeds supported precision") from exc
+        if not rounded.is_finite() or (rounded != 0 and rounded.adjusted() > 19):
+            raise ValueError("paper unit result exceeds supported precision")
+        return rounded
+
+    @classmethod
+    def _paper_notional(cls, quantity: Decimal, price: Decimal) -> Decimal:
+        with localcontext() as context:
+            context.prec = 80
+            value = quantity * price
+        rounded = cls._paper_signed_amount(value)
+        if rounded <= 0:
+            raise ValueError("paper notional is below supported quote-currency precision")
+        return rounded
+
+    @staticmethod
     def _paper_decimal_string(value: Decimal) -> str:
         return format(value.normalize(), "f")
 
@@ -3238,8 +3272,8 @@ class MarketStore:
         symbol = str(asset or "").strip().upper()
         quote = str(quote_currency or "").strip().upper()
         direction = str(side or "").strip().upper()
-        qty = self._paper_amount(quantity)
-        fill_price = self._paper_amount(price)
+        qty = self._paper_unit_amount(quantity)
+        fill_price = self._paper_unit_amount(price)
         fill_fee = self._paper_amount(fee, allow_zero=True)
         if not strategy or len(strategy) > 80:
             raise ValueError("strategy_id must contain 1 to 80 characters")
@@ -3251,7 +3285,7 @@ class MarketStore:
             raise ValueError("invalid paper quote currency")
         if isinstance(risk_event_id, bool) or not isinstance(risk_event_id, int) or risk_event_id <= 0:
             raise ValueError("risk_event_id must be a positive integer")
-        notional = self._paper_amount(qty * fill_price)
+        notional = self._paper_notional(qty, fill_price)
         timestamp = _utc(occurred_at or datetime.now(UTC))
         payload = {
             "event_type": "FILL",
@@ -3262,6 +3296,7 @@ class MarketStore:
             "quantity": self._paper_decimal_string(qty),
             "price": self._paper_decimal_string(fill_price),
             "fee": self._paper_decimal_string(fill_fee),
+            "accounting_version": 2,
             "risk_event_key": risk_key,
             "risk_event_id": risk_event_id,
         }
@@ -3314,10 +3349,17 @@ class MarketStore:
                     total_cost = notional + fill_fee
                     if portfolio.cash_balance < total_cost:
                         raise ValueError("insufficient virtual cash for paper buy")
-                    old_qty = position.quantity if position is not None else Decimal("0")
-                    old_cost = old_qty * position.average_cost if position is not None else Decimal("0")
-                    new_qty = old_qty + qty
-                    average_cost = self._paper_signed_amount((old_cost + total_cost) / new_qty)
+                    with localcontext() as context:
+                        context.prec = 80
+                        old_qty = position.quantity if position is not None else Decimal("0")
+                        old_cost = (
+                            old_qty * position.average_cost
+                            if position is not None else Decimal("0")
+                        )
+                        new_qty = self._paper_unit_amount(old_qty + qty)
+                        average_cost = self._paper_unit_signed_amount(
+                            (old_cost + total_cost) / new_qty
+                        )
                     if average_cost <= 0:
                         raise ValueError("paper average cost must remain positive")
                     if position is None:
@@ -3338,11 +3380,15 @@ class MarketStore:
                         raise ValueError("paper sell exceeds available virtual position")
                     if fill_fee > notional:
                         raise ValueError("paper sell fee cannot exceed proceeds")
-                    realized_pnl = self._paper_signed_amount(
-                        (fill_price - position.average_cost) * qty - fill_fee
-                    )
+                    with localcontext() as context:
+                        context.prec = 80
+                        realized_pnl = self._paper_signed_amount(
+                            (fill_price - position.average_cost) * qty - fill_fee
+                        )
+                        remaining = self._paper_unit_amount(
+                            position.quantity - qty, allow_zero=True
+                        )
                     cash_delta = notional - fill_fee
-                    remaining = position.quantity - qty
                     if remaining == 0:
                         await session.delete(position)
                     else:
