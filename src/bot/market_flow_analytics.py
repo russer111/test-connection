@@ -218,6 +218,7 @@ def analyze_flow_liquidity(
             "age_seconds": None,
             "spread_bps": None,
             "depth_imbalance": None,
+            "quote_currency": None,
             "data_status": "unknown",
         }
         if eligible:
@@ -239,6 +240,7 @@ def analyze_flow_liquidity(
                 "age_seconds": round(age, 3),
                 "spread_bps": spread_bps,
                 "depth_imbalance": depth_imbalance,
+                "quote_currency": payload.get("quote_currency") if isinstance(payload, dict) else None,
                 "data_status": sample_status,
             }
 
