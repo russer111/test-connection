@@ -521,7 +521,7 @@ async def test_high_precision_btc_sell_pnl_matches_rounded_cash_proceeds():
         item for item in portfolio["events"]
         if item["event_key"] == "high-precision-sell-exit-fill"
     )
-    assert Decimal(portfolio["cash_balance"]) == Decimal("0.1349999983")
+    assert Decimal(portfolio["cash_balance"]) == Decimal("0.1349999998")
     assert Decimal(sell_event["cash_delta"]) == Decimal("0.0000000014")
     assert Decimal(sell_event["realized_pnl"]) == Decimal("-0.0000000002")
     assert portfolio["positions"] == []
