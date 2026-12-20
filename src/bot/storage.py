@@ -3381,6 +3381,7 @@ class MarketStore:
                         "event_type": item.event_type,
                         "occurred_at": _utc(item.occurred_at).isoformat(),
                         "asset": item.asset,
+                        "quote_currency": item.payload.get("quote_currency", portfolio.base_currency),
                         "side": item.side,
                         "quantity": str(item.quantity) if item.quantity is not None else None,
                         "price": str(item.price) if item.price is not None else None,
