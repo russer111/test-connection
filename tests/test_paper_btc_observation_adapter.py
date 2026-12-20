@@ -106,3 +106,33 @@ async def test_btc_adapter_rejects_bad_asset_and_invalid_deviation_limit():
             approved_source_ids=set(), observed_at=NOW, max_deviation_bps="NaN",
         )
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_adapter_does_not_count_repeated_observations_from_one_source_twice():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    await research.record_source_version(
+        source_id="venue-a", version=1, provider_id="venue-a",
+        upstream_ids=["exchange:a"], instrument_scope=["ETH/BTC"],
+        endpoint="https://venue-a.example.test/spot",
+        licence_class="public-review-only", declared_at=NOW,
+    )
+    for seconds_ago, price in ((3, "0.025"), (1, "0.02501")):
+        await research.append_spot_observation(
+            source_id="venue-a", source_version=1, instrument="ETH/BTC",
+            event_time=NOW - timedelta(seconds=seconds_ago), received_at=NOW,
+            price=price, raw_payload={"price": price},
+            trade_id=f"trade-{seconds_ago}",
+        )
+    result = await build_btc_quorum_evidence(
+        research_store=research, assets=["ETH"], approved_source_ids={"venue-a"},
+        observed_at=NOW, required_sources=2, max_quote_age_seconds=30,
+    )
+    report = result["reports"]["ETH"]
+    assert report["independent_source_count"] == 1
+    assert report["status"] == "blocked"
+    assert len(report["selected_evidence"]) == 1
+    assert report["selected_evidence"][0]["price_btc"] == "0.02501"
+    await store.close()
