@@ -433,6 +433,8 @@ class MarketDataQualityReport:
         sample_source = str(book_sample.get("source") or "")
         if sample_symbol != normalized:
             fail("flow_orderbook_quote_symbol_mismatch")
+        if book_sample.get("quote_currency") != "USDT":
+            fail("flow_orderbook_quote_currency_mismatch")
         if sample_venue != "binance" or sample_source != "binance_spot_diff_depth":
             fail("flow_orderbook_quote_source_untrusted")
 
@@ -472,6 +474,26 @@ class MarketDataQualityReport:
             book_context = _mapping(latest_bucket.get("orderbook_context"))
             if book_context.get("status") != "fresh":
                 fail("latest_bucket_orderbook_context_not_fresh")
+            if book_context.get("data_status") != "sequence_synchronised":
+                fail("latest_bucket_orderbook_data_status_not_synchronised")
+            if book_context.get("quote_currency") != "USDT":
+                fail("latest_bucket_orderbook_quote_currency_mismatch")
+            try:
+                spread_value = Decimal(str(book_context.get("spread_bps")))
+            except (InvalidOperation, TypeError, ValueError):
+                spread_value = None
+            if spread_value is None or not spread_value.is_finite() or spread_value < 0:
+                fail("latest_bucket_orderbook_spread_missing_or_invalid")
+            try:
+                depth_imbalance_value = Decimal(str(book_context.get("depth_imbalance")))
+            except (InvalidOperation, TypeError, ValueError):
+                depth_imbalance_value = None
+            if (
+                depth_imbalance_value is None
+                or not depth_imbalance_value.is_finite()
+                or not Decimal("-1") <= depth_imbalance_value <= Decimal("1")
+            ):
+                fail("latest_bucket_orderbook_depth_missing_or_invalid")
 
         status = "healthy" if not reasons else "blocked"
         return cls(
