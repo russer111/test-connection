@@ -1011,6 +1011,8 @@ async function loadOrderBook() {
   byId("orderbook-depth-unit").textContent = "BID DEPTH, " + String(book.quote_currency || "QUOTE");
   byId("orderbook-ask-unit").textContent = "ASK DEPTH, " + String(book.quote_currency || "QUOTE");
   byId("orderbook-size-unit").textContent = "РАЗМЕР СДЕЛКИ, " + String(book.quote_currency || "QUOTE");
+  byId("orderbook-history-bid-unit").textContent = "BID DEPTH ±0,5% · " + String(book.quote_currency || "QUOTE");
+  byId("orderbook-history-ask-unit").textContent = "ASK DEPTH ±0,5% · " + String(book.quote_currency || "QUOTE");
   byId("orderbook-mid").textContent = "Mid: " + formatRaw(book.mid_price);
   const depthHost = byId("orderbook-depth");
   depthHost.replaceChildren();
