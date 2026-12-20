@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import time
 from datetime import UTC, datetime
 from collections.abc import Awaitable, Callable
@@ -157,8 +158,19 @@ class BinanceOrderBookStream:
         max_future_skew_seconds: float = 2.0,
         max_idle_seconds: float = 25.0,
     ) -> None:
+        freshness_limits = (
+            max_event_age_seconds,
+            max_future_skew_seconds,
+            max_idle_seconds,
+        )
         if (
-            max_event_age_seconds <= 0
+            any(
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                for value in freshness_limits
+            )
+            or max_event_age_seconds <= 0
             or max_future_skew_seconds < 0
             or max_idle_seconds < max_event_age_seconds
         ):
@@ -190,8 +202,13 @@ class BinanceOrderBookStream:
         *,
         sample_interval_seconds: float = 15.0,
     ) -> None:
-        if sample_interval_seconds <= 0:
-            raise ValueError("sample_interval_seconds must be positive")
+        if (
+            isinstance(sample_interval_seconds, bool)
+            or not isinstance(sample_interval_seconds, (int, float))
+            or not math.isfinite(sample_interval_seconds)
+            or sample_interval_seconds <= 0
+        ):
+            raise ValueError("sample_interval_seconds must be finite and positive")
         market = symbol.lower()
         if not market.isalnum():
             raise ValueError("Invalid Binance symbol")
