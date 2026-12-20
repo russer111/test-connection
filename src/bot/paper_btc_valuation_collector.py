@@ -34,6 +34,8 @@ async def collect_paper_btc_valuation_snapshot(
     portfolio = await store.get_paper_portfolio(strategy_id, event_limit=1)
     if portfolio is None:
         raise ValueError("paper portfolio does not exist")
+    if portfolio.get("status") != "ACTIVE":
+        raise ValueError("BTC paper valuation requires an active portfolio")
     if portfolio.get("base_currency") != "BTC":
         raise ValueError("only BTC-denominated paper portfolios are supported")
     if portfolio.get("live_execution_enabled") is not False:
