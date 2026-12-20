@@ -80,6 +80,38 @@ def paper_intent_matches_market(
     return payload.get("market") == expected
 
 
+def paper_intent_fill_mismatches(
+    payload: dict[str, Any],
+    *,
+    strategy_id: str,
+    event_key: str,
+    risk_event_key: str,
+    asset: str,
+    quote_currency: str,
+    side: str,
+    quantity: Decimal,
+    price: Decimal,
+    fee: Decimal,
+) -> tuple[str, ...]:
+    """Describe which ledger fields differ from the persisted authorized intent."""
+    try:
+        pair = str(payload["symbol"]).strip().upper().split("/")
+        comparisons = {
+            "strategy": str(payload.get("strategy", "")).strip() == strategy_id,
+            "fill_event_key": str(payload.get("fill_event_key", "")).strip() == event_key,
+            "risk_event_key": str(payload.get("risk_event_key", "")).strip() == risk_event_key,
+            "asset": len(pair) == 2 and pair[0] == asset,
+            "quote_currency": len(pair) == 2 and pair[1] == quote_currency,
+            "side": str(payload.get("side", "")).strip().upper() == side,
+            "quantity": Decimal(str(payload.get("quantity"))) == quantity,
+            "price": Decimal(str(payload.get("reference_price"))) == price,
+            "fee": Decimal(str(payload.get("estimated_fee"))) == fee,
+        }
+        return tuple(name for name, matches in comparisons.items() if not matches)
+    except (KeyError, TypeError, ValueError, ArithmeticError):
+        return ("malformed_intent_payload",)
+
+
 def paper_intent_matches_fill(
     payload: dict[str, Any],
     *,
@@ -94,19 +126,15 @@ def paper_intent_matches_fill(
     fee: Decimal,
 ) -> bool:
     """Compare persisted authorized intent with the exact ledger write arguments."""
-    try:
-        pair = str(payload["symbol"]).strip().upper().split("/")
-        return (
-            payload.get("strategy") == strategy_id
-            and payload.get("fill_event_key") == event_key
-            and payload.get("risk_event_key") == risk_event_key
-            and len(pair) == 2
-            and pair[0] == asset
-            and pair[1] == quote_currency
-            and payload.get("side") == side
-            and Decimal(str(payload.get("quantity"))) == quantity
-            and Decimal(str(payload.get("reference_price"))) == price
-            and Decimal(str(payload.get("estimated_fee"))) == fee
-        )
-    except (KeyError, TypeError, ValueError, ArithmeticError):
-        return False
+    return not paper_intent_fill_mismatches(
+        payload,
+        strategy_id=strategy_id,
+        event_key=event_key,
+        risk_event_key=risk_event_key,
+        asset=asset,
+        quote_currency=quote_currency,
+        side=side,
+        quantity=quantity,
+        price=price,
+        fee=fee,
+    )
