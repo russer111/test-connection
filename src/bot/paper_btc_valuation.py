@@ -82,7 +82,7 @@ def value_paper_positions_in_btc(
             or source_id not in approved_source_ids
             or not isinstance(source_version, int) or isinstance(source_version, bool)
             or source_version < 1
-            or not isinstance(upstream_ids, list)
+            or not isinstance(upstream_ids, list) or not upstream_ids
             or any(not isinstance(item, str) or not item.strip() for item in upstream_ids)
         ):
             missing.append(asset)
