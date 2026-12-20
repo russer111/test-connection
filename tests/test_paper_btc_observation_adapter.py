@@ -7,7 +7,7 @@ from bot.paper_btc_observation_adapter import build_btc_quorum_evidence
 from bot.storage import MarketStore
 
 
-NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)
 
 
 async def _seed_sources(research):
@@ -43,7 +43,7 @@ async def test_btc_adapter_requires_three_independent_approved_persisted_sources
     result = await build_btc_quorum_evidence(
         research_store=research, assets=["ETH"],
         approved_source_ids={"venue-a", "venue-b", "venue-c", "aggregator"},
-        observed_at=NOW, required_sources=3, max_quote_age_seconds=30,
+        observed_at=datetime.now(UTC), required_sources=3, max_quote_age_seconds=30,
         max_deviation_bps="50",
     )
     report = result["reports"]["ETH"]
@@ -71,7 +71,7 @@ async def test_btc_adapter_blocks_unapproved_or_insufficient_sources_and_high_di
     insufficient = await build_btc_quorum_evidence(
         research_store=research, assets=["ETH"],
         approved_source_ids={"venue-a", "venue-b"},
-        observed_at=NOW, required_sources=3, max_quote_age_seconds=30,
+        observed_at=datetime.now(UTC), required_sources=3, max_quote_age_seconds=30,
     )
     assert insufficient["status"] == "blocked"
     assert insufficient["reports"]["ETH"]["reason"] == "insufficient_independent_sources"
@@ -83,7 +83,7 @@ async def test_btc_adapter_blocks_unapproved_or_insufficient_sources_and_high_di
     dispersed = await build_btc_quorum_evidence(
         research_store=research, assets=["ETH"],
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
-        observed_at=NOW, required_sources=3, max_quote_age_seconds=30,
+        observed_at=datetime.now(UTC), required_sources=3, max_quote_age_seconds=30,
         max_deviation_bps="1",
     )
     assert dispersed["status"] == "blocked"
@@ -100,12 +100,12 @@ async def test_btc_adapter_rejects_bad_asset_and_invalid_deviation_limit():
     with pytest.raises(ValueError, match="base asset"):
         await build_btc_quorum_evidence(
             research_store=research, assets=["ETH/BTC"],
-            approved_source_ids=set(), observed_at=NOW,
+            approved_source_ids=set(), observed_at=datetime.now(UTC),
         )
     with pytest.raises(ValueError, match="positive finite"):
         await build_btc_quorum_evidence(
             research_store=research, assets=["ETH"],
-            approved_source_ids=set(), observed_at=NOW, max_deviation_bps="NaN",
+            approved_source_ids=set(), observed_at=datetime.now(UTC), max_deviation_bps="NaN",
         )
     await store.close()
 
@@ -130,7 +130,7 @@ async def test_btc_adapter_does_not_count_repeated_observations_from_one_source_
         )
     result = await build_btc_quorum_evidence(
         research_store=research, assets=["ETH"], approved_source_ids={"venue-a"},
-        observed_at=NOW, required_sources=2, max_quote_age_seconds=30,
+        observed_at=datetime.now(UTC), required_sources=2, max_quote_age_seconds=30,
     )
     report = result["reports"]["ETH"]
     assert report["independent_source_count"] == 1
