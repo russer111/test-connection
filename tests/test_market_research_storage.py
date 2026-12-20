@@ -300,3 +300,35 @@ async def test_recent_spot_observations_return_registered_lineage_and_bounded_wi
     with pytest.raises(ValueError, match="limit"):
         await research.get_recent_spot_observations(["ETH/BTC"], since=NOW, limit=0)
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_spot_observation_identity_includes_exact_price_when_payload_is_unchanged():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    await research.record_source_version(
+        source_id="price-identity", version=1, provider_id="price-identity",
+        upstream_ids=["exchange:price-identity"], instrument_scope=["ETH/BTC"],
+        endpoint="https://price-identity.example.test/spot",
+        licence_class="public-review-only", declared_at=NOW,
+    )
+    common = {
+        "source_id": "price-identity", "source_version": 1,
+        "instrument": "ETH/BTC", "event_time": NOW - timedelta(seconds=1),
+        "received_at": NOW, "raw_payload": {"symbol": "ETHBTC", "status": "trade"},
+        "trade_id": "same-trade-id",
+    }
+    first = await research.append_spot_observation(**common, price="0.025")
+    exact_replay = await research.append_spot_observation(**common, price="0.025")
+    changed_price = await research.append_spot_observation(**common, price="0.0251")
+
+    assert first["replayed"] is False
+    assert exact_replay["replayed"] is True
+    assert changed_price["replayed"] is False
+    rows = await research.get_recent_spot_observations(
+        ["ETH/BTC"], since=NOW - timedelta(seconds=10), limit=10,
+    )
+    assert {row["price"] for row in rows} == {"0.025", "0.0251"}
+    assert len({row["event_key"] for row in rows}) == 2
+    await store.close()
