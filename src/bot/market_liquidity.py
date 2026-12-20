@@ -75,7 +75,7 @@ def _simulate(levels: list[tuple[Decimal, Decimal]], mid: Decimal, notional: Dec
         fully_filled = remaining_quote <= Decimal("0.00000001")
     return {
         "requested_notional_quote": float(notional),
-        "filled_notional_quote": float(filled_notional),
+        "filled_notional_quote": float(quote_used),
         "quote_amount": float(quote_used),
         "base_quantity": float(base_filled),
         "fill_ratio_pct": float(fill_ratio),
