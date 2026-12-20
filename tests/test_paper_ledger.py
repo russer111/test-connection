@@ -101,7 +101,7 @@ async def make_authorized_risk_event(
     proposal = TradeProposal(
         strategy=STRATEGY,
         venue=market.venue,
-        symbol=market.symbol,
+        symbol=symbol,
         side=Side(side),
         quantity=Decimal(str(quantity)),
         reference_price=Decimal(str(price)),
@@ -274,7 +274,7 @@ async def test_paper_ledger_rejects_overspend_and_short_sell_without_mutation():
             event_key="fill-overspend",
             risk_event_key=risk.event_key,
             risk_event_id=risk.audit_event_id,
-        intent_fingerprint=risk.intent_fingerprint,
+            intent_fingerprint=risk.intent_fingerprint,
             asset="BTC",
             side="BUY",
             quantity="1",
