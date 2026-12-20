@@ -53,7 +53,7 @@ def upgrade() -> None:
         sa.column("attempt_hash", sa.String()),
     )
     connection = op.get_bind()
-    rows = connection.execute(sa.select(attempts)).mappings()
+    rows = connection.execute(sa.select(attempts)).mappings().all()
     for row in rows:
         identity = {
             "source_id": row["source_id"],
