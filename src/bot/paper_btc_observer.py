@@ -1,0 +1,291 @@
+"""Dedicated BTC-denominated paper observer; never reuses USD marks or snapshots."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, select
+
+from bot.paper_btc_valuation_collector import collect_paper_btc_valuation_snapshot
+from bot.paper_reconciliation import reconcile_paper_portfolio
+from bot.storage import (
+    MarketStore,
+    PaperPortfolio,
+    PaperPortfolioValuationSnapshot,
+    PaperRunObservation,
+    PaperTradingRun,
+)
+
+
+ZERO = Decimal("0")
+
+
+def _utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def _input_utc(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("input timestamps must be timezone-aware")
+    return value.astimezone(UTC)
+
+
+def _canonical_hash(payload: dict[str, Any]) -> str:
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+async def start_paper_btc_run(
+    store: MarketStore,
+    *,
+    run_id: str,
+    strategy_id: str,
+    config: dict[str, Any],
+    started_at: datetime | None = None,
+) -> dict[str, Any]:
+    """Start or recover an observer run only for a reconciled active BTC portfolio."""
+    run_key = str(run_id or "").strip()
+    strategy = str(strategy_id or "").strip()
+    if not run_key or len(run_key) > 64 or not strategy or len(strategy) > 80:
+        raise ValueError("run_id and strategy_id are required and must fit storage limits")
+    if not isinstance(config, dict):
+        raise ValueError("run config must be a JSON object")
+    config_payload = json.loads(json.dumps(config, sort_keys=True, allow_nan=False))
+    config_hash = _canonical_hash(config_payload)
+    timestamp = _input_utc(started_at or datetime.now(UTC))
+    if timestamp > datetime.now(UTC):
+        raise ValueError("paper run start timestamp cannot be in the future")
+    reconciliation = await reconcile_paper_portfolio(store, strategy)
+    if reconciliation.get("status") != "RECONCILED":
+        raise ValueError("BTC paper run cannot start while accounting is unreconciled")
+    async with store.sessions() as session:
+        async with session.begin():
+            portfolio = await session.get(PaperPortfolio, strategy)
+            if portfolio is None or portfolio.status != "ACTIVE":
+                raise ValueError("an active paper portfolio is required")
+            if portfolio.base_currency != "BTC":
+                raise ValueError("BTC paper observer requires BTC base currency")
+            existing = await session.get(PaperTradingRun, run_key)
+            if existing is not None:
+                if existing.strategy_id != strategy or existing.config_hash != config_hash:
+                    raise ValueError("run_id already exists with different identity or config")
+                return {
+                    "run_id": existing.run_id, "strategy_id": existing.strategy_id,
+                    "status": existing.status, "replayed": True,
+                    "live_execution_enabled": False,
+                }
+            session.add(PaperTradingRun(
+                run_id=run_key, strategy_id=strategy, status="RUNNING",
+                started_at=timestamp, config_hash=config_hash, config=config_payload,
+                observations_count=0, blocked_count=0,
+                last_reconciliation_status="RECONCILED",
+            ))
+            await session.flush()
+    return {
+        "run_id": run_key, "strategy_id": strategy, "status": "RUNNING",
+        "replayed": False, "live_execution_enabled": False,
+    }
+
+
+async def record_paper_btc_observation(
+    store: MarketStore,
+    *,
+    research_store: Any,
+    run_id: str,
+    observation_key: str,
+    observed_at: datetime,
+    approved_source_ids: set[str] | frozenset[str],
+    required_sources: int = 3,
+    max_quote_age_seconds: int = 180,
+    max_future_skew_seconds: int = 2,
+    max_deviation_bps: str = "50",
+) -> dict[str, Any]:
+    """Record a BTC-only observation; valuation and cycle commit atomically."""
+    run_key = str(run_id or "").strip()
+    key = str(observation_key or "").strip()
+    if not run_key or len(run_key) > 64 or not key or len(key) > 64:
+        raise ValueError("run_id and observation_key must contain 1 to 64 characters")
+    cycle_time = _input_utc(observed_at)
+    async with store.sessions() as session:
+        run = await session.get(PaperTradingRun, run_key)
+        if run is None or run.status != "RUNNING":
+            raise ValueError("BTC paper run does not exist or is not active")
+        strategy = run.strategy_id
+    reconciliation = await reconcile_paper_portfolio(store, strategy)
+    reasons: list[str] = []
+    prepared: dict[str, Any] | None = None
+    if reconciliation.get("status") != "RECONCILED":
+        reasons.append("accounting_unreconciled")
+    else:
+        try:
+            prepared = await collect_paper_btc_valuation_snapshot(
+                store=store, research_store=research_store, strategy_id=strategy,
+                approved_source_ids=approved_source_ids, observed_at=cycle_time,
+                required_sources=required_sources,
+                max_quote_age_seconds=max_quote_age_seconds,
+                max_future_skew_seconds=max_future_skew_seconds,
+                max_deviation_bps=max_deviation_bps,
+                persist_snapshot=False,
+            )
+            if prepared.get("prepared") is not True:
+                reasons.append(str(prepared.get("reason") or "btc_valuation_incomplete"))
+        except (ValueError, KeyError, TypeError) as exc:
+            reasons.append("btc_valuation_invalid:" + type(exc).__name__)
+
+    complete = not reasons and prepared is not None
+    valuation = prepared["valuation"] if complete else None
+    snapshot_key = prepared["snapshot_key"] if complete else None
+    payload = {
+        "run_id": run_key,
+        "observation_key": key,
+        "strategy_id": strategy,
+        "observed_at": cycle_time.isoformat(),
+        "status": "COMPLETE" if complete else "BLOCKED",
+        "base_currency": "BTC",
+        "reconciliation": {
+            "status": reconciliation.get("status"),
+            "events_checked": reconciliation.get("events_checked", 0),
+            "issues": reconciliation.get("issues", []),
+        },
+        "valuation": valuation,
+        "market_evidence": (
+            prepared.get("evidence") if prepared is not None else None
+        ),
+        "block_reasons": reasons,
+        "live_execution_enabled": False,
+    }
+    payload_hash = _canonical_hash(payload)
+    result = await store.record_paper_btc_run_observation_atomic(
+        run_id=run_key,
+        observation_key=key,
+        strategy_id=strategy,
+        observed_at=cycle_time,
+        status="COMPLETE" if complete else "BLOCKED",
+        reconciliation_status=(
+            "RECONCILED" if reconciliation.get("status") == "RECONCILED" else "BLOCKED"
+        ),
+        payload_hash=payload_hash,
+        payload=payload,
+        snapshot_key=snapshot_key,
+        valuation=valuation,
+    )
+    return {
+        **result,
+        "block_reasons": reasons,
+        "equity_btc": valuation.get("equity") if valuation else None,
+        "live_execution_enabled": False,
+    }
+
+
+async def get_paper_btc_run_status(
+    store: MarketStore,
+    *,
+    run_id: str,
+    recent_observation_limit: int = 50,
+) -> dict[str, Any] | None:
+    """Return BTC-denominated run metrics without exposing USD equity fields."""
+    if (
+        isinstance(recent_observation_limit, bool)
+        or not isinstance(recent_observation_limit, int)
+        or not 1 <= recent_observation_limit <= 200
+    ):
+        raise ValueError("recent_observation_limit must be between 1 and 200")
+    async with store.sessions() as session:
+        run = await session.get(PaperTradingRun, str(run_id or "").strip())
+        if run is None:
+            return None
+        complete_count = await session.scalar(
+            select(func.count()).select_from(PaperRunObservation).where(
+                PaperRunObservation.run_id == run.run_id,
+                PaperRunObservation.status == "COMPLETE",
+                PaperRunObservation.btc_valuation_snapshot_key.is_not(None),
+            )
+        )
+        rows = list((await session.scalars(
+            select(PaperRunObservation)
+            .where(PaperRunObservation.run_id == run.run_id)
+            .order_by(PaperRunObservation.observed_at.desc(), PaperRunObservation.id.desc())
+            .limit(recent_observation_limit)
+        )).all())
+        rows.reverse()
+        snapshots = list((await session.scalars(
+            select(PaperPortfolioValuationSnapshot)
+            .where(
+                PaperPortfolioValuationSnapshot.snapshot_key.in_(
+                    select(PaperRunObservation.btc_valuation_snapshot_key).where(
+                        PaperRunObservation.run_id == run.run_id,
+                        PaperRunObservation.btc_valuation_snapshot_key.is_not(None),
+                    )
+                )
+            )
+            .order_by(PaperPortfolioValuationSnapshot.observed_at.asc(),
+                      PaperPortfolioValuationSnapshot.id.asc())
+        )).all())
+    first_equity: Decimal | None = None
+    last_equity: Decimal | None = None
+    peak = ZERO
+    max_drawdown = ZERO
+    for snapshot in snapshots:
+        if snapshot.base_currency != "BTC" or snapshot.strategy_id != run.strategy_id:
+            raise ValueError("BTC run references a snapshot with mismatched currency or strategy")
+        equity = Decimal(str(snapshot.payload["equity"]))
+        if first_equity is None:
+            first_equity = equity
+        last_equity = equity
+        peak = max(peak, equity)
+        drawdown = (peak - equity) / peak * Decimal("100") if peak > ZERO else ZERO
+        max_drawdown = max(max_drawdown, drawdown)
+    last_observed = _utc(run.last_observed_at) if run.last_observed_at else None
+    config = run.config if isinstance(run.config, dict) else {}
+    interval = config.get("interval_seconds", 60)
+    if isinstance(interval, bool) or not isinstance(interval, int) or not 1 <= interval <= 86400:
+        interval = 60
+    age = max(0, int((datetime.now(UTC) - last_observed).total_seconds())) if last_observed else None
+    scheduler = (
+        "stopped" if run.status != "RUNNING" else
+        "awaiting_first_cycle" if age is None else
+        "late" if age > interval * 2 else "healthy"
+    )
+    result = {
+        "run_id": run.run_id, "strategy_id": run.strategy_id, "status": run.status,
+        "started_at": _utc(run.started_at).isoformat(),
+        "last_observed_at": last_observed.isoformat() if last_observed else None,
+        "ended_at": _utc(run.ended_at).isoformat() if run.ended_at else None,
+        "observations_count": run.observations_count,
+        "blocked_count": run.blocked_count,
+        "complete_count": int(complete_count or 0),
+        "last_reconciliation_status": run.last_reconciliation_status,
+        "recent_observations": [
+            {
+                "observation_key": row.observation_key,
+                "observed_at": _utc(row.observed_at).isoformat(),
+                "status": row.status,
+                "reconciliation_status": row.reconciliation_status,
+                "payload_hash": row.payload_hash,
+                "btc_valuation_snapshot_key": row.btc_valuation_snapshot_key,
+                "block_reasons": (row.payload or {}).get("block_reasons", []),
+            }
+            for row in rows
+        ],
+        "recent_observations_limit": recent_observation_limit,
+        "btc_valuation_snapshot_count": len(snapshots),
+        "max_drawdown_pct": str(max_drawdown),
+        "period_return_pct": (
+            str((last_equity - first_equity) / first_equity * Decimal("100"))
+            if first_equity is not None and last_equity is not None and first_equity > ZERO
+            else None
+        ),
+        "latest_equity_btc": str(last_equity) if last_equity is not None else None,
+        "scheduler_health": {
+            "status": scheduler, "last_cycle_age_seconds": age,
+            "expected_interval_seconds": interval, "late_after_seconds": interval * 2,
+        },
+        "live_execution_enabled": False,
+    }
+    return result
