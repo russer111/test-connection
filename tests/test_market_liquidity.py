@@ -14,14 +14,16 @@ def test_order_book_reports_spread_depth_imbalance_and_exit_simulation():
     result = analyze_order_book(sample_book(), symbol="BTCUSDT", observed_at="2026-12-17T10:00:00Z")
     assert result["mid_price"] == 100
     assert result["spread_bps"] == 200
-    assert result["depth_usd"]["0.1"]["bid_usd"] == 0
-    assert result["depth_usd"]["1"]["bid_usd"] == 9900
-    assert -1 <= result["depth_usd"]["1"]["imbalance"] <= 1
+    assert result["depth_quote"]["0.1"]["bid_quote"] == 0
+    assert result["depth_quote"]["1"]["bid_quote"] == 9900
+    assert -1 <= result["depth_quote"]["1"]["imbalance"] <= 1
     assert "10000" in result["simulated_execution"]
     assert result["simulated_execution"]["10000"]["sell"]["fully_filled"] is True
-    assert result["simulated_execution"]["10000"]["sell"]["quote_amount_usd"] < 10000
+    assert result["simulated_execution"]["10000"]["sell"]["quote_amount"] < 10000
     assert result["simulated_execution"]["10000"]["sell"]["estimated_slippage_pct"] > 0
     assert result["data_status"] == "snapshot_only"
+    assert result["quote_currency"] == "USDT"
+    assert "depth_quote" in result and "depth_usd" not in result
 
 
 @pytest.mark.parametrize("payload", [
@@ -39,7 +41,7 @@ def test_order_book_history_flags_depth_collapse_against_rolling_median():
     for bid_depth in [100000, 100000, 100000, 40000]:
         samples.append({
             "payload": {
-                "depth_usd": {"0.5": {"bid_usd": bid_depth, "ask_usd": 100000}},
+                "depth_quote": {"0.5": {"bid_quote": bid_depth, "ask_quote": 100000}},
                 "visible_large_orders": [],
             }
         })
@@ -54,14 +56,14 @@ def test_order_book_history_flags_depth_collapse_against_rolling_median():
 
 
 def test_order_book_history_tracks_wall_persistence_and_disappearance():
-    wall = {"side": "bid", "price": 100.0, "notional_usd": 50000.0}
+    wall = {"side": "bid", "price": 100.0, "notional_quote": 50000.0}
     samples = [
-        {"payload": {"depth_usd": {"0.5": {"bid_usd": 100, "ask_usd": 100}}, "visible_large_orders": [wall]}}
+        {"payload": {"depth_quote": {"0.5": {"bid_quote": 100, "ask_quote": 100}}, "visible_large_orders": [wall]}}
         for _ in range(3)
     ]
     samples.append({
         "payload": {
-            "depth_usd": {"0.5": {"bid_usd": 100, "ask_usd": 100}},
+            "depth_quote": {"0.5": {"bid_quote": 100, "ask_quote": 100}},
             "visible_large_orders": [],
         }
     })
@@ -70,13 +72,13 @@ def test_order_book_history_tracks_wall_persistence_and_disappearance():
     assert report["history_qualified"] is False
     assert report["previous_sample_walls_disappeared"] == [wall]
     assert report["wall_disappearance_review"] is True
-    assert report["vanished_wall_notional_usd"] == 50000
+    assert report["vanished_wall_notional_quote"] == 50000
 
 
 def test_order_book_history_measures_wall_persistence_across_samples():
-    wall = {"side": "ask", "price": 101.0, "notional_usd": 75000.0}
+    wall = {"side": "ask", "price": 101.0, "notional_quote": 75000.0}
     samples = [
-        {"payload": {"depth_usd": {"0.5": {"bid_usd": 100, "ask_usd": 100}}, "visible_large_orders": [wall]}}
+        {"payload": {"depth_quote": {"0.5": {"bid_quote": 100, "ask_quote": 100}}, "visible_large_orders": [wall]}}
         for _ in range(4)
     ]
     report = analyze_order_book_history(samples)
@@ -92,7 +94,7 @@ def test_order_book_history_requires_dense_recent_samples_before_qualification()
         {
             "observed_at": start + timedelta(seconds=index * 60),
             "payload": {
-                "depth_usd": {"0.5": {"bid_usd": 100000, "ask_usd": 100000}},
+                "depth_quote": {"0.5": {"bid_quote": 100000, "ask_quote": 100000}},
                 "visible_large_orders": [],
             },
         }
@@ -112,10 +114,10 @@ def test_order_book_history_qualifies_one_hour_baseline_before_depth_collapse_al
         {
             "observed_at": start + timedelta(seconds=index * 15),
             "payload": {
-                "depth_usd": {
+                "depth_quote": {
                     "0.5": {
-                        "bid_usd": 40000 if index == 199 else 100000,
-                        "ask_usd": 100000,
+                        "bid_quote": 40000 if index == 199 else 100000,
+                        "ask_quote": 100000,
                     }
                 },
                 "visible_large_orders": [],
@@ -137,7 +139,7 @@ def test_order_book_history_requires_complete_monotonic_timestamps_for_alert_qua
         {
             "observed_at": start + timedelta(seconds=index * 15),
             "payload": {
-                "depth_usd": {"0.5": {"bid_usd": 100000, "ask_usd": 100000}},
+                "depth_quote": {"0.5": {"bid_quote": 100000, "ask_quote": 100000}},
                 "visible_large_orders": [],
             },
         }
@@ -151,7 +153,7 @@ def test_order_book_history_requires_complete_monotonic_timestamps_for_alert_qua
         {
             "observed_at": start + timedelta(seconds=index * 15),
             "payload": {
-                "depth_usd": {"0.5": {"bid_usd": 100000, "ask_usd": 100000}},
+                "depth_quote": {"0.5": {"bid_quote": 100000, "ask_quote": 100000}},
                 "visible_large_orders": [],
             },
         }
@@ -168,12 +170,12 @@ def test_order_book_history_does_not_promote_short_timestamped_window_to_alert()
     from datetime import UTC, datetime, timedelta
 
     start = datetime(2026, 12, 17, tzinfo=UTC)
-    wall = {"side": "bid", "price": 100.0, "notional_usd": 75000.0}
+    wall = {"side": "bid", "price": 100.0, "notional_quote": 75000.0}
     samples = [
         {
             "observed_at": start + timedelta(seconds=index * 15),
             "payload": {
-                "depth_usd": {"0.5": {"bid_usd": 100000, "ask_usd": 100000}},
+                "depth_quote": {"0.5": {"bid_quote": 100000, "ask_quote": 100000}},
                 "visible_large_orders": [wall] if index < 3 else [],
             },
         }
@@ -183,3 +185,14 @@ def test_order_book_history_does_not_promote_short_timestamped_window_to_alert()
     assert report["wall_disappearance_review"] is True
     assert report["history_qualified"] is False
     assert report["status"] == "warming_up"
+
+
+
+def test_order_book_uses_actual_quote_asset_and_rejects_unknown_pair_suffix():
+    from bot.market_liquidity import quote_currency_for_symbol
+
+    assert quote_currency_for_symbol("BTCUSDT") == "USDT"
+    assert quote_currency_for_symbol("ETHUSD") == "USD"
+    assert quote_currency_for_symbol("RUNEUSDC") == "USDC"
+    with pytest.raises(ValueError, match="Unsupported or ambiguous"):
+        quote_currency_for_symbol("BTCXYZ")
