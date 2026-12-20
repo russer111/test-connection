@@ -44,7 +44,7 @@ jobs:
       - name: Install project and development/API dependencies
         run: python -m pip install --upgrade pip && pip install -e ".[dev,api]"
       - name: Run tests (SQLite and PostgreSQL)
-        run: pytest -q
+        run: pytest -vv
       - name: Lint
         run: ruff check .
       - name: Check operational shell script syntax
