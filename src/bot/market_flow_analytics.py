@@ -29,7 +29,7 @@ def _decimal(value: Any) -> Decimal:
 
 
 def _get(row: Any, name: str) -> Any:
-    return row.get(name) if isinstance(row, dict) else getattr(row, name)
+    return row.get(name) if isinstance(row, dict) else getattr(row, name, None)
 
 
 def _book_exchange_event_time(sample: Any) -> datetime | None:
