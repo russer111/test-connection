@@ -97,7 +97,7 @@ async def make_authorized_risk_event(
 ):
     now = datetime.now(UTC)
     symbol = f"{asset}/{quote_currency}"
-    market = market or make_order(now, symbol=symbol)[1]
+    market = market or make_order(now)[1]
     proposal = TradeProposal(
         strategy=STRATEGY,
         venue=market.venue,
