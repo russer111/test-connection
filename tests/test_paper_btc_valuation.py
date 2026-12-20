@@ -146,3 +146,31 @@ async def test_btc_snapshot_cannot_be_written_to_usd_portfolio():
             valuation=valuation,
         )
     await store.close()
+
+
+
+def test_invalid_quorum_metadata_cannot_fall_back_to_representative_single_source():
+    evidence = [
+        {
+            "source_id": "spot-venue-a", "source_version": 1,
+            "upstream_ids": ["shared-upstream"],
+            "event_time": (NOW - timedelta(seconds=1)).isoformat(),
+            "price_btc": "0.0001",
+        },
+        {
+            "source_id": "spot-venue-b", "source_version": 1,
+            "upstream_ids": ["shared-upstream"],
+            "event_time": (NOW - timedelta(seconds=1)).isoformat(),
+            "price_btc": "0.0001",
+        },
+    ]
+    quote = {
+        **QUOTE,
+        "quorum_evidence": evidence,
+        "required_sources": 2,
+        "max_deviation_bps": "0",
+        "max_allowed_deviation_bps": "50",
+    }
+    result = value(quotes=[quote])
+    assert result["status"] == "unavailable"
+    assert result["equity"] is None
