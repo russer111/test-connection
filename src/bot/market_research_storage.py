@@ -163,6 +163,7 @@ class MarketCollectionAttempt(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     attempt_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    attempt_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     source_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     source_version: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -450,7 +451,8 @@ class MarketResearchStore:
             "error_code": str(error_code).strip() if error_code else None,
             "details": safe_details,
         }
-        key = str(attempt_key).strip() if attempt_key is not None else _digest(identity)
+        attempt_hash = _digest(identity)
+        key = str(attempt_key).strip() if attempt_key is not None else attempt_hash
         if not key or len(key) > 64:
             raise ValueError("attempt_key must contain 1 to 64 characters")
         async with self.sessions() as session:
@@ -467,9 +469,12 @@ class MarketResearchStore:
                 if existing is not None:
                     if existing.source_id != source_id or existing.source_version != source_version:
                         raise ValueError("attempt_key already belongs to another source")
+                    if existing.attempt_hash != attempt_hash:
+                        raise ValueError("attempt_key already exists with different attempt content")
                     return {"id": existing.id, "attempt_key": key, "replayed": True}
                 row = MarketCollectionAttempt(
-                    attempt_key=key, source_id=source_id, source_version=source_version,
+                    attempt_key=key, attempt_hash=attempt_hash,
+                    source_id=source_id, source_version=source_version,
                     status=status, request_started_at=started, completed_at=completed,
                     request_window_start=window_start, request_window_end=window_end,
                     received_items=received_items, gap_count=gap_count,
@@ -484,8 +489,8 @@ class MarketResearchStore:
         self, source_id: str, *, since: datetime | None = None, sample_limit: int = 10000,
     ) -> dict[str, Any]:
         """Return attempt-based health metrics; bounded samples are labelled explicitly."""
-        if not 1 <= sample_limit <= 10000:
-            raise ValueError("sample_limit must be between 1 and 10000")
+        if type(sample_limit) is not int or not 1 <= sample_limit <= 10000:
+            raise ValueError("sample_limit must be an integer between 1 and 10000")
         conditions = [MarketCollectionAttempt.source_id == source_id]
         if since is not None:
             conditions.append(MarketCollectionAttempt.request_started_at >= _aware_utc(since, "since"))
@@ -633,8 +638,8 @@ class MarketResearchStore:
     async def get_source_statistics(
         self, source_id: str, *, since: datetime | None = None, sample_limit: int = 10000,
     ) -> dict[str, Any]:
-        if not 1 <= sample_limit <= 10000:
-            raise ValueError("sample_limit must be between 1 and 10000")
+        if type(sample_limit) is not int or not 1 <= sample_limit <= 10000:
+            raise ValueError("sample_limit must be an integer between 1 and 10000")
         conditions = [RawSpotObservation.source_id == source_id]
         if since is not None:
             conditions.append(RawSpotObservation.event_time >= _aware_utc(since, "since"))
