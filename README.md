@@ -437,3 +437,8 @@ The Binance depth stream now continues its periodic synchronized-book sampling e
 ### Cross-feed trade/candle timestamp consistency — CI #50553838251
 
 The market-data quality gate now compares the latest aggregate-trade timestamp with the latest observed/closed 1-minute candle timestamp. If the latest trade is more than one second newer than the candle timestamp, the quality result is unhealthy (`bitcoin_candle_lags_latest_trade`). A missing or invalid candle timestamp also fails closed (`bitcoin_candle_close_timestamp_missing_or_invalid`). Regression tests cover both conditions and the healthy fixture includes the required timestamp. CI run `50553838251` on commit `f76ea6206b122c4a4a7e25d28decb24fca515d92` completed SUCCESS across SQLite/PostgreSQL tests, lint, encrypted backup/restore and Compose/DEMO smoke stages. This is CI validation only; no live feed, Railway/production runtime or trading execution was used. AI Hub remains paused.
+
+
+## Transaction security
+
+The mandatory capital-preservation requirements for address, network, amount, fee, memo, smart-contract, approval, signing and settlement verification are defined in [Transaction Security Guard](docs/TRANSACTION_SECURITY_GUARD.md). This is a design requirement only: live signing and broadcasting remain disabled and require separate explicit authorization.
