@@ -70,6 +70,7 @@ async def build_btc_quorum_evidence(
     for asset in normalized_assets:
         instrument = f"{asset}/BTC"
         candidate_by_source: dict[str, MarketDataObservation] = {}
+        candidate_rows_by_source: dict[str, dict[str, Any]] = {}
         rejected: list[dict[str, str]] = []
         for row in by_instrument[instrument]:
             source_id = str(row.get("source_id") or "")
@@ -99,8 +100,17 @@ async def build_btc_quorum_evidence(
                     revision=int(row.get("revision", 0)),
                 )
                 previous = candidate_by_source.get(source_id)
-                if previous is None or candidate.event_time > previous.event_time:
+                previous_row = candidate_rows_by_source.get(source_id)
+                # Resolve equal event timestamps deterministically using the
+                # append-only observation id, so the latest persisted revision wins.
+                candidate_order = (candidate.event_time, int(row.get("id", 0)))
+                previous_order = (
+                    (previous.event_time, int(previous_row.get("id", 0)))
+                    if previous is not None and previous_row is not None else None
+                )
+                if previous_order is None or candidate_order > previous_order:
                     candidate_by_source[source_id] = candidate
+                    candidate_rows_by_source[source_id] = row
             except (KeyError, TypeError, ValueError) as exc:
                 rejected.append({"source_id": source_id, "reason": f"invalid_persisted_evidence:{type(exc).__name__}"})
 
@@ -141,6 +151,8 @@ async def build_btc_quorum_evidence(
             "selected_evidence": [
                 {
                     "source_id": item.source_id,
+                    "source_version": int(candidate_rows_by_source[item.source_id]["source_version"]),
+                    "provider_id": str(candidate_rows_by_source[item.source_id]["provider_id"]),
                     "event_time": item.event_time.isoformat(),
                     "price_btc": str(item.price),
                     "upstream_ids": list(item.lineage.upstream_ids),
