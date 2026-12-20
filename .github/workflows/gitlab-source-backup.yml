@@ -19,6 +19,7 @@ jobs:
     env:
       SOURCE_REF: foundation/modular-bot
       GITLAB_URL: https://gitlab.com/russer111/thorchain-source-backup.git
+      GITLAB_BACKUP_USERNAME: ${{ secrets.GITLAB_BACKUP_USERNAME }}
       GITLAB_BACKUP_TOKEN: ${{ secrets.GITLAB_BACKUP_TOKEN }}
     steps:
       - name: Check out source branch with full Git history
@@ -32,13 +33,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "${GITLAB_BACKUP_TOKEN:-}" ]]; then
-            echo "::error::Missing GitHub Actions secret GITLAB_BACKUP_TOKEN"
-            exit 1
-          fi
-          install -m 700 -d "$HOME"
+          for name in GITLAB_BACKUP_USERNAME GITLAB_BACKUP_TOKEN; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
           umask 077
-          printf 'https://oauth2:%s@gitlab.com\n' "$GITLAB_BACKUP_TOKEN" > "$HOME/.git-credentials"
+          printf 'https://%s:%s@gitlab.com\n' "$GITLAB_BACKUP_USERNAME" "$GITLAB_BACKUP_TOKEN" > "$HOME/.git-credentials"
           git config --global credential.helper store
           git config --global user.name "GitHub Actions backup"
           git config --global user.email "actions@users.noreply.github.com"
