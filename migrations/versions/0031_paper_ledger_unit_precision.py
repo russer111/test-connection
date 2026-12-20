@@ -1,6 +1,6 @@
 """Store paper fill units as exact decimal text without changing quote-cash precision."""
 
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, localcontext
 
 from alembic import op
 import sqlalchemy as sa
@@ -54,7 +54,16 @@ def downgrade() -> None:
         ).scalars()
         for value in values:
             amount = Decimal(str(value))
-            if amount != amount.quantize(quantum):
+            with localcontext() as context:
+                context.prec = 80
+                try:
+                    rounded = amount.quantize(quantum)
+                except InvalidOperation as exc:
+                    raise RuntimeError(
+                        "Cannot downgrade paper ledger precision: "
+                        f"{table}.{column} exceeds the legacy decimal range"
+                    ) from exc
+            if amount.adjusted() > 17 or amount != rounded:
                 raise RuntimeError(
                     "Cannot downgrade paper ledger precision: "
                     f"{table}.{column} contains values with more than 10 decimals"

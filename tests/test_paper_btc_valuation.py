@@ -237,3 +237,39 @@ def test_quorum_rejects_stale_constituent_even_if_aggregate_mark_is_fresh():
     )
     assert result["status"] == "unavailable"
     assert result["equity"] is None
+
+
+def test_btc_valuation_multiplies_high_precision_quantity_and_price_without_truncation():
+    from decimal import localcontext
+
+    from bot.paper_btc_valuation import value_paper_positions_in_btc
+
+    quantity = Decimal("0.123456789012345678")
+    price = Decimal("0.000000012345678901")
+    average_cost = Decimal("0.000000011111111111")
+    with localcontext() as context:
+        context.prec = 80
+        expected_value = quantity * price
+        expected_cost = quantity * average_cost
+    result = value_paper_positions_in_btc(
+        cash_balance="0.135",
+        positions=[{
+            "asset": "RUNE",
+            "quantity": str(quantity),
+            "average_cost": str(average_cost),
+        }],
+        quotes=[{
+            "base_asset": "RUNE",
+            "quote_asset": "BTC",
+            "price": str(price),
+            "event_time": NOW.isoformat(),
+            "market_type": "spot",
+            "source_id": "thorchain_midgard",
+            "source_version": 1,
+            "upstream_ids": ["thorchain"],
+        }],
+        approved_source_ids={"thorchain_midgard"},
+        observed_at=NOW,
+    )
+    assert Decimal(result["market_value"]) == expected_value
+    assert Decimal(result["valued_positions"][0]["cost_basis_btc"]) == expected_cost
