@@ -115,6 +115,7 @@ class RawSpotObservation(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     persisted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     price: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    price_exact: Mapped[str] = mapped_column(String(80), nullable=False)
     sequence_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     trade_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -317,7 +318,7 @@ class MarketResearchStore:
                     event_key=event_key, source_id=source_id, source_version=source_version,
                     instrument=instrument, market_type="spot", base_asset=parts[0], quote_asset=parts[1],
                     event_time=event, received_at=received, persisted_at=datetime.now(UTC),
-                    price=amount, sequence_id=sequence_id, trade_id=trade_id, revision=revision,
+                    price=amount, price_exact=format(amount, "f"), sequence_id=sequence_id, trade_id=trade_id, revision=revision,
                     payload_hash=payload_hash, raw_payload=safe_payload,
                 )
                 session.add(row)
@@ -372,7 +373,7 @@ class MarketResearchStore:
                 "event_time": _stored_utc(observation.event_time, "event_time"),
                 "received_at": _stored_utc(observation.received_at, "received_at"),
                 "persisted_at": _stored_utc(observation.persisted_at, "persisted_at"),
-                "price": str(observation.price),
+                "price": observation.price_exact,
                 "upstream_ids": list(source.upstream_ids),
                 "instrument_scope": list(source.instrument_scope),
                 "endpoint": source.endpoint,
