@@ -164,3 +164,56 @@ async def test_btc_observation_snapshot_rolls_back_if_observation_insert_fails()
     assert snapshot_count is None
     assert observation_count is None
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_distinguishes_live_cycle_from_blocked_valuation(monkeypatch):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-blocked-health"
+    at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="0.5",
+        event_key="btc-observer-blocked-opening",
+        base_currency="BTC",
+        created_at=at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-blocked-run",
+        strategy_id=strategy,
+        config={"interval_seconds": 60},
+        started_at=at,
+    )
+
+    async def incomplete_valuation(**kwargs):
+        return {
+            "prepared": False,
+            "persisted": False,
+            "reason": "btc_quote_quorum_incomplete",
+            "live_execution_enabled": False,
+        }
+
+    monkeypatch.setattr(
+        "bot.paper_btc_observer.collect_paper_btc_valuation_snapshot",
+        incomplete_valuation,
+    )
+    result = await record_paper_btc_observation(
+        store,
+        research_store=object(),
+        run_id="btc-observer-blocked-run",
+        observation_key="btc-cycle-blocked",
+        observed_at=datetime.now(UTC),
+        approved_source_ids={"source-a", "source-b"},
+    )
+    assert result["status"] == "BLOCKED"
+    status = await get_paper_btc_run_status(
+        store, run_id="btc-observer-blocked-run"
+    )
+    assert status["scheduler_health"]["status"] == "healthy"
+    assert status["valuation_health"]["status"] == "blocked"
+    assert status["valuation_health"]["latest_cycle_status"] == "BLOCKED"
+    assert status["valuation_health"]["last_valuation_observed_at"] is None
+    assert status["latest_equity_btc"] is None
+    await store.close()
