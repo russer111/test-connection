@@ -230,4 +230,6 @@ async def evaluate_and_record_risk_decision(
         event_key=normalized_key,
         strategy_id=normalized_strategy,
         market_data_evidence=market_data_evidence if isinstance(market_data_evidence, MarketDataQualityReport) else None,
+        intent_fingerprint=normalized_fingerprint,
+        intent_payload=normalized_intent_payload,
     )
