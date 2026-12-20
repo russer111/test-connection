@@ -3247,3 +3247,8 @@ Paper Broker заново строит payload из текущей заявки 
 CI run `50665016062`, проверенный кодовый HEAD `a9f06ac9f6c86405be79c1344502aa34224bf0d3`, завершился SUCCESS: 842 tests passed (SQLite/PostgreSQL), Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke и full Compose smoke прошли. Документационные коммиты добавлены после этого успешного прогона и требуют нового CI на актуальном HEAD.
 
 PR #34 остаётся открытым Draft; merge не выполнялся. Основная ветка `foundation/modular-bot` не изменялась. Реальные сделки, кошельки, подпись и отправка транзакций не включались; Railway/production не запускались и бюджет не расходовался. AI Hub и Transaction Security Guard остаются на паузе. Следующий шаг — CI на актуальном документационном HEAD и последующий code review; до его завершения PR не сливать.
+
+
+## 2026-12-20 — Post-documentation CI confirmation
+
+После добавления `docs/PAPER_INTENT_AUTHORIZATION.md`, ссылки в `docs/ARCHITECTURE.md` и обновления этого транскрипта выполнен повторный CI на актуальном PR HEAD `cc80d224654f84de27fd2f5fb08c5b792c1c97f5`. Run `50665388703` завершился SUCCESS: 842 tests passed, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke и full Compose smoke прошли. PR #34 остаётся открытым Draft; merge не выполнялся. Реальные сделки, Railway/production и расходование бюджета не запускались.
