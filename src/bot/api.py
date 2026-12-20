@@ -134,7 +134,8 @@ def _protection_source_state(
         }
     timestamp = observed_at.replace(tzinfo=UTC) if observed_at.tzinfo is None else observed_at
     raw_age = (now - timestamp).total_seconds()
-    age = max(0, raw_age)
+    # Keep the public age field integer while freshness uses exact fractional age.
+    age = max(0, int(raw_age))
     future_dated = raw_age < -1
     return {
         "status": "stale" if future_dated or raw_age > max_age else "healthy",
