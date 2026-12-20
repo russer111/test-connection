@@ -543,7 +543,7 @@ class RiskAuditEvent(Base):
 
 
 class PaperPortfolio(Base):
-    """Virtual-only portfolio account with a USD cash balance."""
+    """Virtual-only portfolio account with one declared base-currency cash balance."""
 
     __tablename__ = "paper_portfolios"
 
