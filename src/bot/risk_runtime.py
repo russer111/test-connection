@@ -162,6 +162,7 @@ async def evaluate_and_record_risk_decision(
         "schema_version": 1,
         "strategy_id": normalized_strategy,
         "intent_fingerprint": normalized_fingerprint,
+        "intent_payload": normalized_intent_payload,
         "decision": {
             "state": decision.state.value,
             "reasons": list(decision.reasons),
