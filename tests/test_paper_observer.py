@@ -580,3 +580,38 @@ async def test_observer_refuses_btc_base_portfolio_until_btc_valuation_exists():
             config={"live_execution_enabled": False},
         )
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_usd_observer_refuses_non_usd_portfolio_without_writing_usd_equity(monkeypatch):
+    store, at = await populated_store()
+    run_id = "observer-run-currency-guard"
+    await start_paper_run(
+        store,
+        run_id=run_id,
+        strategy_id=STRATEGY,
+        config={},
+        started_at=at,
+    )
+    original_get_portfolio = store.get_paper_portfolio
+
+    async def report_btc_base_currency(*args, **kwargs):
+        result = await original_get_portfolio(*args, **kwargs)
+        result["base_currency"] = "BTC"
+        return result
+
+    monkeypatch.setattr(store, "get_paper_portfolio", report_btc_base_currency)
+    with pytest.raises(ValueError, match="USD paper observer cannot value a non-USD portfolio"):
+        await record_paper_observation(
+            store,
+            run_id=run_id,
+            observation_key="cycle-wrong-currency",
+            marks=[btc_mark(datetime.now(UTC) - timedelta(seconds=1))],
+            observed_at=datetime.now(UTC),
+        )
+
+    history = await store.get_paper_equity_history(STRATEGY)
+    assert history["snapshot_count"] == 0
+    status = await get_paper_run_status(store, run_id=run_id)
+    assert status["observations_count"] == 0
+    await store.close()
