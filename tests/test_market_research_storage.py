@@ -226,3 +226,54 @@ async def test_collection_attempt_rejects_invalid_times_and_unknown_source():
             request_started_at=NOW + timedelta(seconds=1), completed_at=NOW,
         )
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_recent_spot_observations_return_registered_lineage_and_bounded_window():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    for source_id, upstream in (("venue-a", "exchange:a"), ("venue-b", "exchange:b")):
+        await research.record_source_version(
+            source_id=source_id, version=1, provider_id=source_id,
+            upstream_ids=[upstream], instrument_scope=["ETH/BTC", "BTC/USDT"],
+            endpoint=f"wss://{source_id}.example.test/spot",
+            licence_class="public-review-only", declared_at=NOW,
+            details={"timestamp_semantics": "exchange event time"},
+        )
+        await research.append_spot_observation(
+            source_id=source_id, source_version=1, instrument="ETH/BTC",
+            event_time=NOW - timedelta(seconds=2), received_at=NOW,
+            price="0.025", raw_payload={"symbol": "ETHBTC", "price": "0.025"},
+            trade_id=f"{source_id}-trade",
+        )
+    await research.append_spot_observation(
+        source_id="venue-a", source_version=1, instrument="BTC/USDT",
+        event_time=NOW - timedelta(seconds=1), received_at=NOW,
+        price="90000", raw_payload={"symbol": "BTCUSDT", "price": "90000"},
+    )
+
+    rows = await research.get_recent_spot_observations(
+        ["ETH/BTC"], since=NOW - timedelta(seconds=10), limit=10,
+    )
+    assert len(rows) == 2
+    assert {row["source_id"] for row in rows} == {"venue-a", "venue-b"}
+    assert {row["instrument"] for row in rows} == {"ETH/BTC"}
+    assert {row["market_type"] for row in rows} == {"spot"}
+    assert {tuple(row["upstream_ids"]) for row in rows} == {
+        ("exchange:a",), ("exchange:b",),
+    }
+    assert all(row["source_version"] == 1 for row in rows)
+    assert all(row["instrument_scope"] == ["BTC/USDT", "ETH/BTC"] for row in rows)
+    assert all(row["payload_hash"] and row["raw_payload"] for row in rows)
+
+    bounded = await research.get_recent_spot_observations(
+        ["ETH/BTC", "BTC/USDT"], since=NOW - timedelta(seconds=10), limit=1,
+    )
+    assert len(bounded) == 1
+    assert bounded[0]["instrument"] == "ETH/BTC"
+    with pytest.raises(ValueError, match="BASE/QUOTE"):
+        await research.get_recent_spot_observations(["ETHBTC"], since=NOW)
+    with pytest.raises(ValueError, match="limit"):
+        await research.get_recent_spot_observations(["ETH/BTC"], since=NOW, limit=0)
+    await store.close()
