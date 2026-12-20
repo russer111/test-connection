@@ -100,7 +100,7 @@ def engine():
 
 
 @pytest.mark.asyncio
-async def test_controller_runs_complete_risk_to_paper_ledger_vertical_slice():
+async def test_controller_rejects_usdt_market_quote_for_usd_paper_portfolio():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     await store.open_paper_portfolio(
@@ -116,13 +116,13 @@ async def test_controller_runs_complete_risk_to_paper_ledger_vertical_slice():
         fill_event_key="controller-fill-1",
     )
 
-    assert result.status == "filled"
+    assert result.status == "rejected"
     assert result.risk is not None and result.risk.audit_persisted is True
     assert result.risk.report.decision.state is RiskState.NORMAL
-    assert result.fill is not None and result.fill.ledger_event_id is not None
+    assert result.fill is None
     portfolio = await store.get_paper_portfolio(STRATEGY)
-    assert Decimal(portfolio["cash_balance"]) == Decimal("939.94")
-    assert Decimal(portfolio["positions"][0]["quantity"]) == Decimal("0.001")
+    assert Decimal(portfolio["cash_balance"]) == Decimal("1000")
+    assert portfolio["positions"] == []
     assert portfolio["live_execution_enabled"] is False
     await store.close()
 
