@@ -112,7 +112,7 @@ async def make_risk_result(store, values, market, event_key="paper-order-001"):
 async def test_risk_runtime_rejects_intent_with_substituted_market_snapshot():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
-    proposal, market = make_order(datetime.now(UTC))
+    proposal, market = make_order(datetime.now(UTC), risk_event_key="paper-order-market-substitution")
     substituted_market = replace(market, bid=Decimal("59998"))
     intent_payload = build_paper_intent_payload(
         proposal, substituted_market, "paper-fill-001"
