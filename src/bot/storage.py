@@ -3669,14 +3669,29 @@ class MarketStore:
             raise ValueError("BTC observation status is invalid")
         if not re.fullmatch(r"[0-9a-f]{64}", str(payload_hash or "")) or not isinstance(payload, dict):
             raise ValueError("BTC observation payload hash or payload is invalid")
+        if observed_at.tzinfo is None or observed_at.utcoffset() is None:
+            raise ValueError("BTC observation timestamp must be timezone-aware")
         timestamp = _utc(observed_at)
+        if (
+            payload.get("run_id") != run_key
+            or payload.get("observation_key") != key
+            or payload.get("strategy_id") != strategy
+            or payload.get("observed_at") != timestamp.isoformat()
+            or payload.get("status") != status
+            or self._paper_event_hash(payload) != payload_hash
+        ):
+            raise ValueError("BTC observation payload identity or hash is invalid")
         if status == "COMPLETE":
+            if reconciliation_status != "RECONCILED":
+                raise ValueError("complete BTC observations require reconciled accounting")
             if not snapshot_key or len(snapshot_key) > 64 or not isinstance(valuation, dict):
                 raise ValueError("complete BTC observations require a valuation snapshot")
             if valuation.get("status") != "complete" or valuation.get("base_currency") != "BTC":
                 raise ValueError("BTC observation requires a complete BTC valuation")
             if valuation.get("live_execution_enabled") is not False:
                 raise ValueError("BTC paper valuation must keep live execution disabled")
+            if payload.get("valuation") != valuation:
+                raise ValueError("BTC observation payload valuation does not match snapshot")
         elif snapshot_key is not None or valuation is not None:
             raise ValueError("blocked BTC observations cannot persist a valuation snapshot")
 
