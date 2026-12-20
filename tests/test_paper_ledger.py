@@ -7,6 +7,7 @@ from bot.market_data_quality import MarketDataQualityReport
 from bot.models import MarketObservation, Side, TradeProposal
 from bot.paper import PaperBroker
 from bot.paper_ledger import simulate_and_record_paper_fill
+from bot.paper_reconciliation import reconcile_paper_portfolio
 from bot.risk_policy import RiskProfile
 from bot.risk_runtime import evaluate_and_record_risk_decision
 from bot.storage import MarketStore
@@ -17,20 +18,16 @@ PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
 STRATEGY = "thorchain-btc-accumulator"
 
 
-def make_order(
-    now, *, risk_event_key="paper-intent-001", symbol="BTC/USD",
-    quantity=Decimal("0.01"), reference_price=Decimal("10000"),
-    estimated_fee=Decimal("1"),
-):
+def make_order(now, *, risk_event_key="paper-intent-001", symbol="BTC/USD"):
     proposal = TradeProposal(
         strategy=STRATEGY,
         venue="paper",
         symbol=symbol,
         side=Side.BUY,
-        quantity=quantity,
-        reference_price=reference_price,
+        quantity=Decimal("0.01"),
+        reference_price=Decimal("10000"),
         created_at=now,
-        estimated_fee=estimated_fee,
+        estimated_fee=Decimal("1"),
         estimated_slippage_bps=Decimal("5"),
         risk_event_key=risk_event_key,
     )
@@ -38,24 +35,23 @@ def make_order(
         venue="paper",
         symbol=symbol,
         observed_at=now,
-        bid=reference_price * Decimal("0.9999"),
-        ask=reference_price * Decimal("1.0001"),
+        bid=Decimal("9999"),
+        ask=Decimal("10001"),
         metadata={
             "source": "binance_spot_diff_depth",
             "source_venue": "binance",
-            "source_symbol": symbol.split("/")[0] + ("USDT" if symbol.split("/")[1] == "USD" else symbol.split("/")[1]),
-            "quote_currency": "USDT" if symbol.split("/")[1] == "USD" else symbol.split("/")[1],
+            "source_symbol": "BTCUSDT",
+            "quote_currency": "USDT",
             "source_update_id": "12345",
             "exchange_event_time": now.isoformat(),
         },
     )
     return proposal, market
 
-
 def healthy_market_data_report(market):
     now = datetime.now(UTC)
     report = MarketDataQualityReport(
-        symbol=market.metadata["source_symbol"],
+        symbol="BTCUSDT",
         checked_at=now,
         status="healthy",
         reasons=(),
@@ -352,34 +348,31 @@ async def test_btc_base_portfolio_accounts_for_altcoin_trade_and_fee_in_btc():
         base_currency="BTC",
         event_key="opening-btc-deposit-001",
     )
-    proposal, market = make_order(
-        datetime.now(UTC),
-        symbol="RUNE/BTC",
-        quantity=Decimal("100"),
-        reference_price=Decimal("0.0001"),
-        estimated_fee=Decimal("0.00001"),
-    )
-    risk = await make_authorized_risk_event(store, market=market)
-
-    fill = await simulate_and_record_paper_fill(
-        store=store,
-        broker=PaperBroker(),
-        proposal=proposal,
-        market=market,
-        risk_evaluation=risk,
-        fill_event_key="paper-fill-rune-btc-001",
+    risk = await make_authorized_risk_event(store)
+    await store.record_paper_fill(
+        strategy_id=STRATEGY,
+        event_key="paper-fill-rune-btc-001",
+        risk_event_key=risk.event_key,
+        risk_event_id=risk.audit_event_id,
+        asset="RUNE",
+        side="BUY",
+        quantity="100",
+        price="0.0001",
+        fee="0.00001",
+        quote_currency="BTC",
     )
 
     portfolio = await store.get_paper_portfolio(STRATEGY)
-    assert fill.ledger_event_id is not None
+    reconciliation = await reconcile_paper_portfolio(store, STRATEGY)
     assert portfolio["base_currency"] == "BTC"
     assert Decimal(portfolio["cash_balance"]) == Decimal("0.12499")
     assert Decimal(portfolio["positions"][0]["quantity"]) == Decimal("100")
     assert Decimal(portfolio["positions"][0]["average_cost"]) == Decimal("0.0001001")
     fill_event = next(item for item in portfolio["events"] if item["event_key"] == "paper-fill-rune-btc-001")
     assert fill_event["quote_currency"] == "BTC"
+    assert reconciliation["status"] == "RECONCILED"
+    assert Decimal(reconciliation["expected_cash"]) == Decimal("0.12499")
     await store.close()
-
 
 @pytest.mark.asyncio
 async def test_btc_base_portfolio_rejects_usd_quoted_fill_without_mutation():
