@@ -60,7 +60,6 @@ def fingerprint_paper_intent(payload: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-
 def paper_intent_matches_market(
     payload: dict[str, Any], market: MarketObservation | None
 ) -> bool:
@@ -79,6 +78,7 @@ def paper_intent_matches_market(
         "metadata": dict(sorted(market.metadata.items())),
     }
     return payload.get("market") == expected
+
 
 def paper_intent_matches_fill(
     payload: dict[str, Any],
