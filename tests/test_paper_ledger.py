@@ -7,6 +7,7 @@ from bot.market_data_quality import MarketDataQualityReport
 from bot.models import MarketObservation, Side, TradeProposal
 from bot.paper import PaperBroker
 from bot.paper_ledger import simulate_and_record_paper_fill
+from bot.paper_intent import build_paper_intent_payload, fingerprint_paper_intent
 from bot.paper_reconciliation import reconcile_paper_portfolio
 from bot.risk_policy import RiskProfile
 from bot.risk_runtime import evaluate_and_record_risk_decision
@@ -81,9 +82,35 @@ def healthy_market_data_report(market):
     return report.bind_market_observation(market)
 
 
-async def make_authorized_risk_event(store, event_key="paper-intent-001", market=None):
+async def make_authorized_risk_event(
+    store,
+    event_key="paper-intent-001",
+    market=None,
+    *,
+    fill_event_key="paper-fill-001",
+    asset="BTC",
+    quote_currency="USD",
+    side="BUY",
+    quantity="0.01",
+    price="10000",
+    fee="1",
+):
     now = datetime.now(UTC)
-    market = market or make_order(now)[1]
+    symbol = f"{asset}/{quote_currency}"
+    market = market or make_order(now, symbol=symbol)[1]
+    proposal = TradeProposal(
+        strategy=STRATEGY,
+        venue=market.venue,
+        symbol=market.symbol,
+        side=Side(side),
+        quantity=Decimal(str(quantity)),
+        reference_price=Decimal(str(price)),
+        created_at=now,
+        estimated_fee=Decimal(str(fee)),
+        estimated_slippage_bps=Decimal("5"),
+        risk_event_key=event_key,
+    )
+    intent_payload = build_paper_intent_payload(proposal, market, fill_event_key)
     result = await evaluate_and_record_risk_decision(
         store=store,
         event_key=event_key,
@@ -100,6 +127,8 @@ async def make_authorized_risk_event(store, event_key="paper-intent-001", market
         market_observation=market,
         risk_gateway_healthy=True,
         accounting_reconciled=True,
+        intent_fingerprint=fingerprint_paper_intent(intent_payload),
+        intent_payload=intent_payload,
     )
     assert result.audit_persisted is True
     return result
