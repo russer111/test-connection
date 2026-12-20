@@ -3203,3 +3203,14 @@ Full CI #1336 (run ID `50551413233`) completed SUCCESS. SQLite/PostgreSQL tests,
 Повторный CI run `50553838251`, commit `f76ea6206b122c4a4a7e25d28decb24fca515d92`, завершился SUCCESS. Прошли SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke и full Compose smoke. Проверка ограничена GitHub CI и изолированной тестовой инфраструктурой: реальные потоки Binance, Railway/production, deployment, collector runtime, paper execution и торговые механизмы не запускались. AI Hub остаётся на паузе.
 
 Следующий этап — продолжить аудит непрерывности ID aggregate trades, дубликатов и согласованности идентификаторов/времени между потоками. Полная синхронизация реальных рыночных потоков пока не подтверждена.
+
+
+## 2026-12-20 — Cloudflare R2 off-site backup
+
+По просьбе пользователя подготовлена независимая ежедневная копия исходников вне GitHub. Выбран частный Cloudflare R2 bucket `thorchain-project-backups` и Cloudflare Worker Cron Trigger (03:05 UTC), который независимо от GitHub Actions получает точный commit SHA ветки `foundation/modular-bot`, сохраняет dated source archive, SHA-256 и manifest. Worker также копирует объект `project/private-secrets.age` в ежедневную точку восстановления только как age ciphertext. Снимок исходников не включает Git history; для полной истории подготовлен отдельный ручной GitHub Actions workflow с git bundle, age encryption и проверкой удалённой копии.
+
+Для конфигурационных паролей/токенов предусмотрен зашифрованный архив: ciphertext можно хранить в GitHub Actions secret `PRIVATE_SECRETS_ARCHIVE_B64` и в R2; Worker ежедневно копирует его в dated backup. Age private identity остаётся офлайн в двух защищённых местах. Никаких plaintext паролей, ключей, seed-фраз и wallet keystore в репозиторий или чат помещать нельзя. Wallet signing material остаётся офлайн.
+
+Worker и конфигурация прошли локальные mocked smoke checks. CI run 50557064020 для коммита 35fadc9584b8a110634b40114990ffd3973dea54 — SUCCESS: 777 тестов, lint, encrypted backup/isolated restore, Compose и оба smoke-теста прошли.
+
+Важно: Cloudflare bucket ещё не создан/подключён, Worker не развёрнут, GitHub Actions secrets и зашифрованный архив ещё не настроены, реальной загрузки в R2 и restore drill ещё не было. Поэтому off-site backup пока не считается активным. Railway, production и торговые механизмы не затрагивались; AI Hub остаётся на паузе.
