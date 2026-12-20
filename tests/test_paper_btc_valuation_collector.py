@@ -222,3 +222,22 @@ async def test_collector_integrates_real_paper_and_research_stores():
         assert Decimal(history["points"][0]["equity"]) == Decimal("0.15000")
     finally:
         await store.close()
+
+
+@pytest.mark.asyncio
+async def test_collector_can_prepare_complete_btc_valuation_without_persisting():
+    store = FakeStore()
+    result = await collect_paper_btc_valuation_snapshot(
+        store=store,
+        research_store=FakeResearchStore(),
+        strategy_id="btc-collector-test",
+        approved_source_ids={"venue-a", "venue-b", "venue-c"},
+        observed_at=datetime.now(UTC),
+        persist_snapshot=False,
+    )
+    assert result["persisted"] is False
+    assert result["prepared"] is True
+    assert len(result["snapshot_key"]) == 64
+    assert result["valuation"]["status"] == "complete"
+    assert store.saved == []
+
