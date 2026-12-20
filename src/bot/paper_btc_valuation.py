@@ -139,10 +139,13 @@ def value_paper_positions_in_btc(
             and isinstance(upstream_ids, list) and bool(upstream_ids)
             and all(isinstance(item, str) and item.strip() for item in upstream_ids)
         )
+        provenance_valid = (
+            quorum_valid if "quorum_evidence" in quote else single_source_valid
+        )
         if (
             str(quote.get("quote_asset") or "").strip().upper() != "BTC"
             or str(quote.get("market_type") or "").strip().lower() != "spot"
-            or not (single_source_valid or quorum_valid)
+            or not provenance_valid
         ):
             missing.append(asset)
             continue
