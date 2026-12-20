@@ -61,6 +61,7 @@ class FakeResearchStore:
                 "persisted_at": NOW,
                 "price": price,
                 "upstream_ids": [upstream],
+                "lineage_integrity_valid": True,
                 "instrument_scope": ["ETH/BTC"],
                 "endpoint": f"https://{source_id}.example.test/spot",
                 "payload_hash": f"{index + 1:064x}",
