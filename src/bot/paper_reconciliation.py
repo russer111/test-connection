@@ -184,7 +184,7 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
                 ):
                     issues.append(f"risk_authorization_invalid:{event.id}")
 
-            if accounting_version not in {1, 2}:
+            if type(accounting_version) is not int or accounting_version not in {1, 2}:
                 issues.append(f"unsupported_accounting_version:{event.id}")
                 continue
             position = positions.setdefault(
@@ -222,7 +222,7 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
                         issues.append(f"sell_fee_exceeds_proceeds:{event.id}")
                         continue
                     expected_event_realized = _rounded_cash(
-                        (price - position["average_cost"]) * quantity - fee
+                        notional - position["average_cost"] * quantity - fee
                     )
                     position["quantity"] -= quantity
                     expected_cash += notional - fee

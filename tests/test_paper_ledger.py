@@ -475,3 +475,58 @@ async def test_paper_ledger_preserves_high_precision_btc_price_and_quantity():
     assert reconciliation["status"] == "RECONCILED"
     assert reconciliation["issues"] == []
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_high_precision_btc_sell_pnl_matches_rounded_cash_proceeds():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="0.135",
+        base_currency="BTC",
+        event_key="opening-high-precision-sell",
+    )
+    quantity = "0.123456789012345678"
+    price = "0.000000012345678901"
+    buy_risk = await make_authorized_risk_event(store, "high-precision-sell-buy")
+    await store.record_paper_fill(
+        strategy_id=STRATEGY,
+        event_key="high-precision-sell-buy-fill",
+        risk_event_key=buy_risk.event_key,
+        risk_event_id=buy_risk.audit_event_id,
+        asset="RUNE",
+        side="BUY",
+        quantity=quantity,
+        price=price,
+        fee="0.0000000001",
+        quote_currency="BTC",
+    )
+    sell_risk = await make_authorized_risk_event(store, "high-precision-sell-exit")
+    await store.record_paper_fill(
+        strategy_id=STRATEGY,
+        event_key="high-precision-sell-exit-fill",
+        risk_event_key=sell_risk.event_key,
+        risk_event_id=sell_risk.audit_event_id,
+        asset="RUNE",
+        side="SELL",
+        quantity=quantity,
+        price=price,
+        fee="0.0000000001",
+        quote_currency="BTC",
+    )
+
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    sell_event = next(
+        item for item in portfolio["events"]
+        if item["event_key"] == "high-precision-sell-exit-fill"
+    )
+    assert Decimal(portfolio["cash_balance"]) == Decimal("0.1349999983")
+    assert Decimal(sell_event["cash_delta"]) == Decimal("0.0000000014")
+    assert Decimal(sell_event["realized_pnl"]) == Decimal("-0.0000000002")
+    assert portfolio["positions"] == []
+
+    reconciliation = await reconcile_paper_portfolio(store, STRATEGY)
+    assert reconciliation["status"] == "RECONCILED"
+    assert reconciliation["issues"] == []
+    await store.close()

@@ -3420,7 +3420,7 @@ class MarketStore:
                     with localcontext() as context:
                         context.prec = 80
                         realized_pnl = self._paper_signed_amount(
-                            (fill_price - position.average_cost) * qty - fill_fee
+                            notional - position.average_cost * qty - fill_fee
                         )
                         remaining = self._paper_unit_amount(
                             position.quantity - qty, allow_zero=True
