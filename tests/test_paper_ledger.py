@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 
 from bot.market_data_quality import MarketDataQualityReport
+from market_data_fixtures import TestOnlyTrustedMarketDataReport, bind_test_market_observation
 from bot.models import MarketObservation, Side, TradeProposal
 from bot.paper import PaperBroker
 from bot.paper_ledger import simulate_and_record_paper_fill
@@ -40,10 +41,10 @@ def make_order(now, *, risk_event_key="paper-intent-001", symbol="BTC/USD"):
         bid=Decimal("9999"),
         ask=Decimal("10001"),
         metadata={
-            "source": "binance_spot_diff_depth",
-            "source_venue": "binance",
-            "source_symbol": "BTCUSDT",
-            "quote_currency": "USDT",
+            "source": "test_usd_spot_depth",
+            "source_venue": "test-usd-venue",
+            "source_symbol": "BTCUSD",
+            "quote_currency": "USD",
             "source_update_id": "12345",
             "exchange_event_time": now.isoformat(),
         },
@@ -52,7 +53,7 @@ def make_order(now, *, risk_event_key="paper-intent-001", symbol="BTC/USD"):
 
 def healthy_market_data_report(market):
     now = datetime.now(UTC)
-    report = MarketDataQualityReport(
+    report = TestOnlyTrustedMarketDataReport(
         symbol="BTCUSDT",
         checked_at=now,
         status="healthy",
@@ -80,7 +81,7 @@ def healthy_market_data_report(market):
         book_sample_source=market.metadata["source"],
         book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
     )
-    return report.bind_market_observation(market)
+    return bind_test_market_observation(report, market)
 
 
 async def make_authorized_risk_event(
