@@ -24,6 +24,7 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
       PRIVATE_SECRETS_OBJECT: ${{ secrets.PRIVATE_SECRETS_OBJECT }}
+      PRIVATE_SECRETS_ARCHIVE_B64: ${{ secrets.PRIVATE_SECRETS_ARCHIVE_B64 }}
       RCLONE_CONFIG_R2_TYPE: s3
       RCLONE_CONFIG_R2_PROVIDER: Cloudflare
       RCLONE_CONFIG_R2_ENV_AUTH: "false"
@@ -75,7 +76,14 @@ jobs:
           secrets_bundle=optional_age_encrypted_payload
           EOF
 
-          if [[ -n "$PRIVATE_SECRETS_OBJECT" ]]; then
+          if [[ -n "$PRIVATE_SECRETS_ARCHIVE_B64" ]]; then
+            printf '%s' "$PRIVATE_SECRETS_ARCHIVE_B64" | base64 --decode > "$package/private-secrets.age"
+            if ! head -c 64 "$package/private-secrets.age" | grep -q 'age-encryption.org/v1'; then
+              echo "::error::PRIVATE_SECRETS_ARCHIVE_B64 is not an age-encrypted file"
+              exit 1
+            fi
+            rclone copyto "$package/private-secrets.age" "r2:$R2_BUCKET/project/private-secrets.age"
+          elif [[ -n "$PRIVATE_SECRETS_OBJECT" ]]; then
             rclone copyto "r2:$R2_BUCKET/$PRIVATE_SECRETS_OBJECT" "$package/private-secrets.age"
             if ! head -c 64 "$package/private-secrets.age" | grep -q 'age-encryption.org/v1'; then
               echo "::error::Private secrets object is not an age-encrypted file"
