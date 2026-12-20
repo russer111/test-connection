@@ -157,7 +157,7 @@ def test_reads_imbalance_from_actual_persisted_orderbook_metrics():
         data_status="sequence_synchronised",
         payload={
             "spread_bps": 3.25,
-            "depth_usd": {"0.5": {"bid_usd": 1200.0, "ask_usd": 800.0, "imbalance": 0.2}},
+            "depth_quote": {"0.5": {"bid_quote": 1200.0, "ask_quote": 800.0, "imbalance": 0.2}},
             "last_exchange_event_time_ms": int(datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC).timestamp() * 1000),
         },
     )
