@@ -3,7 +3,7 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0032_btc_paper_run_observation_link"
+revision = "0032_btc_run_obs_link"
 down_revision = "0031_paper_ledger_unit_precision"
 branch_labels = None
 depends_on = None
