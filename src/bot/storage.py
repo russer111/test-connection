@@ -3382,12 +3382,12 @@ class MarketStore:
 
                 authorized_intent = risk_event.payload.get("intent_payload")
                 authorized_fingerprint = risk_event.payload.get("intent_fingerprint")
-                if (
-                    not isinstance(authorized_intent, dict)
-                    or authorized_fingerprint != intent_fingerprint
-                    or fingerprint_paper_intent(authorized_intent) != intent_fingerprint
-                ):
-                    raise ValueError("paper fill does not match the persisted authorized intent")
+                if not isinstance(authorized_intent, dict):
+                    raise ValueError("persisted risk authorization has no canonical intent payload")
+                if authorized_fingerprint != intent_fingerprint:
+                    raise ValueError("paper fill intent fingerprint differs from persisted authorization")
+                if fingerprint_paper_intent(authorized_intent) != intent_fingerprint:
+                    raise ValueError("persisted paper intent payload fingerprint is invalid")
                 intent_mismatches = paper_intent_fill_mismatches(
                     authorized_intent,
                     strategy_id=strategy,
