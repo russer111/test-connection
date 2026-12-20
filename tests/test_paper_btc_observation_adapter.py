@@ -1,8 +1,9 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import update
 
-from bot.market_research_storage import MarketResearchStore
+from bot.market_research_storage import MarketResearchStore, MarketSourceVersion
 from bot.paper_btc_observation_adapter import build_btc_quorum_evidence
 from bot.storage import MarketStore
 
@@ -137,4 +138,53 @@ async def test_btc_adapter_does_not_count_repeated_observations_from_one_source_
     assert report["status"] == "blocked"
     assert len(report["selected_evidence"]) == 1
     assert report["selected_evidence"][0]["price_btc"] == "0.02501"
+    await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_btc_adapter_rejects_source_lineage_metadata_changed_after_hashing():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    await research.record_source_version(
+        source_id="venue-tamper", version=1, provider_id="venue-tamper",
+        upstream_ids=["exchange:original"], instrument_scope=["ETH/BTC"],
+        endpoint="https://venue-tamper.example.test/spot",
+        licence_class="public-review-only", declared_at=NOW,
+    )
+    await research.append_spot_observation(
+        source_id="venue-tamper", source_version=1, instrument="ETH/BTC",
+        event_time=NOW - timedelta(seconds=1), received_at=NOW,
+        price="0.025", raw_payload={"instrument": "ETH/BTC", "price": "0.025"},
+        trade_id="tamper-check-1",
+    )
+
+    # Simulate out-of-band database mutation of the upstream declaration.
+    async with store.sessions() as session:
+        async with session.begin():
+            await session.execute(
+                update(MarketSourceVersion)
+                .where(MarketSourceVersion.source_id == "venue-tamper")
+                .values(upstream_ids=["exchange:forged-independent-root"])
+            )
+
+    rows = await research.get_recent_spot_observations(
+        ["ETH/BTC"], since=NOW - timedelta(seconds=10), limit=10,
+    )
+    assert len(rows) == 1
+    assert rows[0]["lineage_integrity_valid"] is False
+
+    result = await build_btc_quorum_evidence(
+        research_store=research, assets=["ETH"],
+        approved_source_ids={"venue-tamper"},
+        observed_at=datetime.now(UTC), required_sources=1, max_quote_age_seconds=30,
+    )
+    report = result["reports"]["ETH"]
+    assert report["status"] == "blocked"
+    assert report["independent_source_count"] == 0
+    assert any(
+        item["reason"] == "source_lineage_integrity_failed"
+        for item in report["excluded"]
+    )
     await store.close()
