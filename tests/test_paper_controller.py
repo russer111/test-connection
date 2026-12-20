@@ -99,12 +99,21 @@ def engine():
     )
 
 
+@pytest.mark.parametrize(
+    ("base_currency", "initial_cash"),
+    [("USD", "1000"), ("BTC", "1")],
+)
 @pytest.mark.asyncio
-async def test_controller_rejects_usdt_market_quote_for_usd_paper_portfolio():
+async def test_controller_rejects_usdt_market_quote_for_non_usdt_portfolio(
+    base_currency, initial_cash
+):
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     await store.open_paper_portfolio(
-        strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-1"
+        strategy_id=STRATEGY,
+        initial_cash=initial_cash,
+        base_currency=base_currency,
+        event_key=f"controller-deposit-{base_currency.lower()}",
     )
 
     observation = market()
@@ -121,7 +130,8 @@ async def test_controller_rejects_usdt_market_quote_for_usd_paper_portfolio():
     assert result.risk.report.decision.state is RiskState.NORMAL
     assert result.fill is None
     portfolio = await store.get_paper_portfolio(STRATEGY)
-    assert Decimal(portfolio["cash_balance"]) == Decimal("1000")
+    assert Decimal(portfolio["cash_balance"]) == Decimal(initial_cash)
+    assert portfolio["base_currency"] == base_currency
     assert portfolio["positions"] == []
     assert portfolio["live_execution_enabled"] is False
     await store.close()
