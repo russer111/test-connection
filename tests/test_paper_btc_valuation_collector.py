@@ -8,7 +8,7 @@ from bot.paper_btc_valuation_collector import collect_paper_btc_valuation_snapsh
 from bot.storage import MarketStore, PaperPosition
 
 
-NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)
 
 
 class FakeStore:
@@ -78,7 +78,7 @@ async def test_collector_values_and_persists_btc_ledger_from_independent_quorum(
         research_store=research,
         strategy_id="btc-collector-test",
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
-        observed_at=NOW,
+        observed_at=datetime.now(UTC),
     )
     assert result["persisted"] is True
     assert result["evidence"]["status"] == "complete"
@@ -99,7 +99,7 @@ async def test_collector_fails_closed_without_independent_quorum():
         research_store=research,
         strategy_id="btc-collector-test",
         approved_source_ids={"venue-a", "venue-b"},
-        observed_at=NOW,
+        observed_at=datetime.now(UTC),
         required_sources=3,
     )
     assert result["persisted"] is False
@@ -116,7 +116,7 @@ async def test_cash_only_btc_portfolio_can_be_valued_without_quote_sources():
         research_store=research,
         strategy_id="btc-collector-test",
         approved_source_ids=set(),
-        observed_at=NOW,
+        observed_at=datetime.now(UTC),
     )
     assert result["persisted"] is True
     assert result["valuation"]["equity"] == "0.1"
@@ -135,7 +135,7 @@ async def test_collector_rejects_usd_portfolio_and_does_not_persist():
             research_store=FakeResearchStore(),
             strategy_id="btc-collector-test",
             approved_source_ids={"venue-a", "venue-b", "venue-c"},
-            observed_at=NOW,
+            observed_at=datetime.now(UTC),
         )
     assert store.saved == []
 
@@ -150,7 +150,7 @@ async def test_collector_rejects_inactive_portfolio_without_persisting():
             research_store=FakeResearchStore(),
             strategy_id="btc-collector-test",
             approved_source_ids={"venue-a", "venue-b", "venue-c"},
-            observed_at=NOW,
+            observed_at=datetime.now(UTC),
         )
     assert store.saved == []
 
@@ -209,7 +209,7 @@ async def test_collector_integrates_real_paper_and_research_stores():
             research_store=research,
             strategy_id=strategy_id,
             approved_source_ids={"venue-a", "venue-b", "venue-c"},
-            observed_at=NOW,
+            observed_at=datetime.now(UTC),
         )
         assert result["persisted"] is True
         assert result["valuation"]["status"] == "complete"
