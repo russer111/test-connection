@@ -7,6 +7,7 @@ import math
 import os
 import re
 import uuid
+from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime, timedelta
@@ -3626,13 +3627,14 @@ class MarketStore:
             rows = list(await session.scalars(
                 select(PaperPortfolioValuationSnapshot)
                 .where(PaperPortfolioValuationSnapshot.strategy_id == strategy)
-                .order_by(PaperPortfolioValuationSnapshot.observed_at.desc(),
-                          PaperPortfolioValuationSnapshot.id.desc()).limit(limit)
+                .order_by(PaperPortfolioValuationSnapshot.observed_at.asc(),
+                          PaperPortfolioValuationSnapshot.id.asc())
             ))
-            rows.reverse()
         peak = Decimal("0")
         max_drawdown = Decimal("0")
-        points = []
+        # Drawdown is a lifetime metric: retain only the requested tail for
+        # presentation, but keep the running peak across the complete history.
+        points = deque(maxlen=limit)
         for row in rows:
             if row.base_currency != portfolio.base_currency:
                 raise ValueError("stored valuation currency no longer matches portfolio")
@@ -3657,7 +3659,7 @@ class MarketStore:
         return {
             "strategy_id": strategy, "base_currency": portfolio.base_currency,
             "snapshot_count": len(points), "max_drawdown_pct": str(max_drawdown),
-            "points": points, "live_execution_enabled": False,
+            "points": list(points), "live_execution_enabled": False,
         }
 
     async def record_paper_equity_snapshot(
