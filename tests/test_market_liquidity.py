@@ -21,6 +21,9 @@ def test_order_book_reports_spread_depth_imbalance_and_exit_simulation():
     assert result["simulated_execution"]["10000"]["sell"]["fully_filled"] is True
     assert result["simulated_execution"]["10000"]["sell"]["quote_amount"] < 10000
     assert result["simulated_execution"]["10000"]["sell"]["estimated_slippage_pct"] > 0
+    assert result["simulated_execution"]["10000"]["buy"]["fully_filled"] is True
+    assert result["simulated_execution"]["10000"]["buy"]["fill_ratio_pct"] == 100
+    assert result["simulated_execution"]["10000"]["buy"]["filled_notional_quote"] == 10000
     assert result["data_status"] == "snapshot_only"
     assert result["quote_currency"] == "USDT"
     assert "depth_quote" in result and "depth_usd" not in result
