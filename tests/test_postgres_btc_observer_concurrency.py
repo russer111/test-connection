@@ -4,9 +4,10 @@ import json
 import os
 import subprocess
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 
 from bot.paper_btc_observer import start_paper_btc_run
 from bot.storage import MarketStore, PaperRunObservation, PaperTradingRun
@@ -25,14 +26,15 @@ async def test_postgres_btc_observer_concurrent_cycles_never_regress_timestamp()
     )
     store = MarketStore(database_url)
     await store.check_ready()
-    strategy_id = "pg-btc-observer-concurrency"
-    run_id = "pg-btc-observer-concurrency-run"
+    suffix = uuid4().hex[:12]
+    strategy_id = f"pg-btc-observer-{suffix}"
+    run_id = f"pg-btc-observer-run-{suffix}"
     started_at = datetime.now(UTC)
     try:
         await store.open_paper_portfolio(
             strategy_id=strategy_id,
             initial_cash="1",
-            event_key="pg-btc-observer-concurrency-opening",
+            event_key=f"pg-btc-observer-opening-{suffix}",
             base_currency="BTC",
             created_at=started_at,
         )
@@ -101,7 +103,7 @@ async def test_postgres_btc_observer_concurrent_cycles_never_regress_timestamp()
             observations = list(
                 (
                     await session.scalars(
-                        __import__("sqlalchemy").select(PaperRunObservation).where(
+                        select(PaperRunObservation).where(
                             PaperRunObservation.run_id == run_id
                         )
                     )
