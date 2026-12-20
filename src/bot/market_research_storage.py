@@ -343,7 +343,7 @@ class MarketResearchStore:
         counterarguments: list[str], created_at: datetime,
     ) -> dict[str, Any]:
         record_key, topic, claim = str(record_key).strip(), str(topic).strip(), str(claim).strip()
-        evidence_grade, status = str(evidence_grade).lower(), str(status).lower()
+        evidence_grade = str(evidence_grade).strip()\n        evidence_grade = "unknown" if evidence_grade.lower() == "unknown" else evidence_grade.upper()\n        status = str(status).strip().lower()
         if not record_key or not topic or not claim or type(version) is not int or version < 1:
             raise ValueError("research identity, claim and positive version are required")
         if evidence_grade not in {"A", "B", "C", "D", "unknown"}:
