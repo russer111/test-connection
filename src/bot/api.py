@@ -800,12 +800,20 @@ def create_app(
             else:
                 observed = book.observed_at.replace(tzinfo=UTC) if book.observed_at.tzinfo is None else book.observed_at
                 book_age = max(0, int((datetime.now(UTC) - observed).total_seconds()))
+                book_payload = book.payload if isinstance(book.payload, dict) else {}
+                depth_quote = book_payload.get("depth_quote")
+                depth_half = depth_quote.get("0.5") if isinstance(depth_quote, dict) else {}
                 result["orderbook_context"] = {
                     "status": "fresh" if -1 <= (datetime.now(UTC) - observed).total_seconds() <= 30 and book.data_status == "sequence_synchronised" else "stale",
                     "observed_at": observed.isoformat(),
                     "age_seconds": book_age,
-                    "spread_bps": book.payload.get("spread_bps"),
-                    "depth_imbalance": book.payload.get("depth_imbalance"),
+                    "spread_bps": book_payload.get("spread_bps"),
+                    "depth_imbalance": (
+                        book_payload.get("depth_imbalance")
+                        if book_payload.get("depth_imbalance") is not None
+                        else depth_half.get("imbalance") if isinstance(depth_half, dict) else None
+                    ),
+                    "quote_currency": book_payload.get("quote_currency"),
                     "data_status": book.data_status,
                 }
             return result
@@ -867,7 +875,8 @@ def create_app(
                 book_sample_health = {
                     "status": "unknown", "age_seconds": None, "last_observed_at": None,
                     "symbol": normalized, "venue": "binance", "source": "binance_spot_diff_depth",
-                    "best_bid": None, "best_ask": None, "exchange_event_time": None,
+                    "best_bid": None, "best_ask": None, "quote_currency": None,
+                    "exchange_event_time": None,
                 }
             else:
                 sample_time = latest_book.observed_at
@@ -879,10 +888,11 @@ def create_app(
                     else "degraded"
                 )
                 levels = latest_book.payload if isinstance(latest_book.payload, dict) else {}
-                bids = levels.get("bids")
-                asks = levels.get("asks")
-                best_bid = bids[0][0] if isinstance(bids, list) and bids and isinstance(bids[0], (list, tuple)) and bids[0] else None
-                best_ask = asks[0][0] if isinstance(asks, list) and asks and isinstance(asks[0], (list, tuple)) and asks[0] else None
+                # Persisted order-book samples store normalized top-of-book fields,
+                # not the raw bid/ask level arrays.
+                best_bid = levels.get("best_bid")
+                best_ask = levels.get("best_ask")
+                quote_currency = levels.get("quote_currency")
                 exchange_time_ms = levels.get("last_exchange_event_time_ms")
                 exchange_event_time = None
                 if isinstance(exchange_time_ms, int) and not isinstance(exchange_time_ms, bool) and exchange_time_ms > 0:
@@ -899,6 +909,7 @@ def create_app(
                     "source": "binance_spot_diff_depth",
                     "best_bid": str(best_bid) if best_bid is not None else None,
                     "best_ask": str(best_ask) if best_ask is not None else None,
+                    "quote_currency": quote_currency,
                     "last_update_id": latest_book.last_update_id if type(latest_book.last_update_id) is int and latest_book.last_update_id >= 0 else None,
                     "exchange_event_time": exchange_event_time,
                 }
