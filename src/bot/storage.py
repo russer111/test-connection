@@ -618,6 +618,27 @@ class PaperEquitySnapshot(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
+class PaperPortfolioValuationSnapshot(Base):
+    """Append-only complete valuation snapshot in the portfolio's declared base currency."""
+
+    __tablename__ = "paper_portfolio_valuation_snapshots"
+    __table_args__ = (
+        UniqueConstraint("snapshot_key", name="uq_paper_portfolio_valuation_snapshot_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    snapshot_key: Mapped[str] = mapped_column(String(64), index=True)
+    strategy_id: Mapped[str] = mapped_column(String(80), index=True)
+    base_currency: Mapped[str] = mapped_column(String(3), index=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    equity: Mapped[Decimal] = mapped_column(Numeric(38, 18))
+    cash_balance: Mapped[Decimal] = mapped_column(Numeric(38, 18))
+    market_value: Mapped[Decimal] = mapped_column(Numeric(38, 18))
+    unrealized_pnl: Mapped[Decimal] = mapped_column(Numeric(38, 18))
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class PaperTradingRun(Base):
     """Durable identity and lifecycle for one isolated paper-observation run."""
 
@@ -3398,6 +3419,104 @@ class MarketStore:
                 "live_execution_enabled": False,
             }
 
+
+    async def record_paper_portfolio_valuation_snapshot(
+        self, *, strategy_id: str, snapshot_key: str, valuation: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Persist a complete immutable valuation in the portfolio's own base currency."""
+        strategy = str(strategy_id or "").strip()
+        key = str(snapshot_key or "").strip()
+        currency = str(valuation.get("base_currency") or "").strip().upper()
+        if not strategy or len(strategy) > 80 or not key or len(key) > 64:
+            raise ValueError("strategy_id and snapshot_key must contain 1 to 64/80 characters")
+        if not re.fullmatch(r"[A-Z]{3}", currency):
+            raise ValueError("valuation base_currency must be a three-letter code")
+        if valuation.get("status") != "complete" or valuation.get("live_execution_enabled") is not False:
+            raise ValueError("only complete paper-only valuations can be persisted")
+        observed_at = _utc(datetime.fromisoformat(str(valuation["observed_at"]).replace("Z", "+00:00")))
+        values: dict[str, Decimal] = {}
+        for field in ("equity", "cash_balance", "market_value", "unrealized_pnl"):
+            amount = Decimal(str(valuation[field]))
+            if not amount.is_finite():
+                raise ValueError("valuation amounts must be finite")
+            if field != "unrealized_pnl" and amount < 0:
+                raise ValueError("equity, cash and market value cannot be negative")
+            values[field] = amount
+        if values["equity"] != values["cash_balance"] + values["market_value"]:
+            raise ValueError("equity must equal cash plus market value")
+        payload = {
+            "strategy_id": strategy, "snapshot_key": key, "base_currency": currency,
+            "observed_at": observed_at.isoformat(),
+            **{name: self._paper_decimal_string(value) for name, value in values.items()},
+            "valuation": valuation,
+        }
+        payload_hash = self._paper_event_hash(payload)
+        async with self.sessions() as session:
+            async with session.begin():
+                portfolio = await session.get(PaperPortfolio, strategy)
+                if portfolio is None:
+                    raise ValueError("paper portfolio does not exist")
+                if portfolio.base_currency != currency:
+                    raise ValueError("valuation currency does not match portfolio base_currency")
+                existing = await session.scalar(select(PaperPortfolioValuationSnapshot).where(
+                    PaperPortfolioValuationSnapshot.snapshot_key == key
+                ))
+                if existing is not None:
+                    if existing.payload_hash != payload_hash:
+                        raise ValueError("snapshot_key already exists with different content")
+                    return {"id": existing.id, "snapshot_key": key, "replayed": True}
+                record = PaperPortfolioValuationSnapshot(
+                    snapshot_key=key, strategy_id=strategy, base_currency=currency,
+                    observed_at=observed_at, equity=values["equity"],
+                    cash_balance=values["cash_balance"], market_value=values["market_value"],
+                    unrealized_pnl=values["unrealized_pnl"], payload_hash=payload_hash,
+                    payload=payload,
+                )
+                session.add(record)
+                await session.flush()
+                return {"id": record.id, "snapshot_key": key, "replayed": False}
+
+    async def get_paper_portfolio_valuation_history(
+        self, strategy_id: str, *, limit: int = 500
+    ) -> dict[str, Any] | None:
+        """Return a currency-homogeneous valuation curve and peak-to-trough drawdown."""
+        if not 1 <= limit <= 5000:
+            raise ValueError("limit must be between 1 and 5000")
+        strategy = str(strategy_id or "").strip()
+        async with self.sessions() as session:
+            portfolio = await session.get(PaperPortfolio, strategy)
+            if portfolio is None:
+                return None
+            rows = list(await session.scalars(
+                select(PaperPortfolioValuationSnapshot)
+                .where(PaperPortfolioValuationSnapshot.strategy_id == strategy)
+                .order_by(PaperPortfolioValuationSnapshot.observed_at.desc(),
+                          PaperPortfolioValuationSnapshot.id.desc()).limit(limit)
+            ))
+            rows.reverse()
+        peak = Decimal("0")
+        max_drawdown = Decimal("0")
+        points = []
+        for row in rows:
+            if row.base_currency != portfolio.base_currency:
+                raise ValueError("stored valuation currency no longer matches portfolio")
+            equity = Decimal(row.equity)
+            peak = max(peak, equity)
+            drawdown = (peak - equity) / peak * Decimal("100") if peak > 0 else Decimal("0")
+            max_drawdown = max(max_drawdown, drawdown)
+            points.append({
+                "id": row.id, "snapshot_key": row.snapshot_key,
+                "observed_at": _utc(row.observed_at).isoformat(),
+                "base_currency": row.base_currency, "equity": str(equity),
+                "cash_balance": str(row.cash_balance), "market_value": str(row.market_value),
+                "unrealized_pnl": str(row.unrealized_pnl),
+                "peak_equity": str(peak), "drawdown_pct": str(drawdown),
+            })
+        return {
+            "strategy_id": strategy, "base_currency": portfolio.base_currency,
+            "snapshot_count": len(points), "max_drawdown_pct": str(max_drawdown),
+            "points": points, "live_execution_enabled": False,
+        }
 
     async def record_paper_equity_snapshot(
         self,
