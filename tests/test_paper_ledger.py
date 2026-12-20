@@ -189,11 +189,12 @@ async def test_paper_ledger_allows_only_one_fill_per_risk_authorization():
     await store.open_paper_portfolio(
         strategy_id=STRATEGY, initial_cash="1000", event_key="opening-single-use-risk"
     )
-    risk = await make_authorized_risk_event(store)
+    risk = await make_authorized_risk_event(store, fill_event_key="single-use-fill-1")
     args = {
         "strategy_id": STRATEGY,
         "risk_event_key": risk.event_key,
         "risk_event_id": risk.audit_event_id,
+        "intent_fingerprint": risk.intent_fingerprint,
         "asset": "BTC",
         "side": "BUY",
         "quantity": "0.01",
@@ -237,7 +238,7 @@ async def test_paper_ledger_rejects_overspend_and_short_sell_without_mutation():
     await store.open_paper_portfolio(
         strategy_id=STRATEGY, initial_cash="50", event_key="opening-deposit-004"
     )
-    risk = await make_authorized_risk_event(store)
+    risk = await make_authorized_risk_event(store, fill_event_key="fill-overspend", quantity="1", price="100", fee="0")
     with pytest.raises(ValueError, match="insufficient virtual cash"):
         await store.record_paper_fill(
             strategy_id=STRATEGY,
@@ -250,13 +251,14 @@ async def test_paper_ledger_rejects_overspend_and_short_sell_without_mutation():
             quantity="1",
             price="100",
         )
+    short_risk = await make_authorized_risk_event(store, "paper-intent-short", fill_event_key="fill-short", side="SELL", quantity="0.01", price="100", fee="0")
     with pytest.raises(ValueError, match="exceeds available virtual position"):
         await store.record_paper_fill(
             strategy_id=STRATEGY,
             event_key="fill-short",
-            risk_event_key=risk.event_key,
-            risk_event_id=risk.audit_event_id,
-        intent_fingerprint=risk.intent_fingerprint,
+            risk_event_key=short_risk.event_key,
+            risk_event_id=short_risk.audit_event_id,
+            intent_fingerprint=short_risk.intent_fingerprint,
             asset="BTC",
             side="SELL",
             quantity="0.01",
@@ -276,7 +278,7 @@ async def test_paper_ledger_rejects_reused_event_key_with_changed_fill():
     await store.open_paper_portfolio(
         strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-005"
     )
-    risk = await make_authorized_risk_event(store)
+    risk = await make_authorized_risk_event(store, fill_event_key="fill-key-reuse")
     args = {
         "strategy_id": STRATEGY,
         "event_key": "fill-key-reuse",
@@ -365,7 +367,7 @@ async def test_paper_ledger_records_negative_realized_pnl_without_corrupting_cas
     await store.open_paper_portfolio(
         strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-loss"
     )
-    buy_risk = await make_authorized_risk_event(store, "paper-intent-loss-buy")
+    buy_risk = await make_authorized_risk_event(store, "paper-intent-loss-buy", fill_event_key="fill-loss-buy")
     await store.record_paper_fill(
         strategy_id=STRATEGY,
         event_key="fill-loss-buy",
@@ -378,7 +380,7 @@ async def test_paper_ledger_records_negative_realized_pnl_without_corrupting_cas
         price="10000",
         fee="1",
     )
-    sell_risk = await make_authorized_risk_event(store, "paper-intent-loss-sell")
+    sell_risk = await make_authorized_risk_event(store, "paper-intent-loss-sell", fill_event_key="fill-loss-sell", side="SELL", price="9000")
     await store.record_paper_fill(
         strategy_id=STRATEGY,
         event_key="fill-loss-sell",
@@ -409,7 +411,7 @@ async def test_btc_base_portfolio_accounts_for_altcoin_trade_and_fee_in_btc():
         base_currency="BTC",
         event_key="opening-btc-deposit-001",
     )
-    risk = await make_authorized_risk_event(store)
+    risk = await make_authorized_risk_event(store, fill_event_key="paper-fill-rune-btc-001", asset="RUNE", quote_currency="BTC", quantity="100", price="0.0001", fee="0.00001")
     await store.record_paper_fill(
         strategy_id=STRATEGY,
         event_key="paper-fill-rune-btc-001",
@@ -446,7 +448,7 @@ async def test_btc_base_portfolio_rejects_usd_quoted_fill_without_mutation():
         base_currency="BTC",
         event_key="opening-btc-deposit-002",
     )
-    risk = await make_authorized_risk_event(store)
+    risk = await make_authorized_risk_event(store, fill_event_key="btc-portfolio-usd-fill", quantity="0.001", price="60000", fee="0")
     with pytest.raises(ValueError, match="quote currency must match portfolio base currency"):
         await store.record_paper_fill(
             strategy_id=STRATEGY,
@@ -478,7 +480,7 @@ async def test_paper_ledger_preserves_high_precision_btc_price_and_quantity():
         base_currency="BTC",
         event_key="opening-high-precision-btc",
     )
-    risk = await make_authorized_risk_event(store, "high-precision-btc-intent")
+    risk = await make_authorized_risk_event(store, "high-precision-btc-intent", fill_event_key="high-precision-btc-fill", asset="RUNE", quote_currency="BTC", quantity="0.123456789012345678", price="0.000000012345678901", fee="0.0000000001")
     quantity = Decimal("0.123456789012345678")
     price = Decimal("0.000000012345678901")
     await store.record_paper_fill(
@@ -527,7 +529,7 @@ async def test_high_precision_btc_sell_pnl_matches_rounded_cash_proceeds():
     )
     quantity = "0.123456789012345678"
     price = "0.000000012345678901"
-    buy_risk = await make_authorized_risk_event(store, "high-precision-sell-buy")
+    buy_risk = await make_authorized_risk_event(store, "high-precision-sell-buy", fill_event_key="high-precision-sell-buy-fill", asset="RUNE", quote_currency="BTC", quantity=quantity, price=price, fee="0.0000000001")
     await store.record_paper_fill(
         strategy_id=STRATEGY,
         event_key="high-precision-sell-buy-fill",
@@ -541,7 +543,7 @@ async def test_high_precision_btc_sell_pnl_matches_rounded_cash_proceeds():
         fee="0.0000000001",
         quote_currency="BTC",
     )
-    sell_risk = await make_authorized_risk_event(store, "high-precision-sell-exit")
+    sell_risk = await make_authorized_risk_event(store, "high-precision-sell-exit", fill_event_key="high-precision-sell-exit-fill", asset="RUNE", quote_currency="BTC", side="SELL", quantity=quantity, price=price, fee="0.0000000001")
     await store.record_paper_fill(
         strategy_id=STRATEGY,
         event_key="high-precision-sell-exit-fill",
