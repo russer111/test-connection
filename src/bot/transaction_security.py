@@ -161,10 +161,16 @@ def evaluate_transaction_security(
     not_applicable: list[str] = []
     digest: str | None = None
     try:
-        _aware(now, "now")
+        now_utc = _aware(now, "now")
+    except (TypeError, ValueError, OverflowError) as exc:
+        now_utc = None
+        reasons.append(f"invalid_current_time:{exc}")
+    try:
         if manifest is None:
             raise ValueError("transaction manifest is missing")
-        manifest.validate(now=now)
+        if now_utc is None:
+            raise ValueError("current time is unavailable or invalid")
+        manifest.validate(now=now_utc)
         digest = manifest.digest()
     except (TypeError, ValueError, OverflowError) as exc:
         reasons.append(f"invalid_manifest:{exc}")
@@ -208,7 +214,10 @@ def evaluate_transaction_security(
         except (TypeError, ValueError):
             reasons.append(f"invalid_evidence_time:{check_id}")
             continue
-        if observed > _aware(now, "now"):
+        if now_utc is None:
+            reasons.append(f"invalid_current_time:{check_id}")
+            continue
+        if observed > now_utc:
             reasons.append(f"future_evidence:{check_id}")
             continue
         if not isinstance(item.evidence_ref, str) or not item.evidence_ref.strip():
