@@ -113,6 +113,7 @@ def analyze_order_book(payload: dict[str, Any], *, symbol: str, observed_at: str
         for price, notional, side in visible
         if notional >= median_notional * 5 and notional >= Decimal("10000")
     ]
+    sequence_synchronised = payload.get("sequence_status") == "synchronised"
     simulations = {
         str(int(size)): {
             "buy": _simulate(asks, mid, size, "buy"),
@@ -123,9 +124,12 @@ def analyze_order_book(payload: dict[str, Any], *, symbol: str, observed_at: str
     return {
         "symbol": symbol.upper(),
         "quote_currency": quote_currency,
-        "source": "Binance Spot public REST depth snapshot",
+        "source": (
+            "Binance Spot diff-depth WebSocket + REST snapshot bridge"
+            if sequence_synchronised else "Binance Spot public REST depth snapshot"
+        ),
         "observed_at": observed_at,
-        "data_status": "snapshot_only",
+        "data_status": "sequence_synchronised" if sequence_synchronised else "snapshot_only",
         "best_bid": float(best_bid),
         "best_ask": float(best_ask),
         "mid_price": float(mid),
@@ -135,7 +139,10 @@ def analyze_order_book(payload: dict[str, Any], *, symbol: str, observed_at: str
         "simulated_execution": simulations,
         "book_levels": {"bids": len(bids), "asks": len(asks)},
         "limitations": [
-            "REST snapshot, not a sequence-synchronised live order book",
+            (
+                "Sequence-synchronised local book; snapshot bridge and update continuity validated"
+                if sequence_synchronised else "REST snapshot only; no sequence-synchronised stream state"
+            ),
             "Displayed orders can be cancelled or spoofed before execution",
             "Depth and slippage estimates exclude fees, latency and market impact",
             "Not an execution guarantee or a trading instruction",
