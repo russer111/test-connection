@@ -32,7 +32,7 @@ from bot.providers.thorchain import ThorchainClient
 from bot.providers.okx_copytrading import OKXCopyTradingPublicClient
 from bot.portfolio import calculate_portfolio_nav, load_portfolio_positions
 from bot.historical_research import analyze_price_history, correlate_daily_returns
-from bot.market_liquidity import analyze_order_book, analyze_order_book_history
+from bot.market_liquidity import analyze_order_book, analyze_order_book_history, quote_currency_for_symbol
 from bot.market_flow_analytics import analyze_flow_liquidity
 from bot.storage import MarketStore
 from bot.paper_valuation_scheduler import PaperValuationSettings, run_paper_valuation_scheduler
@@ -1072,7 +1072,8 @@ def create_app(
                     "last_update_id": row.last_update_id,
                     "data_status": row.data_status,
                     "spread_bps": row.payload.get("spread_bps"),
-                    "depth_usd": row.payload.get("depth_usd"),
+                    "depth_quote": row.payload.get("depth_quote"),
+                    "quote_currency": row.payload.get("quote_currency"),
                     "visible_large_orders": row.payload.get("visible_large_orders", []),
                 }
                 for row in rows
@@ -1156,15 +1157,16 @@ def create_app(
                     }
                 else:
                     book_payload = orderbook_latest.payload
-                    depth_half = book_payload.get("depth_usd", {}).get("0.5", {})
+                    depth_half = book_payload.get("depth_quote", {}).get("0.5", {})
                     sell_10k = book_payload.get("simulated_execution", {}).get("10000", {}).get("sell", {})
                     orderbook_metrics = {
                         "status": "healthy",
                         "symbol": "BTCUSDT",
                         "age_seconds": book_age,
                         "spread_bps": book_payload.get("spread_bps"),
-                        "bid_depth_0_5pct_usd": depth_half.get("bid_usd"),
-                        "ask_depth_0_5pct_usd": depth_half.get("ask_usd"),
+                        "quote_currency": book_payload.get("quote_currency"),
+                        "bid_depth_0_5pct_quote": depth_half.get("bid_quote"),
+                        "ask_depth_0_5pct_quote": depth_half.get("ask_quote"),
                         "depth_imbalance_0_5pct": depth_half.get("imbalance"),
                         "simulated_10k_sell_slippage_pct": sell_10k.get("estimated_slippage_pct"),
                         "simulated_10k_sell_fill_ratio_pct": sell_10k.get("fill_ratio_pct"),
