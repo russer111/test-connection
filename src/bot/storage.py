@@ -3369,9 +3369,29 @@ class MarketStore:
                     risk_event is None
                     or risk_event.state != "NORMAL"
                     or risk_event.payload.get("strategy_id") != strategy
+                    or risk_event.payload.get("decision", {}).get("state") != "NORMAL"
                     or risk_event.payload.get("decision", {}).get("allow_new_simulated_entries") is not True
+                    or risk_event.payload.get("decision", {}).get("stop_strategy") is not False
+                    or risk_event.payload.get("decision", {}).get("require_human_review") is not False
                 ):
                     raise ValueError("matching persisted NORMAL risk authorization is required")
+                # Storage is the final accounting boundary. Do not accept a
+                # permissive-looking event whose own persisted health evidence
+                # says that any prerequisite was missing or degraded.
+                health = risk_event.payload.get("health")
+                evidence = health.get("market_data_evidence") if isinstance(health, dict) else None
+                if (
+                    not isinstance(health, dict)
+                    or health.get("market_data_fresh") is not True
+                    or health.get("market_observation_binding_valid") is not True
+                    or health.get("risk_gateway_healthy") is not True
+                    or health.get("event_journal_healthy") is not True
+                    or health.get("accounting_reconciled") is not True
+                    or not isinstance(evidence, dict)
+                    or evidence.get("status") != "healthy"
+                    or evidence.get("execution_authorized") is not True
+                ):
+                    raise ValueError("persisted risk authorization health evidence is not fully healthy")
 
                 consumed_risk_event = await session.scalar(
                     select(PaperLedgerEvent.id).where(
