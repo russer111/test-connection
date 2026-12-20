@@ -27,8 +27,14 @@ async def simulate_and_record_paper_fill(
     treat the intent as unfilled.
     """
     pair = proposal.symbol.strip().upper().split("/")
-    if len(pair) != 2 or not all(pair) or pair[1] != "USD":
-        raise ValueError("paper ledger currently supports USD-quoted symbols only")
+    if len(pair) != 2 or not all(pair):
+        raise ValueError("paper ledger requires a BASE/QUOTE market symbol")
+    portfolio = await store.get_paper_portfolio(proposal.strategy)
+    if portfolio is None or portfolio.get("status") != "ACTIVE":
+        raise ValueError("active paper portfolio is required")
+    quote_currency = pair[1]
+    if quote_currency != portfolio.get("base_currency"):
+        raise ValueError("paper market quote currency must match portfolio base currency")
     fill = broker.simulate(proposal, market, risk_evaluation)
     event_id = await store.record_paper_fill(
         strategy_id=proposal.strategy,
@@ -40,6 +46,7 @@ async def simulate_and_record_paper_fill(
         quantity=proposal.quantity,
         price=proposal.reference_price,
         fee=proposal.estimated_fee,
+        quote_currency=quote_currency,
         occurred_at=occurred_at,
     )
     return replace(fill, ledger_event_id=event_id)
