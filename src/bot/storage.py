@@ -763,6 +763,7 @@ class MarketStore:
         """
         if not self.is_sqlite:
             raise RuntimeError("Production schema must be managed by Alembic migrations.")
+        from bot import market_research_storage  # noqa: F401 — register append-only research tables
         async with self.engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
 
@@ -785,7 +786,8 @@ class MarketStore:
             "hyperliquid_collection_source_snapshots", "hyperliquid_collection_cycles",
             "watchdog_alert_state", "notification_outbox", "risk_audit_events",
             "paper_portfolios", "paper_positions", "paper_ledger_events", "paper_equity_snapshots",
-            "aggregate_trade_records",
+            "aggregate_trade_records", "market_source_versions", "raw_spot_observations",
+            "market_anomaly_events", "market_anomaly_reviews", "research_evidence_records",
         }
         missing = required - tables
         if missing:

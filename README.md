@@ -37,6 +37,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [THOR AI HUB identity, customer authentication and tenant isolation design](docs/AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md)
 - [Market data ingestion and storage](docs/MARKET_DATA_AND_STORAGE.md)
 - [Independent market-data sources and market-integrity architecture (2026-12-20)](docs/INDEPENDENT_MARKET_DATA_AND_INTEGRITY.md)
+- [Research data and evidence ledger (spot-only, append-only foundation)](docs/RESEARCH_DATA_AND_EVIDENCE_LEDGER.md)
 - [Open-source market terminals and charting architecture audit (2026-12-19)](docs/OPEN_SOURCE_MARKET_TERMINALS_AUDIT_2026-12-19.md)
 - [Deep source-code review: feed, candles, order flow and chart terminals (2026-12-19)](docs/DEEP_SOURCE_CODE_REVIEW_2026-12-19.md)
 - [Sequence-synchronised order book, depth resilience and exit-cost analytics](docs/SEQUENCE_SYNCHRONISED_ORDER_BOOK.md)

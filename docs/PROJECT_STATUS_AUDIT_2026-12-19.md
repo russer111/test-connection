@@ -230,3 +230,16 @@ The document establishes source-lineage and dependency-graph requirements, separ
 Added a provider-neutral, pure read-only contract in `src/bot/market_data_sources.py` and deterministic tests. It records declared upstream roots, source identity, event/receive/persist timestamps, positive price, raw-payload digest and revision. The conservative quorum excludes stale/future observations and unknown lineage; provider observations with overlapping upstream roots cannot increase the independent count. It reports median and dispersion only as diagnostics.
 
 Five target BTC venue feeds are now explicitly scoped for future adapter work: Binance, Coinbase, Kraken, OKX and Bybit. This is not a live multi-venue integration. Existing collector and BTC quality gate remain Binance-specific; no runtime, Railway, Paper Observer, risk runtime or execution path was started. Bybit adapter design must handle its own snapshot/delta reset and update-ID rules and keep standard and RPI book visibility distinct.
+
+
+## 2026-12-20 — Append-only market research evidence storage foundation
+
+Added migration `0027_market_research_evidence` and `bot.market_research_storage`:
+- source lineage/licence/methodology registry is versioned and immutable;
+- raw spot observations require a registered source version and an instrument in its declared scope, preserve event/receive/persist times, sequence/trade identity, original JSON payload and SHA-256, and deduplicate exact replays;
+- derivatives are explicitly excluded from this first spot observation store;
+- anomaly events are immutable and can be reviewed through a separate append-only review table; anomaly labels are not treated as proof of manipulation;
+- research claims are versioned and retain source references and counterarguments;
+- source latency summary reports a bounded sample size and truncation rather than implying complete uptime or feed coverage.
+
+This is storage/schema and test groundwork only. No collector, API route, Railway deployment, background process, Paper Observer, strategy, risk runtime or execution path was enabled. Raw payload retention and capacity must be measured and a retention/backup policy approved before any collector is authorized.
