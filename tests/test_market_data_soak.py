@@ -57,12 +57,19 @@ def healthy_payloads():
                         "source": "binance_spot_diff_depth",
                         "best_bid": "59999",
                         "best_ask": "60001",
+                        "quote_currency": "USDT",
                         "last_update_id": 12345,
                         "exchange_event_time": timestamp,
                     },
                 },
             },
-            "data": [{"orderbook_context": {"status": "fresh"}}],
+            "data": [{ "orderbook_context": {
+                "status": "fresh",
+                "data_status": "sequence_synchronised",
+                "quote_currency": "USDT",
+                "spread_bps": "0.3333",
+                "depth_imbalance": "0.1",
+            }}],
         },
     }
     return system, flow, now
