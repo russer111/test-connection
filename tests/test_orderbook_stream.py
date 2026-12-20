@@ -421,3 +421,19 @@ async def test_orderbook_stream_rejects_invalid_sample_interval(sample_interval)
         await stream.run_once(
             "BTCUSDT", on_sample, sample_interval_seconds=sample_interval
         )
+
+
+@pytest.mark.parametrize("snapshot_limit", [True, 1.5, 0, -1, 5001, "100"])
+def test_orderbook_stream_rejects_invalid_snapshot_limit(snapshot_limit):
+    from bot.orderbook_stream import BinanceOrderBookStream
+
+    with pytest.raises(ValueError, match="snapshot_limit"):
+        BinanceOrderBookStream(FakeSnapshotClient(), snapshot_limit=snapshot_limit)
+
+
+@pytest.mark.parametrize("snapshot_limit", [1, 100, 5000])
+def test_orderbook_stream_accepts_bounded_integer_snapshot_limit(snapshot_limit):
+    from bot.orderbook_stream import BinanceOrderBookStream
+
+    stream = BinanceOrderBookStream(FakeSnapshotClient(), snapshot_limit=snapshot_limit)
+    assert stream.snapshot_limit == snapshot_limit
