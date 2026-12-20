@@ -133,7 +133,7 @@ def _protection_source_state(
             "future_dated": False,
         }
     timestamp = observed_at.replace(tzinfo=UTC) if observed_at.tzinfo is None else observed_at
-    raw_age = int((now - timestamp).total_seconds())
+    raw_age = (now - timestamp).total_seconds()
     age = max(0, raw_age)
     future_dated = raw_age < -1
     return {

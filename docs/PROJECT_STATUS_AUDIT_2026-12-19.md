@@ -207,3 +207,10 @@ This is a deterministic code/test change only. It does not start collectors, Pap
 - Follow-up review found the same fractional-second truncation pattern in several read-only market-data and heartbeat freshness checks. Comparisons now use unrounded elapsed seconds while the human-facing age field remains integer seconds.
 - Added regression coverage for the BTC candle staleness boundary and protection-source freshness boundary.
 - Scope remains read-only. No live execution, collectors, Paper Observer, Risk Runtime, Railway or production deployment was started. AIH remains paused.
+
+
+### CI follow-up — protection-source fractional boundary
+
+- The first CI run for `dce9fc8a11abb0aa922a1e88a11db7b3ac5f4e9c` caught one remaining integer truncation in `_protection_source_state`; 780 tests passed and the new boundary test failed as expected.
+- Corrected the helper to compare the unrounded elapsed seconds. The public age display remains integer seconds.
+- Re-run CI is required before this correction is considered verified.
