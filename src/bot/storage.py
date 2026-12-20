@@ -3389,7 +3389,7 @@ class MarketStore:
                     or health.get("accounting_reconciled") is not True
                     or not isinstance(evidence, dict)
                     or evidence.get("status") != "healthy"
-                    or evidence.get("execution_authorized") is not True
+                    or evidence.get("execution_authorized") is not False
                 ):
                     raise ValueError("persisted risk authorization health evidence is not fully healthy")
 
