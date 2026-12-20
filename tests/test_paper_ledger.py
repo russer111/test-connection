@@ -102,7 +102,7 @@ async def make_authorized_risk_event(
         strategy=STRATEGY,
         venue=market.venue,
         symbol=symbol,
-        side=Side(side),
+        side=Side(side.lower()),
         quantity=Decimal(str(quantity)),
         reference_price=Decimal(str(price)),
         created_at=now,
