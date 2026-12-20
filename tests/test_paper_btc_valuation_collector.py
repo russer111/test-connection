@@ -3,7 +3,9 @@ from decimal import Decimal
 
 import pytest
 
+from bot.market_research_storage import MarketResearchStore
 from bot.paper_btc_valuation_collector import collect_paper_btc_valuation_snapshot
+from bot.storage import MarketStore, PaperPosition
 
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
@@ -151,3 +153,71 @@ async def test_collector_rejects_inactive_portfolio_without_persisting():
             observed_at=NOW,
         )
     assert store.saved == []
+
+
+@pytest.mark.asyncio
+async def test_collector_integrates_real_paper_and_research_stores():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        strategy_id = "btc-real-store-integration"
+        await store.open_paper_portfolio(
+            strategy_id=strategy_id,
+            initial_cash="0.1",
+            base_currency="BTC",
+            event_key="btc-real-store-opening",
+            created_at=NOW,
+        )
+        async with store.sessions() as session:
+            async with session.begin():
+                session.add(PaperPosition(
+                    strategy_id=strategy_id,
+                    asset="ETH",
+                    quantity=Decimal("2"),
+                    average_cost=Decimal("0.02"),
+                    updated_at=NOW,
+                ))
+
+        research = MarketResearchStore(store.sessions)
+        for source_id, upstream_id, price in (
+            ("venue-a", "exchange-a", "0.02500"),
+            ("venue-b", "exchange-b", "0.02502"),
+            ("venue-c", "exchange-c", "0.02499"),
+        ):
+            await research.record_source_version(
+                source_id=source_id,
+                version=1,
+                provider_id=source_id,
+                upstream_ids=[upstream_id],
+                instrument_scope=["ETH/BTC"],
+                endpoint=f"https://{source_id}.example.test/spot",
+                licence_class="public_api",
+                declared_at=NOW - timedelta(days=1),
+            )
+            await research.append_spot_observation(
+                source_id=source_id,
+                source_version=1,
+                instrument="ETH/BTC",
+                event_time=NOW - timedelta(seconds=1),
+                received_at=NOW,
+                price=price,
+                raw_payload={"price": price},
+            )
+
+        result = await collect_paper_btc_valuation_snapshot(
+            store=store,
+            research_store=research,
+            strategy_id=strategy_id,
+            approved_source_ids={"venue-a", "venue-b", "venue-c"},
+            observed_at=NOW,
+        )
+        assert result["persisted"] is True
+        assert result["valuation"]["status"] == "complete"
+        assert Decimal(result["valuation"]["market_value"]) == Decimal("0.05000")
+        assert Decimal(result["valuation"]["equity"]) == Decimal("0.15000")
+        history = await store.get_paper_portfolio_valuation_history(strategy_id)
+        assert history is not None
+        assert history["snapshot_count"] == 1
+        assert Decimal(history["points"][0]["equity"]) == Decimal("0.15000")
+    finally:
+        await store.close()
