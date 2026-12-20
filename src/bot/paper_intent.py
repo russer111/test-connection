@@ -31,7 +31,7 @@ def build_paper_intent_payload(
         "strategy": proposal.strategy,
         "venue": proposal.venue,
         "symbol": proposal.symbol,
-        "side": proposal.side.value,
+        "side": proposal.side.value.upper(),
         "quantity": _decimal_text(proposal.quantity),
         "reference_price": _decimal_text(proposal.reference_price),
         "estimated_fee": _decimal_text(proposal.estimated_fee),
