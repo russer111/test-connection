@@ -29,6 +29,20 @@ The immutable risk-to-paper-fill intent binding, canonical SHA-256 payload, tran
 ## Runtime
 One process is sufficient for the first read-only prototype. Separate ingestion, strategy workers and API only when measured load requires it. Use UTC timestamps everywhere.
 
+### BTC paper valuation worker
+`bot.paper_btc_valuation_scheduler` provides an opt-in, sequential worker that periodically calls the BTC paper valuation collector. It reads persisted spot observations, requires the configured independent-source quorum, and appends a valuation snapshot only when the evidence is complete. It does not create trade proposals, submit orders, sign transactions, or enable live execution. The worker is disabled by default and is a callable runtime component; adding it to an application process requires explicit startup wiring and operational monitoring.
+
+Configuration is supplied through environment variables:
+- `PAPER_BTC_VALUATION_ENABLED` (`false` by default)
+- `PAPER_BTC_VALUATION_STRATEGY_ID`
+- `PAPER_BTC_VALUATION_APPROVED_SOURCE_IDS` (JSON array of registered, approved source IDs)
+- `PAPER_BTC_VALUATION_INTERVAL_SECONDS` (60–86400; default 300)
+- `PAPER_BTC_VALUATION_MAX_QUOTE_AGE_SECONDS` (15–600; default 180)
+- `PAPER_BTC_VALUATION_REQUIRED_SOURCES` (2 through the approved source count; default 3)
+- `PAPER_BTC_VALUATION_MAX_DEVIATION_BPS` (positive decimal up to 10000; default 50)
+
+Invalid enabled settings fail closed. Keep the worker disabled until source IDs, their lineage, runtime startup, monitoring, and persistence behavior have been reviewed in the target environment.
+
 ## Reliability
 - bounded retries with exponential backoff and jitter; respect HTTP 429/503 and provider limits
 - WebSocket reconnect, heartbeat, sequence-gap detection and snapshot resync
