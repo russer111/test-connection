@@ -29,6 +29,8 @@ class RiskRuntimeResult:
     event_key: str
     strategy_id: str
     market_data_evidence: MarketDataQualityReport | None = None
+    intent_fingerprint: str | None = None
+    intent_payload: dict | None = None
 
 
 def _safe_number(value: object) -> float | None:
@@ -60,6 +62,7 @@ async def evaluate_and_record_risk_decision(
     risk_gateway_healthy: bool,
     accounting_reconciled: bool,
     intent_fingerprint: str | None = None,
+    intent_payload: dict | None = None,
 ) -> RiskRuntimeResult:
     """Evaluate one paper-risk snapshot and durably journal its decision.
 
@@ -215,6 +218,8 @@ async def evaluate_and_record_risk_decision(
             event_key=normalized_key,
             strategy_id=normalized_strategy,
             market_data_evidence=market_data_evidence if isinstance(market_data_evidence, MarketDataQualityReport) else None,
+            intent_fingerprint=normalized_fingerprint,
+            intent_payload=normalized_intent_payload,
         )
 
     return RiskRuntimeResult(
