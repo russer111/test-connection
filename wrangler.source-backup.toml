@@ -4,7 +4,7 @@ compatibility_date = "2026-12-20"
 workers_dev = false
 
 [triggers]
-crons = ["35 2 * * *"]
+crons = ["5 3 * * *"]
 
 [vars]
 GITHUB_REPOSITORY = "russer111/test-connection"

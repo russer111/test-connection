@@ -1,6 +1,6 @@
 # Project Change Preservation and Backup Policy
 
-Status: Cloudflare R2 backup workflow is versioned on the default branch; it is pending bucket credentials, encryption recipient, initial encrypted secrets archive and a successful manual upload/restore verification.
+Status: Cloudflare Worker source snapshots and the full-history backup workflow are versioned. They are **not active until the owner's Cloudflare bucket, Worker deployment and GitHub Actions secrets are configured and a real upload/restore is verified**.
 
 ## 1. Primary source of truth
 
@@ -14,40 +14,41 @@ Status: Cloudflare R2 backup workflow is versioned on the default branch; it is 
 
 ## 2. Independent second copy
 
-A second copy must be maintained outside the primary GitHub repository and preferably outside the GitHub provider/account.
+A private Cloudflare R2 bucket is the planned off-site recovery target.
 
-Preferred target: a private GitLab repository used as a mirror of the project Git repository. The mirror should preserve branches, tags, and commit history.
+- A Cloudflare Worker Cron Trigger downloads a dated source snapshot from the public GitHub working branch and writes it to R2.
+- The Worker runs independently of GitHub Actions and records the exact source commit SHA, archive SHA-256 and a manifest.
+- If an age-encrypted private configuration object exists in R2, the Worker copies that ciphertext into the dated snapshot.
+- A separate GitHub Actions workflow creates an encrypted full-history Git bundle and uploads it to the same R2 bucket as an additional recovery path.
 
-Additional recovery copy: a scheduled GitHub Actions workflow on the default branch creates a full-history Git bundle from `foundation/modular-bot`, encrypts the recovery package with age, and uploads only ciphertext plus SHA-256 checksum to a private Cloudflare R2 bucket. An optional age-encrypted private configuration archive can be pulled from a separate R2 object and included in each daily recovery package. Database backups remain a separate backup stream.
-
-**Current status:** workflow code is present, but Cloudflare credentials and the encryption recipient have not been configured; no successful R2 upload or restore has been verified yet. Do not claim that a second copy exists until a successful manual run and isolated restore test have completed.
+**Current status:** code and configuration are versioned, but the Worker is not deployed, the R2 bucket is not connected, and no upload or restore drill has been verified. Do not claim an off-site backup exists until the first real R2 upload and isolated restore succeed.
 
 ## 3. Backup cadence and verification
 
-- Mirror after each meaningful milestone or at least daily while active development is ongoing.
-- Create a dated encrypted full repository archive at least weekly after the backup destination is configured.
-- Keep multiple generations (suggested: 7 daily, 4 weekly, 6 monthly) where the storage provider permits.
-- Verify backup completion by checking commit parity or archive checksum.
-- Perform a restore test at least monthly and after changing the backup process.
-- Alert if the mirror is behind the primary branch, a scheduled backup fails, or a restore check fails.
+- Daily source snapshot from Cloudflare Cron Trigger at 03:05 UTC.
+- Full-history Git bundle is available as a supplementary manual workflow; enable a recurring schedule only after R2 credentials and the first manual run are verified.
+- Keep dated daily snapshots for a bounded retention period (initial proposal: 90 days) using R2 lifecycle rules.
+- Verify archive SHA-256 and commit SHA from the manifest.
+- Perform an isolated restore test before launch, then at least monthly and after changing the backup process.
+- Alert if the last verified snapshot exceeds the agreed interval or a scheduled run fails.
 
 ## 4. Security requirements
 
-- Never commit seed phrases, private keys, wallet keystores, API secrets, Telegram bot tokens, passwords, production `.env` files, or personal data.
-- Keep secrets in provider secret stores or a dedicated secret manager.
-- Encrypt archives before uploading them to external storage.
-- Restrict the mirror and backup bucket to private access; use least-privilege credentials.
+- Never commit seed phrases, private keys, wallet keystores, signing keys, API secrets, Telegram bot tokens, passwords, production `.env` files, or personal data in plaintext.
+- Application passwords, API tokens, database connection strings and other recoverable configuration may be placed in a separate **age-encrypted** private archive.
+- Store only the encrypted private archive in GitHub Actions Secrets and Cloudflare R2; never store the age private identity in either service.
+- Keep the age private identity offline in at least two separately protected locations. It is required to decrypt the archive.
+- Do not include wallet seed phrases, private signing keys or wallet keystores in the cloud archive; keep those offline or in a hardware wallet.
+- Restrict R2 to private access. Any S3 API token must be scoped to the one backup bucket with Object Read & Write only.
+- The Worker uses an R2 binding and does not need a Cloudflare account API token.
 - Do not grant backup automation permission to trade, sign transactions, or withdraw funds.
-- Document key rotation and recovery access separately; do not place backup encryption passwords in the repository.
 
 ## 5. Automation design
 
-After the external destination is authorized and connected:
-
-1. A GitHub Actions workflow mirrors all branches and tags to the private external Git repository.
-2. A daily scheduled job creates an encrypted full-history Git archive and uploads it to private Cloudflare R2; the workflow checks the uploaded objects against the local encrypted files.
-3. The workflow reports success/failure; the dated R2 object path includes the source commit SHA and UTC timestamp.
-4. A restore drill decrypts a downloaded archive with the offline age identity and verifies that the Git bundle can be cloned.
+1. Cloudflare Cron Worker fetches the latest commit and public source archive from GitHub once daily.
+2. Worker stores the archive, checksum metadata and manifest under a unique dated R2 key.
+3. Worker copies the optional encrypted private configuration archive into the same dated prefix without decrypting it.
+4. Supplementary GitHub Actions workflow can create a full-history Git bundle, encrypt it with age, upload only ciphertext, and verify the remote objects.
 5. The deployment pipeline must never run from an unverified or incomplete backup.
 
 ## 6. Required release checklist
@@ -55,11 +56,12 @@ After the external destination is authorized and connected:
 - [ ] Changes committed to the primary GitHub working branch.
 - [ ] Commit and changed files verified.
 - [ ] Tests executed; results recorded accurately.
-- [ ] External mirror updated and commit parity checked.
-- [ ] Encrypted archive created and checksum verified (when scheduled).
-- [ ] No secrets or wallet credentials included.
+- [ ] Daily Cloudflare source snapshot exists and its manifest matches the source commit.
+- [ ] Encrypted private configuration archive is present in GitHub Actions Secrets and R2 (if configured).
+- [ ] Age private identity is stored offline, not in GitHub or Cloudflare.
+- [ ] Isolated restore drill completed; no secrets or wallet signing material exposed.
 - [ ] Deployment status and rollback point recorded.
 
 ## 7. Scope
 
-This policy covers the complete software project and its documentation. Runtime market data, user settings, operational logs, and databases require their own retention, privacy, and restore policies. A Git mirror alone is not a backup of production database state.
+This policy covers the software project and its private application configuration. Runtime market data, user settings, operational logs, and databases require their own retention, privacy, and restore policies. A source snapshot or Git bundle is not a database backup.
