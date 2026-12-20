@@ -7,6 +7,7 @@ from bot.market_data_quality import MarketDataQualityReport
 from bot.models import MarketObservation, Side, TradeProposal
 from bot.paper import PaperBroker
 from bot.paper_ledger import simulate_and_record_paper_fill
+from bot.paper_reconciliation import reconcile_paper_portfolio
 from bot.risk_policy import RiskProfile
 from bot.risk_runtime import evaluate_and_record_risk_decision
 from bot.storage import MarketStore
@@ -46,7 +47,6 @@ def make_order(now, *, risk_event_key="paper-intent-001", symbol="BTC/USD"):
         },
     )
     return proposal, market
-
 
 def healthy_market_data_report(market):
     now = datetime.now(UTC)
@@ -276,7 +276,7 @@ async def test_paper_ledger_rejects_risk_authorization_for_another_strategy():
 
 
 @pytest.mark.asyncio
-async def test_paper_execution_bridge_rejects_non_usd_quote_before_ledger_write():
+async def test_paper_execution_bridge_rejects_quote_not_matching_portfolio_base_currency():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     await store.open_paper_portfolio(
@@ -284,7 +284,7 @@ async def test_paper_execution_bridge_rejects_non_usd_quote_before_ledger_write(
     )
     risk = await make_authorized_risk_event(store)
     proposal, market = make_order(datetime.now(UTC), symbol="BTC/EUR")
-    with pytest.raises(ValueError, match="USD-quoted"):
+    with pytest.raises(ValueError, match="quote currency must match portfolio base currency"):
         await simulate_and_record_paper_fill(
             store=store,
             broker=PaperBroker(),
@@ -335,4 +335,70 @@ async def test_paper_ledger_records_negative_realized_pnl_without_corrupting_cas
     assert Decimal(sell_event["realized_pnl"]) == Decimal("-12")
     assert Decimal(portfolio["cash_balance"]) == Decimal("988")
     assert portfolio["positions"] == []
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_base_portfolio_accounts_for_altcoin_trade_and_fee_in_btc():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="0.135",
+        base_currency="BTC",
+        event_key="opening-btc-deposit-001",
+    )
+    risk = await make_authorized_risk_event(store)
+    await store.record_paper_fill(
+        strategy_id=STRATEGY,
+        event_key="paper-fill-rune-btc-001",
+        risk_event_key=risk.event_key,
+        risk_event_id=risk.audit_event_id,
+        asset="RUNE",
+        side="BUY",
+        quantity="100",
+        price="0.0001",
+        fee="0.00001",
+        quote_currency="BTC",
+    )
+
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    reconciliation = await reconcile_paper_portfolio(store, STRATEGY)
+    assert portfolio["base_currency"] == "BTC"
+    assert Decimal(portfolio["cash_balance"]) == Decimal("0.12499")
+    assert Decimal(portfolio["positions"][0]["quantity"]) == Decimal("100")
+    assert Decimal(portfolio["positions"][0]["average_cost"]) == Decimal("0.0001001")
+    fill_event = next(item for item in portfolio["events"] if item["event_key"] == "paper-fill-rune-btc-001")
+    assert fill_event["quote_currency"] == "BTC"
+    assert reconciliation["status"] == "RECONCILED"
+    assert Decimal(reconciliation["expected_cash"]) == Decimal("0.12499")
+    await store.close()
+
+@pytest.mark.asyncio
+async def test_btc_base_portfolio_rejects_usd_quoted_fill_without_mutation():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="0.135",
+        base_currency="BTC",
+        event_key="opening-btc-deposit-002",
+    )
+    risk = await make_authorized_risk_event(store)
+    with pytest.raises(ValueError, match="quote currency must match portfolio base currency"):
+        await store.record_paper_fill(
+            strategy_id=STRATEGY,
+            event_key="btc-portfolio-usd-fill",
+            risk_event_key=risk.event_key,
+            risk_event_id=risk.audit_event_id,
+            asset="BTC",
+            side="BUY",
+            quantity="0.001",
+            price="60000",
+            quote_currency="USD",
+        )
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert Decimal(portfolio["cash_balance"]) == Decimal("0.135")
+    assert portfolio["positions"] == []
+    assert len(portfolio["events"]) == 1
     await store.close()

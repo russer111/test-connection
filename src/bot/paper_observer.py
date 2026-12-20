@@ -107,6 +107,8 @@ async def start_paper_run(
             portfolio = await session.get(PaperPortfolio, strategy)
             if portfolio is None or portfolio.status != "ACTIVE":
                 raise ValueError("an active paper portfolio is required")
+            if portfolio.base_currency != "USD":
+                raise ValueError("paper observer currently requires USD base currency; BTC valuation is not implemented")
             existing = await session.get(PaperTradingRun, run_key)
             if existing is not None:
                 if existing.strategy_id != strategy or existing.config_hash != config_hash:

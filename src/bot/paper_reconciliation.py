@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select
@@ -72,8 +73,9 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
         realized_total = ZERO
         deposits = 0
 
-        if portfolio.base_currency != "USD":
-            issues.append("unsupported_base_currency")
+        base_currency = str(portfolio.base_currency or "").strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]{3,5}", base_currency):
+            issues.append("invalid_base_currency")
         if not events:
             issues.append("ledger_empty")
 
@@ -100,12 +102,12 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
                 expected_payload = {
                     "event_type": "INITIAL_DEPOSIT",
                     "strategy_id": strategy,
-                    "base_currency": "USD",
+                    "base_currency": base_currency,
                     "initial_cash": format(initial_cash.normalize(), "f"),
                 }
                 if index != 0 or deposits != 1:
                     issues.append(f"unexpected_deposit_position_or_count:{event.id}")
-                if event.asset != "USD" or event.side != "DEPOSIT":
+                if event.asset != base_currency or event.side != "DEPOSIT":
                     issues.append(f"invalid_deposit_identity:{event.id}")
                 if quantity != initial_cash or price != Decimal("1") or fee != ZERO:
                     issues.append(f"invalid_deposit_amounts:{event.id}")
@@ -128,6 +130,9 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
                 issues.append(f"invalid_fill_amounts:{event.id}")
                 continue
 
+            quote_currency = str(event.payload.get("quote_currency") or "USD").strip().upper()
+            if quote_currency != base_currency:
+                issues.append(f"fill_quote_currency_mismatch:{event.id}")
             expected_payload = {
                 "event_type": "FILL",
                 "strategy_id": strategy,
@@ -139,6 +144,9 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
                 "risk_event_key": event.risk_event_key,
                 "risk_event_id": event.risk_event_id,
             }
+            # Preserve compatibility with pre-currency-tag USD ledger events.
+            if "quote_currency" in event.payload:
+                expected_payload["quote_currency"] = quote_currency
             if event.payload != expected_payload:
                 issues.append(f"fill_payload_mismatch:{event.id}")
             if not event.risk_event_key or not event.risk_event_id:

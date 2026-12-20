@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import fields, is_dataclass
@@ -542,7 +543,7 @@ class RiskAuditEvent(Base):
 
 
 class PaperPortfolio(Base):
-    """Virtual-only portfolio account with a USD cash balance."""
+    """Virtual-only portfolio account with one declared base-currency cash balance."""
 
     __tablename__ = "paper_portfolios"
 
@@ -3124,12 +3125,16 @@ class MarketStore:
         strategy_id: str,
         initial_cash: Decimal | str | int,
         event_key: str,
+        base_currency: str = "USD",
         created_at: datetime | None = None,
     ) -> int:
-        """Create a virtual USD portfolio and immutable opening-deposit event."""
+        """Create a virtual single-quote-currency portfolio and opening-deposit event."""
         strategy = str(strategy_id or "").strip()
         key = str(event_key or "").strip()
         cash = self._paper_amount(initial_cash)
+        currency = str(base_currency or "").strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]{3}", currency):
+            raise ValueError("base_currency must be a 3-character currency code")
         if not strategy or len(strategy) > 80:
             raise ValueError("strategy_id must contain 1 to 80 characters")
         if not key or len(key) > 64:
@@ -3138,7 +3143,7 @@ class MarketStore:
         payload = {
             "event_type": "INITIAL_DEPOSIT",
             "strategy_id": strategy,
-            "base_currency": "USD",
+            "base_currency": currency,
             "initial_cash": self._paper_decimal_string(cash),
         }
         payload_hash = self._paper_event_hash(payload)
@@ -3156,7 +3161,7 @@ class MarketStore:
                     raise ValueError("paper portfolio already exists for this strategy")
                 session.add(PaperPortfolio(
                     strategy_id=strategy,
-                    base_currency="USD",
+                    base_currency=currency,
                     initial_cash=cash,
                     cash_balance=cash,
                     status="ACTIVE",
@@ -3168,7 +3173,7 @@ class MarketStore:
                     strategy_id=strategy,
                     event_type="INITIAL_DEPOSIT",
                     occurred_at=timestamp,
-                    asset="USD",
+                    asset=currency,
                     side="DEPOSIT",
                     quantity=cash,
                     price=Decimal("1"),
@@ -3194,6 +3199,7 @@ class MarketStore:
         quantity: Decimal | str,
         price: Decimal | str,
         fee: Decimal | str = Decimal("0"),
+        quote_currency: str = "USD",
         occurred_at: datetime | None = None,
     ) -> int:
         """Atomically journal a risk-authorized virtual fill and update cash/position."""
@@ -3201,6 +3207,7 @@ class MarketStore:
         key = str(event_key or "").strip()
         risk_key = str(risk_event_key or "").strip()
         symbol = str(asset or "").strip().upper()
+        quote = str(quote_currency or "").strip().upper()
         direction = str(side or "").strip().upper()
         qty = self._paper_amount(quantity)
         fill_price = self._paper_amount(price)
@@ -3211,6 +3218,8 @@ class MarketStore:
             raise ValueError("paper and risk event keys must contain 1 to 64 characters")
         if not symbol or len(symbol) > 40 or direction not in {"BUY", "SELL"}:
             raise ValueError("invalid paper asset or side")
+        if not re.fullmatch(r"[A-Z0-9]{3,5}", quote):
+            raise ValueError("invalid paper quote currency")
         if isinstance(risk_event_id, bool) or not isinstance(risk_event_id, int) or risk_event_id <= 0:
             raise ValueError("risk_event_id must be a positive integer")
         notional = self._paper_amount(qty * fill_price)
@@ -3219,6 +3228,7 @@ class MarketStore:
             "event_type": "FILL",
             "strategy_id": strategy,
             "asset": symbol,
+            "quote_currency": quote,
             "side": direction,
             "quantity": self._paper_decimal_string(qty),
             "price": self._paper_decimal_string(fill_price),
@@ -3254,6 +3264,8 @@ class MarketStore:
                 portfolio = await session.get(PaperPortfolio, strategy)
                 if portfolio is None or portfolio.status != "ACTIVE":
                     raise ValueError("active paper portfolio is required")
+                if quote != portfolio.base_currency:
+                    raise ValueError("paper fill quote currency must match portfolio base currency")
                 position = await session.scalar(
                     select(PaperPosition).where(
                         PaperPosition.strategy_id == strategy,
@@ -3370,6 +3382,7 @@ class MarketStore:
                         "event_type": item.event_type,
                         "occurred_at": _utc(item.occurred_at).isoformat(),
                         "asset": item.asset,
+                        "quote_currency": item.payload.get("quote_currency", portfolio.base_currency),
                         "side": item.side,
                         "quantity": str(item.quantity) if item.quantity is not None else None,
                         "price": str(item.price) if item.price is not None else None,
