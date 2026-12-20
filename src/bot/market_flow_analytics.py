@@ -79,12 +79,16 @@ def _book_metrics(payload: Any) -> tuple[str | None, str | None]:
             total = bid_quote + ask_quote
             imbalance = (bid_quote - ask_quote) / total if total > 0 else None
             return str(spread_bps), str(imbalance) if imbalance is not None else None
-        # Preserve explicitly supplied normalized metrics for older stored samples.
+        # New samples store quote-asset depth; legacy imbalance is dimensionless,
+        # so it may be read without reinterpreting legacy notional units.
         spread = payload.get("spread_bps")
         imbalance = payload.get("depth_imbalance")
         if imbalance is None:
-            depth = payload.get("depth_usd")
+            depth = payload.get("depth_quote")
             half_percent = depth.get("0.5") if isinstance(depth, dict) else None
+            if not isinstance(half_percent, dict):
+                legacy_depth = payload.get("depth_usd")
+                half_percent = legacy_depth.get("0.5") if isinstance(legacy_depth, dict) else None
             if isinstance(half_percent, dict):
                 imbalance = half_percent.get("imbalance")
         spread_value = _decimal(spread) if spread is not None else None
