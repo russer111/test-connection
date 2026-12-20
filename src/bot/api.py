@@ -32,7 +32,7 @@ from bot.providers.thorchain import ThorchainClient
 from bot.providers.okx_copytrading import OKXCopyTradingPublicClient
 from bot.portfolio import calculate_portfolio_nav, load_portfolio_positions
 from bot.historical_research import analyze_price_history, correlate_daily_returns
-from bot.market_liquidity import analyze_order_book, analyze_order_book_history, quote_currency_for_symbol
+from bot.market_liquidity import analyze_order_book, analyze_order_book_history
 from bot.market_flow_analytics import analyze_flow_liquidity
 from bot.storage import MarketStore
 from bot.paper_valuation_scheduler import PaperValuationSettings, run_paper_valuation_scheduler
