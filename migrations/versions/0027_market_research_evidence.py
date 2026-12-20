@@ -67,6 +67,41 @@ def upgrade() -> None:
     op.create_index("ix_raw_spot_observations_instrument_event", "raw_spot_observations", ["instrument", "event_time"])
 
     op.create_table(
+        "market_collection_attempts",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("attempt_key", sa.String(64), nullable=False),
+        sa.Column("source_id", sa.String(100), nullable=False),
+        sa.Column("source_version", sa.Integer(), nullable=False),
+        sa.Column("status", sa.String(20), nullable=False),
+        sa.Column("request_started_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("request_window_start", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("request_window_end", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("received_items", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("gap_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("reconnect_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("http_status", sa.Integer(), nullable=True),
+        sa.Column("error_code", sa.String(100), nullable=True),
+        sa.Column("details", sa.JSON(), nullable=False),
+        sa.UniqueConstraint("attempt_key", name="uq_market_collection_attempts_attempt_key"),
+        sa.ForeignKeyConstraint(
+            ["source_id", "source_version"],
+            ["market_source_versions.source_id", "market_source_versions.version"],
+            ondelete="RESTRICT",
+            name="fk_market_collection_attempts_source_version",
+        ),
+        sa.CheckConstraint(
+            "status IN ('success', 'partial', 'error', 'timeout', 'skipped')",
+            name="ck_market_collection_attempts_status",
+        ),
+        sa.CheckConstraint("received_items >= 0", name="ck_market_collection_attempts_items_nonnegative"),
+        sa.CheckConstraint("gap_count >= 0", name="ck_market_collection_attempts_gaps_nonnegative"),
+        sa.CheckConstraint("reconnect_count >= 0", name="ck_market_collection_attempts_reconnects_nonnegative"),
+    )
+    op.create_index("ix_market_collection_attempts_source_id", "market_collection_attempts", ["source_id"])
+    op.create_index("ix_market_collection_attempts_request_started_at", "market_collection_attempts", ["request_started_at"])
+
+    op.create_table(
         "market_anomaly_events",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("event_key", sa.String(64), nullable=False),
@@ -118,6 +153,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_index("ix_market_collection_attempts_request_started_at", table_name="market_collection_attempts")
+    op.drop_index("ix_market_collection_attempts_source_id", table_name="market_collection_attempts")
+    op.drop_table("market_collection_attempts")
     op.drop_index("ix_research_evidence_records_topic", table_name="research_evidence_records")
     op.drop_index("ix_research_evidence_records_record_key", table_name="research_evidence_records")
     op.drop_table("research_evidence_records")

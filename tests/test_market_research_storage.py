@@ -159,3 +159,70 @@ async def test_research_entries_are_versioned_and_keep_counterarguments():
     second = await research.record_research_entry(**{**entry, "version": 2, "status": "supported"})
     assert second["version"] == 2
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_collection_attempt_journal_counts_failures_gaps_and_empty_successes():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    await research.record_source_version(
+        source_id="venue-journal", version=1, provider_id="venue-journal",
+        upstream_ids=["exchange:venue-journal"], instrument_scope=["BTC/USDT"],
+        endpoint="wss://feed.example.test", licence_class="public",
+        declared_at=NOW,
+    )
+    first = await research.record_collection_attempt(
+        source_id="venue-journal", source_version=1, status="success",
+        request_started_at=NOW, completed_at=NOW + timedelta(milliseconds=120),
+        received_items=10, gap_count=1, reconnect_count=0,
+        request_window_start=NOW - timedelta(minutes=1), request_window_end=NOW,
+    )
+    replay = await research.record_collection_attempt(
+        source_id="venue-journal", source_version=1, status="success",
+        request_started_at=NOW, completed_at=NOW + timedelta(milliseconds=120),
+        received_items=10, gap_count=1, reconnect_count=0,
+        request_window_start=NOW - timedelta(minutes=1), request_window_end=NOW,
+    )
+    assert first["replayed"] is False
+    assert replay["replayed"] is True
+    await research.record_collection_attempt(
+        source_id="venue-journal", source_version=1, status="error",
+        request_started_at=NOW + timedelta(minutes=1),
+        completed_at=NOW + timedelta(minutes=1, seconds=2),
+        error_code="websocket_unavailable", reconnect_count=2,
+    )
+    await research.record_collection_attempt(
+        source_id="venue-journal", source_version=1, status="success",
+        request_started_at=NOW + timedelta(minutes=2),
+        completed_at=NOW + timedelta(minutes=2, milliseconds=20),
+        received_items=0,
+    )
+    stats = await research.get_collection_statistics("venue-journal")
+    assert stats["attempt_count"] == 3
+    assert stats["status_counts"]["success"] == 2
+    assert stats["status_counts"]["error"] == 1
+    assert stats["received_items"] == 10
+    assert stats["gap_count"] == 1
+    assert stats["reconnect_count"] == 2
+    assert stats["empty_success_count"] == 1
+    assert stats["p95_duration_ms"] == "2000.0"
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_collection_attempt_rejects_invalid_times_and_unknown_source():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    with pytest.raises(ValueError, match="not registered"):
+        await research.record_collection_attempt(
+            source_id="missing", source_version=1, status="error",
+            request_started_at=NOW, completed_at=NOW,
+        )
+    with pytest.raises(ValueError, match="cannot precede"):
+        await research.record_collection_attempt(
+            source_id="missing", source_version=1, status="error",
+            request_started_at=NOW + timedelta(seconds=1), completed_at=NOW,
+        )
+    await store.close()

@@ -109,6 +109,43 @@ class RawSpotObservation(Base):
     raw_payload: Mapped[Any] = mapped_column(JSON, nullable=False)
 
 
+class MarketCollectionAttempt(Base):
+    """Append-only record of one source request/collection attempt, including failures."""
+    __tablename__ = "market_collection_attempts"
+    __table_args__ = (
+        UniqueConstraint("attempt_key", name="uq_market_collection_attempts_attempt_key"),
+        ForeignKeyConstraint(
+            ["source_id", "source_version"],
+            ["market_source_versions.source_id", "market_source_versions.version"],
+            ondelete="RESTRICT",
+            name="fk_market_collection_attempts_source_version",
+        ),
+        CheckConstraint(
+            "status IN ('success', 'partial', 'error', 'timeout', 'skipped')",
+            name="ck_market_collection_attempts_status",
+        ),
+        CheckConstraint("received_items >= 0", name="ck_market_collection_attempts_items_nonnegative"),
+        CheckConstraint("gap_count >= 0", name="ck_market_collection_attempts_gaps_nonnegative"),
+        CheckConstraint("reconnect_count >= 0", name="ck_market_collection_attempts_reconnects_nonnegative"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    attempt_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    source_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    request_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    request_window_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    request_window_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    received_items: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    gap_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reconnect_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+
 class MarketAnomalyEvent(Base):
     """Immutable anomaly observation; it records an indicator, not proven misconduct."""
     __tablename__ = "market_anomaly_events"
@@ -273,6 +310,119 @@ class MarketResearchStore:
                 session.add(row)
                 await session.flush()
                 return {"id": row.id, "event_key": event_key, "payload_hash": payload_hash, "replayed": False}
+
+    async def record_collection_attempt(
+        self, *, source_id: str, source_version: int, status: str,
+        request_started_at: datetime, completed_at: datetime,
+        received_items: int = 0, gap_count: int = 0, reconnect_count: int = 0,
+        request_window_start: datetime | None = None,
+        request_window_end: datetime | None = None,
+        http_status: int | None = None, error_code: str | None = None,
+        details: dict[str, Any] | None = None, attempt_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist one attempt regardless of outcome; never infer uptime from observations alone."""
+        source_id = str(source_id).strip()
+        status = str(status).strip().lower()
+        if not source_id or type(source_version) is not int or source_version < 1:
+            raise ValueError("registered source identity is required")
+        if status not in {"success", "partial", "error", "timeout", "skipped"}:
+            raise ValueError("invalid collection attempt status")
+        for name, value in (("received_items", received_items), ("gap_count", gap_count), ("reconnect_count", reconnect_count)):
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+        if http_status is not None and (type(http_status) is not int or not 100 <= http_status <= 599):
+            raise ValueError("http_status must be a valid HTTP status")
+        started = _aware_utc(request_started_at, "request_started_at")
+        completed = _aware_utc(completed_at, "completed_at")
+        if completed < started:
+            raise ValueError("completed_at cannot precede request_started_at")
+        window_start = _aware_utc(request_window_start, "request_window_start") if request_window_start else None
+        window_end = _aware_utc(request_window_end, "request_window_end") if request_window_end else None
+        if (window_start is None) != (window_end is None) or (window_start and window_end and window_end < window_start):
+            raise ValueError("request window must have ordered start and end timestamps")
+        safe_details = _json_copy(details or {})
+        identity = {
+            "source_id": source_id, "source_version": source_version, "status": status,
+            "request_started_at": started.isoformat(), "completed_at": completed.isoformat(),
+            "request_window_start": window_start.isoformat() if window_start else None,
+            "request_window_end": window_end.isoformat() if window_end else None,
+            "received_items": received_items, "gap_count": gap_count,
+            "reconnect_count": reconnect_count, "http_status": http_status,
+            "error_code": str(error_code).strip() if error_code else None,
+            "details": safe_details,
+        }
+        key = str(attempt_key).strip() if attempt_key is not None else _digest(identity)
+        if not key or len(key) > 64:
+            raise ValueError("attempt_key must contain 1 to 64 characters")
+        async with self.sessions() as session:
+            async with session.begin():
+                source = await session.scalar(select(MarketSourceVersion).where(
+                    MarketSourceVersion.source_id == source_id,
+                    MarketSourceVersion.version == source_version,
+                ))
+                if source is None:
+                    raise ValueError("collection attempt source version is not registered")
+                existing = await session.scalar(select(MarketCollectionAttempt).where(
+                    MarketCollectionAttempt.attempt_key == key
+                ))
+                if existing is not None:
+                    if existing.source_id != source_id or existing.source_version != source_version:
+                        raise ValueError("attempt_key already belongs to another source")
+                    return {"id": existing.id, "attempt_key": key, "replayed": True}
+                row = MarketCollectionAttempt(
+                    attempt_key=key, source_id=source_id, source_version=source_version,
+                    status=status, request_started_at=started, completed_at=completed,
+                    request_window_start=window_start, request_window_end=window_end,
+                    received_items=received_items, gap_count=gap_count,
+                    reconnect_count=reconnect_count, http_status=http_status,
+                    error_code=identity["error_code"], details=safe_details,
+                )
+                session.add(row)
+                await session.flush()
+                return {"id": row.id, "attempt_key": key, "replayed": False}
+
+    async def get_collection_statistics(
+        self, source_id: str, *, since: datetime | None = None, sample_limit: int = 10000,
+    ) -> dict[str, Any]:
+        """Return attempt-based health metrics; bounded samples are labelled explicitly."""
+        if not 1 <= sample_limit <= 10000:
+            raise ValueError("sample_limit must be between 1 and 10000")
+        conditions = [MarketCollectionAttempt.source_id == source_id]
+        if since is not None:
+            conditions.append(MarketCollectionAttempt.request_started_at >= _aware_utc(since, "since"))
+        async with self.sessions() as session:
+            count = await session.scalar(
+                select(func.count(MarketCollectionAttempt.id)).where(*conditions)
+            ) or 0
+            result = await session.execute(
+                select(
+                    MarketCollectionAttempt.status, MarketCollectionAttempt.request_started_at,
+                    MarketCollectionAttempt.completed_at, MarketCollectionAttempt.received_items,
+                    MarketCollectionAttempt.gap_count, MarketCollectionAttempt.reconnect_count,
+                ).where(*conditions)
+                .order_by(MarketCollectionAttempt.request_started_at.desc(), MarketCollectionAttempt.id.desc())
+                .limit(sample_limit)
+            )
+            rows = list(result.all())
+        durations = sorted(
+            Decimal(str((completed - started).total_seconds())) * Decimal("1000")
+            for _, started, completed, _, _, _ in rows
+        )
+        p95 = durations[max(0, (len(durations) * 95 + 99) // 100 - 1)] if durations else None
+        status_counts = {name: sum(1 for row in rows if row[0] == name)
+                         for name in ("success", "partial", "error", "timeout", "skipped")}
+        return {
+            "source_id": source_id, "attempt_count": int(count), "sample_size": len(rows),
+            "sample_limit": sample_limit, "status_counts": status_counts,
+            "received_items": sum(row[3] for row in rows),
+            "gap_count": sum(row[4] for row in rows),
+            "reconnect_count": sum(row[5] for row in rows),
+            "empty_success_count": sum(1 for row in rows if row[0] == "success" and row[3] == 0),
+            "average_duration_ms": str(sum(durations, Decimal("0")) / len(durations)) if durations else None,
+            "p95_duration_ms": str(p95) if p95 is not None else None,
+            "sample_is_bounded": count > len(rows),
+            "live_execution_enabled": False,
+        }
 
     async def append_anomaly(
         self, *, anomaly_type: str, severity: str, observed_at: datetime,
