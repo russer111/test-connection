@@ -126,3 +126,25 @@ def test_duplicate_source_ids_do_not_inflate_quorum():
     report = assess_independent_quorum([item, item], now=NOW, required_sources=2)
     assert report.independent_source_count == 1
     assert report.eligible is False
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("max_age_seconds", float("nan")),
+        ("max_age_seconds", float("inf")),
+        ("max_age_seconds", 0),
+        ("max_age_seconds", True),
+        ("max_future_skew_seconds", float("nan")),
+        ("max_future_skew_seconds", float("inf")),
+        ("max_future_skew_seconds", -1),
+        ("max_future_skew_seconds", False),
+    ],
+)
+def test_invalid_freshness_limits_fail_closed(field, value):
+    with pytest.raises(ValueError, match=field):
+        assess_independent_quorum(
+            [observation("source", ["exchange:source"])],
+            now=NOW,
+            **{field: value},
+        )
