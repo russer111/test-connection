@@ -55,7 +55,6 @@ def _simulate(levels: list[tuple[Decimal, Decimal]], mid: Decimal, notional: Dec
             if remaining_base <= Decimal("0.00000001"):
                 break
         fill_ratio = (base_filled / requested_base * 100) if requested_base else Decimal(0)
-        filled_notional = base_filled * mid
         vwap = quote_used / base_filled if base_filled else None
         impact = (1 - vwap / mid) * 100 if vwap is not None else None
         fully_filled = remaining_base <= Decimal("0.00000001")
@@ -70,7 +69,6 @@ def _simulate(levels: list[tuple[Decimal, Decimal]], mid: Decimal, notional: Dec
             remaining_quote -= take_quote
             if remaining_quote <= Decimal("0.00000001"):
                 break
-        filled_notional = notional - remaining_quote
         fill_ratio = (filled_notional / notional * 100) if notional else Decimal(0)
         vwap = quote_used / base_filled if base_filled else None
         impact = (vwap / mid - 1) * 100 if vwap is not None else None
