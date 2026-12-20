@@ -1,0 +1,167 @@
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import event, select
+
+from bot.paper_btc_observer import (
+    get_paper_btc_run_status,
+    record_paper_btc_observation,
+    start_paper_btc_run,
+)
+from bot.paper_observer import start_paper_run
+from bot.storage import (
+    MarketStore,
+    PaperPortfolioValuationSnapshot,
+    PaperRunObservation,
+)
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_records_btc_only_snapshot_and_idempotent_cycle():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-cash-only"
+    at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="1.25",
+        event_key="btc-observer-opening",
+        base_currency="BTC",
+        created_at=at,
+    )
+    started = await start_paper_btc_run(
+        store,
+        run_id="btc-observer-run",
+        strategy_id=strategy,
+        config={"interval_seconds": 60},
+        started_at=at,
+    )
+    assert started["status"] == "RUNNING"
+
+    class EmptyResearchStore:
+        async def get_recent_spot_observations(self, *args, **kwargs):
+            return []
+
+    cycle_time = datetime.now(UTC)
+    result = await record_paper_btc_observation(
+        store,
+        research_store=EmptyResearchStore(),
+        run_id="btc-observer-run",
+        observation_key="btc-cycle-1",
+        observed_at=cycle_time,
+        approved_source_ids=set(),
+    )
+    assert result["status"] == "COMPLETE"
+    assert Decimal(result["equity_btc"]) == Decimal("1.25")
+    replay = await record_paper_btc_observation(
+        store,
+        research_store=EmptyResearchStore(),
+        run_id="btc-observer-run",
+        observation_key="btc-cycle-1",
+        observed_at=cycle_time,
+        approved_source_ids=set(),
+    )
+    assert replay["replayed"] is True
+
+    status = await get_paper_btc_run_status(store, run_id="btc-observer-run")
+    assert status["btc_valuation_snapshot_count"] == 1
+    assert Decimal(status["latest_equity_btc"]) == Decimal("1.25")
+    assert "latest_equity_usd" not in status
+    async with store.sessions() as session:
+        observations = list((await session.scalars(
+            select(PaperRunObservation).where(
+                PaperRunObservation.run_id == "btc-observer-run"
+            )
+        )).all())
+        snapshots = list((await session.scalars(
+            select(PaperPortfolioValuationSnapshot).where(
+                PaperPortfolioValuationSnapshot.strategy_id == strategy
+            )
+        )).all())
+    assert len(observations) == 1
+    assert observations[0].equity_snapshot_key is None
+    assert observations[0].btc_valuation_snapshot_key == snapshots[0].snapshot_key
+    assert snapshots[0].base_currency == "BTC"
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_rejects_usd_portfolio_and_usd_run():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id="usd-observer-isolation",
+        initial_cash="100",
+        event_key="usd-observer-opening",
+        base_currency="USD",
+        created_at=at,
+    )
+    with pytest.raises(ValueError, match="BTC base currency"):
+        await start_paper_btc_run(
+            store,
+            run_id="wrong-currency-btc-run",
+            strategy_id="usd-observer-isolation",
+            config={},
+            started_at=at,
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observation_snapshot_rolls_back_if_observation_insert_fails():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-atomic-rollback"
+    at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="2",
+        event_key="btc-observer-rollback-opening",
+        base_currency="BTC",
+        created_at=at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-rollback-run",
+        strategy_id=strategy,
+        config={},
+        started_at=at,
+    )
+
+    class EmptyResearchStore:
+        async def get_recent_spot_observations(self, *args, **kwargs):
+            return []
+
+    def fail_insert(mapper, connection, target):
+        raise RuntimeError("simulated observation insert failure")
+
+    event.listen(PaperRunObservation, "before_insert", fail_insert)
+    try:
+        with pytest.raises(RuntimeError, match="simulated observation insert failure"):
+            await record_paper_btc_observation(
+                store,
+                research_store=EmptyResearchStore(),
+                run_id="btc-observer-rollback-run",
+                observation_key="btc-cycle-rollback",
+                observed_at=datetime.now(UTC),
+                approved_source_ids=set(),
+            )
+    finally:
+        event.remove(PaperRunObservation, "before_insert", fail_insert)
+
+    async with store.sessions() as session:
+        snapshot_count = await session.scalar(
+            select(PaperPortfolioValuationSnapshot.id).where(
+                PaperPortfolioValuationSnapshot.strategy_id == strategy
+            )
+        )
+        observation_count = await session.scalar(
+            select(PaperRunObservation.id).where(
+                PaperRunObservation.run_id == "btc-observer-rollback-run"
+            )
+        )
+    assert snapshot_count is None
+    assert observation_count is None
+    await store.close()
