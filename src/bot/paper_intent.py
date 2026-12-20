@@ -78,11 +78,7 @@ def paper_intent_matches_market(
         "liquidity_usd": _decimal_text(market.liquidity_usd),
         "metadata": dict(sorted(market.metadata.items())),
     }
-    return (
-        payload.get("venue") == market.venue
-        and payload.get("symbol") == market.symbol
-        and payload.get("market") == expected
-    )
+    return payload.get("market") == expected
 
 def paper_intent_matches_fill(
     payload: dict[str, Any],
