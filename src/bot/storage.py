@@ -19,6 +19,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
+from bot.paper_intent import fingerprint_paper_intent, paper_intent_matches_fill
+
 
 class Base(DeclarativeBase):
     pass
@@ -3294,6 +3296,7 @@ class MarketStore:
         event_key: str,
         risk_event_key: str,
         risk_event_id: int,
+        intent_fingerprint: str,
         asset: str,
         side: str,
         quantity: Decimal | str,
@@ -3322,6 +3325,12 @@ class MarketStore:
             raise ValueError("invalid paper quote currency")
         if isinstance(risk_event_id, bool) or not isinstance(risk_event_id, int) or risk_event_id <= 0:
             raise ValueError("risk_event_id must be a positive integer")
+        if (
+            not isinstance(intent_fingerprint, str)
+            or len(intent_fingerprint) != 64
+            or any(char not in "0123456789abcdef" for char in intent_fingerprint)
+        ):
+            raise ValueError("a lowercase SHA-256 paper intent fingerprint is required")
         notional = self._paper_notional(qty, fill_price)
         timestamp = _utc(occurred_at or datetime.now(UTC))
         payload = {
@@ -3336,6 +3345,7 @@ class MarketStore:
             "accounting_version": 2,
             "risk_event_key": risk_key,
             "risk_event_id": risk_event_id,
+            "intent_fingerprint": intent_fingerprint,
         }
         payload_hash = self._paper_event_hash(payload)
         async with self.sessions() as session:
@@ -3361,6 +3371,27 @@ class MarketStore:
                     or risk_event.payload.get("decision", {}).get("allow_new_simulated_entries") is not True
                 ):
                     raise ValueError("matching persisted NORMAL risk authorization is required")
+
+                authorized_intent = risk_event.payload.get("intent_payload")
+                authorized_fingerprint = risk_event.payload.get("intent_fingerprint")
+                if (
+                    not isinstance(authorized_intent, dict)
+                    or authorized_fingerprint != intent_fingerprint
+                    or fingerprint_paper_intent(authorized_intent) != intent_fingerprint
+                    or not paper_intent_matches_fill(
+                        authorized_intent,
+                        strategy_id=strategy,
+                        event_key=key,
+                        risk_event_key=risk_key,
+                        asset=symbol,
+                        quote_currency=quote,
+                        side=direction,
+                        quantity=qty,
+                        price=fill_price,
+                        fee=fill_fee,
+                    )
+                ):
+                    raise ValueError("paper fill does not match the persisted authorized intent")
 
                 consumed_risk_event = await session.scalar(
                     select(PaperLedgerEvent.id).where(
