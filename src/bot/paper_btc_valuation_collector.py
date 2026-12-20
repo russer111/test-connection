@@ -1,0 +1,136 @@
+"""Build and persist BTC paper valuations from independent persisted spot evidence."""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from typing import Any
+
+from bot.paper_btc_observation_adapter import build_btc_quorum_evidence
+from bot.paper_btc_valuation import value_paper_positions_in_btc
+
+
+async def collect_paper_btc_valuation_snapshot(
+    *,
+    store: Any,
+    research_store: Any,
+    strategy_id: str,
+    approved_source_ids: set[str] | frozenset[str],
+    observed_at: datetime | None = None,
+    required_sources: int = 3,
+    max_quote_age_seconds: int = 180,
+    max_future_skew_seconds: int = 2,
+    max_deviation_bps: str = "50",
+) -> dict[str, Any]:
+    """Value the BTC paper ledger using only approved independent direct spot quorums.
+
+    Incomplete source evidence or an incomplete position valuation never writes
+    a snapshot. This is paper-only and does not create or submit transactions.
+    """
+    now = observed_at or datetime.now(UTC)
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("observed_at must be timezone-aware")
+    now = now.astimezone(UTC)
+    portfolio = await store.get_paper_portfolio(strategy_id, event_limit=1)
+    if portfolio is None:
+        raise ValueError("paper portfolio does not exist")
+    if portfolio.get("base_currency") != "BTC":
+        raise ValueError("only BTC-denominated paper portfolios are supported")
+    if portfolio.get("live_execution_enabled") is not False:
+        raise ValueError("paper portfolio must explicitly keep live execution disabled")
+    positions = portfolio.get("positions")
+    if not isinstance(positions, list):
+        raise ValueError("paper portfolio positions are malformed")
+
+    assets = sorted({
+        str(position.get("asset") or "").strip().upper()
+        for position in positions
+        if str(position.get("asset") or "").strip()
+    })
+    evidence = await build_btc_quorum_evidence(
+        research_store=research_store,
+        assets=assets,
+        approved_source_ids=approved_source_ids,
+        observed_at=now,
+        required_sources=required_sources,
+        max_quote_age_seconds=max_quote_age_seconds,
+        max_future_skew_seconds=max_future_skew_seconds,
+        max_deviation_bps=max_deviation_bps,
+    )
+    if evidence["status"] != "complete":
+        return {
+            "persisted": False,
+            "reason": "btc_quote_quorum_incomplete",
+            "evidence": evidence,
+            "valuation": None,
+            "live_execution_enabled": False,
+        }
+
+    quotes: list[dict[str, Any]] = []
+    for asset in assets:
+        report = evidence["reports"][asset]
+        selected = report["selected_evidence"]
+        if not selected:
+            return {
+                "persisted": False,
+                "reason": "btc_quote_quorum_empty",
+                "evidence": evidence,
+                "valuation": None,
+                "live_execution_enabled": False,
+            }
+        oldest_event = min(
+            datetime.fromisoformat(item["event_time"].replace("Z", "+00:00"))
+            for item in selected
+        )
+        quotes.append({
+            "base_asset": asset,
+            "quote_asset": "BTC",
+            "price": report["median_price_btc"],
+            "event_time": oldest_event.isoformat(),
+            "market_type": "spot",
+            # The aggregate is explicitly identified as a quorum; full constituent
+            # lineage remains attached and is validated by the valuation function.
+            "source_id": selected[0]["source_id"],
+            "source_version": selected[0]["source_version"],
+            "upstream_ids": sorted({
+                upstream for item in selected for upstream in item["upstream_ids"]
+            }),
+            "quorum_evidence": selected,
+            "required_sources": required_sources,
+        })
+
+    valuation = value_paper_positions_in_btc(
+        cash_balance=portfolio.get("cash_balance"),
+        positions=positions,
+        quotes=quotes,
+        approved_source_ids=approved_source_ids,
+        observed_at=now,
+        max_quote_age_seconds=max_quote_age_seconds,
+    )
+    valuation["market_evidence"] = evidence
+    if valuation["status"] != "complete":
+        return {
+            "persisted": False,
+            "reason": "btc_portfolio_valuation_incomplete",
+            "evidence": evidence,
+            "valuation": valuation,
+            "live_execution_enabled": False,
+        }
+
+    canonical = json.dumps(
+        {"strategy_id": strategy_id, "valuation": valuation},
+        sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")
+    snapshot_key = hashlib.sha256(canonical).hexdigest()
+    saved = await store.record_paper_portfolio_valuation_snapshot(
+        strategy_id=strategy_id,
+        snapshot_key=snapshot_key,
+        valuation=valuation,
+    )
+    return {
+        "persisted": True,
+        "snapshot": saved,
+        "evidence": evidence,
+        "valuation": valuation,
+        "live_execution_enabled": False,
+    }
