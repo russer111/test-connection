@@ -140,7 +140,7 @@ jobs:
           grep -qx "demo-api" <<< "$running_services"
           ! grep -Eq 'collector|watchdog' <<< "$running_services"
           revision="$(docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml exec -T demo-db psql -U thorchain_demo -d thorchain_demo -Atc 'select version_num from alembic_version')"
-          test "$revision" = "0027_market_research_evidence"
+          test "$revision" = "0028_paper_portfolio_valuation"
           test "$(docker volume inspect thorchain-demo-postgres --format '{{.Name}}')" = "thorchain-demo-postgres"
           test "$(docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml exec -T demo-api printenv PAPER_OBSERVER_ENABLED | tr -d '\\r')" = "false"
       - name: Build and smoke-test Docker Compose stack
