@@ -180,7 +180,7 @@ class MarketDataQualityReport:
         try:
             return (
                 market.venue.strip().lower() == "paper"
-                and market.symbol.strip().upper() == "BTC/USD"
+                and market.symbol.strip().upper() == "BTC/USDT"
                 and market.metadata.get("source_venue") == self.book_sample_venue
                 and market.observed_at.astimezone(UTC) == sample_time.astimezone(UTC)
                 and market.bid is not None
@@ -550,7 +550,7 @@ class MarketDataEvidenceProvider:
                 assert report.book_exchange_event_time is not None
                 observation = MarketObservation(
                     venue="paper",
-                    symbol="BTC/USD",
+                    symbol="BTC/USDT",
                     observed_at=report.book_sample_observed_at,
                     bid=Decimal(report.book_best_bid),
                     ask=Decimal(report.book_best_ask),
