@@ -22,6 +22,8 @@ The strategy layer must never call an exchange or sign a blockchain transaction 
 ## Persistence
 Start with SQLite for local development. Move to PostgreSQL for multi-user/production. Redis is optional for ephemeral state and distributed locks.
 
+Market-data research storage keeps immutable source-version lineage, raw spot observations, and a request-attempt journal that records successes, partial responses, errors, timeouts, gaps, reconnects, and empty successes. Attempt idempotency keys are bound to a canonical content hash; reusing a caller-supplied key with changed attempt content is rejected. Collection-health aggregates expose bounded sample sizes and must not be interpreted as complete historical totals.
+
 Paper-ledger storage precision, accounting-version replay, booked-notional rounding, and migration safeguards are specified in [Paper Ledger Accounting and Precision](PAPER_LEDGER_ACCOUNTING_AND_PRECISION.md).
 
 The immutable risk-to-paper-fill intent binding, canonical SHA-256 payload, transactional ledger checks, and reconciliation rules are specified in [Paper Intent Authorization and Ledger Binding](PAPER_INTENT_AUTHORIZATION.md).
