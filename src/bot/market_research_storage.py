@@ -23,6 +23,19 @@ def _aware_utc(value: datetime, field: str) -> datetime:
     return value.astimezone(UTC)
 
 
+def _stored_utc(value: datetime, field: str) -> datetime:
+    """Normalize DB-returned timestamps; SQLite drops timezone metadata on storage.
+
+    Writes are validated and normalized to UTC before persistence, so a naive
+    SQLite round-trip is interpreted as UTC. Other malformed values fail closed.
+    """
+    if not isinstance(value, datetime):
+        raise ValueError(f"{field} must be a datetime")
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
 def _json_text(value: Any) -> str:
     try:
         return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
@@ -356,9 +369,9 @@ class MarketResearchStore:
                 "market_type": observation.market_type,
                 "base_asset": observation.base_asset,
                 "quote_asset": observation.quote_asset,
-                "event_time": _aware_utc(observation.event_time, "event_time"),
-                "received_at": _aware_utc(observation.received_at, "received_at"),
-                "persisted_at": _aware_utc(observation.persisted_at, "persisted_at"),
+                "event_time": _stored_utc(observation.event_time, "event_time"),
+                "received_at": _stored_utc(observation.received_at, "received_at"),
+                "persisted_at": _stored_utc(observation.persisted_at, "persisted_at"),
                 "price": str(observation.price),
                 "upstream_ids": list(source.upstream_ids),
                 "instrument_scope": list(source.instrument_scope),
