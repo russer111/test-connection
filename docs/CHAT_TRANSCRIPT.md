@@ -3252,3 +3252,16 @@ PR #34 остаётся открытым Draft; merge не выполнялся.
 ## 2026-12-20 — Post-documentation CI confirmation
 
 После добавления `docs/PAPER_INTENT_AUTHORIZATION.md`, ссылки в `docs/ARCHITECTURE.md` и обновления этого транскрипта выполнен повторный CI на актуальном PR HEAD `cc80d224654f84de27fd2f5fb08c5b792c1c97f5`. Run `50665388703` завершился SUCCESS: 842 tests passed, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke и full Compose smoke прошли. PR #34 остаётся открытым Draft; merge не выполнялся. Реальные сделки, Railway/production и расходование бюджета не запускались.
+
+
+## 2026-12-21 — Collection-attempt journal integrity hardening
+
+Продолжен read-only аудит market-data evidence в PR #34. В существующем журнале `MarketCollectionAttempt` обнаружен пробел: автоматически вычисляемый ключ был содержательным hash, но при явно переданном `attempt_key` повторное использование того же ключа с изменёнными параметрами могло ошибочно возвращаться как idempotent replay.
+
+Добавлено поле `attempt_hash` с миграцией `0033_collection_attempt_hash`. При записи теперь отдельно вычисляется SHA-256 канонического содержимого каждой попытки; повтор с тем же ключом и тем же содержимым идемпотентен, а изменённое содержимое отклоняется. Для уже существующих записей миграция рассчитывает hash из сохранённых полей и сохраняет историю. Добавлен регрессионный тест на конфликт ключа, а CI restore/DEMO migration assertions переведены на revision `0033_collection_attempt_hash`.
+
+Дополнительно ужесточена проверка `sample_limit`: bool и нецелые значения больше не принимаются как допустимые целые лимиты. Документация архитектуры уточняет, что агрегаты health statistics основаны на ограниченной выборке и не должны трактоваться как полные исторические итоги.
+
+Коммиты этого этапа находятся в ветке `feature/btc-paper-valuation-history`; CI run `50681303934` на HEAD `dd375b2ebbdfd7a22b707c7634b235a25c6a2b49` был поставлен в очередь. После документальных обновлений требуется дождаться CI на самом новом HEAD и разобрать все ошибки, если они возникнут.
+
+PR #34 остаётся Draft и не слит. Основная ветка не изменялась. Никакие live collectors, сделки, кошельки, подпись, Railway/production или платные ресурсы не запускались. AI Hub и Transaction Security Guard остаются на паузе.
