@@ -168,7 +168,13 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
 
     def depth_of(payload: dict[str, Any], side: str) -> float | None:
         value = payload.get("depth_quote", {}).get("0.5", {}).get(f"{side}_quote")
-        return float(value) if value is not None else None
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            amount = Decimal(str(value))
+        except (ArithmeticError, TypeError, ValueError):
+            return None
+        return float(amount) if amount.is_finite() and amount >= 0 else None
 
     timestamps = []
     for item in selected:
@@ -183,6 +189,13 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
         if isinstance(stamp, datetime):
             stamp = stamp.replace(tzinfo=UTC) if stamp.tzinfo is None else stamp.astimezone(UTC)
             timestamps.append(stamp)
+    complete_depth_samples = sum(
+        1
+        for item in selected
+        if depth_of(payload_of(item), "bid") is not None
+        and depth_of(payload_of(item), "ask") is not None
+    )
+    depth_coverage_pct = complete_depth_samples / len(selected) * 100 if selected else 0.0
     history_quality = {"timestamp_coverage": "missing", "sample_timestamps": 0}
     history_qualified = False
     if len(timestamps) == len(selected) and len(timestamps) >= 2:
@@ -205,6 +218,7 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
             and monotonic
             and max_gap <= 45
             and coverage_pct >= 75
+            and complete_depth_samples == len(selected)
         )
         history_quality = {
             "timestamp_coverage": "checked",
@@ -301,6 +315,9 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
         "depth_collapse_threshold_vs_rolling_median_pct": -50,
         "thresholds_calibrated": False,
         "history_qualified": history_qualified,
+        "depth_data_status": "complete" if complete_depth_samples == len(selected) else "incomplete",
+        "depth_data_coverage_pct": round(depth_coverage_pct, 2),
+        "depth_data_sample_count": complete_depth_samples,
         "history_quality": history_quality,
         "notice": "Descriptive heuristics only. A vanished visible order is not proof of spoofing or manipulation.",
     }
