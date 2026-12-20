@@ -250,7 +250,7 @@ async def test_controller_requires_unique_intent_keys_to_be_immutable():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     await store.open_paper_portfolio(
-        strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-5"
+        strategy_id=STRATEGY, initial_cash="1000", base_currency="USDT", event_key="controller-deposit-5"
     )
     controller = PaperExecutionController(store)
     observation = market()
@@ -285,7 +285,7 @@ async def test_controller_binds_risk_authorization_to_order_market_and_fill_key(
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     await store.open_paper_portfolio(
-        strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-fingerprint"
+        strategy_id=STRATEGY, initial_cash="1000", base_currency="USDT", event_key="controller-deposit-fingerprint"
     )
     controller = PaperExecutionController(store)
     observation = market()
@@ -337,7 +337,7 @@ async def test_controller_replay_with_same_order_and_event_keys_is_idempotent():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     await store.open_paper_portfolio(
-        strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-replay"
+        strategy_id=STRATEGY, initial_cash="1000", base_currency="USDT", event_key="controller-deposit-replay"
     )
     controller = PaperExecutionController(store)
     observation = market()
@@ -384,6 +384,7 @@ async def test_controller_recovers_paper_portfolio_after_database_restart(tmp_pa
     await first_store.open_paper_portfolio(
         strategy_id=STRATEGY,
         initial_cash="1000",
+        base_currency="USDT",
         event_key="controller-restart-deposit",
     )
     first_result = await PaperExecutionController(first_store).execute_once(
