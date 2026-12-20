@@ -1,8 +1,8 @@
 """Read-only order-book liquidity metrics. Visible depth is indicative, not guaranteed."""
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import math
+from datetime import UTC, datetime
 from decimal import Decimal
 from statistics import median
 from typing import Any
