@@ -59,7 +59,7 @@ def market_observation():
     now = datetime.now(UTC)
     return MarketObservation(
         venue="paper",
-        symbol="BTC/USD",
+        symbol="BTC/USDT",
         observed_at=now,
         bid=Decimal("59999"),
         ask=Decimal("60001"),
