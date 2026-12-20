@@ -1,6 +1,6 @@
 # Project Change Preservation and Backup Policy
 
-Status: Cloudflare Worker source snapshots and the full-history backup workflow are versioned. They are **not active until the owner's Cloudflare bucket, Worker deployment and GitHub Actions secrets are configured and a real upload/restore is verified**.
+Status: GitLab is the configured independent private source mirror. The scheduled GitHub Actions backup has completed successfully, verified the remote branch SHA, and a local Android MGit clone has confirmed the source files and Git history. Cloudflare R2 remains an inactive alternative; it is not deployed or configured.
 
 ## 1. Primary source of truth
 
@@ -12,56 +12,55 @@ Status: Cloudflare Worker source snapshots and the full-history backup workflow 
 - Do not overwrite or delete existing project work without inspecting the current version first.
 - Keep meaningful, incremental commits; do not accumulate large uncommitted batches.
 
-## 2. Independent second copy
+## 2. Independent second copy — GitLab
 
-A private Cloudflare R2 bucket is the planned off-site recovery target.
+- Private GitLab project: `https://gitlab.com/russer111/thorchain-source-backup`
+- Backup branch: `foundation/modular-bot`
+- GitHub Actions workflow: `.github/workflows/gitlab-source-backup.yml` on GitHub `main`.
+- Schedule: daily at 03:30 UTC; manual `workflow_dispatch` is also available.
+- The workflow checks out the source branch with full Git history, pushes that branch and all tags to GitLab, then verifies that the remote branch SHA equals the checked-out source HEAD.
+- Authentication uses GitHub Actions secrets `GITLAB_BACKUP_USERNAME` and `GITLAB_BACKUP_TOKEN`; credentials are not stored in the repository.
+- The GitLab project is private. The backup workflow currently mirrors the working branch and tags, not every branch in the GitHub repository.
 
-- A Cloudflare Worker Cron Trigger downloads a dated source snapshot from the public GitHub working branch and writes it to R2.
-- The Worker runs independently of GitHub Actions and records the exact source commit SHA, archive SHA-256 and a manifest.
-- If an age-encrypted private configuration object exists in R2, the Worker copies that ciphertext into the dated snapshot.
-- A separate GitHub Actions workflow creates an encrypted full-history Git bundle and uploads it to the same R2 bucket as an additional recovery path.
-
-**Current status:** code and configuration are versioned, but the Worker is not deployed, the R2 bucket is not connected, and no upload or restore drill has been verified. Do not claim an off-site backup exists until the first real R2 upload and isolated restore succeed.
+**Verified status (2026-12-20):**
+- Manual GitLab backup workflow run #1 completed successfully.
+- Scheduled GitLab backup workflow run #2 completed successfully.
+- Run #2 log explicitly verified GitLab branch SHA `961aa9a26bd1506da981bd2171475732ff203ca9`.
+- Android MGit cloned the repository, switched from `main` to the remote backup branch, created a local `foundation/modular-bot` branch, displayed the project folders, and showed the expected commit in Git history.
+- The user confirmed the project folders and commit history are visible locally. This is a source-and-history restore check, not a database, secrets, or deployed-runtime restore test.
 
 ## 3. Backup cadence and verification
 
-- Daily source snapshot from Cloudflare Cron Trigger at 03:05 UTC.
-- Full-history Git bundle is available as a supplementary manual workflow; enable a recurring schedule only after R2 credentials and the first manual run are verified.
-- Keep dated daily snapshots for a bounded retention period (initial proposal: 90 days) using R2 lifecycle rules.
-- Verify archive SHA-256 and commit SHA from the manifest.
-- Perform an isolated restore test before launch, then at least monthly and after changing the backup process.
-- Alert if the last verified snapshot exceeds the agreed interval or a scheduled run fails.
+- Daily GitLab source/history mirror at 03:30 UTC.
+- Check the GitHub Actions run conclusion and the log line `GitLab backup verified: <SHA>` after a backup failure or workflow change.
+- Confirm the GitLab project remains private and that the backup branch advances after source changes.
+- Repeat an isolated clone/restore check periodically and after changing the backup process.
+- The current workflow mirrors only `foundation/modular-bot` and tags. If additional branches become recovery-critical, extend the workflow deliberately and verify them separately.
+- A source mirror is not a database backup. Runtime market data, user settings, operational logs, and databases require separate retention and restore procedures.
 
 ## 4. Security requirements
 
 - Never commit seed phrases, private keys, wallet keystores, signing keys, API secrets, Telegram bot tokens, passwords, production `.env` files, or personal data in plaintext.
-- Application passwords, API tokens, database connection strings and other recoverable configuration may be placed in a separate **age-encrypted** private archive.
-- Store only the encrypted private archive in GitHub Actions Secrets and Cloudflare R2; never store the age private identity in either service.
-- Keep the age private identity offline in at least two separately protected locations. It is required to decrypt the archive.
-- Do not include wallet seed phrases, private signing keys or wallet keystores in the cloud archive; keep those offline or in a hardware wallet.
-- Restrict R2 to private access. Any S3 API token must be scoped to the one backup bucket with Object Read & Write only.
-- The Worker uses an R2 binding and does not need a Cloudflare account API token.
+- Keep GitLab backup credentials only in GitHub Actions Secrets and revoke/rotate them if exposed.
+- Do not place wallet seed phrases, private signing keys, or wallet keystores in the source mirror or cloud archives; keep those offline or in a hardware wallet.
+- Keep the GitLab project private and grant only the minimum permissions required for backup and read-only restore.
 - Do not grant backup automation permission to trade, sign transactions, or withdraw funds.
+- The backup workflow must never contain literal access tokens or passwords.
 
-## 5. Automation design
+## 5. Inactive alternative — Cloudflare R2
 
-1. Cloudflare Cron Worker fetches the latest commit and public source archive from GitHub once daily.
-2. Worker stores the archive, checksum metadata and manifest under a unique dated R2 key.
-3. Worker copies the optional encrypted private configuration archive into the same dated prefix without decrypting it.
-4. Supplementary GitHub Actions workflow can create a full-history Git bundle, encrypt it with age, upload only ciphertext, and verify the remote objects.
-5. The deployment pipeline must never run from an unverified or incomplete backup.
+Cloudflare Worker and workflow source files remain in the repository as an optional future alternative. They have not been deployed or configured: no R2 bucket, Worker deployment, upload, or restore has been verified. Do not describe Cloudflare as an active backup destination and do not run its workflow unless the owner explicitly requests setup and approves any required account/billing steps.
 
 ## 6. Required release checklist
 
 - [ ] Changes committed to the primary GitHub working branch.
 - [ ] Commit and changed files verified.
 - [ ] Tests executed; results recorded accurately.
-- [ ] Daily Cloudflare source snapshot exists and its manifest matches the source commit.
-- [ ] Encrypted private configuration archive is present in GitHub Actions Secrets and R2 (if configured).
-- [ ] Age private identity is stored offline, not in GitHub or Cloudflare.
-- [ ] Isolated restore drill completed; no secrets or wallet signing material exposed.
-- [ ] Deployment status and rollback point recorded.
+- [ ] Scheduled GitLab backup completed successfully and remote SHA matches the source branch.
+- [ ] GitLab project remains private; backup credentials remain in GitHub Actions Secrets only.
+- [ ] Periodic isolated source restore check completed; no secrets or wallet signing material exposed.
+- [ ] Deployment status and rollback point recorded separately.
 
 ## 7. Scope
 
-This policy covers the software project and its private application configuration. Runtime market data, user settings, operational logs, and databases require their own retention, privacy, and restore policies. A source snapshot or Git bundle is not a database backup.
+This policy covers the software source repository and its Git history. It does not cover runtime market data, user settings, operational logs, databases, production credentials, or wallet signing material. Those require separate retention, privacy, and restore policies.
