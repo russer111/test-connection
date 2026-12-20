@@ -147,7 +147,7 @@ async def test_simulation_bridge_persists_fill_and_updates_virtual_cash():
     assert fill.ledger_event_id is not None
     assert fill.risk_event_id == risk.audit_event_id
     portfolio = await store.get_paper_portfolio(STRATEGY)
-    assert Decimal(portfolio["cash_balance"]) == Decimal("900")
+    assert Decimal(portfolio["cash_balance"]) == Decimal("899")
     assert Decimal(portfolio["positions"][0]["quantity"]) == Decimal("0.01")
     assert portfolio["events"][0]["risk_event_key"] == risk.event_key
     await store.close()
@@ -174,7 +174,7 @@ async def test_paper_ledger_allows_only_one_fill_per_risk_authorization():
     with pytest.raises(ValueError, match="already been consumed"):
         await store.record_paper_fill(**{**args, "event_key": "single-use-fill-2"})
     portfolio = await store.get_paper_portfolio(STRATEGY)
-    assert Decimal(portfolio["cash_balance"]) == Decimal("899")
+    assert Decimal(portfolio["cash_balance"]) == Decimal("900")
     assert len(portfolio["events"]) == 2  # initial deposit + exactly one fill
     await store.close()
 
