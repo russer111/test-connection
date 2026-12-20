@@ -11,7 +11,7 @@ from typing import Iterable
 
 from bot.market_data_quality import MarketDataQualityReport
 from bot.models import MarketObservation
-from bot.paper_intent import fingerprint_paper_intent
+from bot.paper_intent import fingerprint_paper_intent, paper_intent_matches_market
 from bot.risk_integration import IntegratedRiskReport, evaluate_equity_risk
 from bot.risk_policy import RiskDecision, RiskProfile, RiskState
 from bot.storage import MarketStore
@@ -102,6 +102,8 @@ async def evaluate_and_record_risk_decision(
             or normalized_intent_payload.get("risk_event_key") != normalized_key
         ):
             raise ValueError("intent payload identity does not match risk event")
+        if not paper_intent_matches_market(normalized_intent_payload, market_observation):
+            raise ValueError("intent market snapshot does not match risk-evaluated market observation")
 
     journal_healthy = True
     journal_probe_error: str | None = None
