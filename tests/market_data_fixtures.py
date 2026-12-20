@@ -11,9 +11,9 @@ from bot.models import MarketObservation
 
 
 class TestOnlyTrustedMarketDataReport(MarketDataQualityReport):
-    __test__ = False
-
     """Test double for a separately validated non-Binance market-data source."""
+
+    __test__ = False
 
     def is_bound_to(self, market: MarketObservation | None) -> bool:
         if not isinstance(market, MarketObservation) or self.market_observation is None:
