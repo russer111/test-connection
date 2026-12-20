@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -9,7 +9,6 @@ from bot.paper_btc_observer import (
     record_paper_btc_observation,
     start_paper_btc_run,
 )
-from bot.paper_observer import start_paper_run
 from bot.storage import (
     MarketStore,
     PaperPortfolioValuationSnapshot,
