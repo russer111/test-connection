@@ -210,6 +210,35 @@ async def test_paper_ledger_allows_only_one_fill_per_risk_authorization():
 
 
 @pytest.mark.asyncio
+async def test_paper_ledger_rejects_direct_fill_parameter_substitution():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY, initial_cash="1000", event_key="opening-direct-tamper"
+    )
+    risk = await make_authorized_risk_event(
+        store, "direct-tamper-risk", fill_event_key="direct-tamper-fill"
+    )
+    with pytest.raises(ValueError, match="does not match the persisted authorized intent"):
+        await store.record_paper_fill(
+            strategy_id=STRATEGY,
+            event_key="direct-tamper-fill",
+            risk_event_key=risk.event_key,
+            risk_event_id=risk.audit_event_id,
+            intent_fingerprint=risk.intent_fingerprint,
+            asset="BTC",
+            side="BUY",
+            quantity="0.02",
+            price="10000",
+            fee="1",
+        )
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert Decimal(portfolio["cash_balance"]) == Decimal("1000")
+    assert portfolio["positions"] == []
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_paper_ledger_rejects_missing_or_non_normal_risk_authorization():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
@@ -284,6 +313,7 @@ async def test_paper_ledger_rejects_reused_event_key_with_changed_fill():
         "event_key": "fill-key-reuse",
         "risk_event_key": risk.event_key,
         "risk_event_id": risk.audit_event_id,
+        "intent_fingerprint": risk.intent_fingerprint,
         "asset": "BTC",
         "side": "BUY",
         "quantity": "0.01",
@@ -327,7 +357,7 @@ async def test_paper_ledger_rejects_risk_authorization_for_another_strategy():
             event_key="fill-foreign-risk",
             risk_event_key=risk.event_key,
             risk_event_id=risk.audit_event_id,
-        intent_fingerprint=risk.intent_fingerprint,
+            intent_fingerprint="0" * 64,
             asset="BTC",
             side="BUY",
             quantity="0.01",
