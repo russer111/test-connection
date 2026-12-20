@@ -6,7 +6,6 @@ import yaml
 
 import pytest
 
-from bot.market_data_quality import MarketDataQualityReport
 from market_data_fixtures import TestOnlyTrustedMarketDataReport, bind_test_market_observation
 from bot.models import MarketObservation
 from bot.paper_controller import (
