@@ -103,6 +103,8 @@ async def make_risk_result(store, values, market, event_key="paper-order-001"):
         market_observation=market,
         risk_gateway_healthy=True,
         accounting_reconciled=True,
+        intent_fingerprint=fingerprint_paper_intent(intent_payload),
+        intent_payload=intent_payload,
     )
 
 
