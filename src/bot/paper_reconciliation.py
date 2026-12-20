@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 
 from sqlalchemy import select
 
+from bot.paper_intent import fingerprint_paper_intent, paper_intent_fill_mismatches
 from bot.storage import (
     PaperLedgerEvent,
     PaperPortfolio,
