@@ -53,16 +53,18 @@ async def build_btc_quorum_evidence(
         raise ValueError("assets must contain base asset symbols only")
     approved = {str(item).strip() for item in approved_source_ids if str(item).strip()}
     instruments = [f"{asset}/BTC" for asset in normalized_assets]
-    rows = await research_store.get_recent_spot_observations(
-        instruments,
-        since=now - timedelta(seconds=max_quote_age_seconds),
-        limit=min(10000, per_asset_limit * len(instruments)),
-    )
-    by_instrument: dict[str, list[dict[str, Any]]] = {item: [] for item in instruments}
-    for row in rows:
-        instrument = str(row.get("instrument") or "").upper()
-        if instrument in by_instrument and row.get("market_type") == "spot":
-            by_instrument[instrument].append(row)
+    by_instrument: dict[str, list[dict[str, Any]]] = {}
+    cutoff = now - timedelta(seconds=max_quote_age_seconds)
+    for instrument in instruments:
+        # Apply the bound independently per instrument so a busy pair cannot
+        # consume the evidence window for another requested asset.
+        rows = await research_store.get_recent_spot_observations(
+            [instrument], since=cutoff, limit=per_asset_limit,
+        )
+        by_instrument[instrument] = [
+            row for row in rows if str(row.get("instrument") or "").upper() == instrument
+            and row.get("market_type") == "spot"
+        ]
 
     reports: dict[str, Any] = {}
     for asset in normalized_assets:
