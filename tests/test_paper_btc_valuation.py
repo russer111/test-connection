@@ -171,7 +171,10 @@ def test_invalid_quorum_metadata_cannot_fall_back_to_representative_single_sourc
         "max_deviation_bps": "0",
         "max_allowed_deviation_bps": "50",
     }
-    result = value(quotes=[quote])
+    result = value(
+        quotes=[quote],
+        approved_source_ids={"spot-venue-a", "spot-venue-b", "spot-venue-c"},
+    )
     assert result["status"] == "unavailable"
     assert result["equity"] is None
 
@@ -206,7 +209,10 @@ def _valid_quorum_quote():
 
 
 def test_valid_quorum_requires_exact_median_and_recomputed_dispersion():
-    result = value(quotes=[_valid_quorum_quote()])
+    result = value(
+        quotes=[_valid_quorum_quote()],
+        approved_source_ids={"spot-venue-a", "spot-venue-b", "spot-venue-c"},
+    )
     assert result["status"] == "complete"
     assert result["valued_positions"][0]["price_btc"] == "0.0001"
 
@@ -214,7 +220,10 @@ def test_valid_quorum_requires_exact_median_and_recomputed_dispersion():
 def test_quorum_cannot_underreport_dispersion():
     quote = _valid_quorum_quote()
     quote["max_deviation_bps"] = "0"
-    result = value(quotes=[quote])
+    result = value(
+        quotes=[quote],
+        approved_source_ids={"spot-venue-a", "spot-venue-b", "spot-venue-c"},
+    )
     assert result["status"] == "unavailable"
     assert result["equity"] is None
 
