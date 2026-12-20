@@ -7,6 +7,7 @@ from bot.market_data_quality import MarketDataQualityReport
 from bot.risk import RiskLimits, RiskManager
 from bot.risk_policy import RiskDecision as PortfolioRiskDecision, RiskState
 from bot.risk_runtime import RiskRuntimeResult
+from bot.paper_intent import build_paper_intent_payload, fingerprint_paper_intent
 
 
 class PaperOrderRejected(RuntimeError):
@@ -46,6 +47,19 @@ class PaperBroker:
             raise PaperOrderRejected(("missing_market_observation",))
         if not isinstance(risk_evaluation, RiskRuntimeResult):
             raise PaperOrderRejected(("persisted_portfolio_risk_decision_required",))
+
+        authorized_payload = risk_evaluation.intent_payload
+        authorized_fingerprint = risk_evaluation.intent_fingerprint
+        if not isinstance(authorized_payload, dict) or not isinstance(authorized_fingerprint, str):
+            raise PaperOrderRejected(("risk_authorization_missing_canonical_intent",))
+        try:
+            fill_key = authorized_payload.get("fill_event_key")
+            current_payload = build_paper_intent_payload(proposal, market, fill_key)
+            current_fingerprint = fingerprint_paper_intent(current_payload)
+        except Exception as exc:
+            raise PaperOrderRejected(("paper_intent_fingerprint_invalid",)) from exc
+        if current_payload != authorized_payload or current_fingerprint != authorized_fingerprint:
+            raise PaperOrderRejected(("paper_intent_fingerprint_mismatch",))
 
         if risk_evaluation.audit_persisted is not True:
             reasons.append("risk_audit_not_persisted")
