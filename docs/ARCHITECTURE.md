@@ -22,6 +22,8 @@ The strategy layer must never call an exchange or sign a blockchain transaction 
 ## Persistence
 Start with SQLite for local development. Move to PostgreSQL for multi-user/production. Redis is optional for ephemeral state and distributed locks.
 
+Paper-ledger storage precision, accounting-version replay, booked-notional rounding, and migration safeguards are specified in [Paper Ledger Accounting and Precision](PAPER_LEDGER_ACCOUNTING_AND_PRECISION.md).
+
 ## Runtime
 One process is sufficient for the first read-only prototype. Separate ingestion, strategy workers and API only when measured load requires it. Use UTC timestamps everywhere.
 
