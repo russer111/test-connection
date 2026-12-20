@@ -43,6 +43,14 @@ Configuration is supplied through environment variables:
 
 Invalid enabled settings fail closed. Keep the worker disabled until source IDs, their lineage, runtime startup, monitoring, and persistence behavior have been reviewed in the target environment.
 
+
+### BTC paper observer
+`bot.paper_btc_observer` is a separate observer path for BTC-base paper portfolios. It starts only after ledger reconciliation, rejects non-BTC portfolios, and obtains marks exclusively through the BTC valuation collector's persisted independent-source quorum. It does not reuse USD market marks, USD equity snapshots, or the USD observer's `latest_equity_usd` fields.
+
+A BTC observation is prepared without persisting its valuation first. The storage boundary then writes the immutable BTC valuation snapshot and its `PaperRunObservation` link in one database transaction. A failed observation insert rolls back the valuation snapshot as well. Replays are idempotent by run and observation key; changed payloads are rejected. BTC status reports BTC-denominated equity and drawdown metrics separately. The USD observer remains USD-only.
+
+The observer is callable through `start_paper_btc_run`, `record_paper_btc_observation`, and `get_paper_btc_run_status`. It is not wired into application startup or an automated scheduler yet.
+
 ## Reliability
 - bounded retries with exponential backoff and jitter; respect HTTP 429/503 and provider limits
 - WebSocket reconnect, heartbeat, sequence-gap detection and snapshot resync
