@@ -1,8 +1,6 @@
-name: Cloudflare R2 source backup
+name: Cloudflare R2 full-history backup (manual)
 
 on:
-  schedule:
-    - cron: "35 2 * * *"
   workflow_dispatch:
 
 permissions:
