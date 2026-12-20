@@ -662,3 +662,63 @@ async def test_concurrent_distinct_authorizations_cannot_overspend_one_portfolio
     assert reconciliation["status"] == "RECONCILED"
     assert reconciliation["issues"] == []
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_storage_rejects_normal_risk_event_with_unhealthy_persisted_evidence():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="1000",
+        event_key="opening-forged-risk-health",
+    )
+    now = datetime.now(UTC)
+    proposal, market = make_order(now, risk_event_key="forged-risk-health")
+    fill_key = "forged-risk-health-fill"
+    intent_payload = build_paper_intent_payload(proposal, market, fill_key)
+    fingerprint = fingerprint_paper_intent(intent_payload)
+    risk_id = await store.record_risk_event(
+        event_key="forged-risk-health",
+        state="NORMAL",
+        payload={
+            "strategy_id": STRATEGY,
+            "intent_payload": intent_payload,
+            "intent_fingerprint": fingerprint,
+            "decision": {
+                "state": "NORMAL",
+                "allow_new_simulated_entries": True,
+                "stop_strategy": False,
+                "require_human_review": False,
+            },
+            "health": {
+                "market_data_fresh": False,
+                "market_observation_binding_valid": False,
+                "risk_gateway_healthy": False,
+                "event_journal_healthy": True,
+                "accounting_reconciled": False,
+                "market_data_evidence": {
+                    "status": "blocked",
+                    "execution_authorized": False,
+                },
+            },
+        },
+    )
+    with pytest.raises(ValueError, match="health evidence is not fully healthy"):
+        await store.record_paper_fill(
+            strategy_id=STRATEGY,
+            event_key=fill_key,
+            risk_event_key="forged-risk-health",
+            risk_event_id=risk_id,
+            intent_fingerprint=fingerprint,
+            asset="BTC",
+            side="BUY",
+            quantity="0.01",
+            price="10000",
+            fee="1",
+            quote_currency="USD",
+        )
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert Decimal(portfolio["cash_balance"]) == Decimal("1000")
+    assert portfolio["positions"] == []
+    await store.close()
