@@ -8,10 +8,9 @@ from bot.paper_btc_observation_adapter import build_btc_quorum_evidence
 from bot.storage import MarketStore
 
 
-NOW = datetime.now(UTC)
 
 
-async def _seed_sources(research):
+async def _seed_sources(research, now):
     sources = [
         ("venue-a", ["exchange:a"], "0.02500"),
         ("venue-b", ["exchange:b"], "0.02502"),
@@ -24,11 +23,11 @@ async def _seed_sources(research):
             source_id=source_id, version=1, provider_id=source_id,
             upstream_ids=upstream, instrument_scope=["ETH/BTC"],
             endpoint=f"https://{source_id}.example.test/spot",
-            licence_class="public-review-only", declared_at=NOW,
+            licence_class="public-review-only", declared_at=now,
         )
         await research.append_spot_observation(
             source_id=source_id, source_version=1, instrument="ETH/BTC",
-            event_time=NOW - timedelta(seconds=1), received_at=NOW,
+            event_time=now - timedelta(seconds=1), received_at=now,
             price=price, raw_payload={"instrument": "ETH/BTC", "price": price},
             trade_id=f"{source_id}-1",
         )
@@ -39,12 +38,13 @@ async def test_btc_adapter_requires_three_independent_approved_persisted_sources
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     research = MarketResearchStore(store.sessions)
-    await _seed_sources(research)
+    now = datetime.now(UTC)
+    await _seed_sources(research, now)
 
     result = await build_btc_quorum_evidence(
         research_store=research, assets=["ETH"],
         approved_source_ids={"venue-a", "venue-b", "venue-c", "aggregator"},
-        observed_at=datetime.now(UTC), required_sources=3, max_quote_age_seconds=30,
+        observed_at=now, required_sources=3, max_quote_age_seconds=30,
         max_deviation_bps="50",
     )
     report = result["reports"]["ETH"]
@@ -67,12 +67,13 @@ async def test_btc_adapter_blocks_unapproved_or_insufficient_sources_and_high_di
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     research = MarketResearchStore(store.sessions)
-    await _seed_sources(research)
+    now = datetime.now(UTC)
+    await _seed_sources(research, now)
 
     insufficient = await build_btc_quorum_evidence(
         research_store=research, assets=["ETH"],
         approved_source_ids={"venue-a", "venue-b"},
-        observed_at=datetime.now(UTC), required_sources=3, max_quote_age_seconds=30,
+        observed_at=now, required_sources=3, max_quote_age_seconds=30,
     )
     assert insufficient["status"] == "blocked"
     assert insufficient["reports"]["ETH"]["reason"] == "insufficient_independent_sources"
@@ -84,7 +85,7 @@ async def test_btc_adapter_blocks_unapproved_or_insufficient_sources_and_high_di
     dispersed = await build_btc_quorum_evidence(
         research_store=research, assets=["ETH"],
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
-        observed_at=datetime.now(UTC), required_sources=3, max_quote_age_seconds=30,
+        observed_at=now, required_sources=3, max_quote_age_seconds=30,
         max_deviation_bps="1",
     )
     assert dispersed["status"] == "blocked"
@@ -116,22 +117,23 @@ async def test_btc_adapter_does_not_count_repeated_observations_from_one_source_
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     research = MarketResearchStore(store.sessions)
+    now = datetime.now(UTC)
     await research.record_source_version(
         source_id="venue-a", version=1, provider_id="venue-a",
         upstream_ids=["exchange:a"], instrument_scope=["ETH/BTC"],
         endpoint="https://venue-a.example.test/spot",
-        licence_class="public-review-only", declared_at=NOW,
+        licence_class="public-review-only", declared_at=now,
     )
     for seconds_ago, price in ((3, "0.025"), (1, "0.02501")):
         await research.append_spot_observation(
             source_id="venue-a", source_version=1, instrument="ETH/BTC",
-            event_time=NOW - timedelta(seconds=seconds_ago), received_at=NOW,
+            event_time=now - timedelta(seconds=seconds_ago), received_at=now,
             price=price, raw_payload={"price": price},
             trade_id=f"trade-{seconds_ago}",
         )
     result = await build_btc_quorum_evidence(
         research_store=research, assets=["ETH"], approved_source_ids={"venue-a"},
-        observed_at=datetime.now(UTC), required_sources=2, max_quote_age_seconds=30,
+        observed_at=now + timedelta(seconds=1), required_sources=2, max_quote_age_seconds=30,
     )
     report = result["reports"]["ETH"]
     assert report["independent_source_count"] == 1
@@ -147,15 +149,16 @@ async def test_btc_adapter_rejects_source_lineage_metadata_changed_after_hashing
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     research = MarketResearchStore(store.sessions)
+    now = datetime.now(UTC)
     await research.record_source_version(
         source_id="venue-tamper", version=1, provider_id="venue-tamper",
         upstream_ids=["exchange:original"], instrument_scope=["ETH/BTC"],
         endpoint="https://venue-tamper.example.test/spot",
-        licence_class="public-review-only", declared_at=NOW,
+        licence_class="public-review-only", declared_at=now,
     )
     await research.append_spot_observation(
         source_id="venue-tamper", source_version=1, instrument="ETH/BTC",
-        event_time=NOW - timedelta(seconds=1), received_at=NOW,
+        event_time=now - timedelta(seconds=1), received_at=now,
         price="0.025", raw_payload={"instrument": "ETH/BTC", "price": "0.025"},
         trade_id="tamper-check-1",
     )
@@ -170,7 +173,7 @@ async def test_btc_adapter_rejects_source_lineage_metadata_changed_after_hashing
             )
 
     rows = await research.get_recent_spot_observations(
-        ["ETH/BTC"], since=NOW - timedelta(seconds=10), limit=10,
+        ["ETH/BTC"], since=now - timedelta(seconds=10), limit=10,
     )
     assert len(rows) == 1
     assert rows[0]["lineage_integrity_valid"] is False
@@ -178,7 +181,7 @@ async def test_btc_adapter_rejects_source_lineage_metadata_changed_after_hashing
     result = await build_btc_quorum_evidence(
         research_store=research, assets=["ETH"],
         approved_source_ids={"venue-tamper"},
-        observed_at=datetime.now(UTC), required_sources=1, max_quote_age_seconds=30,
+        observed_at=now + timedelta(seconds=1), required_sources=1, max_quote_age_seconds=30,
     )
     report = result["reports"]["ETH"]
     assert report["status"] == "blocked"
