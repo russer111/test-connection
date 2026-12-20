@@ -1,0 +1,151 @@
+"""Build auditable BTC quote quorum evidence from persisted raw spot observations.
+
+This adapter is read-only. It does not create valuation snapshots or enable the
+BTC observer; it only resolves registered source-version lineage and assesses
+independent, fresh direct ASSET/BTC observations.
+"""
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any, Iterable
+
+from bot.market_data_sources import (
+    MarketDataObservation,
+    SourceLineage,
+    assess_independent_quorum,
+)
+
+
+async def build_btc_quorum_evidence(
+    *,
+    research_store: Any,
+    assets: Iterable[str],
+    approved_source_ids: set[str] | frozenset[str],
+    observed_at: datetime | None = None,
+    required_sources: int = 3,
+    max_quote_age_seconds: int = 180,
+    max_future_skew_seconds: int = 2,
+    max_deviation_bps: Decimal | str = Decimal("50"),
+    per_asset_limit: int = 500,
+) -> dict[str, Any]:
+    """Return one fail-closed lineage/quorum report per requested asset."""
+    now = observed_at or datetime.now(UTC)
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("observed_at must be timezone-aware")
+    now = now.astimezone(UTC)
+    if type(max_quote_age_seconds) is not int or max_quote_age_seconds < 1:
+        raise ValueError("max_quote_age_seconds must be positive")
+    if type(max_future_skew_seconds) is not int or max_future_skew_seconds < 0:
+        raise ValueError("max_future_skew_seconds must be non-negative")
+    try:
+        deviation_limit = Decimal(str(max_deviation_bps))
+    except Exception as exc:
+        raise ValueError("max_deviation_bps must be a positive finite decimal") from exc
+    if not deviation_limit.is_finite() or deviation_limit <= 0:
+        raise ValueError("max_deviation_bps must be a positive finite decimal")
+    normalized_assets = sorted(set(str(asset).strip().upper() for asset in assets if str(asset).strip()))
+    if not normalized_assets or any("/" in asset for asset in normalized_assets):
+        raise ValueError("assets must contain base asset symbols only")
+    approved = {str(item).strip() for item in approved_source_ids if str(item).strip()}
+    instruments = [f"{asset}/BTC" for asset in normalized_assets]
+    rows = await research_store.get_recent_spot_observations(
+        instruments,
+        since=now - timedelta(seconds=max_quote_age_seconds),
+        limit=min(10000, per_asset_limit * len(instruments)),
+    )
+    by_instrument: dict[str, list[dict[str, Any]]] = {item: [] for item in instruments}
+    for row in rows:
+        instrument = str(row.get("instrument") or "").upper()
+        if instrument in by_instrument and row.get("market_type") == "spot":
+            by_instrument[instrument].append(row)
+
+    reports: dict[str, Any] = {}
+    for asset in normalized_assets:
+        instrument = f"{asset}/BTC"
+        candidates: list[MarketDataObservation] = []
+        rejected: list[dict[str, str]] = []
+        for row in by_instrument[instrument]:
+            source_id = str(row.get("source_id") or "")
+            if source_id not in approved:
+                rejected.append({"source_id": source_id, "reason": "source_not_approved"})
+                continue
+            if instrument not in row.get("instrument_scope", []):
+                rejected.append({"source_id": source_id, "reason": "instrument_scope_mismatch"})
+                continue
+            try:
+                candidates.append(MarketDataObservation(
+                    source_id=source_id,
+                    lineage=SourceLineage(
+                        provider_id=str(row["provider_id"]),
+                        upstream_ids=tuple(row["upstream_ids"]),
+                        instrument=instrument,
+                        market_type=str(row["market_type"]),
+                        endpoint=str(row["endpoint"]),
+                    ),
+                    event_time=row["event_time"],
+                    received_at=row["received_at"],
+                    persisted_at=row["persisted_at"],
+                    price=Decimal(str(row["price"])),
+                    raw_payload_sha256=str(row["payload_hash"]),
+                    sequence_id=row.get("sequence_id"),
+                    trade_id=row.get("trade_id"),
+                    revision=int(row.get("revision", 0)),
+                ))
+            except (KeyError, TypeError, ValueError) as exc:
+                rejected.append({"source_id": source_id, "reason": f"invalid_persisted_evidence:{type(exc).__name__}"})
+
+        assessment = assess_independent_quorum(
+            candidates,
+            now=now,
+            required_sources=required_sources,
+            max_age_seconds=max_quote_age_seconds,
+            max_future_skew_seconds=max_future_skew_seconds,
+        )
+        selected = [item for item in candidates if item.source_id in assessment.selected_source_ids]
+        deviation_ok = (
+            assessment.max_deviation_bps is not None
+            and assessment.max_deviation_bps <= deviation_limit
+        )
+        eligible = assessment.eligible and deviation_ok
+        reports[asset] = {
+            "instrument": instrument,
+            "status": "eligible" if eligible else "blocked",
+            "reason": None if eligible else (
+                "insufficient_independent_sources" if not assessment.eligible
+                else "price_dispersion_exceeds_limit"
+            ),
+            "required_sources": required_sources,
+            "independent_source_count": assessment.independent_source_count,
+            "selected_source_ids": list(assessment.selected_source_ids),
+            "excluded": [
+                {"source_id": source_id, "reason": reason}
+                for source_id, reason in assessment.excluded
+            ] + rejected,
+            "median_price_btc": str(assessment.median_price) if eligible else None,
+            "max_deviation_bps": (
+                str(assessment.max_deviation_bps)
+                if assessment.max_deviation_bps is not None else None
+            ),
+            "max_allowed_deviation_bps": str(deviation_limit),
+            "selected_evidence": [
+                {
+                    "source_id": item.source_id,
+                    "event_time": item.event_time.isoformat(),
+                    "price_btc": str(item.price),
+                    "upstream_ids": list(item.lineage.upstream_ids),
+                    "payload_sha256": item.raw_payload_sha256,
+                    "revision": item.revision,
+                }
+                for item in selected
+            ],
+            "observed_at": now.isoformat(),
+            "valuation_enabled": False,
+        }
+    return {
+        "status": "complete" if all(item["status"] == "eligible" for item in reports.values()) else "blocked",
+        "base_currency": "BTC",
+        "reports": reports,
+        "live_execution_enabled": False,
+        "valuation_snapshot_created": False,
+    }
