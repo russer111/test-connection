@@ -18,12 +18,14 @@ def upgrade() -> None:
             existing_type=sa.Numeric(28, 10),
             type_=sa.String(80),
             existing_nullable=False,
+            postgresql_using="quantity::text",
         )
         batch_op.alter_column(
             "average_cost",
             existing_type=sa.Numeric(28, 10),
             type_=sa.String(80),
             existing_nullable=False,
+            postgresql_using="average_cost::text",
         )
     with op.batch_alter_table("paper_ledger_events") as batch_op:
         batch_op.alter_column(
@@ -31,12 +33,14 @@ def upgrade() -> None:
             existing_type=sa.Numeric(28, 10),
             type_=sa.String(80),
             existing_nullable=True,
+            postgresql_using="quantity::text",
         )
         batch_op.alter_column(
             "price",
             existing_type=sa.Numeric(28, 10),
             type_=sa.String(80),
             existing_nullable=True,
+            postgresql_using="price::text",
         )
 
 
@@ -74,12 +78,14 @@ def downgrade() -> None:
             existing_type=sa.String(80),
             type_=sa.Numeric(28, 10),
             existing_nullable=True,
+            postgresql_using="quantity::numeric(28,10)",
         )
         batch_op.alter_column(
             "price",
             existing_type=sa.String(80),
             type_=sa.Numeric(28, 10),
             existing_nullable=True,
+            postgresql_using="price::numeric(28,10)",
         )
     with op.batch_alter_table("paper_positions") as batch_op:
         batch_op.alter_column(
@@ -87,10 +93,12 @@ def downgrade() -> None:
             existing_type=sa.String(80),
             type_=sa.Numeric(28, 10),
             existing_nullable=False,
+            postgresql_using="quantity::numeric(28,10)",
         )
         batch_op.alter_column(
             "average_cost",
             existing_type=sa.String(80),
             type_=sa.Numeric(28, 10),
             existing_nullable=False,
+            postgresql_using="average_cost::numeric(28,10)",
         )
