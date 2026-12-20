@@ -231,6 +231,9 @@ def test_quorum_cannot_underreport_dispersion():
 def test_quorum_rejects_stale_constituent_even_if_aggregate_mark_is_fresh():
     quote = _valid_quorum_quote()
     quote["quorum_evidence"][0]["event_time"] = (NOW - timedelta(minutes=10)).isoformat()
-    result = value(quotes=[quote])
+    result = value(
+        quotes=[quote],
+        approved_source_ids={"spot-venue-a", "spot-venue-b", "spot-venue-c"},
+    )
     assert result["status"] == "unavailable"
     assert result["equity"] is None
