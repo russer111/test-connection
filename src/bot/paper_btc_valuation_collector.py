@@ -47,15 +47,21 @@ async def collect_paper_btc_valuation_snapshot(
         for position in positions
         if str(position.get("asset") or "").strip()
     })
-    evidence = await build_btc_quorum_evidence(
-        research_store=research_store,
-        assets=assets,
-        approved_source_ids=approved_source_ids,
-        observed_at=now,
-        required_sources=required_sources,
-        max_quote_age_seconds=max_quote_age_seconds,
-        max_future_skew_seconds=max_future_skew_seconds,
-        max_deviation_bps=max_deviation_bps,
+    evidence = (
+        await build_btc_quorum_evidence(
+            research_store=research_store,
+            assets=assets,
+            approved_source_ids=approved_source_ids,
+            observed_at=now,
+            required_sources=required_sources,
+            max_quote_age_seconds=max_quote_age_seconds,
+            max_future_skew_seconds=max_future_skew_seconds,
+            max_deviation_bps=max_deviation_bps,
+        )
+        if assets else {
+            "status": "complete", "base_currency": "BTC", "reports": {},
+            "live_execution_enabled": False, "valuation_snapshot_created": False,
+        }
     )
     if evidence["status"] != "complete":
         return {
