@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm.attributes import flag_modified
 
 from bot.market_data_quality import MarketDataQualityReport
+from market_data_fixtures import TestOnlyTrustedMarketDataReport, bind_test_market_observation
 from bot.models import MarketObservation
 from bot.paper_controller import (
     DeterministicMockPaperEngine,
@@ -23,7 +24,7 @@ STRATEGY = "paper-reconciliation-test"
 
 
 def healthy_market_data_report(at, market):
-    report = MarketDataQualityReport(
+    report = TestOnlyTrustedMarketDataReport(
         symbol="BTCUSDT",
         checked_at=at,
         status="healthy",
@@ -51,7 +52,7 @@ def healthy_market_data_report(at, market):
         book_sample_source=market.metadata["source"],
         book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
     )
-    return report.bind_market_observation(market)
+    return bind_test_market_observation(report, market)
 
 
 def risk_context(now, market):
@@ -79,10 +80,10 @@ def market():
         bid=Decimal("59999"),
         ask=Decimal("60001"),
         metadata={
-            "source": "binance_spot_diff_depth",
-            "source_venue": "binance",
-            "source_symbol": "BTCUSDT",
-            "quote_currency": "USDT",
+            "source": "test_usd_spot_depth",
+            "source_venue": "test-usd-venue",
+            "source_symbol": "BTCUSD",
+            "quote_currency": "USD",
             "source_update_id": "12345",
             "exchange_event_time": now.isoformat(),
         },
