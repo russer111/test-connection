@@ -50,8 +50,8 @@ def value_paper_positions_in_btc(
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("observed_at must be timezone-aware")
     now = now.astimezone(UTC)
-    if isinstance(max_quote_age_seconds, bool) or max_quote_age_seconds < 1:
-        raise ValueError("max_quote_age_seconds must be positive")
+    if type(max_quote_age_seconds) is not int or max_quote_age_seconds < 1:
+        raise ValueError("max_quote_age_seconds must be a positive integer")
     cash = Decimal(str(cash_balance))
     if not cash.is_finite() or cash < 0:
         raise ValueError("cash_balance must be finite and non-negative")
@@ -105,7 +105,11 @@ def value_paper_positions_in_btc(
                     break
                 try:
                     evidence_prices.append(_positive_decimal(evidence.get("price_btc"), "quorum evidence price"))
-                    _aware_timestamp(evidence_time)
+                    evidence_timestamp = _aware_timestamp(evidence_time)
+                    evidence_age = (now - evidence_timestamp).total_seconds()
+                    if evidence_age < 0 or evidence_age > max_quote_age_seconds:
+                        evidence_valid = False
+                        break
                 except ValueError:
                     evidence_valid = False
                     break
@@ -113,8 +117,8 @@ def value_paper_positions_in_btc(
                 evidence_upstreams.update(evidence_upstream)
             try:
                 required = quote.get("required_sources", 1)
-                max_deviation = Decimal(str(quote.get("max_deviation_bps")))
-                if not max_deviation.is_finite() or max_deviation < 0:
+                reported_deviation = Decimal(str(quote.get("max_deviation_bps")))
+                if not reported_deviation.is_finite() or reported_deviation < 0:
                     raise ValueError("quorum max deviation must be finite and non-negative")
                 max_allowed = _positive_decimal(quote.get("max_allowed_deviation_bps"), "quorum deviation limit")
                 median_price = _positive_decimal(quote.get("price"), "quorum median price")
@@ -124,10 +128,16 @@ def value_paper_positions_in_btc(
                     ordered_prices[middle] if len(ordered_prices) % 2
                     else (ordered_prices[middle - 1] + ordered_prices[middle]) / Decimal("2")
                 ) if ordered_prices else None
+                calculated_deviation = (
+                    max((abs(item - evidence_median) / evidence_median * Decimal("10000")
+                         for item in ordered_prices), default=Decimal("0"))
+                    if evidence_median is not None and evidence_median > 0 else None
+                )
                 quorum_valid = (
                     evidence_valid and isinstance(required, int) and not isinstance(required, bool)
                     and required >= 1 and len(evidence_sources) >= required
-                    and max_deviation <= max_allowed
+                    and calculated_deviation is not None and calculated_deviation <= max_allowed
+                    and reported_deviation == calculated_deviation
                     and evidence_median == median_price
                 )
             except (TypeError, ValueError):
