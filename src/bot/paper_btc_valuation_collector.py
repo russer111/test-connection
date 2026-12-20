@@ -28,6 +28,8 @@ async def collect_paper_btc_valuation_snapshot(
     Incomplete source evidence or an incomplete position valuation never writes
     a snapshot. This is paper-only and does not create or submit transactions.
     """
+    if not isinstance(persist_snapshot, bool):
+        raise ValueError("persist_snapshot must be a boolean")
     now = observed_at or datetime.now(UTC)
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("observed_at must be timezone-aware")
@@ -133,8 +135,6 @@ async def collect_paper_btc_valuation_snapshot(
         sort_keys=True, separators=(",", ":"), ensure_ascii=False,
     ).encode("utf-8")
     snapshot_key = hashlib.sha256(canonical).hexdigest()
-    if not isinstance(persist_snapshot, bool):
-        raise ValueError("persist_snapshot must be a boolean")
     if not persist_snapshot:
         return {
             "persisted": False,
