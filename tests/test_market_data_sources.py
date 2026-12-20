@@ -148,3 +148,35 @@ def test_invalid_freshness_limits_fail_closed(field, value):
             now=NOW,
             **{field: value},
         )
+
+
+
+@pytest.mark.parametrize(
+    ("received_offset", "persisted_offset", "expected_reason"),
+    [
+        (timedelta(seconds=3), None, "received_in_future"),
+        (timedelta(seconds=-4), None, "received_before_event"),
+        (None, timedelta(seconds=3), "persisted_in_future"),
+        (None, timedelta(seconds=-3), "persisted_before_received"),
+    ],
+)
+def test_inconsistent_receive_or_persistence_timestamps_are_excluded(
+    received_offset, persisted_offset, expected_reason
+):
+    item = observation("clock-skew", ["exchange:clock-skew"])
+    received_at = NOW + received_offset if received_offset is not None else NOW
+    persisted_at = NOW + persisted_offset if persisted_offset is not None else None
+    item = MarketDataObservation(
+        source_id=item.source_id,
+        lineage=item.lineage,
+        event_time=item.event_time,
+        received_at=received_at,
+        persisted_at=persisted_at,
+        price=item.price,
+        raw_payload_sha256=item.raw_payload_sha256,
+    )
+    report = assess_independent_quorum(
+        [item], now=NOW, required_sources=1, max_future_skew_seconds=2
+    )
+    assert report.eligible is False
+    assert dict(report.excluded)["clock-skew"] == expected_reason
