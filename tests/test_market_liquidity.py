@@ -208,3 +208,27 @@ def test_order_book_marks_sequence_synchronised_input_separately_from_rest_snaps
     assert result["data_status"] == "sequence_synchronised"
     assert "WebSocket" in result["source"]
     assert "no sequence-synchronised stream state" not in result["limitations"][0]
+
+
+
+def test_order_book_history_does_not_qualify_legacy_mislabelled_usd_depth():
+    from datetime import UTC, datetime, timedelta
+
+    start = datetime(2026, 12, 17, tzinfo=UTC)
+    samples = [
+        {
+            "observed_at": start + timedelta(seconds=index * 15),
+            "payload": {
+                # Legacy records used *_usd for BTCUSDT quote amounts.
+                # They are intentionally not reinterpreted as USD or quote depth.
+                "depth_usd": {"0.5": {"bid_usd": 100000, "ask_usd": 100000}},
+                "visible_large_orders": [],
+            },
+        }
+        for index in range(200)
+    ]
+    report = analyze_order_book_history(samples)
+    assert report["history_qualified"] is False
+    assert report["depth_data_status"] == "incomplete"
+    assert report["depth_data_coverage_pct"] == 0
+    assert report["status"] == "warming_up"
