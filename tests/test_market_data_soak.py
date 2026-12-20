@@ -251,3 +251,23 @@ def test_soak_cli_is_disabled_by_default(monkeypatch):
 
     monkeypatch.delenv("MARKET_DATA_SOAK_ENABLED", raising=False)
     assert asyncio.run(_run_http_soak()) == 0
+
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_soak_rejects_non_finite_timing_limits(value):
+    from bot.market_data_soak import _validate_limits
+
+    with pytest.raises(ValueError, match="interval_seconds"):
+        _validate_limits(1, value, 5)
+    with pytest.raises(ValueError, match="request_timeout_seconds"):
+        _validate_limits(1, 0, value)
+
+
+@pytest.mark.parametrize("raw", ["nan", "inf", "-inf"])
+def test_soak_environment_float_rejects_non_finite_values(monkeypatch, raw):
+    from bot.market_data_soak import _env_float
+
+    monkeypatch.setenv("TEST_SOAK_FLOAT", raw)
+    with pytest.raises(ValueError, match="finite"):
+        _env_float("TEST_SOAK_FLOAT", 1.0, 0.1, 10.0)
