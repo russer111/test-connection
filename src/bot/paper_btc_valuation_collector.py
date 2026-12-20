@@ -21,6 +21,7 @@ async def collect_paper_btc_valuation_snapshot(
     max_quote_age_seconds: int = 180,
     max_future_skew_seconds: int = 2,
     max_deviation_bps: str = "50",
+    persist_snapshot: bool = True,
 ) -> dict[str, Any]:
     """Value the BTC paper ledger using only approved independent direct spot quorums.
 
@@ -132,6 +133,17 @@ async def collect_paper_btc_valuation_snapshot(
         sort_keys=True, separators=(",", ":"), ensure_ascii=False,
     ).encode("utf-8")
     snapshot_key = hashlib.sha256(canonical).hexdigest()
+    if not isinstance(persist_snapshot, bool):
+        raise ValueError("persist_snapshot must be a boolean")
+    if not persist_snapshot:
+        return {
+            "persisted": False,
+            "prepared": True,
+            "snapshot_key": snapshot_key,
+            "evidence": evidence,
+            "valuation": valuation,
+            "live_execution_enabled": False,
+        }
     saved = await store.record_paper_portfolio_valuation_snapshot(
         strategy_id=strategy_id,
         snapshot_key=snapshot_key,
