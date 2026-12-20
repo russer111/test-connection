@@ -12,13 +12,17 @@ depends_on = None
 def upgrade() -> None:
     op.add_column(
         "raw_spot_observations",
-        sa.Column("price_exact", sa.String(length=80), nullable=False, server_default="0"),
+        sa.Column("price_exact", sa.String(length=80), nullable=True),
     )
     op.execute(
         "UPDATE raw_spot_observations SET price_exact = CAST(price AS VARCHAR(80))"
     )
     with op.batch_alter_table("raw_spot_observations") as batch_op:
-        batch_op.alter_column("price_exact", existing_type=sa.String(length=80), server_default=None)
+        batch_op.alter_column(
+            "price_exact",
+            existing_type=sa.String(length=80),
+            nullable=False,
+        )
 
 
 def downgrade() -> None:
