@@ -201,7 +201,7 @@ async def test_market_data_evidence_provider_fetches_both_payloads_in_order():
     assert report.market_observation is not None
     assert report.is_bound_to(report.market_observation)
     assert report.market_observation.venue == "paper"
-    assert report.market_observation.symbol == "BTC/USD"
+    assert report.market_observation.symbol == "BTC/USDT"
     assert str(report.market_observation.bid) == "59999"
     assert str(report.market_observation.ask) == "60001"
 
@@ -263,7 +263,7 @@ def test_market_data_report_rejects_market_observation_quote_or_identity_mismatc
     assert report.market_observation is None
     market = MarketObservation(
         venue="paper",
-        symbol="BTC/USD",
+        symbol="BTC/USDT",
         observed_at=report.book_sample_observed_at,
         bid=Decimal("59999"),
         ask=Decimal("60001"),
@@ -280,7 +280,7 @@ def test_market_data_report_rejects_market_observation_quote_or_identity_mismatc
     assert bound.is_bound_to(market)
     changed_observations = [
         replace(market, venue="binance"),
-        replace(market, symbol="ETH/USD"),
+        replace(market, symbol="ETH/USDT"),
         replace(market, observed_at=market.observed_at.replace(microsecond=(market.observed_at.microsecond + 1) % 1000000)),
         replace(market, bid=Decimal("59998")),
         replace(market, ask=Decimal("60002")),
