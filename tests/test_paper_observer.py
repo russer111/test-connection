@@ -560,3 +560,23 @@ async def test_observer_streams_full_equity_history_for_metrics_beyond_recent_wi
     assert Decimal(status["max_drawdown_pct"]) == expected_drawdown
     assert Decimal(status["period_return_pct"]) == expected_return
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_observer_refuses_btc_base_portfolio_until_btc_valuation_exists():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="0.135",
+        base_currency="BTC",
+        event_key="observer-btc-deposit",
+    )
+    with pytest.raises(ValueError, match="BTC valuation is not implemented"):
+        await start_paper_run(
+            store,
+            run_id="observer-btc-run",
+            strategy_id=STRATEGY,
+            config={"live_execution_enabled": False},
+        )
+    await store.close()
