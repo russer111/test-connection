@@ -196,3 +196,15 @@ def test_order_book_uses_actual_quote_asset_and_rejects_unknown_pair_suffix():
     assert quote_currency_for_symbol("RUNEUSDC") == "USDC"
     with pytest.raises(ValueError, match="Unsupported or ambiguous"):
         quote_currency_for_symbol("BTCXYZ")
+
+
+
+def test_order_book_marks_sequence_synchronised_input_separately_from_rest_snapshot():
+    payload = sample_book()
+    payload["sequence_status"] = "synchronised"
+    result = analyze_order_book(
+        payload, symbol="BTCUSDT", observed_at="2026-12-17T10:00:00Z"
+    )
+    assert result["data_status"] == "sequence_synchronised"
+    assert "WebSocket" in result["source"]
+    assert "no sequence-synchronised stream state" not in result["limitations"][0]
