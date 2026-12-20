@@ -1,4 +1,4 @@
-"""Increase paper fill unit precision without changing quote-cash precision."""
+"""Store paper fill units as exact decimal text without changing quote-cash precision."""
 
 from decimal import Decimal
 

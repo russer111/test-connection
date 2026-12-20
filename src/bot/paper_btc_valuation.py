@@ -190,13 +190,16 @@ def value_paper_positions_in_btc(
         })
 
     complete = not missing
+    with localcontext() as context:
+        context.prec = 80
+        equity = cash + market_value
     return {
         "status": "complete" if complete else ("unavailable" if not valued and positions else "partial"),
         "observed_at": now.isoformat(), "base_currency": "BTC",
         "cash_balance": str(cash),
         "market_value": str(market_value) if complete else None,
         "unrealized_pnl": str(unrealized_pnl) if complete else None,
-        "equity": str(cash + market_value) if complete else None,
+        "equity": str(equity) if complete else None,
         "valued_positions": valued, "unvalued_assets": sorted(set(missing)),
         "position_count": len(positions), "valued_position_count": len(valued),
         "max_quote_age_seconds": max_quote_age_seconds,

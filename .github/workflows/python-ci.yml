@@ -84,7 +84,7 @@ jobs:
           restored_rows="$(psql --host=127.0.0.1 --username=portal --dbname=portal_restore --tuples-only --no-align --command='select count(*) from btc_candles')"
           test "$restored_rows" -ge 1
           revision="$(psql --host=127.0.0.1 --username=portal --dbname=portal_restore --tuples-only --no-align --command='select version_num from alembic_version')"
-          test "$revision" = "0030_single_use_paper_risk_auth"
+          test "$revision" = "0031_paper_ledger_unit_precision"
       - name: Validate Docker Compose configuration
         env:
           POSTGRES_PASSWORD: ci-url-safe-password
@@ -140,7 +140,7 @@ jobs:
           grep -qx "demo-api" <<< "$running_services"
           ! grep -Eq 'collector|watchdog' <<< "$running_services"
           revision="$(docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml exec -T demo-db psql -U thorchain_demo -d thorchain_demo -Atc 'select version_num from alembic_version')"
-          test "$revision" = "0030_single_use_paper_risk_auth"
+          test "$revision" = "0031_paper_ledger_unit_precision"
           test "$(docker volume inspect thorchain-demo-postgres --format '{{.Name}}')" = "thorchain-demo-postgres"
           test "$(docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml exec -T demo-api printenv PAPER_OBSERVER_ENABLED | tr -d '\\r')" = "false"
       - name: Build and smoke-test Docker Compose stack
