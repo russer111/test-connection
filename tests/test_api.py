@@ -890,6 +890,25 @@ def test_btc_data_quality_requires_two_ordered_candles_for_continuity():
     assert quality["gap_count"] == 1
 
 
+def test_btc_data_quality_rejects_fractional_age_above_staleness_limit():
+    now = datetime.now(UTC)
+    candle = SimpleNamespace(
+        open_time=now - timedelta(seconds=150.9),
+        close_time=now - timedelta(seconds=90),
+    )
+    quality = _btc_data_quality([candle], "1m", stale_fallback=False, now=now)
+    assert quality["age_seconds"] == 150
+    assert quality["is_stale"] is True
+    assert quality["status"] == "stale"
+
+
+def test_protection_source_state_rejects_fractional_age_above_limit():
+    now = datetime.now(UTC)
+    state = _protection_source_state(now - timedelta(seconds=180.9), now, 180)
+    assert state["age_seconds"] == 180
+    assert state["status"] == "stale"
+
+
 def test_btc_data_quality_marks_old_observations_stale():
     old = datetime.now(UTC) - timedelta(days=3)
     candle = SimpleNamespace(open_time=old, close_time=old)

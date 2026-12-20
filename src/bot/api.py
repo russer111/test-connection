@@ -100,7 +100,7 @@ def _btc_data_quality(
         else "gaps_detected" if gap_count
         else "healthy"
     )
-    is_stale = stale_fallback or future_dated or age_seconds > max_age_seconds
+    is_stale = stale_fallback or future_dated or raw_age > max_age_seconds
     status = (
         "stale" if is_stale
         else "gaps_detected" if gap_count
@@ -359,7 +359,7 @@ def create_app(
                 raw_age = (now - heartbeat_time).total_seconds()
                 age = max(0, int(raw_age))
                 future_dated = raw_age < -1
-                status = "stale" if future_dated or age > max_age_seconds else record.status
+                status = "stale" if future_dated or raw_age > max_age_seconds else record.status
                 if status not in {"healthy", "degraded", "starting", "stale"}:
                     status = "unknown"
                 success_time = record.last_success_at
@@ -540,7 +540,7 @@ def create_app(
                 },
                 "bitcoin_1m": {
                     "status": "unknown" if btc_age is None else (
-                        "stale" if btc_future_dated or btc_age > 180 else "healthy"
+                        "stale" if btc_future_dated or (btc_raw_age is not None and btc_raw_age > 180) else "healthy"
                     ),
                     "age_seconds": btc_age,
                     "future_dated": btc_future_dated,
@@ -556,7 +556,7 @@ def create_app(
                 },
                 "thorchain_pools": {
                     "status": "unknown" if pool_age is None else (
-                        "stale" if pool_future_dated or pool_age > 180 else "healthy"
+                        "stale" if pool_future_dated or (pool_raw_age is not None and pool_raw_age > 180) else "healthy"
                     ),
                     "age_seconds": pool_age,
                     "future_dated": pool_future_dated,
@@ -617,7 +617,7 @@ def create_app(
                     age = max(0, int(raw_age))
                     future = raw_age < -1
                     sample_status = (
-                        "stale" if future or age > 30
+                        "stale" if future or raw_age > 30
                         else "healthy" if latest.data_status == "sequence_synchronised"
                         else "degraded"
                     )
@@ -667,7 +667,7 @@ def create_app(
                 age_seconds = max(0, int(heartbeat_raw_age))
                 heartbeat_future_dated = heartbeat_raw_age < -1
                 collector_status = {
-                    "status": "stale" if heartbeat_future_dated or age_seconds > 180 else heartbeat.status,
+                    "status": "stale" if heartbeat_future_dated or heartbeat_raw_age > 180 else heartbeat.status,
                     "last_heartbeat_at": last_heartbeat.isoformat(),
                     "age_seconds": age_seconds,
                     "future_dated": heartbeat_future_dated,
@@ -735,7 +735,7 @@ def create_app(
                 heartbeat_future_dated = heartbeat_raw_age < -1
         if heartbeat is None or heartbeat_age_seconds is None:
             freshness = "unknown"
-        elif heartbeat_future_dated or heartbeat_age_seconds > 30:
+        elif heartbeat_future_dated or heartbeat_raw_age > 30:
             freshness = "stale"
         elif heartbeat_status == "degraded":
             freshness = "degraded"

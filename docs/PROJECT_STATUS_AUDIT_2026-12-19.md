@@ -199,3 +199,11 @@ CI run `50557064020`, commit `35fadc9584b8a110634b40114990ffd3973dea54`, complet
 A read-only review of the market-data quality path found that `_trade_flow_payload` converted trade age to an integer before applying the 30-second stale threshold. A trade aged 30.9 seconds was therefore reported as 30 seconds and `fresh`, despite the strict freshness contract. The API now preserves fractional seconds and marks any age greater than 30 seconds stale. Added an API regression at 30.9 seconds and a quality-gate regression proving fractional stale ages are blocked.
 
 This is a deterministic code/test change only. It does not start collectors, Paper Observer, Risk Runtime, PaperExecutionController, strategies, Railway, or live execution. CI verification is pending for this commit; no live feed or production data was accessed. AIH remains paused.
+
+
+## 2026-12-20 — Fractional timestamp freshness audit
+
+- CI for commit `a32712d3832d5b0f2a0aaf6877a4b41a51d86ad5` completed successfully: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup restore, Compose validation and isolated smoke tests all passed.
+- Follow-up review found the same fractional-second truncation pattern in several read-only market-data and heartbeat freshness checks. Comparisons now use unrounded elapsed seconds while the human-facing age field remains integer seconds.
+- Added regression coverage for the BTC candle staleness boundary and protection-source freshness boundary.
+- Scope remains read-only. No live execution, collectors, Paper Observer, Risk Runtime, Railway or production deployment was started. AIH remains paused.
