@@ -170,6 +170,10 @@ async def record_paper_observation(
     portfolio_data = await store.get_paper_portfolio(strategy, event_limit=500)
     if portfolio_data is None:
         raise ValueError("paper portfolio disappeared during observation")
+    if portfolio_data.get("base_currency") != "USD":
+        raise ValueError(
+            "USD paper observer cannot value a non-USD portfolio; use the currency-specific observer"
+        )
     if portfolio_data.get("status") != "ACTIVE":
         reasons = ["paper_portfolio_not_active"]
     else:
