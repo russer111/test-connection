@@ -80,6 +80,9 @@ async def build_btc_quorum_evidence(
             if instrument not in row.get("instrument_scope", []):
                 rejected.append({"source_id": source_id, "reason": "instrument_scope_mismatch"})
                 continue
+            if row.get("lineage_integrity_valid") is not True:
+                rejected.append({"source_id": source_id, "reason": "source_lineage_integrity_failed"})
+                continue
             try:
                 candidate = MarketDataObservation(
                     source_id=source_id,
