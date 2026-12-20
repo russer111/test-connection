@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
-from bot.paper_intent import fingerprint_paper_intent, paper_intent_matches_fill
+from bot.paper_intent import fingerprint_paper_intent, paper_intent_fill_mismatches
 
 
 class Base(DeclarativeBase):
@@ -3386,20 +3386,25 @@ class MarketStore:
                     not isinstance(authorized_intent, dict)
                     or authorized_fingerprint != intent_fingerprint
                     or fingerprint_paper_intent(authorized_intent) != intent_fingerprint
-                    or not paper_intent_matches_fill(
-                        authorized_intent,
-                        strategy_id=strategy,
-                        event_key=key,
-                        risk_event_key=risk_key,
-                        asset=symbol,
-                        quote_currency=quote,
-                        side=direction,
-                        quantity=qty,
-                        price=fill_price,
-                        fee=fill_fee,
-                    )
                 ):
                     raise ValueError("paper fill does not match the persisted authorized intent")
+                intent_mismatches = paper_intent_fill_mismatches(
+                    authorized_intent,
+                    strategy_id=strategy,
+                    event_key=key,
+                    risk_event_key=risk_key,
+                    asset=symbol,
+                    quote_currency=quote,
+                    side=direction,
+                    quantity=qty,
+                    price=fill_price,
+                    fee=fill_fee,
+                )
+                if intent_mismatches:
+                    raise ValueError(
+                        "paper fill does not match the persisted authorized intent: "
+                        + ",".join(intent_mismatches)
+                    )
 
                 portfolio = await session.get(PaperPortfolio, strategy)
                 if portfolio is None or portfolio.status != "ACTIVE":
