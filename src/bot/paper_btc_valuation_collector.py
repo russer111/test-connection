@@ -103,6 +103,8 @@ async def collect_paper_btc_valuation_snapshot(
             }),
             "quorum_evidence": selected,
             "required_sources": required_sources,
+            "max_deviation_bps": report["max_deviation_bps"],
+            "max_allowed_deviation_bps": report["max_allowed_deviation_bps"],
         })
 
     valuation = value_paper_positions_in_btc(
