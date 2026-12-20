@@ -19,8 +19,8 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-timeout = 600
-timeout_method = "thread"
+timeout = 120
+timeout_method = "signal"
 testpaths = ["tests"]
 
 [tool.ruff]
