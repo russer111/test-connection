@@ -3133,8 +3133,8 @@ class MarketStore:
         key = str(event_key or "").strip()
         cash = self._paper_amount(initial_cash)
         currency = str(base_currency or "").strip().upper()
-        if not re.fullmatch(r"[A-Z0-9]{3,5}", currency):
-            raise ValueError("base_currency must be a 3 to 5 character currency code")
+        if not re.fullmatch(r"[A-Z0-9]{3}", currency):
+            raise ValueError("base_currency must be a 3-character currency code")
         if not strategy or len(strategy) > 80:
             raise ValueError("strategy_id must contain 1 to 80 characters")
         if not key or len(key) > 64:
