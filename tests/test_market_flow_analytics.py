@@ -115,6 +115,7 @@ def test_derives_spread_and_quote_depth_imbalance_from_persisted_l2_levels():
             "bids": [["99.9", "2"], ["99.5", "1"], ["99.4", "1"]],
             "asks": [["100.1", "1"], ["100.5", "1"], ["100.6", "1"]],
             "last_exchange_event_time_ms": int(datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC).timestamp() * 1000),
+            "quote_currency": "USDT",
         },
     )
     result = analyze_flow_liquidity([trade(1, at)], [sample], now=now)
