@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytest
 
+from bot.storage import MarketStore
 from bot.paper_btc_valuation import value_paper_positions_in_btc
 
 
@@ -81,3 +82,67 @@ def test_usd_price_shape_is_not_accepted_as_btc_quote():
 def test_naive_observation_time_is_rejected():
     with pytest.raises(ValueError, match="timezone-aware"):
         value(observed_at=datetime(2026, 12, 20, 12, 0))
+
+
+
+@pytest.mark.asyncio
+async def test_btc_valuation_snapshots_are_currency_checked_idempotent_and_append_only():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id="btc-valuation-storage-test", initial_cash="0.135",
+        base_currency="BTC", event_key="btc-valuation-opening",
+    )
+    first = {
+        "status": "complete", "base_currency": "BTC",
+        "observed_at": NOW.isoformat(), "equity": "0.135",
+        "cash_balance": "0.135", "market_value": "0",
+        "unrealized_pnl": "0", "live_execution_enabled": False,
+    }
+    saved = await store.record_paper_portfolio_valuation_snapshot(
+        strategy_id="btc-valuation-storage-test", snapshot_key="btc-snapshot-1",
+        valuation=first,
+    )
+    replay = await store.record_paper_portfolio_valuation_snapshot(
+        strategy_id="btc-valuation-storage-test", snapshot_key="btc-snapshot-1",
+        valuation=first,
+    )
+    assert saved["replayed"] is False
+    assert replay["replayed"] is True
+
+    second = {
+        **first, "observed_at": (NOW + timedelta(minutes=1)).isoformat(),
+        "equity": "0.13", "cash_balance": "0.13",
+    }
+    await store.record_paper_portfolio_valuation_snapshot(
+        strategy_id="btc-valuation-storage-test", snapshot_key="btc-snapshot-2",
+        valuation=second,
+    )
+    history = await store.get_paper_portfolio_valuation_history("btc-valuation-storage-test")
+    assert history["base_currency"] == "BTC"
+    assert history["snapshot_count"] == 2
+    assert Decimal(history["points"][0]["equity"]) == Decimal("0.135")
+    assert Decimal(history["max_drawdown_pct"]) > Decimal("3.7")
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_snapshot_cannot_be_written_to_usd_portfolio():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id="usd-valuation-storage-test", initial_cash="100",
+        event_key="usd-valuation-opening",
+    )
+    valuation = {
+        "status": "complete", "base_currency": "BTC",
+        "observed_at": NOW.isoformat(), "equity": "0.135",
+        "cash_balance": "0.135", "market_value": "0",
+        "unrealized_pnl": "0", "live_execution_enabled": False,
+    }
+    with pytest.raises(ValueError, match="does not match"):
+        await store.record_paper_portfolio_valuation_snapshot(
+            strategy_id="usd-valuation-storage-test", snapshot_key="wrong-currency",
+            valuation=valuation,
+        )
+    await store.close()
