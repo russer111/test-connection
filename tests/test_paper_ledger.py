@@ -93,7 +93,7 @@ async def make_authorized_risk_event(
     side="BUY",
     quantity="0.01",
     price="10000",
-    fee="1",
+    fee="0",
 ):
     now = datetime.now(UTC)
     symbol = f"{asset}/{quote_currency}"
@@ -162,7 +162,7 @@ async def test_simulation_bridge_persists_fill_and_updates_virtual_cash():
         strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-002"
     )
     proposal, market = make_order(datetime.now(UTC))
-    risk = await make_authorized_risk_event(store, market=market)
+    risk = await make_authorized_risk_event(store, market=market, fee="1")
 
     fill = await simulate_and_record_paper_fill(
         store=store,
@@ -397,7 +397,7 @@ async def test_paper_ledger_records_negative_realized_pnl_without_corrupting_cas
     await store.open_paper_portfolio(
         strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-loss"
     )
-    buy_risk = await make_authorized_risk_event(store, "paper-intent-loss-buy", fill_event_key="fill-loss-buy")
+    buy_risk = await make_authorized_risk_event(store, "paper-intent-loss-buy", fill_event_key="fill-loss-buy", fee="1")
     await store.record_paper_fill(
         strategy_id=STRATEGY,
         event_key="fill-loss-buy",
@@ -410,7 +410,7 @@ async def test_paper_ledger_records_negative_realized_pnl_without_corrupting_cas
         price="10000",
         fee="1",
     )
-    sell_risk = await make_authorized_risk_event(store, "paper-intent-loss-sell", fill_event_key="fill-loss-sell", side="SELL", price="9000")
+    sell_risk = await make_authorized_risk_event(store, "paper-intent-loss-sell", fill_event_key="fill-loss-sell", side="SELL", price="9000", fee="1")
     await store.record_paper_fill(
         strategy_id=STRATEGY,
         event_key="fill-loss-sell",
