@@ -715,8 +715,10 @@ def create_app(
         future_dated = False
         if latest is not None:
             latest_time = latest.event_time.replace(tzinfo=UTC) if latest.event_time.tzinfo is None else latest.event_time
-            raw_age = int((now - latest_time).total_seconds())
-            age_seconds = max(0, raw_age)
+            raw_age = (now - latest_time).total_seconds()
+            # Preserve fractional seconds: truncating 30.9 to 30 would let a
+            # stale trade pass the 30-second freshness gate for almost one second.
+            age_seconds = max(0.0, raw_age)
             future_dated = raw_age < -1
         trade_freshness = "unknown" if latest is None else (
             "stale" if future_dated or age_seconds is None or age_seconds > 30 else "fresh"

@@ -192,3 +192,10 @@ A supplementary manual GitHub Actions workflow on the default branch creates a f
 CI run `50557064020`, commit `35fadc9584b8a110634b40114990ffd3973dea54`, completed SUCCESS: 777 tests passed, lint passed, encrypted backup/isolated restore passed, Compose validation passed, isolated DEMO smoke and full Compose smoke passed. The Worker also passed local mocked smoke checks for source-only and encrypted-secrets-copy paths.
 
 **Activation is not complete:** no Cloudflare bucket has been created or connected, no Worker has been deployed, no Actions secrets or private configuration archive have been entered, and no real R2 upload or restore drill has occurred. The first verified upload and isolated restore are required before claiming that an off-site backup exists. No Railway/production access, deployment or trading operation was performed. AI Hub remains paused.
+
+
+## 2026-12-20 — Fractional trade-freshness boundary correction
+
+A read-only review of the market-data quality path found that `_trade_flow_payload` converted trade age to an integer before applying the 30-second stale threshold. A trade aged 30.9 seconds was therefore reported as 30 seconds and `fresh`, despite the strict freshness contract. The API now preserves fractional seconds and marks any age greater than 30 seconds stale. Added an API regression at 30.9 seconds and a quality-gate regression proving fractional stale ages are blocked.
+
+This is a deterministic code/test change only. It does not start collectors, Paper Observer, Risk Runtime, PaperExecutionController, strategies, Railway, or live execution. CI verification is pending for this commit; no live feed or production data was accessed. AIH remains paused.

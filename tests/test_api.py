@@ -271,6 +271,34 @@ def test_market_trade_flow_fails_closed_when_collector_heartbeat_is_degraded():
     assert body["collector_heartbeat"] == "degraded"
 
 
+def test_market_trade_flow_preserves_fractional_trade_age_at_staleness_boundary():
+    class FractionalStaleTradeStore(MarketStore):
+        async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
+            now = datetime.now(UTC)
+            return [SimpleNamespace(
+                aggregate_trade_id=400,
+                price=Decimal("100"),
+                quantity=Decimal("1"),
+                quote_quantity=Decimal("100"),
+                aggressor_side="buy",
+                trade_time=now - timedelta(seconds=30.9),
+                event_time=now - timedelta(seconds=30.9),
+            )]
+
+        async def get_service_heartbeat(self, service_name):
+            return SimpleNamespace(status="healthy", last_heartbeat_at=datetime.now(UTC))
+
+        async def get_latest_order_book_sample(self, symbol):
+            return None
+
+    with make_client(store=FractionalStaleTradeStore("sqlite+aiosqlite:///:memory:")) as client:
+        body = client.get("/v1/market/trade-flow/BTCUSDT").json()
+
+    assert body["age_seconds"] > 30
+    assert body["trade_freshness"] == "stale"
+    assert body["freshness"] == "stale"
+
+
 def test_market_trade_flow_marks_old_collector_heartbeat_stale():
     class StaleTradeStore(MarketStore):
         async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):

@@ -102,6 +102,16 @@ def test_market_data_quality_blocks_missing_stale_or_partial_evidence(mutate, re
 
 
 
+def test_market_data_quality_rejects_fractional_trade_age_above_freshness_limit():
+    system, flow, now = payloads()
+    flow["data"]["source_health"]["aggregate_trades"]["trade_age_seconds"] = 30.9
+
+    report = MarketDataQualityReport.from_payload(system, flow, now=now)
+
+    assert report.is_healthy is False
+    assert "flow_trade_age_invalid_or_stale" in report.reasons
+
+
 def test_market_data_quality_blocks_candle_history_that_lags_latest_trade():
     system, flow, now = payloads()
     system["market_data"]["bitcoin_1m"]["last_candle_close_time"] = (
