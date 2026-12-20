@@ -311,6 +311,67 @@ class MarketResearchStore:
                 await session.flush()
                 return {"id": row.id, "event_key": event_key, "payload_hash": payload_hash, "replayed": False}
 
+    async def get_recent_spot_observations(
+        self, instruments: list[str], *, since: datetime, limit: int = 1000,
+    ) -> list[dict[str, Any]]:
+        """Read bounded raw spot evidence with its immutable source-version lineage.
+
+        Results are ordered oldest-first within the selected newest window. The
+        method never promotes provider labels to independent sources; callers
+        must assess the returned upstream_ids before using a quorum.
+        """
+        normalized = sorted(set(str(item).strip().upper() for item in instruments if str(item).strip()))
+        if not normalized or any(
+            len(item.split("/")) != 2 or not all(item.split("/")) for item in normalized
+        ):
+            raise ValueError("instruments must contain BASE/QUOTE pairs")
+        if type(limit) is not int or not 1 <= limit <= 10000:
+            raise ValueError("limit must be between 1 and 10000")
+        cutoff = _aware_utc(since, "since")
+        async with self.sessions() as session:
+            rows = (await session.execute(
+                select(RawSpotObservation, MarketSourceVersion)
+                .join(
+                    MarketSourceVersion,
+                    (MarketSourceVersion.source_id == RawSpotObservation.source_id)
+                    & (MarketSourceVersion.version == RawSpotObservation.source_version),
+                )
+                .where(
+                    RawSpotObservation.instrument.in_(normalized),
+                    RawSpotObservation.market_type == "spot",
+                    RawSpotObservation.event_time >= cutoff,
+                )
+                .order_by(RawSpotObservation.event_time.desc(), RawSpotObservation.id.desc())
+                .limit(limit)
+            )).all()
+        results: list[dict[str, Any]] = []
+        for observation, source in reversed(rows):
+            results.append({
+                "id": observation.id,
+                "event_key": observation.event_key,
+                "source_id": observation.source_id,
+                "source_version": observation.source_version,
+                "provider_id": source.provider_id,
+                "instrument": observation.instrument,
+                "market_type": observation.market_type,
+                "base_asset": observation.base_asset,
+                "quote_asset": observation.quote_asset,
+                "event_time": _aware_utc(observation.event_time, "event_time"),
+                "received_at": _aware_utc(observation.received_at, "received_at"),
+                "persisted_at": _aware_utc(observation.persisted_at, "persisted_at"),
+                "price": str(observation.price),
+                "upstream_ids": list(source.upstream_ids),
+                "instrument_scope": list(source.instrument_scope),
+                "endpoint": source.endpoint,
+                "licence_class": source.licence_class,
+                "payload_hash": observation.payload_hash,
+                "raw_payload": _json_copy(observation.raw_payload),
+                "sequence_id": observation.sequence_id,
+                "trade_id": observation.trade_id,
+                "revision": observation.revision,
+            })
+        return results
+
     async def record_collection_attempt(
         self, *, source_id: str, source_version: int, status: str,
         request_started_at: datetime, completed_at: datetime,
