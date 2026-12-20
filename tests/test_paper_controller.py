@@ -5,6 +5,7 @@ import pytest
 
 from bot.models import MarketObservation
 from bot.market_data_quality import MarketDataQualityReport
+from market_data_fixtures import TestOnlyTrustedMarketDataReport, bind_test_market_observation
 from bot.paper_controller import (
     DeterministicMockPaperEngine,
     PaperExecutionController,
@@ -21,8 +22,8 @@ STRATEGY = "thorchain-btc-accumulator"
 
 def healthy_market_data(now, observation):
     exchange_time = datetime.fromisoformat(observation.metadata["exchange_event_time"])
-    report = MarketDataQualityReport(
-        symbol="BTCUSDT",
+    report = TestOnlyTrustedMarketDataReport(
+        symbol=observation.metadata["source_symbol"],
         checked_at=now,
         status="healthy",
         reasons=(),
@@ -49,7 +50,7 @@ def healthy_market_data(now, observation):
         book_sample_source=observation.metadata["source"],
         book_exchange_event_time=exchange_time,
     )
-    return report.bind_market_observation(observation)
+    return bind_test_market_observation(report, observation)
 
 
 def context(market_observation=None, **overrides):
@@ -71,19 +72,20 @@ def context(market_observation=None, **overrides):
     return PaperRiskContext(**values)
 
 
-def market(*, observed_at=None):
+def market(*, observed_at=None, symbol="BTC/USD"):
     now = observed_at or datetime.now(UTC)
+    is_usdt = symbol.endswith("/USDT")
     return MarketObservation(
         venue="paper",
-        symbol="BTC/USDT",
+        symbol=symbol,
         observed_at=now,
         bid=Decimal("59999"),
         ask=Decimal("60001"),
         metadata={
-            "source": "binance_spot_diff_depth",
-            "source_venue": "binance",
-            "source_symbol": "BTCUSDT",
-            "quote_currency": "USDT",
+            "source": "binance_spot_diff_depth" if is_usdt else "test_usd_spot_depth",
+            "source_venue": "binance" if is_usdt else "test-usd-venue",
+            "source_symbol": "BTCUSDT" if is_usdt else "BTCUSD",
+            "quote_currency": "USDT" if is_usdt else "USD",
             "source_update_id": "12345",
             "exchange_event_time": now.isoformat(),
         },
@@ -116,7 +118,7 @@ async def test_controller_rejects_usdt_market_quote_for_non_usdt_portfolio(
         event_key=f"controller-deposit-{base_currency.lower()}",
     )
 
-    observation = market()
+    observation = market(symbol="BTC/USDT")
     result = await PaperExecutionController(store).execute_once(
         adapter=engine(),
         market=observation,
@@ -250,7 +252,7 @@ async def test_controller_requires_unique_intent_keys_to_be_immutable():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     await store.open_paper_portfolio(
-        strategy_id=STRATEGY, initial_cash="1000", base_currency="USDT", event_key="controller-deposit-5"
+        strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-5"
     )
     controller = PaperExecutionController(store)
     observation = market()
@@ -285,7 +287,7 @@ async def test_controller_binds_risk_authorization_to_order_market_and_fill_key(
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     await store.open_paper_portfolio(
-        strategy_id=STRATEGY, initial_cash="1000", base_currency="USDT", event_key="controller-deposit-fingerprint"
+        strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-fingerprint"
     )
     controller = PaperExecutionController(store)
     observation = market()
@@ -337,7 +339,7 @@ async def test_controller_replay_with_same_order_and_event_keys_is_idempotent():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     await store.open_paper_portfolio(
-        strategy_id=STRATEGY, initial_cash="1000", base_currency="USDT", event_key="controller-deposit-replay"
+        strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-replay"
     )
     controller = PaperExecutionController(store)
     observation = market()
@@ -384,7 +386,6 @@ async def test_controller_recovers_paper_portfolio_after_database_restart(tmp_pa
     await first_store.open_paper_portfolio(
         strategy_id=STRATEGY,
         initial_cash="1000",
-        base_currency="USDT",
         event_key="controller-restart-deposit",
     )
     first_result = await PaperExecutionController(first_store).execute_once(
