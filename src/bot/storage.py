@@ -703,6 +703,7 @@ class PaperRunObservation(Base):
     status: Mapped[str] = mapped_column(String(16), index=True)
     reconciliation_status: Mapped[str] = mapped_column(String(16))
     equity_snapshot_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    btc_valuation_snapshot_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     payload_hash: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
@@ -3641,6 +3642,133 @@ class MarketStore:
                 session.add(record)
                 await session.flush()
                 return {"id": record.id, "snapshot_key": key, "replayed": False}
+
+    async def record_paper_btc_run_observation_atomic(
+        self,
+        *,
+        run_id: str,
+        observation_key: str,
+        strategy_id: str,
+        observed_at: datetime,
+        status: str,
+        reconciliation_status: str,
+        payload_hash: str,
+        payload: dict[str, Any],
+        snapshot_key: str | None = None,
+        valuation: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Atomically append a BTC valuation snapshot and its observer cycle."""
+        run_key = str(run_id or "").strip()
+        key = str(observation_key or "").strip()
+        strategy = str(strategy_id or "").strip()
+        if not run_key or len(run_key) > 64 or not key or len(key) > 64:
+            raise ValueError("run_id and observation_key must contain 1 to 64 characters")
+        if not strategy or len(strategy) > 80:
+            raise ValueError("strategy_id must contain 1 to 80 characters")
+        if status not in {"COMPLETE", "BLOCKED"} or reconciliation_status not in {"RECONCILED", "BLOCKED"}:
+            raise ValueError("BTC observation status is invalid")
+        if not re.fullmatch(r"[0-9a-f]{64}", str(payload_hash or "")) or not isinstance(payload, dict):
+            raise ValueError("BTC observation payload hash or payload is invalid")
+        timestamp = _utc(observed_at)
+        if status == "COMPLETE":
+            if not snapshot_key or len(snapshot_key) > 64 or not isinstance(valuation, dict):
+                raise ValueError("complete BTC observations require a valuation snapshot")
+            if valuation.get("status") != "complete" or valuation.get("base_currency") != "BTC":
+                raise ValueError("BTC observation requires a complete BTC valuation")
+            if valuation.get("live_execution_enabled") is not False:
+                raise ValueError("BTC paper valuation must keep live execution disabled")
+        elif snapshot_key is not None or valuation is not None:
+            raise ValueError("blocked BTC observations cannot persist a valuation snapshot")
+
+        snapshot_values: dict[str, Decimal] = {}
+        snapshot_payload: dict[str, Any] | None = None
+        snapshot_hash: str | None = None
+        if valuation is not None:
+            valuation_time = _utc(datetime.fromisoformat(
+                str(valuation["observed_at"]).replace("Z", "+00:00")
+            ))
+            if valuation_time != timestamp:
+                raise ValueError("BTC valuation timestamp must match observation timestamp")
+            for field in ("equity", "cash_balance", "market_value", "unrealized_pnl"):
+                amount = Decimal(str(valuation[field]))
+                if not amount.is_finite() or (field != "unrealized_pnl" and amount < 0):
+                    raise ValueError("BTC valuation contains invalid amounts")
+                snapshot_values[field] = amount
+            if snapshot_values["equity"] != snapshot_values["cash_balance"] + snapshot_values["market_value"]:
+                raise ValueError("BTC valuation equity must equal cash plus market value")
+            snapshot_payload = {
+                "strategy_id": strategy, "snapshot_key": snapshot_key, "base_currency": "BTC",
+                "observed_at": timestamp.isoformat(),
+                **{name: self._paper_decimal_string(value) for name, value in snapshot_values.items()},
+                "valuation": valuation,
+            }
+            snapshot_hash = self._paper_event_hash(snapshot_payload)
+
+        async with self.sessions() as session:
+            async with session.begin():
+                run = await session.get(PaperTradingRun, run_key)
+                if run is None or run.strategy_id != strategy:
+                    raise ValueError("BTC observation run identity does not match")
+                duplicate = await session.scalar(select(PaperRunObservation).where(
+                    PaperRunObservation.run_id == run_key,
+                    PaperRunObservation.observation_key == key,
+                ))
+                if duplicate is not None:
+                    if duplicate.payload_hash != payload_hash:
+                        raise ValueError("observation key already exists with different content")
+                    return {
+                        "run_id": run_key, "observation_key": key,
+                        "status": duplicate.status, "replayed": True,
+                        "payload_hash": duplicate.payload_hash,
+                    }
+                if run.status != "RUNNING":
+                    raise ValueError("BTC paper run is not active")
+                portfolio = await session.get(PaperPortfolio, strategy)
+                if portfolio is None or portfolio.status != "ACTIVE" or portfolio.base_currency != "BTC":
+                    raise ValueError("an active BTC-denominated paper portfolio is required")
+                if timestamp < _utc(run.started_at):
+                    raise ValueError("observation timestamp precedes run start")
+                if run.last_observed_at is not None and timestamp <= _utc(run.last_observed_at):
+                    raise ValueError("new observation timestamps must be strictly increasing")
+                if snapshot_payload is not None:
+                    existing_snapshot = await session.scalar(select(PaperPortfolioValuationSnapshot).where(
+                        PaperPortfolioValuationSnapshot.snapshot_key == snapshot_key
+                    ))
+                    if existing_snapshot is None:
+                        session.add(PaperPortfolioValuationSnapshot(
+                            snapshot_key=snapshot_key, strategy_id=strategy, base_currency="BTC",
+                            observed_at=timestamp, equity=snapshot_values["equity"],
+                            cash_balance=snapshot_values["cash_balance"],
+                            market_value=snapshot_values["market_value"],
+                            unrealized_pnl=snapshot_values["unrealized_pnl"],
+                            payload_hash=snapshot_hash, payload=snapshot_payload,
+                        ))
+                    elif (
+                        existing_snapshot.payload_hash != snapshot_hash
+                        or existing_snapshot.strategy_id != strategy
+                        or existing_snapshot.base_currency != "BTC"
+                    ):
+                        raise ValueError("BTC valuation snapshot key already exists with different content")
+                session.add(PaperRunObservation(
+                    run_id=run_key, observation_key=key, strategy_id=strategy,
+                    observed_at=timestamp, status=status,
+                    reconciliation_status=reconciliation_status,
+                    equity_snapshot_key=None,
+                    btc_valuation_snapshot_key=snapshot_key if snapshot_payload is not None else None,
+                    payload_hash=payload_hash, payload=payload,
+                ))
+                run.observations_count += 1
+                if status != "COMPLETE":
+                    run.blocked_count += 1
+                run.last_observed_at = timestamp
+                run.last_reconciliation_status = reconciliation_status
+                await session.flush()
+        return {
+            "run_id": run_key, "observation_key": key, "status": status,
+            "replayed": False, "payload_hash": payload_hash,
+            "btc_valuation_snapshot_key": snapshot_key if valuation is not None else None,
+            "live_execution_enabled": False,
+        }
 
     async def get_paper_portfolio_valuation_history(
         self, strategy_id: str, *, limit: int = 500
