@@ -22,6 +22,7 @@ def book(at, *, status="sequence_synchronised", spread="2.5", imbalance="0.2"):
         observed_at=at,
         data_status=status,
         payload={
+            "quote_currency": "USDT",
             "spread_bps": spread,
             "depth_imbalance": imbalance,
             "last_exchange_event_time_ms": int(at.timestamp() * 1000),
@@ -123,6 +124,7 @@ def test_derives_spread_and_quote_depth_imbalance_from_persisted_l2_levels():
     bid_quote = Decimal("99.9") * 2 + Decimal("99.5")
     ask_quote = Decimal("100.1") + Decimal("100.5")
     assert Decimal(context["depth_imbalance"]) == (bid_quote - ask_quote) / (bid_quote + ask_quote)
+    assert context["quote_currency"] == "USDT"
 
 
 def test_malformed_or_crossed_l2_keeps_derived_metrics_unknown():
