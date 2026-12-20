@@ -38,6 +38,10 @@ async def build_btc_quorum_evidence(
         raise ValueError("max_quote_age_seconds must be positive")
     if type(max_future_skew_seconds) is not int or max_future_skew_seconds < 0:
         raise ValueError("max_future_skew_seconds must be non-negative")
+    if type(required_sources) is not int or required_sources < 1:
+        raise ValueError("required_sources must be positive")
+    if type(per_asset_limit) is not int or not 1 <= per_asset_limit <= 10000:
+        raise ValueError("per_asset_limit must be between 1 and 10000")
     try:
         deviation_limit = Decimal(str(max_deviation_bps))
     except Exception as exc:
@@ -63,7 +67,7 @@ async def build_btc_quorum_evidence(
     reports: dict[str, Any] = {}
     for asset in normalized_assets:
         instrument = f"{asset}/BTC"
-        candidates: list[MarketDataObservation] = []
+        candidate_by_source: dict[str, MarketDataObservation] = {}
         rejected: list[dict[str, str]] = []
         for row in by_instrument[instrument]:
             source_id = str(row.get("source_id") or "")
@@ -74,7 +78,7 @@ async def build_btc_quorum_evidence(
                 rejected.append({"source_id": source_id, "reason": "instrument_scope_mismatch"})
                 continue
             try:
-                candidates.append(MarketDataObservation(
+                candidate = MarketDataObservation(
                     source_id=source_id,
                     lineage=SourceLineage(
                         provider_id=str(row["provider_id"]),
@@ -91,10 +95,14 @@ async def build_btc_quorum_evidence(
                     sequence_id=row.get("sequence_id"),
                     trade_id=row.get("trade_id"),
                     revision=int(row.get("revision", 0)),
-                ))
+                )
+                previous = candidate_by_source.get(source_id)
+                if previous is None or candidate.event_time > previous.event_time:
+                    candidate_by_source[source_id] = candidate
             except (KeyError, TypeError, ValueError) as exc:
                 rejected.append({"source_id": source_id, "reason": f"invalid_persisted_evidence:{type(exc).__name__}"})
 
+        candidates = list(candidate_by_source.values())
         assessment = assess_independent_quorum(
             candidates,
             now=now,
