@@ -30,6 +30,34 @@ class PaperBtcValuationSettings:
     required_sources: int = 3
     max_deviation_bps: str = "50"
 
+    def __post_init__(self) -> None:
+        if not self.enabled:
+            return
+        if not isinstance(self.strategy_id, str) or not self.strategy_id.strip() or len(self.strategy_id) > 128:
+            raise ValueError("enabled BTC valuation requires a valid strategy_id")
+        if not isinstance(self.approved_source_ids, frozenset) or not self.approved_source_ids:
+            raise ValueError("enabled BTC valuation requires a non-empty frozenset of approved source IDs")
+        if any(
+            not isinstance(source_id, str) or not _SOURCE_ID_RE.fullmatch(source_id)
+            for source_id in self.approved_source_ids
+        ):
+            raise ValueError("approved source IDs must be normalized identifiers")
+        if type(self.interval_seconds) is not int or not 60 <= self.interval_seconds <= 86400:
+            raise ValueError("interval_seconds must be between 60 and 86400")
+        if type(self.max_quote_age_seconds) is not int or not 15 <= self.max_quote_age_seconds <= 600:
+            raise ValueError("max_quote_age_seconds must be between 15 and 600")
+        if (
+            type(self.required_sources) is not int
+            or not 2 <= self.required_sources <= len(self.approved_source_ids)
+        ):
+            raise ValueError("required_sources must fit the approved source set")
+        try:
+            deviation = Decimal(self.max_deviation_bps)
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("max_deviation_bps must be a positive finite decimal") from exc
+        if not deviation.is_finite() or deviation <= 0 or deviation > Decimal("10000"):
+            raise ValueError("max_deviation_bps must be > 0 and <= 10000")
+
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "PaperBtcValuationSettings":
         env = os.environ if environ is None else environ
