@@ -373,10 +373,13 @@ async def test_paper_execution_bridge_rejects_quote_not_matching_portfolio_base_
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     await store.open_paper_portfolio(
-        strategy_id=STRATEGY, initial_cash="1000", event_key="opening-deposit-007"
+        strategy_id=STRATEGY,
+        initial_cash="1000",
+        base_currency="EUR",
+        event_key="opening-deposit-007",
     )
-    risk = await make_authorized_risk_event(store)
-    proposal, market = make_order(datetime.now(UTC), symbol="BTC/EUR")
+    proposal, market = make_order(datetime.now(UTC))
+    risk = await make_authorized_risk_event(store, market=market)
     with pytest.raises(ValueError, match="quote currency must match portfolio base currency"):
         await simulate_and_record_paper_fill(
             store=store,
