@@ -128,13 +128,13 @@
         <div id="orderbook-error" class="error-box" hidden></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>ДИАПАЗОН ОТ MID</th><th>BID DEPTH, USD</th><th>ASK DEPTH, USD</th><th>ДИСБАЛАНС</th></tr></thead>
+            <thead><tr><th>ДИАПАЗОН ОТ MID</th><th id="orderbook-depth-unit">BID DEPTH, QUOTE</th><th id="orderbook-ask-unit">ASK DEPTH, QUOTE</th><th>ДИСБАЛАНС</th></tr></thead>
             <tbody id="orderbook-depth"><tr><td colspan="4" class="empty-state">Ожидание снимка стакана…</td></tr></tbody>
           </table>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>РАЗМЕР СДЕЛКИ, USD</th><th>ПОКУПКА · SLIPPAGE</th><th>ПРОДАЖА · SLIPPAGE</th><th>ПОЛНОТА ИСПОЛНЕНИЯ</th></tr></thead>
+            <thead><tr><th id="orderbook-size-unit">РАЗМЕР СДЕЛКИ, QUOTE</th><th>ПОКУПКА · SLIPPAGE</th><th>ПРОДАЖА · SLIPPAGE</th><th>ПОЛНОТА ИСПОЛНЕНИЯ</th></tr></thead>
             <tbody id="orderbook-simulation"><tr><td colspan="4" class="empty-state">Ожидание расчёта…</td></tr></tbody>
           </table>
         </div>
