@@ -167,6 +167,8 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
                 expected_payload["quote_currency"] = quote_currency
             if "accounting_version" in event.payload:
                 expected_payload["accounting_version"] = accounting_version
+            if "intent_fingerprint" in event.payload:
+                expected_payload["intent_fingerprint"] = event.payload["intent_fingerprint"]
             if event.payload != expected_payload:
                 issues.append(f"fill_payload_mismatch:{event.id}")
             if not event.risk_event_key or not event.risk_event_id:
@@ -183,6 +185,33 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
                     or risk.payload.get("decision", {}).get("allow_new_simulated_entries") is not True
                 ):
                     issues.append(f"risk_authorization_invalid:{event.id}")
+                elif "intent_fingerprint" in event.payload:
+                    authorized_intent = risk.payload.get("intent_payload")
+                    authorized_fingerprint = risk.payload.get("intent_fingerprint")
+                    intent_fingerprint = event.payload.get("intent_fingerprint")
+                    if (
+                        not isinstance(authorized_intent, dict)
+                        or authorized_fingerprint != intent_fingerprint
+                        or fingerprint_paper_intent(authorized_intent) != intent_fingerprint
+                    ):
+                        issues.append(f"risk_intent_fingerprint_invalid:{event.id}")
+                    else:
+                        mismatches = paper_intent_fill_mismatches(
+                            authorized_intent,
+                            strategy_id=strategy,
+                            event_key=event.event_key,
+                            risk_event_key=event.risk_event_key,
+                            asset=str(event.asset or "").strip().upper(),
+                            quote_currency=quote_currency,
+                            side=str(event.side or "").strip().upper(),
+                            quantity=quantity,
+                            price=price,
+                            fee=fee,
+                        )
+                        if mismatches:
+                            issues.append(
+                                f"risk_intent_fill_mismatch:{event.id}:{','.join(mismatches)}"
+                            )
 
             if type(accounting_version) is not int or accounting_version not in {1, 2}:
                 issues.append(f"unsupported_accounting_version:{event.id}")
