@@ -198,8 +198,30 @@ async def test_collection_attempt_journal_counts_failures_gaps_and_empty_success
         completed_at=NOW + timedelta(minutes=2, milliseconds=20),
         received_items=0,
     )
+    explicit = await research.record_collection_attempt(
+        source_id="venue-journal", source_version=1, status="partial",
+        request_started_at=NOW + timedelta(minutes=3),
+        completed_at=NOW + timedelta(minutes=3, seconds=1),
+        received_items=2, attempt_key="stable-explicit-attempt-key",
+    )
+    explicit_replay = await research.record_collection_attempt(
+        source_id="venue-journal", source_version=1, status="partial",
+        request_started_at=NOW + timedelta(minutes=3),
+        completed_at=NOW + timedelta(minutes=3, seconds=1),
+        received_items=2, attempt_key="stable-explicit-attempt-key",
+    )
+    assert explicit["replayed"] is False
+    assert explicit_replay["replayed"] is True
+    with pytest.raises(ValueError, match="different attempt content"):
+        await research.record_collection_attempt(
+            source_id="venue-journal", source_version=1, status="partial",
+            request_started_at=NOW + timedelta(minutes=3),
+            completed_at=NOW + timedelta(minutes=3, seconds=1),
+            received_items=3, attempt_key="stable-explicit-attempt-key",
+        )
+
     stats = await research.get_collection_statistics("venue-journal")
-    assert stats["attempt_count"] == 3
+    assert stats["attempt_count"] == 4
     assert stats["status_counts"]["success"] == 2
     assert stats["status_counts"]["error"] == 1
     assert stats["received_items"] == 10
