@@ -3407,16 +3407,25 @@ class MarketStore:
                         + ",".join(intent_mismatches)
                     )
 
-                portfolio = await session.get(PaperPortfolio, strategy)
+                # Serialize all fills for one strategy. Without a row lock,
+                # concurrent, separately authorized buys can both observe the
+                # same cash balance and overwrite each other's updates.
+                portfolio = await session.scalar(
+                    select(PaperPortfolio)
+                    .where(PaperPortfolio.strategy_id == strategy)
+                    .with_for_update()
+                )
                 if portfolio is None or portfolio.status != "ACTIVE":
                     raise ValueError("active paper portfolio is required")
                 if quote != portfolio.base_currency:
                     raise ValueError("paper fill quote currency must match portfolio base currency")
                 position = await session.scalar(
-                    select(PaperPosition).where(
+                    select(PaperPosition)
+                    .where(
                         PaperPosition.strategy_id == strategy,
                         PaperPosition.asset == symbol,
                     )
+                    .with_for_update()
                 )
                 realized_pnl = Decimal("0")
                 if direction == "BUY":
