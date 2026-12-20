@@ -14,6 +14,7 @@ class FakeStore:
         self.portfolio = {
             "strategy_id": "btc-collector-test",
             "base_currency": "BTC",
+            "status": "ACTIVE",
             "cash_balance": "0.1",
             "positions": positions if positions is not None else [
                 {"asset": "ETH", "quantity": "2", "average_cost": "0.02"}
@@ -127,6 +128,21 @@ async def test_collector_rejects_usd_portfolio_and_does_not_persist():
     store = FakeStore()
     store.portfolio["base_currency"] = "USD"
     with pytest.raises(ValueError, match="only BTC"):
+        await collect_paper_btc_valuation_snapshot(
+            store=store,
+            research_store=FakeResearchStore(),
+            strategy_id="btc-collector-test",
+            approved_source_ids={"venue-a", "venue-b", "venue-c"},
+            observed_at=NOW,
+        )
+    assert store.saved == []
+
+
+@pytest.mark.asyncio
+async def test_collector_rejects_inactive_portfolio_without_persisting():
+    store = FakeStore()
+    store.portfolio["status"] = "CLOSED"
+    with pytest.raises(ValueError, match="active portfolio"):
         await collect_paper_btc_valuation_snapshot(
             store=store,
             research_store=FakeResearchStore(),
