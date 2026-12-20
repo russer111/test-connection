@@ -52,6 +52,8 @@ async def test_btc_adapter_requires_three_independent_approved_persisted_sources
     assert report["independent_source_count"] == 3
     assert set(report["selected_source_ids"]) == {"venue-a", "venue-b", "venue-c"}
     assert report["median_price_btc"] == "0.02500"
+    assert all(item["source_version"] == 1 for item in report["selected_evidence"])
+    assert all(item["provider_id"] in {"venue-a", "venue-b", "venue-c"} for item in report["selected_evidence"])
     assert any(item["reason"] == "upstream_overlap" for item in report["excluded"])
     assert report["max_deviation_bps"] is not None
     assert result["valuation_snapshot_created"] is False
