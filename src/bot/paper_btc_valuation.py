@@ -113,7 +113,9 @@ def value_paper_positions_in_btc(
                 evidence_upstreams.update(evidence_upstream)
             try:
                 required = quote.get("required_sources", 1)
-                max_deviation = _positive_decimal(quote.get("max_deviation_bps"), "quorum max deviation")
+                max_deviation = Decimal(str(quote.get("max_deviation_bps")))
+                if not max_deviation.is_finite() or max_deviation < 0:
+                    raise ValueError("quorum max deviation must be finite and non-negative")
                 max_allowed = _positive_decimal(quote.get("max_allowed_deviation_bps"), "quorum deviation limit")
                 median_price = _positive_decimal(quote.get("price"), "quorum median price")
                 ordered_prices = sorted(evidence_prices)
