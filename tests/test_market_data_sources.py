@@ -19,7 +19,7 @@ def observation(source_id, upstream, price="90000", *, age=1, revision=0):
     return MarketDataObservation(
         source_id=source_id,
         lineage=SourceLineage(
-            provider_id=source_id,
+            provider_id=source_id or "test-provider",
             upstream_ids=tuple(upstream),
             instrument="BTC/USDT",
             market_type="spot",
