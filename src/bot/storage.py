@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import fields, is_dataclass
