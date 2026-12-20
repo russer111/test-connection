@@ -385,3 +385,39 @@ def test_orderbook_stream_requires_idle_timeout_not_shorter_than_event_age():
             max_event_age_seconds=5,
             max_idle_seconds=4,
         )
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("max_event_age_seconds", float("nan")),
+        ("max_event_age_seconds", float("inf")),
+        ("max_event_age_seconds", True),
+        ("max_future_skew_seconds", float("nan")),
+        ("max_future_skew_seconds", float("inf")),
+        ("max_future_skew_seconds", True),
+        ("max_idle_seconds", float("nan")),
+        ("max_idle_seconds", float("inf")),
+        ("max_idle_seconds", True),
+    ],
+)
+def test_orderbook_stream_rejects_non_finite_or_non_numeric_freshness_limits(setting, value):
+    from bot.orderbook_stream import BinanceOrderBookStream
+
+    with pytest.raises(ValueError, match="event freshness limits"):
+        BinanceOrderBookStream(FakeSnapshotClient(), **{setting: value})
+
+
+@pytest.mark.parametrize("sample_interval", [float("nan"), float("inf"), True, 0, -1])
+@pytest.mark.asyncio
+async def test_orderbook_stream_rejects_invalid_sample_interval(sample_interval):
+    from bot.orderbook_stream import BinanceOrderBookStream
+
+    stream = BinanceOrderBookStream(FakeSnapshotClient())
+    async def on_sample(_payload):
+        return None
+
+    with pytest.raises(ValueError, match="finite and positive"):
+        await stream.run_once(
+            "BTCUSDT", on_sample, sample_interval_seconds=sample_interval
+        )
