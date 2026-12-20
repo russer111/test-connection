@@ -376,13 +376,13 @@ def test_orderbook_history_endpoint_marks_limited_results_as_truncated():
                     observed_at=now - timedelta(seconds=15),
                     last_update_id=100,
                     data_status="sequence_synchronised",
-                    payload={"spread_bps": 2.0, "depth_usd": {}, "visible_large_orders": []},
+                    payload={"spread_bps": 2.0, "depth_quote": {}, "visible_large_orders": []},
                 ),
                 SimpleNamespace(
                     observed_at=now,
                     last_update_id=101,
                     data_status="sequence_synchronised",
-                    payload={"spread_bps": 2.1, "depth_usd": {}, "visible_large_orders": []},
+                    payload={"spread_bps": 2.1, "depth_quote": {}, "visible_large_orders": []},
                 ),
             ]
 
@@ -408,19 +408,19 @@ def test_orderbook_history_cursor_paginates_without_duplicates_or_gaps():
                     observed_at=now - timedelta(minutes=3),
                     last_update_id=100,
                     data_status="sequence_synchronised",
-                    payload={"spread_bps": 2.0, "depth_usd": {}, "visible_large_orders": []},
+                    payload={"spread_bps": 2.0, "depth_quote": {}, "visible_large_orders": []},
                 ),
                 SimpleNamespace(
                     observed_at=now - timedelta(minutes=2),
                     last_update_id=101,
                     data_status="sequence_synchronised",
-                    payload={"spread_bps": 2.1, "depth_usd": {}, "visible_large_orders": []},
+                    payload={"spread_bps": 2.1, "depth_quote": {}, "visible_large_orders": []},
                 ),
                 SimpleNamespace(
                     observed_at=now - timedelta(minutes=1),
                     last_update_id=102,
                     data_status="sequence_synchronised",
-                    payload={"spread_bps": 2.2, "depth_usd": {}, "visible_large_orders": []},
+                    payload={"spread_bps": 2.2, "depth_quote": {}, "visible_large_orders": []},
                 ),
             ]
             return [row for row in samples if before is None or row.observed_at < before]
@@ -1253,7 +1253,9 @@ def test_order_book_endpoint_returns_read_only_liquidity_metrics():
         assert body["symbol"] == "BTCUSDT"
         assert body["data_status"] == "snapshot_only"
         assert body["spread_bps"] == 200
-        assert "0.1" in body["depth_usd"]
+        assert "0.1" in body["depth_quote"]
+        assert body["quote_currency"] == "USDT"
+        assert "depth_usd" not in body
         assert body["simulated_execution"]["10000"]["sell"]["fully_filled"] is True
         assert body["limitations"]
 
