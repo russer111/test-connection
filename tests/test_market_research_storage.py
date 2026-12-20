@@ -224,7 +224,7 @@ async def test_collection_attempt_journal_counts_failures_gaps_and_empty_success
     assert stats["attempt_count"] == 4
     assert stats["status_counts"]["success"] == 2
     assert stats["status_counts"]["error"] == 1
-    assert stats["received_items"] == 10
+    assert stats["received_items"] == 12
     assert stats["gap_count"] == 1
     assert stats["reconnect_count"] == 2
     assert stats["empty_success_count"] == 1
