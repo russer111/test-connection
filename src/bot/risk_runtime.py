@@ -11,6 +11,7 @@ from typing import Iterable
 
 from bot.market_data_quality import MarketDataQualityReport
 from bot.models import MarketObservation
+from bot.paper_intent import fingerprint_paper_intent
 from bot.risk_integration import IntegratedRiskReport, evaluate_equity_risk
 from bot.risk_policy import RiskDecision, RiskProfile, RiskState
 from bot.storage import MarketStore
@@ -84,6 +85,20 @@ async def evaluate_and_record_risk_decision(
         or any(char not in "0123456789abcdef" for char in normalized_fingerprint)
     ):
         raise ValueError("intent_fingerprint must be a lowercase SHA-256 hex digest")
+    if (normalized_fingerprint is None) != (intent_payload is None):
+        raise ValueError("intent fingerprint and canonical payload must be supplied together")
+    normalized_intent_payload = None
+    if intent_payload is not None:
+        if not isinstance(intent_payload, dict):
+            raise ValueError("intent_payload must be an object")
+        normalized_intent_payload = dict(intent_payload)
+        if fingerprint_paper_intent(normalized_intent_payload) != normalized_fingerprint:
+            raise ValueError("intent fingerprint does not match canonical payload")
+        if (
+            normalized_intent_payload.get("strategy") != normalized_strategy
+            or normalized_intent_payload.get("risk_event_key") != normalized_key
+        ):
+            raise ValueError("intent payload identity does not match risk event")
 
     journal_healthy = True
     journal_probe_error: str | None = None
