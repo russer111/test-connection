@@ -7,6 +7,7 @@ import pytest
 from bot.market_data_quality import MarketDataQualityReport
 from bot.models import MarketObservation, Side, TradeProposal
 from bot.paper import PaperBroker, PaperOrderRejected
+from bot.paper_intent import build_paper_intent_payload, fingerprint_paper_intent
 from bot.risk_policy import RiskProfile, RiskState
 from bot.risk_runtime import evaluate_and_record_risk_decision
 from bot.storage import MarketStore
@@ -87,6 +88,8 @@ async def make_risk_result(store, values, market, event_key="paper-order-001"):
         EquityPoint(start + timedelta(hours=index), value)
         for index, value in enumerate(values)
     ]
+    proposal, _ = make_order(market.observed_at, risk_event_key=event_key, market=market)
+    intent_payload = build_paper_intent_payload(proposal, market, "paper-fill-001")
     return await evaluate_and_record_risk_decision(
         store=store,
         event_key=event_key,
