@@ -51,15 +51,17 @@ class PaperBroker:
         authorized_payload = risk_evaluation.intent_payload
         authorized_fingerprint = risk_evaluation.intent_fingerprint
         if not isinstance(authorized_payload, dict) or not isinstance(authorized_fingerprint, str):
-            raise PaperOrderRejected(("risk_authorization_missing_canonical_intent",))
-        try:
-            fill_key = authorized_payload.get("fill_event_key")
-            current_payload = build_paper_intent_payload(proposal, market, fill_key)
-            current_fingerprint = fingerprint_paper_intent(current_payload)
-        except Exception as exc:
-            raise PaperOrderRejected(("paper_intent_fingerprint_invalid",)) from exc
-        if current_payload != authorized_payload or current_fingerprint != authorized_fingerprint:
-            raise PaperOrderRejected(("paper_intent_fingerprint_mismatch",))
+            reasons.append("risk_authorization_missing_canonical_intent")
+        else:
+            try:
+                fill_key = authorized_payload.get("fill_event_key")
+                current_payload = build_paper_intent_payload(proposal, market, fill_key)
+                current_fingerprint = fingerprint_paper_intent(current_payload)
+            except Exception:
+                reasons.append("paper_intent_fingerprint_invalid")
+            else:
+                if current_payload != authorized_payload or current_fingerprint != authorized_fingerprint:
+                    reasons.append("paper_intent_fingerprint_mismatch")
 
         if risk_evaluation.audit_persisted is not True:
             reasons.append("risk_audit_not_persisted")
