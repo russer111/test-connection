@@ -126,13 +126,6 @@ async def test_cash_only_btc_portfolio_can_be_valued_without_quote_sources():
 async def test_collector_rejects_usd_portfolio_and_does_not_persist():
     store = FakeStore()
     store.portfolio["base_currency"] = "USD"
-    result = await collect_paper_btc_valuation_snapshot(
-        store=store,
-        research_store=FakeResearchStore(),
-        strategy_id="btc-collector-test",
-        approved_source_ids={"venue-a", "venue-b", "venue-c"},
-        observed_at=NOW,
-    ) if False else None
     with pytest.raises(ValueError, match="only BTC"):
         await collect_paper_btc_valuation_snapshot(
             store=store,
