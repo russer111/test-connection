@@ -3500,7 +3500,13 @@ class MarketStore:
         for row in rows:
             if row.base_currency != portfolio.base_currency:
                 raise ValueError("stored valuation currency no longer matches portfolio")
-            equity = Decimal(row.equity)
+            # SQLite NUMERIC affinity may round high-precision decimals through
+            # binary float. The canonical decimal strings in the immutable JSON
+            # payload are the accounting source of truth for history calculations.
+            equity = Decimal(row.payload["equity"])
+            cash_balance = Decimal(row.payload["cash_balance"])
+            market_value = Decimal(row.payload["market_value"])
+            unrealized_pnl = Decimal(row.payload["unrealized_pnl"])
             peak = max(peak, equity)
             drawdown = (peak - equity) / peak * Decimal("100") if peak > 0 else Decimal("0")
             max_drawdown = max(max_drawdown, drawdown)
@@ -3508,8 +3514,8 @@ class MarketStore:
                 "id": row.id, "snapshot_key": row.snapshot_key,
                 "observed_at": _utc(row.observed_at).isoformat(),
                 "base_currency": row.base_currency, "equity": str(equity),
-                "cash_balance": str(row.cash_balance), "market_value": str(row.market_value),
-                "unrealized_pnl": str(row.unrealized_pnl),
+                "cash_balance": str(cash_balance), "market_value": str(market_value),
+                "unrealized_pnl": str(unrealized_pnl),
                 "peak_equity": str(peak), "drawdown_pct": str(drawdown),
             })
         return {
