@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -598,6 +599,64 @@ async def test_high_precision_btc_sell_pnl_matches_rounded_cash_proceeds():
     assert Decimal(sell_event["realized_pnl"]) == Decimal("-0.0000000002")
     assert portfolio["positions"] == []
 
+    reconciliation = await reconcile_paper_portfolio(store, STRATEGY)
+    assert reconciliation["status"] == "RECONCILED"
+    assert reconciliation["issues"] == []
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_distinct_authorizations_cannot_overspend_one_portfolio():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="100",
+        event_key="opening-concurrent-fills",
+    )
+    risk_a = await make_authorized_risk_event(
+        store,
+        "concurrent-risk-a",
+        fill_event_key="concurrent-fill-a",
+        quantity="1",
+        price="70",
+        fee="0",
+    )
+    risk_b = await make_authorized_risk_event(
+        store,
+        "concurrent-risk-b",
+        fill_event_key="concurrent-fill-b",
+        quantity="1",
+        price="70",
+        fee="0",
+    )
+
+    async def record(risk, event_key):
+        return await store.record_paper_fill(
+            strategy_id=STRATEGY,
+            event_key=event_key,
+            risk_event_key=risk.event_key,
+            risk_event_id=risk.audit_event_id,
+            intent_fingerprint=risk.intent_fingerprint,
+            asset="BTC",
+            side="BUY",
+            quantity="1",
+            price="70",
+            fee="0",
+        )
+
+    outcomes = await asyncio.gather(
+        record(risk_a, "concurrent-fill-a"),
+        record(risk_b, "concurrent-fill-b"),
+        return_exceptions=True,
+    )
+    successful = [item for item in outcomes if not isinstance(item, BaseException)]
+    assert len(successful) == 1
+
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert Decimal(portfolio["cash_balance"]) == Decimal("30")
+    assert Decimal(portfolio["positions"][0]["quantity"]) == Decimal("1")
+    assert len(portfolio["events"]) == 2
     reconciliation = await reconcile_paper_portfolio(store, STRATEGY)
     assert reconciliation["status"] == "RECONCILED"
     assert reconciliation["issues"] == []
