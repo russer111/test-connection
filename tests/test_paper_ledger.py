@@ -469,7 +469,7 @@ async def test_paper_ledger_preserves_high_precision_btc_price_and_quantity():
     assert Decimal(position["average_cost"]) == expected_average_cost
     assert Decimal(event["price"]) == price
     assert Decimal(event["quantity"]) == quantity
-    assert event["accounting_version"] if "accounting_version" in event else True
+    assert event["accounting_version"] == 2
 
     reconciliation = await reconcile_paper_portfolio(store, STRATEGY)
     assert reconciliation["status"] == "RECONCILED"

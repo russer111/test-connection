@@ -6,7 +6,7 @@ and inferred ticker conversions are deliberately not supported here.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any, Mapping, Sequence
 
 
@@ -171,11 +171,13 @@ def value_paper_positions_in_btc(
             continue
         quantity = _positive_decimal(position.get("quantity"), "position quantity")
         average_cost = _positive_decimal(position.get("average_cost"), "average_cost")
-        value = quantity * price
-        cost_basis = quantity * average_cost
-        pnl = value - cost_basis
-        market_value += value
-        unrealized_pnl += pnl
+        with localcontext() as context:
+            context.prec = 80
+            value = quantity * price
+            cost_basis = quantity * average_cost
+            pnl = value - cost_basis
+            market_value += value
+            unrealized_pnl += pnl
         valued.append({
             "asset": asset, "instrument": f"{asset}/BTC", "quantity": str(quantity),
             "price_btc": str(price), "market_value_btc": str(value),

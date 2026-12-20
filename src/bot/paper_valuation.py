@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any, Mapping, Sequence
 
 
@@ -90,11 +90,13 @@ def value_paper_positions(
         if (not quantity.is_finite() or quantity <= 0
                 or not average_cost.is_finite() or average_cost <= 0):
             raise ValueError("position quantity and average_cost must be finite and positive")
-        value = quantity * price
-        cost_basis = quantity * average_cost
-        pnl = value - cost_basis
-        market_value += value
-        unrealized_pnl += pnl
+        with localcontext() as context:
+            context.prec = 80
+            value = quantity * price
+            cost_basis = quantity * average_cost
+            pnl = value - cost_basis
+            market_value += value
+            unrealized_pnl += pnl
         valued.append({
             "asset": asset,
             "provider": "coingecko",

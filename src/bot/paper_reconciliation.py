@@ -31,13 +31,24 @@ def _amount(value: object) -> Decimal:
     return result
 
 
+def _decimal_text(value: Decimal) -> str:
+    text_value = format(value, "f")
+    if "." in text_value:
+        text_value = text_value.rstrip("0").rstrip(".")
+    return text_value or "0"
+
+
 def _rounded_cash(value: Decimal) -> Decimal:
-    return value.quantize(CASH_QUANTUM, rounding=ROUND_HALF_EVEN)
+    with localcontext() as context:
+        context.prec = 80
+        return value.quantize(CASH_QUANTUM, rounding=ROUND_HALF_EVEN)
 
 
 def _rounded_unit(value: Decimal, *, legacy: bool = False) -> Decimal:
     quantum = CASH_QUANTUM if legacy else UNIT_QUANTUM
-    return value.quantize(quantum, rounding=ROUND_HALF_EVEN)
+    with localcontext() as context:
+        context.prec = 80
+        return value.quantize(quantum, rounding=ROUND_HALF_EVEN)
 
 
 def _payload_hash(payload: dict) -> str:
@@ -109,7 +120,7 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
                     "event_type": "INITIAL_DEPOSIT",
                     "strategy_id": strategy,
                     "base_currency": base_currency,
-                    "initial_cash": format(initial_cash.normalize(), "f"),
+                    "initial_cash": _decimal_text(initial_cash),
                 }
                 if index != 0 or deposits != 1:
                     issues.append(f"unexpected_deposit_position_or_count:{event.id}")
@@ -139,14 +150,15 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
             quote_currency = str(event.payload.get("quote_currency") or "USD").strip().upper()
             if quote_currency != base_currency:
                 issues.append(f"fill_quote_currency_mismatch:{event.id}")
+            accounting_version = event.payload.get("accounting_version", 1)
             expected_payload = {
                 "event_type": "FILL",
                 "strategy_id": strategy,
                 "asset": event.asset,
                 "side": event.side,
-                "quantity": format(quantity.normalize(), "f"),
-                "price": format(price.normalize(), "f"),
-                "fee": format(fee.normalize(), "f"),
+                "quantity": _decimal_text(quantity),
+                "price": _decimal_text(price),
+                "fee": _decimal_text(fee),
                 "risk_event_key": event.risk_event_key,
                 "risk_event_id": event.risk_event_id,
             }
@@ -172,7 +184,6 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
                 ):
                     issues.append(f"risk_authorization_invalid:{event.id}")
 
-            accounting_version = event.payload.get("accounting_version", 1)
             if accounting_version not in {1, 2}:
                 issues.append(f"unsupported_accounting_version:{event.id}")
                 continue

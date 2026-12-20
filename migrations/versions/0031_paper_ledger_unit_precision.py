@@ -16,26 +16,26 @@ def upgrade() -> None:
         batch_op.alter_column(
             "quantity",
             existing_type=sa.Numeric(28, 10),
-            type_=sa.Numeric(38, 18),
+            type_=sa.String(80),
             existing_nullable=False,
         )
         batch_op.alter_column(
             "average_cost",
             existing_type=sa.Numeric(28, 10),
-            type_=sa.Numeric(38, 18),
+            type_=sa.String(80),
             existing_nullable=False,
         )
     with op.batch_alter_table("paper_ledger_events") as batch_op:
         batch_op.alter_column(
             "quantity",
             existing_type=sa.Numeric(28, 10),
-            type_=sa.Numeric(38, 18),
+            type_=sa.String(80),
             existing_nullable=True,
         )
         batch_op.alter_column(
             "price",
             existing_type=sa.Numeric(28, 10),
-            type_=sa.Numeric(38, 18),
+            type_=sa.String(80),
             existing_nullable=True,
         )
 
@@ -62,26 +62,26 @@ def downgrade() -> None:
     with op.batch_alter_table("paper_ledger_events") as batch_op:
         batch_op.alter_column(
             "quantity",
-            existing_type=sa.Numeric(38, 18),
+            existing_type=sa.String(80),
             type_=sa.Numeric(28, 10),
             existing_nullable=True,
         )
         batch_op.alter_column(
             "price",
-            existing_type=sa.Numeric(38, 18),
+            existing_type=sa.String(80),
             type_=sa.Numeric(28, 10),
             existing_nullable=True,
         )
     with op.batch_alter_table("paper_positions") as batch_op:
         batch_op.alter_column(
             "quantity",
-            existing_type=sa.Numeric(38, 18),
+            existing_type=sa.String(80),
             type_=sa.Numeric(28, 10),
             existing_nullable=False,
         )
         batch_op.alter_column(
             "average_cost",
-            existing_type=sa.Numeric(38, 18),
+            existing_type=sa.String(80),
             type_=sa.Numeric(28, 10),
             existing_nullable=False,
         )

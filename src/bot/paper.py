@@ -1,6 +1,6 @@
 """Guarded paper broker; never sends orders to an exchange."""
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 from bot.models import MarketObservation, Side, TradeProposal
 from bot.market_data_quality import MarketDataQualityReport
@@ -105,7 +105,9 @@ class PaperBroker:
         if not market_decision.approved:
             raise PaperOrderRejected(market_decision.reasons)
 
-        notional = proposal.quantity * proposal.reference_price
+        with localcontext() as context:
+            context.prec = 80
+            notional = proposal.quantity * proposal.reference_price
         if notional <= 0 or not notional.is_finite():
             raise PaperOrderRejected(("invalid_order_notional",))
         return PaperFill(

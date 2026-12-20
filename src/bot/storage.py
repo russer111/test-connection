@@ -17,10 +17,30 @@ from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Index, Integer, Nume
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 
 class Base(DeclarativeBase):
     pass
+
+
+class ExactDecimalText(TypeDecorator[Decimal]):
+    """Store Decimal values as canonical text to avoid SQLite REAL precision loss."""
+
+    impl = String(80)
+    cache_ok = True
+
+    def process_bind_param(self, value: Decimal | str | None, dialect) -> str | None:
+        if value is None:
+            return None
+        amount = Decimal(str(value))
+        text_value = format(amount, "f")
+        if "." in text_value:
+            text_value = text_value.rstrip("0").rstrip(".")
+        return text_value or "0"
+
+    def process_result_value(self, value: str | None, dialect) -> Decimal | None:
+        return Decimal(value) if value is not None else None
 
 
 class BTCCandle(Base):
@@ -567,8 +587,8 @@ class PaperPosition(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     strategy_id: Mapped[str] = mapped_column(String(80), index=True)
     asset: Mapped[str] = mapped_column(String(40), index=True)
-    quantity: Mapped[Decimal] = mapped_column(Numeric(38, 18))
-    average_cost: Mapped[Decimal] = mapped_column(Numeric(38, 18))
+    quantity: Mapped[Decimal] = mapped_column(ExactDecimalText())
+    average_cost: Mapped[Decimal] = mapped_column(ExactDecimalText())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -594,8 +614,8 @@ class PaperLedgerEvent(Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     asset: Mapped[str | None] = mapped_column(String(40), nullable=True)
     side: Mapped[str | None] = mapped_column(String(8), nullable=True)
-    quantity: Mapped[Decimal | None] = mapped_column(Numeric(38, 18), nullable=True)
-    price: Mapped[Decimal | None] = mapped_column(Numeric(38, 18), nullable=True)
+    quantity: Mapped[Decimal | None] = mapped_column(ExactDecimalText(), nullable=True)
+    price: Mapped[Decimal | None] = mapped_column(ExactDecimalText(), nullable=True)
     fee: Mapped[Decimal] = mapped_column(Numeric(28, 10), default=Decimal("0"))
     cash_delta: Mapped[Decimal] = mapped_column(Numeric(28, 10))
     realized_pnl: Mapped[Decimal] = mapped_column(Numeric(28, 10), default=Decimal("0"))
@@ -3132,7 +3152,11 @@ class MarketStore:
     @staticmethod
     def _paper_signed_amount(value: Decimal) -> Decimal:
         try:
-            rounded = value.quantize(Decimal("0.0000000001"))
+            with localcontext() as context:
+                context.prec = 80
+                rounded = value.quantize(
+                    Decimal("0.0000000001"), rounding=ROUND_HALF_EVEN
+                )
         except InvalidOperation as exc:
             raise ValueError("paper ledger result exceeds supported precision") from exc
         if not rounded.is_finite() or (rounded != 0 and rounded.adjusted() > 17):
@@ -3156,7 +3180,11 @@ class MarketStore:
     @staticmethod
     def _paper_unit_signed_amount(value: Decimal) -> Decimal:
         try:
-            rounded = value.quantize(Decimal("0.000000000000000001"), rounding=ROUND_HALF_EVEN)
+            with localcontext() as context:
+                context.prec = 80
+                rounded = value.quantize(
+                    Decimal("0.000000000000000001"), rounding=ROUND_HALF_EVEN
+                )
         except InvalidOperation as exc:
             raise ValueError("paper unit result exceeds supported precision") from exc
         if not rounded.is_finite() or (rounded != 0 and rounded.adjusted() > 19):
@@ -3175,7 +3203,16 @@ class MarketStore:
 
     @staticmethod
     def _paper_decimal_string(value: Decimal) -> str:
-        return format(value.normalize(), "f")
+        text_value = format(value, "f")
+        if "." in text_value:
+            text_value = text_value.rstrip("0").rstrip(".")
+        return text_value or "0"
+
+    @staticmethod
+    def _paper_exact_product(left: Decimal, right: Decimal) -> Decimal:
+        with localcontext() as context:
+            context.prec = 80
+            return left * right
 
     @staticmethod
     def _paper_event_hash(payload: dict[str, Any]) -> str:
@@ -3454,7 +3491,7 @@ class MarketStore:
                         "asset": item.asset,
                         "quantity": str(item.quantity),
                         "average_cost": str(item.average_cost),
-                        "cost_basis": str(item.quantity * item.average_cost),
+                        "cost_basis": str(self._paper_exact_product(item.quantity, item.average_cost)),
                     }
                     for item in positions
                 ],
@@ -3474,6 +3511,7 @@ class MarketStore:
                         "realized_pnl": str(item.realized_pnl),
                         "risk_event_id": item.risk_event_id,
                         "risk_event_key": item.risk_event_key,
+                        "accounting_version": item.payload.get("accounting_version", 1),
                     }
                     for item in events
                 ],
