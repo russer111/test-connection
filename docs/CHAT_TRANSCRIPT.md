@@ -3214,3 +3214,17 @@ Full CI #1336 (run ID `50551413233`) completed SUCCESS. SQLite/PostgreSQL tests,
 Worker и конфигурация прошли локальные mocked smoke checks. CI run 50557064020 для коммита 35fadc9584b8a110634b40114990ffd3973dea54 — SUCCESS: 777 тестов, lint, encrypted backup/isolated restore, Compose и оба smoke-теста прошли.
 
 Важно: Cloudflare bucket ещё не создан/подключён, Worker не развёрнут, GitHub Actions secrets и зашифрованный архив ещё не настроены, реальной загрузки в R2 и restore drill ещё не было. Поэтому off-site backup пока не считается активным. Railway, production и торговые механизмы не затрагивались; AI Hub остаётся на паузе.
+
+
+
+## 2026-12-20 — Market-data lineage, research ledger and CI recovery
+
+Continued work on the read-only market-data foundation. Commit `18c41ed274fe65c093770217eff68c876c81abbf` added a provenance-aware independent-source quorum contract and tests. The quorum tracks upstream lineage and excludes stale/future observations and overlapping aggregator inputs from independent votes. Five direct venue adapters (Binance, Coinbase, Kraken, OKX, Bybit) remain an architecture target only; the runtime and BTC quality gate are still Binance-specific.
+
+Commits `dabfc9bc1493a488f48fae1886dcd11d48488941` and `8665fbaa3f84a99de6f9883d536754a4bcc0c51c` added/fixed the append-only market research evidence storage foundation: source registry with lineage/licence/methodology, raw spot observation records with event/receive/persist times and payload hashes, anomaly events with separate append-only reviews, and versioned research claims with counterarguments. Migration `0027_market_research_evidence` and SQLite/PostgreSQL tests were added. This remains schema/API groundwork; no live historical or market observations have been collected.
+
+CI recovery: an earlier CI attempt exposed a syntax error in the new storage module, which was corrected. The next run exposed a restore-check expectation still pinned to migration `0026`; commit `a0e4c480d9a46d5f2b93b74ed9e3888ef2a2d842` updated the CI restore checks for migration `0027`. CI #1366, run ID `50635057957`, completed SUCCESS. Verified successful steps: SQLite/PostgreSQL tests, lint, shell and portal JS syntax, encrypted backup plus isolated restore, Compose validation, isolated DEMO build/smoke and full Compose build/smoke.
+
+The successful CI result is a test-pipeline result only. It does not mean a production backup destination is configured or a real data collector is running. No Railway/production deployment, live feed collector, Paper Observer, strategy, risk runtime or real trade execution was started. AI Hub remains paused. Capital-preservation-first, spot-only, no leverage and no automatic real execution remain unchanged.
+
+Next development focus: continue auditing the evidence-storage schema and design source request/collection attempt journaling and measurable per-source quality statistics offline, before requesting any permission to start collection. Preserve raw provenance, append-only corrections, independent-source lineage and fail-closed handling of conflicting data.
