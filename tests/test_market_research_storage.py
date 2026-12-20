@@ -266,12 +266,13 @@ async def test_recent_spot_observations_return_registered_lineage_and_bounded_wi
     assert all(row["source_version"] == 1 for row in rows)
     assert all(row["instrument_scope"] == ["BTC/USDT", "ETH/BTC"] for row in rows)
     assert all(row["payload_hash"] and row["raw_payload"] for row in rows)
+    assert {row["price"] for row in rows} == {"0.025", "0.025"}
 
     bounded = await research.get_recent_spot_observations(
         ["ETH/BTC", "BTC/USDT"], since=NOW - timedelta(seconds=10), limit=1,
     )
     assert len(bounded) == 1
-    assert bounded[0]["instrument"] == "ETH/BTC"
+    assert bounded[0]["instrument"] == "BTC/USDT"
     with pytest.raises(ValueError, match="BASE/QUOTE"):
         await research.get_recent_spot_observations(["ETHBTC"], since=NOW)
     with pytest.raises(ValueError, match="limit"):
