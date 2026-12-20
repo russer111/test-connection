@@ -174,3 +174,54 @@ def test_invalid_quorum_metadata_cannot_fall_back_to_representative_single_sourc
     result = value(quotes=[quote])
     assert result["status"] == "unavailable"
     assert result["equity"] is None
+
+
+
+def _valid_quorum_quote():
+    prices = [Decimal("0.000099"), Decimal("0.0001"), Decimal("0.000101")]
+    median = Decimal("0.0001")
+    deviation = max(abs(item - median) / median * Decimal("10000") for item in prices)
+    evidence = [
+        {
+            "source_id": f"spot-venue-{letter}",
+            "source_version": 1,
+            "upstream_ids": [f"upstream-{letter}"],
+            "event_time": (NOW - timedelta(seconds=10)).isoformat(),
+            "price_btc": str(price),
+        }
+        for letter, price in zip(("a", "b", "c"), prices)
+    ]
+    return {
+        **QUOTE,
+        "price": str(median),
+        "event_time": (NOW - timedelta(seconds=10)).isoformat(),
+        "source_id": "spot-venue-a",
+        "source_version": 1,
+        "upstream_ids": ["upstream-a", "upstream-b", "upstream-c"],
+        "quorum_evidence": evidence,
+        "required_sources": 3,
+        "max_deviation_bps": str(deviation),
+        "max_allowed_deviation_bps": "150",
+    }
+
+
+def test_valid_quorum_requires_exact_median_and_recomputed_dispersion():
+    result = value(quotes=[_valid_quorum_quote()])
+    assert result["status"] == "complete"
+    assert result["valued_positions"][0]["price_btc"] == "0.0001"
+
+
+def test_quorum_cannot_underreport_dispersion():
+    quote = _valid_quorum_quote()
+    quote["max_deviation_bps"] = "0"
+    result = value(quotes=[quote])
+    assert result["status"] == "unavailable"
+    assert result["equity"] is None
+
+
+def test_quorum_rejects_stale_constituent_even_if_aggregate_mark_is_fresh():
+    quote = _valid_quorum_quote()
+    quote["quorum_evidence"][0]["event_time"] = (NOW - timedelta(minutes=10)).isoformat()
+    result = value(quotes=[quote])
+    assert result["status"] == "unavailable"
+    assert result["equity"] is None
