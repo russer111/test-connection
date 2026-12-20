@@ -81,6 +81,7 @@ def value_paper_positions_in_btc(
         if isinstance(quorum_evidence, list) and quorum_evidence:
             evidence_sources: set[str] = set()
             evidence_upstreams: set[str] = set()
+            evidence_prices: list[Decimal] = []
             evidence_valid = True
             for evidence in quorum_evidence:
                 if not isinstance(evidence, Mapping):
@@ -89,7 +90,6 @@ def value_paper_positions_in_btc(
                 evidence_source = str(evidence.get("source_id") or "").strip()
                 evidence_version = evidence.get("source_version")
                 evidence_upstream = evidence.get("upstream_ids")
-                evidence_price = evidence.get("price_btc")
                 evidence_time = evidence.get("event_time")
                 if (
                     not evidence_source or evidence_source not in approved_source_ids
@@ -104,7 +104,7 @@ def value_paper_positions_in_btc(
                     evidence_valid = False
                     break
                 try:
-                    _positive_decimal(evidence_price, "quorum evidence price")
+                    evidence_prices.append(_positive_decimal(evidence.get("price_btc"), "quorum evidence price"))
                     _aware_timestamp(evidence_time)
                 except ValueError:
                     evidence_valid = False
@@ -116,14 +116,17 @@ def value_paper_positions_in_btc(
                 max_deviation = _positive_decimal(quote.get("max_deviation_bps"), "quorum max deviation")
                 max_allowed = _positive_decimal(quote.get("max_allowed_deviation_bps"), "quorum deviation limit")
                 median_price = _positive_decimal(quote.get("price"), "quorum median price")
+                ordered_prices = sorted(evidence_prices)
+                middle = len(ordered_prices) // 2
+                evidence_median = (
+                    ordered_prices[middle] if len(ordered_prices) % 2
+                    else (ordered_prices[middle - 1] + ordered_prices[middle]) / Decimal("2")
+                ) if ordered_prices else None
                 quorum_valid = (
                     evidence_valid and isinstance(required, int) and not isinstance(required, bool)
                     and required >= 1 and len(evidence_sources) >= required
                     and max_deviation <= max_allowed
-                    and all(_positive_decimal(item.get("price_btc"), "quorum evidence price") > 0
-                            for item in quorum_evidence)
-                    and all(_positive_decimal(item.get("price_btc"), "quorum evidence price") == median_price
-                            for item in quorum_evidence) if len(quorum_evidence) == 1 else evidence_valid
+                    and evidence_median == median_price
                 )
             except (TypeError, ValueError):
                 quorum_valid = False
