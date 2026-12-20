@@ -109,6 +109,38 @@ async def make_risk_result(store, values, market, event_key="paper-order-001"):
 
 
 @pytest.mark.asyncio
+async def test_risk_runtime_rejects_intent_with_substituted_market_snapshot():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    proposal, market = make_order(datetime.now(UTC))
+    substituted_market = replace(market, bid=Decimal("59998"))
+    intent_payload = build_paper_intent_payload(
+        proposal, substituted_market, "paper-fill-001"
+    )
+    with pytest.raises(ValueError, match="market snapshot does not match"):
+        await evaluate_and_record_risk_decision(
+            store=store,
+            event_key="paper-order-market-substitution",
+            strategy_id=proposal.strategy,
+            profile_version="capital-first-v1",
+            profile=PROFILE,
+            observations=[
+                EquityPoint(datetime.now(UTC) - timedelta(hours=1), 100.0),
+                EquityPoint(datetime.now(UTC), 101.0),
+            ],
+            daily_loss_pct=0.5,
+            max_asset_exposure_pct=20.0,
+            market_data_evidence=healthy_market_data_report(market),
+            market_observation=market,
+            risk_gateway_healthy=True,
+            accounting_reconciled=True,
+            intent_fingerprint=fingerprint_paper_intent(intent_payload),
+            intent_payload=intent_payload,
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_paper_broker_simulates_only_with_persisted_normal_risk_decision():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
