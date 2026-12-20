@@ -158,6 +158,12 @@ class BinanceOrderBookStream:
         max_future_skew_seconds: float = 2.0,
         max_idle_seconds: float = 25.0,
     ) -> None:
+        if (
+            isinstance(snapshot_limit, bool)
+            or not isinstance(snapshot_limit, int)
+            or not 1 <= snapshot_limit <= 5000
+        ):
+            raise ValueError("snapshot_limit must be an integer between 1 and 5000")
         freshness_limits = (
             max_event_age_seconds,
             max_future_skew_seconds,
