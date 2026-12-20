@@ -808,6 +808,7 @@ class MarketStore:
             "hyperliquid_collection_source_snapshots", "hyperliquid_collection_cycles",
             "watchdog_alert_state", "notification_outbox", "risk_audit_events",
             "paper_portfolios", "paper_positions", "paper_ledger_events", "paper_equity_snapshots",
+            "paper_portfolio_valuation_snapshots",
             "aggregate_trade_records", "market_source_versions", "raw_spot_observations",
             "market_anomaly_events", "market_anomaly_reviews", "research_evidence_records",
         }
