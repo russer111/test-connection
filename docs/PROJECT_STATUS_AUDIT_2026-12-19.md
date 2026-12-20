@@ -214,3 +214,12 @@ This is a deterministic code/test change only. It does not start collectors, Pap
 - The first CI run for `dce9fc8a11abb0aa922a1e88a11db7b3ac5f4e9c` caught one remaining integer truncation in `_protection_source_state`; 780 tests passed and the new boundary test failed as expected.
 - Corrected the helper to compare the unrounded elapsed seconds. The public age display remains integer seconds.
 - Re-run CI is required before this correction is considered verified.
+
+
+## 2026-12-20 — Independent market-data and market-integrity source review
+
+Reviewed the current provider adapters, BTC quality contract, market-flow analytics, README and existing audit. The BTC quality contract still accepts only a Binance Spot BTCUSDT L2 observation (`binance` / `binance_spot_diff_depth`). CoinGecko and DeFiLlama adapters exist, but they do not constitute independent raw BTC trade/L2 failover. DeFiLlama stablecoin prices and most TVL token valuations may share CoinGecko price inputs, so they must not be double-counted as independent price votes.
+
+Added `docs/INDEPENDENT_MARKET_DATA_AND_INTEGRITY.md` with a source-family review and staged adoption policy: Coin Metrics/CME CF/Kaiko/CoinDesk Data for benchmarks and market quality; Glassnode/CryptoQuant/Coin Metrics for on-chain context; CFTC/CME and specialist derivatives data for positioning; DeFiLlama/THORChain/DEX Screener for protocol and pool context; mempool.space/self-operated node telemetry for Bitcoin network conditions; and official macro/regulatory sources for event risk.
+
+The document establishes source-lineage and dependency-graph requirements, separates spot/perpetual/benchmark/on-chain evidence, handles USDT/USD basis, mandates append-only corrections and fail-closed unresolved conflicts, and treats manipulation indicators as probabilistic. It explicitly records licensing, revision, coverage and latency caveats. No provider subscription, API key, new runtime, Railway action, Paper Observer, strategy or execution path was enabled. This is a research/architecture documentation change only; provider integration and live data validation remain future work.
