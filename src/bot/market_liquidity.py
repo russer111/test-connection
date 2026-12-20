@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import math
 from decimal import Decimal
 from statistics import median
 from typing import Any
@@ -174,7 +175,10 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
             amount = Decimal(str(value))
         except (ArithmeticError, TypeError, ValueError):
             return None
-        return float(amount) if amount.is_finite() and amount >= 0 else None
+        if not amount.is_finite() or amount < 0:
+            return None
+        numeric = float(amount)
+        return numeric if math.isfinite(numeric) else None
 
     timestamps = []
     for item in selected:
