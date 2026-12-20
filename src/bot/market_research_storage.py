@@ -315,7 +315,8 @@ class MarketResearchStore:
         identity = {
             "source_id": source_id, "source_version": source_version, "instrument": instrument,
             "market_type": "spot", "event_time": event.isoformat(), "sequence_id": sequence_id,
-            "trade_id": trade_id, "revision": revision, "payload_hash": payload_hash,
+            "trade_id": trade_id, "revision": revision, "price_exact": format(amount, "f"),
+            "payload_hash": payload_hash,
         }
         event_key = _digest(identity)
         async with self.sessions() as session:
