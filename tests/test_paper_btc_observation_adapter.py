@@ -1,0 +1,108 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from bot.market_research_storage import MarketResearchStore
+from bot.paper_btc_observation_adapter import build_btc_quorum_evidence
+from bot.storage import MarketStore
+
+
+NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+
+
+async def _seed_sources(research):
+    sources = [
+        ("venue-a", ["exchange:a"], "0.02500"),
+        ("venue-b", ["exchange:b"], "0.02502"),
+        ("venue-c", ["exchange:c"], "0.02499"),
+        ("aggregator", ["exchange:a", "exchange:b", "exchange:c"], "0.02501"),
+        ("unapproved", ["exchange:d"], "0.02500"),
+    ]
+    for source_id, upstream, price in sources:
+        await research.record_source_version(
+            source_id=source_id, version=1, provider_id=source_id,
+            upstream_ids=upstream, instrument_scope=["ETH/BTC"],
+            endpoint=f"https://{source_id}.example.test/spot",
+            licence_class="public-review-only", declared_at=NOW,
+        )
+        await research.append_spot_observation(
+            source_id=source_id, source_version=1, instrument="ETH/BTC",
+            event_time=NOW - timedelta(seconds=1), received_at=NOW,
+            price=price, raw_payload={"instrument": "ETH/BTC", "price": price},
+            trade_id=f"{source_id}-1",
+        )
+
+
+@pytest.mark.asyncio
+async def test_btc_adapter_requires_three_independent_approved_persisted_sources():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    await _seed_sources(research)
+
+    result = await build_btc_quorum_evidence(
+        research_store=research, assets=["ETH"],
+        approved_source_ids={"venue-a", "venue-b", "venue-c", "aggregator"},
+        observed_at=NOW, required_sources=3, max_quote_age_seconds=30,
+        max_deviation_bps="50",
+    )
+    report = result["reports"]["ETH"]
+    assert result["status"] == "complete"
+    assert report["status"] == "eligible"
+    assert report["independent_source_count"] == 3
+    assert set(report["selected_source_ids"]) == {"venue-a", "venue-b", "venue-c"}
+    assert report["median_price_btc"] == "0.02500"
+    assert any(item["reason"] == "upstream_overlap" for item in report["excluded"])
+    assert report["max_deviation_bps"] is not None
+    assert result["valuation_snapshot_created"] is False
+    assert result["live_execution_enabled"] is False
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_adapter_blocks_unapproved_or_insufficient_sources_and_high_dispersion():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    await _seed_sources(research)
+
+    insufficient = await build_btc_quorum_evidence(
+        research_store=research, assets=["ETH"],
+        approved_source_ids={"venue-a", "venue-b"},
+        observed_at=NOW, required_sources=3, max_quote_age_seconds=30,
+    )
+    assert insufficient["status"] == "blocked"
+    assert insufficient["reports"]["ETH"]["reason"] == "insufficient_independent_sources"
+    assert any(
+        item["reason"] == "source_not_approved"
+        for item in insufficient["reports"]["ETH"]["excluded"]
+    )
+
+    dispersed = await build_btc_quorum_evidence(
+        research_store=research, assets=["ETH"],
+        approved_source_ids={"venue-a", "venue-b", "venue-c"},
+        observed_at=NOW, required_sources=3, max_quote_age_seconds=30,
+        max_deviation_bps="1",
+    )
+    assert dispersed["status"] == "blocked"
+    assert dispersed["reports"]["ETH"]["reason"] == "price_dispersion_exceeds_limit"
+    assert dispersed["reports"]["ETH"]["median_price_btc"] is None
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_adapter_rejects_bad_asset_and_invalid_deviation_limit():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    with pytest.raises(ValueError, match="base asset"):
+        await build_btc_quorum_evidence(
+            research_store=research, assets=["ETH/BTC"],
+            approved_source_ids=set(), observed_at=NOW,
+        )
+    with pytest.raises(ValueError, match="positive finite"):
+        await build_btc_quorum_evidence(
+            research_store=research, assets=["ETH"],
+            approved_source_ids=set(), observed_at=NOW, max_deviation_bps="NaN",
+        )
+    await store.close()
