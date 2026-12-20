@@ -140,6 +140,20 @@ def _freshness_reason(
         return "future_dated"
     if age > max_age_seconds:
         return "stale"
+
+    # Event time alone is not enough: a malformed collector clock or a
+    # backdated persistence record must not make an observation look fresh.
+    receive_latency = (observation.received_at - observation.event_time).total_seconds()
+    if receive_latency < -max_future_skew_seconds:
+        return "received_before_event"
+    if (observation.received_at - now).total_seconds() > max_future_skew_seconds:
+        return "received_in_future"
+    if observation.persisted_at is not None:
+        persistence_latency = (observation.persisted_at - observation.received_at).total_seconds()
+        if persistence_latency < -max_future_skew_seconds:
+            return "persisted_before_received"
+        if (observation.persisted_at - now).total_seconds() > max_future_skew_seconds:
+            return "persisted_in_future"
     if not observation.lineage.lineage_known:
         return "lineage_unknown"
     return None
