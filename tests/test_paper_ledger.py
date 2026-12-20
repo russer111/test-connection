@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -17,16 +18,20 @@ PROFILE = RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0)
 STRATEGY = "thorchain-btc-accumulator"
 
 
-def make_order(now, *, risk_event_key="paper-intent-001", symbol="BTC/USD"):
+def make_order(
+    now, *, risk_event_key="paper-intent-001", symbol="BTC/USD",
+    quantity=Decimal("0.01"), reference_price=Decimal("10000"),
+    estimated_fee=Decimal("1"),
+):
     proposal = TradeProposal(
         strategy=STRATEGY,
         venue="paper",
         symbol=symbol,
         side=Side.BUY,
-        quantity=Decimal("0.01"),
-        reference_price=Decimal("10000"),
+        quantity=quantity,
+        reference_price=reference_price,
         created_at=now,
-        estimated_fee=Decimal("1"),
+        estimated_fee=estimated_fee,
         estimated_slippage_bps=Decimal("5"),
         risk_event_key=risk_event_key,
     )
@@ -34,13 +39,13 @@ def make_order(now, *, risk_event_key="paper-intent-001", symbol="BTC/USD"):
         venue="paper",
         symbol=symbol,
         observed_at=now,
-        bid=Decimal("9999"),
-        ask=Decimal("10001"),
+        bid=reference_price * Decimal("0.9999"),
+        ask=reference_price * Decimal("1.0001"),
         metadata={
             "source": "binance_spot_diff_depth",
             "source_venue": "binance",
-            "source_symbol": "BTCUSDT",
-            "quote_currency": "USDT",
+            "source_symbol": symbol.split("/")[0] + ("USDT" if symbol.split("/")[1] == "USD" else symbol.split("/")[1]),
+            "quote_currency": "USDT" if symbol.split("/")[1] == "USD" else symbol.split("/")[1],
             "source_update_id": "12345",
             "exchange_event_time": now.isoformat(),
         },
@@ -51,7 +56,7 @@ def make_order(now, *, risk_event_key="paper-intent-001", symbol="BTC/USD"):
 def healthy_market_data_report(market):
     now = datetime.now(UTC)
     report = MarketDataQualityReport(
-        symbol="BTCUSDT",
+        symbol=market.metadata["source_symbol"],
         checked_at=now,
         status="healthy",
         reasons=(),
@@ -276,7 +281,7 @@ async def test_paper_ledger_rejects_risk_authorization_for_another_strategy():
 
 
 @pytest.mark.asyncio
-async def test_paper_execution_bridge_rejects_non_usd_quote_before_ledger_write():
+async def test_paper_execution_bridge_rejects_quote_not_matching_portfolio_base_currency():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     await store.open_paper_portfolio(
@@ -284,7 +289,7 @@ async def test_paper_execution_bridge_rejects_non_usd_quote_before_ledger_write(
     )
     risk = await make_authorized_risk_event(store)
     proposal, market = make_order(datetime.now(UTC), symbol="BTC/EUR")
-    with pytest.raises(ValueError, match="USD-quoted"):
+    with pytest.raises(ValueError, match="quote currency must match portfolio base currency"):
         await simulate_and_record_paper_fill(
             store=store,
             broker=PaperBroker(),
@@ -335,4 +340,73 @@ async def test_paper_ledger_records_negative_realized_pnl_without_corrupting_cas
     assert Decimal(sell_event["realized_pnl"]) == Decimal("-12")
     assert Decimal(portfolio["cash_balance"]) == Decimal("988")
     assert portfolio["positions"] == []
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_base_portfolio_accounts_for_altcoin_trade_and_fee_in_btc():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="0.135",
+        base_currency="BTC",
+        event_key="opening-btc-deposit-001",
+    )
+    proposal, market = make_order(
+        datetime.now(UTC),
+        symbol="RUNE/BTC",
+        quantity=Decimal("100"),
+        reference_price=Decimal("0.0001"),
+        estimated_fee=Decimal("0.00001"),
+    )
+    risk = await make_authorized_risk_event(store, market=market)
+
+    fill = await simulate_and_record_paper_fill(
+        store=store,
+        broker=PaperBroker(),
+        proposal=proposal,
+        market=market,
+        risk_evaluation=risk,
+        fill_event_key="paper-fill-rune-btc-001",
+    )
+
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert fill.ledger_event_id is not None
+    assert portfolio["base_currency"] == "BTC"
+    assert Decimal(portfolio["cash_balance"]) == Decimal("0.12499")
+    assert Decimal(portfolio["positions"][0]["quantity"]) == Decimal("100")
+    assert Decimal(portfolio["positions"][0]["average_cost"]) == Decimal("0.0001001")
+    fill_event = next(item for item in portfolio["events"] if item["event_key"] == "paper-fill-rune-btc-001")
+    assert fill_event["quote_currency"] == "BTC"
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_base_portfolio_rejects_usd_quoted_fill_without_mutation():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="0.135",
+        base_currency="BTC",
+        event_key="opening-btc-deposit-002",
+    )
+    risk = await make_authorized_risk_event(store)
+    with pytest.raises(ValueError, match="quote currency must match portfolio base currency"):
+        await store.record_paper_fill(
+            strategy_id=STRATEGY,
+            event_key="btc-portfolio-usd-fill",
+            risk_event_key=risk.event_key,
+            risk_event_id=risk.audit_event_id,
+            asset="BTC",
+            side="BUY",
+            quantity="0.001",
+            price="60000",
+            quote_currency="USD",
+        )
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert Decimal(portfolio["cash_balance"]) == Decimal("0.135")
+    assert portfolio["positions"] == []
+    assert len(portfolio["events"]) == 1
     await store.close()
