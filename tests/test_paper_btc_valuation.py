@@ -273,3 +273,46 @@ def test_btc_valuation_multiplies_high_precision_quantity_and_price_without_trun
     )
     assert Decimal(result["market_value"]) == expected_value
     assert Decimal(result["valued_positions"][0]["cost_basis_btc"]) == expected_cost
+
+
+@pytest.mark.asyncio
+async def test_btc_valuation_history_drawdown_uses_lifetime_peak_outside_requested_window():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy_id = "btc-lifetime-drawdown-test"
+    await store.open_paper_portfolio(
+        strategy_id=strategy_id,
+        initial_cash="0.2",
+        base_currency="BTC",
+        event_key="btc-lifetime-drawdown-opening",
+    )
+    snapshots = [
+        ("btc-lifetime-peak", NOW, "0.2"),
+        ("btc-lifetime-trough", NOW + timedelta(minutes=1), "0.1"),
+        ("btc-lifetime-recovery", NOW + timedelta(minutes=2), "0.15"),
+    ]
+    for key, observed_at, equity in snapshots:
+        valuation = {
+            "status": "complete",
+            "base_currency": "BTC",
+            "observed_at": observed_at.isoformat(),
+            "equity": equity,
+            "cash_balance": equity,
+            "market_value": "0",
+            "unrealized_pnl": "0",
+            "live_execution_enabled": False,
+        }
+        await store.record_paper_portfolio_valuation_snapshot(
+            strategy_id=strategy_id,
+            snapshot_key=key,
+            valuation=valuation,
+        )
+
+    history = await store.get_paper_portfolio_valuation_history(strategy_id, limit=2)
+    assert history["snapshot_count"] == 2
+    assert Decimal(history["max_drawdown_pct"]) == Decimal("50")
+    assert len(history["points"]) == 2
+    assert Decimal(history["points"][0]["peak_equity"]) == Decimal("0.2")
+    assert Decimal(history["points"][0]["drawdown_pct"]) == Decimal("50")
+    assert Decimal(history["points"][1]["peak_equity"]) == Decimal("0.2")
+    await store.close()
