@@ -22,9 +22,10 @@ async def simulate_and_record_paper_fill(
 ) -> PaperFill:
     """Simulate a guarded order and atomically persist its virtual accounting event.
 
-    The ledger accepts USD-quoted pairs only until multi-currency cash accounting
-    and FX valuation are implemented. A failed ledger write raises; callers must
-    treat the intent as unfilled.
+    The ledger accepts a BASE/QUOTE market only when QUOTE matches the portfolio's
+    single base-currency cash account. Multi-currency cash balances and cross-currency
+    portfolio valuation remain unsupported. A failed ledger write raises; callers
+    must treat the intent as unfilled.
     """
     pair = proposal.symbol.strip().upper().split("/")
     if len(pair) != 2 or not all(pair):
