@@ -73,3 +73,25 @@ def test_btc_valuation_scheduler_runs_one_cycle_then_propagates_cancellation():
     assert calls[0]["strategy_id"] == "btc-test"
     assert calls[0]["approved_source_ids"] == {"venue-a", "venue-b", "venue-c"}
     assert calls[0]["required_sources"] == 3
+
+@pytest.mark.parametrize("overrides", [
+    {"strategy_id": ""},
+    {"approved_source_ids": frozenset()},
+    {"approved_source_ids": frozenset({"Venue A", "venue-b"})},
+    {"interval_seconds": True},
+    {"interval_seconds": 10},
+    {"max_quote_age_seconds": 9999},
+    {"required_sources": 1},
+    {"required_sources": 4},
+    {"max_deviation_bps": "NaN"},
+    {"max_deviation_bps": "10000.1"},
+])
+def test_directly_constructed_enabled_settings_fail_closed(overrides):
+    values = {
+        "enabled": True,
+        "strategy_id": "btc-test",
+        "approved_source_ids": frozenset({"venue-a", "venue-b", "venue-c"}),
+    }
+    values.update(overrides)
+    with pytest.raises(ValueError):
+        PaperBtcValuationSettings(**values)
