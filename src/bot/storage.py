@@ -3721,7 +3721,14 @@ class MarketStore:
 
         async with self.sessions() as session:
             async with session.begin():
-                run = await session.get(PaperTradingRun, run_key)
+                # Serialize observer cycles for one run on databases that support
+                # row-level locks. Without this lock, concurrent calls can both pass
+                # the monotonic timestamp check and commit out of order.
+                run = await session.scalar(
+                    select(PaperTradingRun)
+                    .where(PaperTradingRun.run_id == run_key)
+                    .with_for_update()
+                )
                 if run is None or run.strategy_id != strategy:
                     raise ValueError("BTC observation run identity does not match")
                 duplicate = await session.scalar(select(PaperRunObservation).where(
