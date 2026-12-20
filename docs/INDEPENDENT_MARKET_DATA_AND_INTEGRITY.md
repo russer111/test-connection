@@ -125,3 +125,38 @@ Thresholds must be learned from historical distributions and stress-tested out-o
 
 ---
 This document is an architecture and research decision record. It does not claim that any new provider has been connected, that live failover exists, or that any market signal has been validated for profitability.
+
+
+## 2026-12-20 implementation increment: provenance envelope and conservative quorum
+
+Added `src/bot/market_data_sources.py` as a pure, read-only foundation:
+- immutable source lineage and observation contracts;
+- timezone-aware event/receive/persist timestamps, positive decimal price and raw-payload SHA-256 validation;
+- explicit upstream-root identifiers (for example `exchange:binance` or `chain:bitcoin`);
+- conservative pairwise-disjoint upstream quorum: an aggregator that overlaps direct venue roots cannot add another independent vote;
+- stale, future-dated and unknown-lineage observations are excluded;
+- median and maximum price dispersion are reported as diagnostics, not treated as proof of truth or as an automatic trade signal.
+
+The initial exchange-source target is Binance, Coinbase, Kraken, OKX and Bybit. This is an architecture target, **not a statement that five live adapters have been connected**. The production collector and accepted BTC book/flow quality gate remain Binance-specific. No failover, multi-venue runtime, new API credentials, Railway work, paper runtime or execution path was activated.
+
+### Bybit-specific feed caveat
+
+Bybit public spot and linear market streams are separate market types. Its standard order-book stream provides snapshots/deltas and update identifiers; the full-depth channel has its own snapshot-bridge and sequence rules. The standard public book excludes RPI liquidity; a separate RPI feed exists and must not be silently mixed with the standard book. Adapter work must validate reset markers, update-ID continuity, matching-engine timestamp (`cts`), transport receive time and the exact REST snapshot bridge before marking a local book synchronized.
+
+Official references reviewed:
+- Bybit [public WebSocket connection and heartbeat](https://bybit-exchange.github.io/docs/v5/ws/connect)
+- Bybit [spot/linear order-book stream](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook)
+- Bybit [full order-book synchronization procedure](https://bybit-exchange.github.io/docs/v5/websocket/public/full-ob)
+- Bybit [RPI order-book stream](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook-rpi)
+- Bybit [REST order-book snapshot and RPI exclusion](https://bybit-exchange.github.io/docs/v5/market/orderbook)
+
+### Next implementation gates
+
+1. Build separate read-only adapters for each venue and market type; never reuse Binance sequence assumptions for another exchange.
+2. Persist raw payload hash, source ID, upstream roots, exchange event time, local receive time, sequence/trade identity and revision metadata before normalization can discard details.
+3. Add source health/lineage endpoints and cross-venue divergence diagnostics; do not make a composite price tradable yet.
+4. Add aggregator observations as corroboration with explicit upstream dependency sets, not extra votes by provider name.
+5. Test disconnects, duplicate/out-of-order updates, sequence resets, stale/future clocks, snapshot races, symbol metadata changes, rate limits and regional/API outages with deterministic fixtures.
+6. Only after a long read-only observation period, calibrate quorum and divergence thresholds from measured distributions. Unknown lineage or insufficient independent sources remains blocked.
+
+This increment does not establish that the five exchanges are honest, fully independent in every operational respect, or continuously available. It establishes a code contract for not overstating independence.

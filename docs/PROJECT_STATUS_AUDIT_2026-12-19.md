@@ -223,3 +223,10 @@ Reviewed the current provider adapters, BTC quality contract, market-flow analyt
 Added `docs/INDEPENDENT_MARKET_DATA_AND_INTEGRITY.md` with a source-family review and staged adoption policy: Coin Metrics/CME CF/Kaiko/CoinDesk Data for benchmarks and market quality; Glassnode/CryptoQuant/Coin Metrics for on-chain context; CFTC/CME and specialist derivatives data for positioning; DeFiLlama/THORChain/DEX Screener for protocol and pool context; mempool.space/self-operated node telemetry for Bitcoin network conditions; and official macro/regulatory sources for event risk.
 
 The document establishes source-lineage and dependency-graph requirements, separates spot/perpetual/benchmark/on-chain evidence, handles USDT/USD basis, mandates append-only corrections and fail-closed unresolved conflicts, and treats manipulation indicators as probabilistic. It explicitly records licensing, revision, coverage and latency caveats. No provider subscription, API key, new runtime, Railway action, Paper Observer, strategy or execution path was enabled. This is a research/architecture documentation change only; provider integration and live data validation remain future work.
+
+
+## 2026-12-20 — independent source lineage foundation
+
+Added a provider-neutral, pure read-only contract in `src/bot/market_data_sources.py` and deterministic tests. It records declared upstream roots, source identity, event/receive/persist timestamps, positive price, raw-payload digest and revision. The conservative quorum excludes stale/future observations and unknown lineage; provider observations with overlapping upstream roots cannot increase the independent count. It reports median and dispersion only as diagnostics.
+
+Five target BTC venue feeds are now explicitly scoped for future adapter work: Binance, Coinbase, Kraken, OKX and Bybit. This is not a live multi-venue integration. Existing collector and BTC quality gate remain Binance-specific; no runtime, Railway, Paper Observer, risk runtime or execution path was started. Bybit adapter design must handle its own snapshot/delta reset and update-ID rules and keep standard and RPI book visibility distinct.
