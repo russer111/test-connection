@@ -18,11 +18,13 @@ The parser also requires the flow order-book sample to identify Binance and the 
 
 This is not a reason to weaken the gate or to relabel an alternate feed as Binance. A source change must retain its actual venue, instrument, quote currency, event time, sequence identity, and provenance.
 
-### 2. BTC valuation quorum and execution-quality evidence are separate contracts
+### 2. A provider-neutral lineage envelope already exists, but is not wired into execution quality
 
-`paper_btc_observation_adapter.py` builds an auditable quorum from persisted direct `ASSET/BTC` spot observations. It checks approved source IDs, registered source-version lineage, lineage integrity, freshness, upstream overlap, and price dispersion.
+`market_data_sources.py` already defines immutable `SourceLineage` and `MarketDataObservation` contracts, including upstream roots, instrument/market/endpoint identity, event and receive timestamps, raw-payload hash, and sequence/trade identifiers. `assess_independent_quorum` rejects unknown lineage and overlapping upstream roots.
 
-That quorum is appropriate for conservative BTC mark-to-market valuation. It does not establish executable liquidity, synchronized order-book continuity, or trade-flow coverage. It must not be used as a substitute for the order-book/flow quality gate.
+`paper_btc_observation_adapter.py` uses persisted source-version lineage for direct `ASSET/BTC` valuation quorum. This is appropriate for conservative BTC mark-to-market valuation. It does not establish executable liquidity, synchronized order-book continuity, or trade-flow coverage.
+
+The gap is therefore not the absence of a generic envelope: it is that `MarketDataQualityReport` still parses Binance-specific status keys and hard-codes Binance identity when binding the quality-checked book quote. The existing generic envelope and its lineage rules are not yet the source-of-truth contract for the execution-quality gate.
 
 ### 3. Current failure behavior is conservative
 
@@ -48,4 +50,4 @@ When the required order-book or aggregate-trade evidence is absent or unhealthy,
 
 ## Next engineering step
 
-Refactor the quality evidence model around an immutable provider-neutral observation envelope, retaining Binance as the first adapter and preserving its current strict validation. Then add a second adapter only after its provenance and endpoint behavior have been reviewed. The BTC valuation quorum remains separate from executable-liquidity qualification.
+Wire the existing `SourceLineage` / `MarketDataObservation` envelope into the execution-quality evidence path rather than creating a parallel abstraction. Keep source-specific Binance validation in its adapter, then validate the normalized observation and exact provenance at the quality gate. Preserve Binance's current strict validation as the first adapter. Add a second adapter only after its provenance and endpoint behavior have been reviewed. The BTC valuation quorum remains separate from executable-liquidity qualification.
