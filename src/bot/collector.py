@@ -258,6 +258,16 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             raise ValueError("Missing or invalid Binance L2 bridge evidence digest")
         if not isinstance(received_at, str) or not received_at:
             raise ValueError("Missing Binance L2 WebSocket receive timestamp")
+        try:
+            receive_timestamp = datetime.fromisoformat(received_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("Invalid Binance L2 WebSocket receive timestamp") from exc
+        if receive_timestamp.tzinfo is None or receive_timestamp.utcoffset() is None:
+            raise ValueError("Binance L2 WebSocket receive timestamp must be timezone-aware")
+        for field in ("snapshot_payload_sha256", "latest_update_payload_sha256"):
+            digest = raw_book.get(field)
+            if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+                raise ValueError(f"Missing or invalid Binance L2 {field}")
         provenance = {
             "schema_version": 2,
             "source_id": "binance_spot_l2",
@@ -277,6 +287,7 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             "payload_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1",
             "normalized_sample_sha256": hashlib.sha256(raw_bytes).hexdigest(),
             "snapshot_payload_sha256": raw_book.get("snapshot_payload_sha256"),
+            "snapshot_payload_hash_semantics": "canonical_json_response_object_v1",
             "latest_update_payload_sha256": raw_book.get("latest_update_payload_sha256"),
             "bridge_snapshot_update_id": raw_book.get("bridge_snapshot_update_id"),
             "bridge_first_update_id": raw_book.get("bridge_first_update_id"),
