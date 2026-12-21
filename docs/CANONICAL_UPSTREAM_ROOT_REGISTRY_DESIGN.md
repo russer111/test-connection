@@ -91,3 +91,96 @@ or live-trading behavior.
 - The implementation does not add a production registry file or approve any real
   source. Test fixtures use synthetic roots only. Registry snapshot persistence and
   immutable source-version pinning remain outstanding.
+
+
+## Persistent snapshot and source-version pinning design — 2026-12-21
+
+The storage audit confirms that `MarketSourceVersion` is already an append-only
+source declaration with a unique `(source_id, version)` key and an `entry_hash`.
+Its rows must remain unchanged. The next persistence layer is additive and uses
+two separate records rather than adding mutable registry columns to that table.
+
+### 1. Immutable registry snapshot record
+
+Proposed table: `canonical_root_registry_snapshots`.
+
+- `registry_version`: positive integer primary key.
+- `registry_sha256`: 64-character lowercase digest; unique and also part of a
+  composite unique key with `registry_version`.
+- `snapshot_payload`: complete canonical JSON snapshot, including canonical
+  roots, aliases, review metadata, and exact source-version bindings.
+- `created_at`: timezone-aware UTC persistence time.
+- `created_by`: explicit operator/service identity; never inferred from an alias
+  reviewer field.
+
+Insertion must reconstruct the registry from the supplied payload, validate it
+through `CanonicalRootRegistry`, and recompute the digest before writing. A
+replayed version is accepted only when both digest and canonical payload match
+exactly. A reused version with different content is rejected. No automatic
+"latest registry" activation is permitted: runtime must receive an explicit
+version and digest.
+
+### 2. Immutable source-version pin
+
+Proposed table: `canonical_source_version_pins`.
+
+- Composite foreign key to `market_source_versions(source_id, version)`.
+- Composite foreign key to the exact registry snapshot
+  `(registry_version, registry_sha256)`.
+- Copy of the source row's `entry_hash`, so a later read can verify that the
+  source declaration being resolved is still the exact declaration that was
+  pinned.
+- Exact declared roots and resolved canonical roots as separate JSON arrays.
+- A deterministic `pin_sha256` over source identity/version, source entry hash,
+  registry version/digest, declared roots, and canonical roots.
+- UTC `pinned_at` and explicit `pinned_by`.
+- Unique `(source_id, source_version)`: one immutable registry pin per source
+  version. A changed lineage declaration or a reviewed correction requires a
+  new source version and a new pin; it must not rewrite the old pin.
+
+Pin creation is one transaction: load the source row; recompute and compare its
+existing `entry_hash`; resolve its exact provider/source/version/root binding
+through the supplied registry; persist or verify the immutable registry
+snapshot; then insert the pin. A source must never be pinned from caller-supplied
+provider/root values that differ from the stored source row.
+
+### 3. Read-time verification and fail-closed behavior
+
+Before an observation can contribute to BTC quorum:
+
+1. Load the source-version row and its pin.
+2. Recompute the source declaration hash and compare it with both the source
+   row and pin.
+3. Load the exact registry version/digest named by the pin; recompute the
+   canonical snapshot digest and reconstruct the registry.
+4. Re-resolve the stored source declaration and compare the resulting canonical
+   roots with the pinned canonical roots.
+5. Verify the pin digest and the registry attestation carried by the observation.
+6. Only then pass canonical roots to the quorum evaluator.
+
+Missing pins, missing snapshots, digest mismatches, malformed payloads, stale
+source declarations, or changed resolution results exclude the observation.
+There is no fallback to raw upstream strings or a newer registry version.
+Existing legacy rows remain readable for research but are not silently backfilled
+or promoted into BTC quorum.
+
+### 4. Migration and compatibility gates
+
+- Additive migration only; do not alter or backfill
+  `market_source_versions`, raw observations, or legacy Binance provenance.
+- Both SQLite and PostgreSQL must enforce primary/unique/composite foreign-key
+  constraints used by the two tables.
+- Downgrade may drop only the new tables; it must not touch source declarations
+  or observation history.
+- Tests must cover exact replay, same-version/different-payload conflict,
+  wrong registry digest, wrong source entry hash, altered snapshot JSON,
+  missing pin, alias approval/rejection, source-version mismatch, and
+  SQLite/PostgreSQL transaction behavior.
+- Registry alias review is still separate from source approval. Persisting a
+  valid pin does not itself add a source to the BTC approved-source allowlist.
+- The first implementation remains read-only and Paper Trading only; no
+  collector startup, live execution, or transaction capability is introduced.
+
+This section is an implementation contract, not production approval. No real
+provider mapping is approved and no runtime registry is activated by these
+storage design decisions.
