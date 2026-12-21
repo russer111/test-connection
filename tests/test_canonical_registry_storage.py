@@ -235,6 +235,44 @@ async def test_btc_snapshot_rejects_cash_only_report_when_ledger_has_positions()
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("market_value", "unrealized_pnl", "position_count", "valued_position_count"),
+    [
+        ("0.01", "0", 0, 0),
+        ("0", "0.001", 0, 0),
+        ("0", "0", 1, 0),
+    ],
+)
+async def test_btc_cash_only_snapshot_rejects_non_cash_values(
+    market_value, unrealized_pnl, position_count, valued_position_count,
+):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        strategy_id = "btc-cash-only-value-mismatch"
+        await store.open_paper_portfolio(
+            strategy_id=strategy_id, initial_cash="0.1", base_currency="BTC",
+            event_key="btc-cash-only-value-mismatch-open", created_at=NOW,
+        )
+        valuation = {
+            "status": "complete", "base_currency": "BTC",
+            "observed_at": NOW.isoformat(), "cash_balance": "0.1",
+            "market_value": market_value, "unrealized_pnl": unrealized_pnl,
+            "equity": str(Decimal("0.1") + Decimal(market_value)),
+            "live_execution_enabled": False, "position_count": position_count,
+            "valued_position_count": valued_position_count, "valued_positions": [],
+        }
+        with pytest.raises(ValueError, match="cash-only BTC valuation"):
+            await store.record_paper_portfolio_valuation_snapshot(
+                strategy_id=strategy_id, snapshot_key="e" * 64, valuation=valuation,
+            )
+        history = await store.get_paper_portfolio_valuation_history(strategy_id)
+        assert history is None or history["snapshot_count"] == 0
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
 async def test_database_readiness_requires_canonical_registry_tables():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
