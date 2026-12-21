@@ -228,7 +228,24 @@ async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(
             b"binance-spot-l2-bridge-v1:"
             + bytes.fromhex(recomputed) + bytes.fromhex(event_digest)
         ).hexdigest()
-    assert recomputed == received[0]["bridge_evidence_sha256"]
+    normalized_book = {
+        "symbol": "BTCUSDT",
+        "last_update_id": received[0]["lastUpdateId"],
+        "bids": received[0]["bids"],
+        "asks": received[0]["asks"],
+    }
+    normalized_digest = hashlib.sha256(
+        json.dumps(
+            normalized_book, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    assert normalized_digest == received[0]["normalized_book_sha256"]
+    checkpoint = hashlib.sha256(
+        b"binance-spot-l2-checkpoint-v1:"
+        + bytes.fromhex(recomputed) + bytes.fromhex(normalized_digest)
+    ).hexdigest()
+    assert checkpoint == received[0]["bridge_evidence_sha256"]
     assert "Order-book WebSocket connected symbol=BTCUSDT" in caplog.text
     assert "Order-book snapshot bridge synchronized symbol=BTCUSDT" in caplog.text
     assert "Order-book sample callback completed symbol=BTCUSDT" in caplog.text
