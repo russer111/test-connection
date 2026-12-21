@@ -433,3 +433,35 @@ async def test_collector_blocks_position_valuation_without_approved_policy():
     )
     assert result["persisted"] is False
     assert result["reason"] == "btc_quorum_risk_policy_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_collector_rejects_test_scope_policy_for_position_valuation():
+    policy = BtcQuorumRiskPolicy(
+        policy_id="btc.quorum.test-only",
+        policy_version=1,
+        policy_scope="test",
+        required_sources=3,
+        max_quote_age_seconds=180,
+        max_future_skew_seconds=2,
+        max_deviation_bps="50",
+        approval_status="approved",
+        created_by="test-fixture",
+        created_at=NOW,
+        approved_by="test-reviewer",
+        approved_at=NOW,
+        approval_evidence_refs=("test-only:scope",),
+    )
+    result = await collect_paper_btc_valuation_snapshot(
+        store=FakeStore(),
+        research_store=FakeResearchStore(),
+        strategy_id="btc-collector-test",
+        canonical_root_registry=_test_registry(),
+        canonical_registry_store=FakeCanonicalRegistryStore(_test_registry()),
+        risk_policy=policy,
+        risk_policy_store=FakeBtcRiskPolicyStore(policy),
+        approved_source_ids={"venue-a", "venue-b", "venue-c"},
+        observed_at=datetime.now(UTC),
+    )
+    assert result["persisted"] is False
+    assert result["reason"] == "btc_quorum_risk_policy_not_approved_for_production"
