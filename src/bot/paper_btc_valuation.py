@@ -104,6 +104,7 @@ def value_paper_positions_in_btc(
                 declared_upstream = evidence.get("declared_upstream_ids")
                 registry_version = evidence.get("canonical_root_registry_version")
                 registry_digest = evidence.get("canonical_root_registry_sha256")
+                source_pin_digest = evidence.get("canonical_source_version_pin_sha256")
                 evidence_time = evidence.get("event_time")
                 if (
                     not evidence_source or evidence_source not in approved_source_ids
@@ -124,6 +125,8 @@ def value_paper_positions_in_btc(
                     or type(registry_version) is not int or registry_version < 1
                     or not isinstance(registry_digest, str)
                     or re.fullmatch(r"[0-9a-f]{64}", registry_digest) is None
+                    or not isinstance(source_pin_digest, str)
+                    or re.fullmatch(r"[0-9a-f]{64}", source_pin_digest) is None
                     or not set(evidence_upstream).isdisjoint(evidence_upstreams)
                     or not isinstance(evidence_time, str)
                 ):
