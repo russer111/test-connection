@@ -8,6 +8,8 @@ from typing import Any
 
 from bot.canonical_source_registry import CanonicalRootRegistry
 from bot.canonical_registry_storage import CanonicalRegistryStore
+from bot.btc_quorum_policy import BtcQuorumRiskPolicy
+from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
 from bot.paper_btc_observation_adapter import build_btc_quorum_evidence
 from bot.paper_btc_valuation import value_paper_positions_in_btc
 
@@ -21,10 +23,12 @@ async def collect_paper_btc_valuation_snapshot(
     canonical_registry_store: CanonicalRegistryStore | None = None,
     approved_source_ids: set[str] | frozenset[str],
     observed_at: datetime | None = None,
-    required_sources: int = 3,
-    max_quote_age_seconds: int = 180,
-    max_future_skew_seconds: int = 2,
-    max_deviation_bps: str = "50",
+    risk_policy: BtcQuorumRiskPolicy | None = None,
+    risk_policy_store: BtcQuorumRiskPolicyStore | None = None,
+    required_sources: int | None = None,
+    max_quote_age_seconds: int | None = None,
+    max_future_skew_seconds: int | None = None,
+    max_deviation_bps: str | None = None,
     persist_snapshot: bool = True,
 ) -> dict[str, Any]:
     """Value the BTC paper ledger using only approved independent direct spot quorums.
@@ -56,6 +60,83 @@ async def collect_paper_btc_valuation_snapshot(
         for position in positions
         if str(position.get("asset") or "").strip()
     })
+    policy = None
+    if assets:
+        if not isinstance(risk_policy, BtcQuorumRiskPolicy):
+            return {
+                "persisted": False,
+                "reason": "btc_quorum_risk_policy_unavailable",
+                "evidence": None,
+                "valuation": None,
+                "live_execution_enabled": False,
+            }
+        if not risk_policy.approved_for_production:
+            return {
+                "persisted": False,
+                "reason": "btc_quorum_risk_policy_not_approved_for_production",
+                "evidence": None,
+                "valuation": None,
+                "live_execution_enabled": False,
+            }
+        policy_store = risk_policy_store
+        if policy_store is None and hasattr(store, "sessions"):
+            policy_store = BtcQuorumRiskPolicyStore(store.sessions)
+        if not isinstance(policy_store, BtcQuorumRiskPolicyStore):
+            return {
+                "persisted": False,
+                "reason": "btc_quorum_risk_policy_store_unavailable",
+                "evidence": None,
+                "valuation": None,
+                "live_execution_enabled": False,
+            }
+        persisted_policy = await policy_store.verify_policy(
+            policy_id=risk_policy.policy_id,
+            policy_version=risk_policy.policy_version,
+            policy_sha256=risk_policy.sha256,
+            require_production=True,
+        )
+        if persisted_policy != risk_policy:
+            return {
+                "persisted": False,
+                "reason": "btc_quorum_risk_policy_missing_or_changed",
+                "evidence": None,
+                "valuation": None,
+                "live_execution_enabled": False,
+            }
+        overrides = {
+            "required_sources": required_sources,
+            "max_quote_age_seconds": max_quote_age_seconds,
+            "max_future_skew_seconds": max_future_skew_seconds,
+            "max_deviation_bps": max_deviation_bps,
+        }
+        policy_values = {
+            "required_sources": policy.required_sources,
+            "max_quote_age_seconds": policy.max_quote_age_seconds,
+            "max_future_skew_seconds": policy.max_future_skew_seconds,
+            "max_deviation_bps": policy.max_deviation_bps,
+        }
+        for name, supplied in overrides.items():
+            if supplied is not None and str(supplied) != str(policy_values[name]):
+                return {
+                    "persisted": False,
+                    "reason": "btc_quorum_risk_policy_override_mismatch",
+                    "field": name,
+                    "evidence": None,
+                    "valuation": None,
+                    "live_execution_enabled": False,
+                }
+        required_sources = policy.required_sources
+        max_quote_age_seconds = policy.max_quote_age_seconds
+        max_future_skew_seconds = policy.max_future_skew_seconds
+        max_deviation_bps = policy.max_deviation_bps
+        policy = risk_policy
+
+    # Cash-only BTC portfolios need no market quorum and do not receive a policy pin.
+    required_sources = required_sources if required_sources is not None else 3
+    max_quote_age_seconds = max_quote_age_seconds if max_quote_age_seconds is not None else 180
+    max_future_skew_seconds = max_future_skew_seconds if max_future_skew_seconds is not None else 2
+    max_deviation_bps = max_deviation_bps if max_deviation_bps is not None else "50"
+
     evidence = (
         await build_btc_quorum_evidence(
             research_store=research_store,
@@ -128,6 +209,20 @@ async def collect_paper_btc_valuation_snapshot(
         max_quote_age_seconds=max_quote_age_seconds,
     )
     valuation["market_evidence"] = evidence
+    valuation["max_future_skew_seconds"] = max_future_skew_seconds
+    if policy is not None:
+        policy_attestation = {
+            "policy_id": policy.policy_id,
+            "policy_version": policy.policy_version,
+            "policy_sha256": policy.sha256,
+            "policy_scope": policy.policy_scope,
+            "required_sources": policy.required_sources,
+            "max_quote_age_seconds": policy.max_quote_age_seconds,
+            "max_future_skew_seconds": policy.max_future_skew_seconds,
+            "max_deviation_bps": policy.max_deviation_bps,
+        }
+        valuation["btc_quorum_policy"] = policy_attestation
+        evidence["btc_quorum_policy"] = policy_attestation
     if valuation["status"] != "complete":
         return {
             "persisted": False,
