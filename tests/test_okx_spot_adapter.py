@@ -353,3 +353,37 @@ def test_okx_trade_parser_rejects_missing_or_unknown_order_source():
     message["data"][0]["source"] = ["0"]
     with pytest.raises(OKXProtocolError, match="source"):
         adapter.parse_trade_message(message, received_at=now)
+
+
+
+@pytest.mark.parametrize(
+    ("trade_id", "count", "expected_error"),
+    [
+        ("not-a-number", "1", "tradeId"),
+        ("123", None, "count"),
+        ("123", 1, "count"),
+        ("1", "2", "range"),
+    ],
+)
+def test_okx_trade_parser_rejects_invalid_trade_identity_and_aggregation_range(
+    trade_id, count, expected_error
+):
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    item = {
+        "instId": "BTC-USDT",
+        "tradeId": trade_id,
+        "px": "60010",
+        "sz": "0.1",
+        "side": "buy",
+        "source": "0",
+        "ts": ts(now - timedelta(milliseconds=100)),
+    }
+    if count is not None:
+        item["count"] = count
+    message = {
+        "arg": {"channel": "trades", "instId": "BTC-USDT"},
+        "data": [item],
+    }
+    with pytest.raises(OKXProtocolError, match=expected_error):
+        adapter.parse_trade_message(message, received_at=now)
