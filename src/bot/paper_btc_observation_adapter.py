@@ -100,6 +100,9 @@ async def build_btc_quorum_evidence(
             if row.get("lineage_integrity_valid") is not True:
                 rejected.append({"source_id": source_id, "reason": "source_lineage_integrity_failed"})
                 continue
+            if row.get("observation_integrity_valid") is not True:
+                rejected.append({"source_id": source_id, "reason": "observation_integrity_failed"})
+                continue
             if canonical_root_registry is None:
                 rejected.append({"source_id": source_id, "reason": "canonical_root_registry_unavailable"})
                 continue
@@ -220,6 +223,8 @@ async def build_btc_quorum_evidence(
                     "source_id": item.source_id,
                     "source_version": int(candidate_rows_by_source[item.source_id]["source_version"]),
                     "provider_id": str(candidate_rows_by_source[item.source_id]["provider_id"]),
+                    "event_key": str(candidate_rows_by_source[item.source_id]["event_key"]),
+                    "instrument": instrument,
                     "event_time": item.event_time.isoformat(),
                     "price_btc": str(item.price),
                     "upstream_ids": list(item.lineage.upstream_ids),
