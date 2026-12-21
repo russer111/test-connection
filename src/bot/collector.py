@@ -304,7 +304,7 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             asks=tuple((Decimal(str(price)), Decimal(str(quantity))) for price, quantity in raw_book["asks"]),
             raw_payload_sha256=str(raw_book["latest_update_payload_sha256"]),
             evidence_sha256=bridge_digest,
-            evidence_hash_semantics="binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
+            evidence_hash_semantics="binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3",
             normalized_book_sha256=str(raw_book["normalized_book_sha256"]),
         )
         typed_observation_payload = {
@@ -324,7 +324,7 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             "asks": [[str(price), str(quantity)] for price, quantity in typed_observation.asks],
             "raw_payload_sha256": typed_observation.raw_payload_sha256,
             "evidence_sha256": typed_observation.evidence_sha256,
-            "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
+            "evidence_hash_semantics": "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3",
             "snapshot_payload_sha256": raw_book["snapshot_payload_sha256"],
             "normalized_book_sha256": typed_observation.normalized_book_sha256,
             "previous_evidence_sha256": raw_book["bridge_previous_evidence_sha256"],
@@ -350,7 +350,7 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             "exchange_event_time_ms": raw_book.get("event_time_ms"),
             "sequence_id": str(int(raw_book["lastUpdateId"])),
             "payload_sha256": bridge_digest,
-            "payload_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
+            "payload_hash_semantics": "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3",
             "normalized_sample_sha256": hashlib.sha256(raw_bytes).hexdigest(),
             "snapshot_payload_sha256": raw_book.get("snapshot_payload_sha256"),
             "snapshot_payload_hash_semantics": "canonical_json_response_object_v1",
