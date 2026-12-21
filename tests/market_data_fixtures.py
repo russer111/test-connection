@@ -15,6 +15,14 @@ class TestOnlyTrustedMarketDataReport(MarketDataQualityReport):
 
     __test__ = False
 
+    def __post_init__(self) -> None:
+        # This subclass is an explicit test-only trust boundary for non-Binance
+        # downstream accounting tests; production reports retain strict checks.
+        if self.checked_at.tzinfo is None or self.checked_at.utcoffset() is None:
+            raise ValueError("test report checked_at must be timezone-aware")
+        if self.status not in {"healthy", "blocked"}:
+            raise ValueError("invalid test report status")
+
     def is_bound_to(self, market: MarketObservation | None) -> bool:
         if not isinstance(market, MarketObservation) or self.market_observation is None:
             return False
