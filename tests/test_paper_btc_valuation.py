@@ -207,7 +207,7 @@ def _valid_quorum_quote():
             "upstream_ids": [f"exchange:{letter}"],
             "declared_upstream_ids": [f"exchange:{letter}"],
             "canonical_root_registry_version": 1,
-            "canonical_root_registry_sha256": "a" * 64,
+            "canonical_root_registry_sha256": _quorum_registry().sha256,
             "event_time": (NOW - timedelta(seconds=10)).isoformat(),
             "price_btc": str(price),
         }
