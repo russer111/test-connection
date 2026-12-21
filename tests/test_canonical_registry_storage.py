@@ -111,7 +111,7 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
         registry_store = CanonicalRegistryStore(store.sessions)
         await research.record_source_version(
             source_id="venue-tx", version=1, provider_id="venue-tx",
-            upstream_ids=["exchange:venue-tx"], instrument_scope=["ETH/BTC"],
+            upstream_ids=["exchange:venue-tx"], instrument_scope=["ETH/BTC", "SOL/BTC"],
             endpoint="https://venue-tx.example.test/spot", licence_class="review-only",
             declared_at=NOW,
         )
@@ -140,17 +140,43 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
             "observed_at": NOW.isoformat(), "cash_balance": "0.1",
             "market_value": "0.05", "unrealized_pnl": "0.01",
             "equity": "0.15", "live_execution_enabled": False,
-            "position_count": 1,
-            "market_evidence": {"reports": {"ETH": {
-                "selected_evidence": [{
+            "position_count": 2, "valued_position_count": 2,
+            "valued_positions": [
+                {"asset": "ETH", "quorum_evidence": [{
                     "source_id": "venue-tx", "source_version": 1,
                     "canonical_source_version_pin_sha256": pin["pin_sha256"],
                     "canonical_root_registry_version": 1,
                     "canonical_root_registry_sha256": registry.sha256,
                     "declared_upstream_ids": ["exchange:venue-tx"],
-                    "upstream_ids": ["exchange:venue-tx"],
-                }],
-            }}},
+                    "upstream_ids": ["exchange:venue-tx"], "price_btc": "0.02",
+                }]},
+                {"asset": "SOL", "quorum_evidence": [{
+                    "source_id": "venue-tx", "source_version": 1,
+                    "canonical_source_version_pin_sha256": pin["pin_sha256"],
+                    "canonical_root_registry_version": 1,
+                    "canonical_root_registry_sha256": registry.sha256,
+                    "declared_upstream_ids": ["exchange:venue-tx"],
+                    "upstream_ids": ["exchange:venue-tx"], "price_btc": "0.03",
+                }]},
+            ],
+            "market_evidence": {"reports": {
+                "ETH": {"selected_evidence": [{
+                    "source_id": "venue-tx", "source_version": 1,
+                    "canonical_source_version_pin_sha256": pin["pin_sha256"],
+                    "canonical_root_registry_version": 1,
+                    "canonical_root_registry_sha256": registry.sha256,
+                    "declared_upstream_ids": ["exchange:venue-tx"],
+                    "upstream_ids": ["exchange:venue-tx"], "price_btc": "0.02",
+                }]},
+                "SOL": {"selected_evidence": [{
+                    "source_id": "venue-tx", "source_version": 1,
+                    "canonical_source_version_pin_sha256": pin["pin_sha256"],
+                    "canonical_root_registry_version": 1,
+                    "canonical_root_registry_sha256": registry.sha256,
+                    "declared_upstream_ids": ["exchange:venue-tx"],
+                    "upstream_ids": ["exchange:venue-tx"], "price_btc": "0.03",
+                }]},
+            }},
         }
         with pytest.raises(ValueError, match="transaction boundary"):
             await store.record_paper_portfolio_valuation_snapshot(
