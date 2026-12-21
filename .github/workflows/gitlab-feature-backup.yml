@@ -1,0 +1,65 @@
+name: GitLab source backup (BTC feature branch)
+
+on:
+  push:
+    branches:
+      - feature/btc-paper-valuation-history
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitlab-source-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOURCE_REFS: "foundation/modular-bot feature/btc-paper-valuation-history"
+      GITLAB_URL: https://gitlab.com/russer111/thorchain-source-backup.git
+      GITLAB_BACKUP_USERNAME: ${{ secrets.GITLAB_BACKUP_USERNAME }}
+      GITLAB_BACKUP_TOKEN: ${{ secrets.GITLAB_BACKUP_TOKEN }}
+    steps:
+      - name: Check out feature branch with full Git history and tags
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: feature/btc-paper-valuation-history
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Validate credentials and configure GitLab authentication
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in GITLAB_BACKUP_USERNAME GITLAB_BACKUP_TOKEN; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+          umask 077
+          printf 'https://%s:%s@gitlab.com\n' "$GITLAB_BACKUP_USERNAME" "$GITLAB_BACKUP_TOKEN" > "$HOME/.git-credentials"
+          git config --global credential.helper store
+          git config --global user.name "GitHub Actions backup"
+          git config --global user.email "actions@users.noreply.github.com"
+          git remote add gitlab "$GITLAB_URL"
+
+      - name: Push selected branches and tags; verify each remote SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          for source_ref in $SOURCE_REFS; do
+            git fetch origin "$source_ref"
+            expected="$(git rev-parse FETCH_HEAD)"
+            git push gitlab "FETCH_HEAD:refs/heads/$source_ref"
+            actual="$(git ls-remote gitlab "refs/heads/$source_ref" | awk 'NR==1 {print $1}')"
+            if [[ -z "$actual" || "$actual" != "$expected" ]]; then
+              echo "::error::GitLab verification failed for $source_ref: expected $expected, got ${actual:-missing}"
+              exit 1
+            fi
+            echo "GitLab backup verified for $source_ref: $actual"
+          done
+          git push gitlab --tags
