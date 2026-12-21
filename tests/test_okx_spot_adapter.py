@@ -296,3 +296,37 @@ def test_okx_trade_parser_rejects_inner_instrument_mismatch():
 def test_okx_public_websocket_uses_current_default_tls_port():
     assert OKXSpotBTCUSDTAdapter.WS_URL == "wss://ws.okx.com/ws/v5/public"
     assert ":8443" not in OKXSpotBTCUSDTAdapter.WS_URL
+
+
+def test_okx_stale_incremental_update_discards_existing_book():
+    adapter = OKXSpotBTCUSDTAdapter(max_event_age=timedelta(seconds=2))
+    now = received()
+    adapter.apply_book_message(snapshot(now), received_at=now)
+    stale_update = update(
+        100, 101, bids=[["60000", "2"]], now=now - timedelta(seconds=3)
+    )
+    with pytest.raises(OKXProtocolError, match="stale"):
+        adapter.apply_book_message(stale_update, received_at=now)
+    assert adapter.sequence_id is None
+    assert adapter.event_time is None
+    assert adapter.bids == {}
+    assert adapter.asks == {}
+
+
+def test_okx_invalid_second_side_does_not_partially_commit_update():
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    adapter.apply_book_message(snapshot(now), received_at=now)
+    invalid_update = update(
+        100,
+        101,
+        bids=[["60000", "0"], ["59998", "4"]],
+        asks=[["60001", "-1"]],
+        now=now,
+    )
+    with pytest.raises(OKXProtocolError, match="price or quantity"):
+        adapter.apply_book_message(invalid_update, received_at=now)
+    assert adapter.sequence_id is None
+    assert adapter.event_time is None
+    assert adapter.bids == {}
+    assert adapter.asks == {}
