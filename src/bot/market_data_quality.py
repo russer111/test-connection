@@ -82,6 +82,7 @@ class MarketDataQualityReport:
     book_sample_endpoint_id: str | None = None
     book_sample_upstream_roots: tuple[str, ...] = ()
     book_sample_payload_sha256: str | None = None
+    book_sample_provenance_sha256: str | None = None
     book_sample_sequence_id: str | None = None
     book_sample_received_at: datetime | None = None
     book_exchange_event_time: datetime | None = None
@@ -147,6 +148,9 @@ class MarketDataQualityReport:
                 or not isinstance(self.book_sample_payload_sha256, str)
                 or len(self.book_sample_payload_sha256) != 64
                 or any(ch not in "0123456789abcdef" for ch in self.book_sample_payload_sha256)
+                or not isinstance(self.book_sample_provenance_sha256, str)
+                or len(self.book_sample_provenance_sha256) != 64
+                or any(ch not in "0123456789abcdef" for ch in self.book_sample_provenance_sha256)
                 or self.book_sample_sequence_id != str(self.book_sample_update_id)
                 or self.book_sample_received_at is None
                 or self.trade_source_id != "binance_spot_aggtrade"
@@ -211,6 +215,8 @@ class MarketDataQualityReport:
             or self.book_sample_upstream_roots != ("binance.com",)
             or not isinstance(self.book_sample_payload_sha256, str)
             or len(self.book_sample_payload_sha256) != 64
+            or not isinstance(self.book_sample_provenance_sha256, str)
+            or len(self.book_sample_provenance_sha256) != 64
             or self.book_sample_sequence_id != str(self.book_sample_update_id)
             or self.book_sample_received_at is None
         ):
@@ -241,6 +247,7 @@ class MarketDataQualityReport:
                 and market.metadata.get("source_endpoint_id") == self.book_sample_endpoint_id
                 and market.metadata.get("source_upstream_roots") == ",".join(self.book_sample_upstream_roots)
                 and market.metadata.get("source_payload_sha256") == self.book_sample_payload_sha256
+                and market.metadata.get("source_provenance_sha256") == self.book_sample_provenance_sha256
                 and market.metadata.get("source_sequence_id") == self.book_sample_sequence_id
                 and market.metadata.get("source_received_at") == self.book_sample_received_at.astimezone(UTC).isoformat()
                 and market.metadata.get("source_symbol") == self.book_sample_symbol
@@ -315,6 +322,7 @@ class MarketDataQualityReport:
             "book_sample_endpoint_id": self.book_sample_endpoint_id,
             "book_sample_upstream_roots": list(self.book_sample_upstream_roots),
             "book_sample_payload_sha256": self.book_sample_payload_sha256,
+            "book_sample_provenance_sha256": self.book_sample_provenance_sha256,
             "book_sample_sequence_id": self.book_sample_sequence_id,
             "book_sample_received_at": self.book_sample_received_at.astimezone(UTC).isoformat() if self.book_sample_received_at else None,
             "book_exchange_event_time": self.book_exchange_event_time.astimezone(UTC).isoformat() if self.book_exchange_event_time else None,
@@ -543,6 +551,7 @@ class MarketDataQualityReport:
             else ()
         )
         payload_sha256 = book_sample.get("payload_sha256")
+        provenance_sha256 = book_sample.get("provenance_sha256")
         sequence_id = book_sample.get("sequence_id")
         raw_update_id = book_sample.get("last_update_id")
         book_sample_update_id = raw_update_id if type(raw_update_id) is int and raw_update_id >= 0 else None
@@ -565,6 +574,9 @@ class MarketDataQualityReport:
             or not isinstance(payload_sha256, str)
             or len(payload_sha256) != 64
             or any(ch not in "0123456789abcdef" for ch in payload_sha256)
+            or not isinstance(provenance_sha256, str)
+            or len(provenance_sha256) != 64
+            or any(ch not in "0123456789abcdef" for ch in provenance_sha256)
             or not isinstance(sequence_id, str)
             or book_sample_update_id is None
             or sequence_id != str(book_sample_update_id)
@@ -667,6 +679,7 @@ class MarketDataQualityReport:
             book_sample_endpoint_id=endpoint_id if isinstance(endpoint_id, str) else None,
             book_sample_upstream_roots=upstream_roots,
             book_sample_payload_sha256=payload_sha256 if isinstance(payload_sha256, str) else None,
+            book_sample_provenance_sha256=provenance_sha256 if isinstance(provenance_sha256, str) else None,
             book_sample_sequence_id=sequence_id if isinstance(sequence_id, str) else None,
             book_sample_received_at=received_at,
             book_exchange_event_time=exchange_event_time,
