@@ -49,7 +49,7 @@ def test_local_book_rejects_malformed_event_atomically():
     book = LocalOrderBook(make_snapshot())
     before_bids = dict(book.bids)
     before_asks = dict(book.asks)
-    with pytest.raises(ValueError, match="Invalid diff-depth level"):
+    with pytest.raises(ValueError, match="diff-depth quantity"):
         book.apply_event({
             "U": 101, "u": 101,
             "b": [["100", "0"]],
