@@ -129,6 +129,15 @@ class OKXSpotBTCUSDTAdapter:
         self.event_time = None
         self._last_payload = None
 
+    def _validate_event_freshness(self, event_time: datetime, received_at: datetime) -> None:
+        if received_at.tzinfo is None or received_at.utcoffset() is None:
+            raise OKXProtocolError("received_at must be timezone-aware")
+        age = received_at.astimezone(UTC) - event_time
+        if age > self.max_event_age:
+            raise OKXProtocolError("OKX event timestamp is stale")
+        if age < -self.max_future_skew:
+            raise OKXProtocolError("OKX event timestamp is too far in the future")
+
     def apply_book_message(self, message: Any, *, received_at: datetime) -> L2BookObservation | None:
         """Apply one WS message; invalidate depth after any in-scope book error."""
         try:
@@ -164,11 +173,7 @@ class OKXSpotBTCUSDTAdapter:
         else:
             prev_seq_id = self._sequence(raw_prev_seq_id, "prevSeqId")
         event_time = self._timestamp(item.get("ts"))
-        age = received_at.astimezone(UTC) - event_time
-        if age > self.max_event_age:
-            raise OKXProtocolError("OKX book event timestamp is stale")
-        if age < -self.max_future_skew:
-            raise OKXProtocolError("OKX book event timestamp is too far in the future")
+        self._validate_event_freshness(event_time, received_at)
 
         if action == "snapshot":
             next_bids = self._parse_levels(item.get("bids"), allow_zero=False)
@@ -265,6 +270,7 @@ class OKXSpotBTCUSDTAdapter:
         if aggregation_count < 1:
             raise OKXProtocolError("OKX trade count must be a positive integer")
         event_time = self._timestamp(item.get("ts"))
+        self._validate_event_freshness(event_time, received_at)
         lineage = SourceLineage(
             provider_id="okx",
             upstream_ids=("okx.com",),
