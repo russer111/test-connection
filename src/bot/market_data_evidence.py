@@ -40,14 +40,20 @@ def canonical_payload_sha256(payload: object) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _levels(value: tuple[BookLevel, ...], field: str, *, allow_zero: bool) -> None:
+def _levels(
+    value: tuple[BookLevel, ...], field: str, *, allow_zero: bool
+) -> tuple[BookLevel, ...]:
     if not isinstance(value, tuple) or not value:
         raise ValueError(f"{field} must be a non-empty tuple")
+    normalized: list[BookLevel] = []
     previous: Decimal | None = None
     for level in value:
         if not isinstance(level, tuple) or len(level) != 2:
             raise ValueError(f"{field} contains an invalid level")
-        price, quantity = (Decimal(str(part)) for part in level)
+        try:
+            price, quantity = (Decimal(str(part)) for part in level)
+        except (ArithmeticError, TypeError, ValueError) as exc:
+            raise ValueError(f"{field} contains an invalid decimal level") from exc
         if (
             not price.is_finite()
             or not quantity.is_finite()
@@ -60,7 +66,9 @@ def _levels(value: tuple[BookLevel, ...], field: str, *, allow_zero: bool) -> No
                 field == "asks" and price <= previous
             ):
                 raise ValueError(f"{field} must be strictly price sorted")
+        normalized.append((price, quantity))
         previous = price
+    return tuple(normalized)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,9 +103,11 @@ class L2BookObservation:
                 raise ValueError("persisted_at cannot precede received_at")
         if self.received_at < self.event_time:
             raise ValueError("received_at cannot precede event_time")
-        _levels(self.bids, "bids", allow_zero=False)
-        _levels(self.asks, "asks", allow_zero=False)
-        if self.bids[0][0] >= self.asks[0][0]:
+        bids = _levels(self.bids, "bids", allow_zero=False)
+        asks = _levels(self.asks, "asks", allow_zero=False)
+        object.__setattr__(self, "bids", bids)
+        object.__setattr__(self, "asks", asks)
+        if bids[0][0] >= asks[0][0]:
             raise ValueError("L2 book must not be crossed")
         _digest(self.raw_payload_sha256, "raw_payload_sha256")
         if self.lineage.instrument != self.instrument or self.lineage.market_type != "spot":
