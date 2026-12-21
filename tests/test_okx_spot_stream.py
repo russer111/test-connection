@@ -334,3 +334,51 @@ async def test_okx_run_forever_closes_socket_before_backoff_and_reconnect():
     assert supervisor.state == OKXStreamState.STOPPED
     assert supervisor.book_healthy is False
     assert supervisor.adapter.sequence_id is None
+
+
+
+@pytest.mark.asyncio
+async def test_okx_run_forever_cancellation_during_receive_closes_socket_without_reconnect():
+    class BlockingAfterSnapshotSocket(FakeSocket):
+        def __init__(self):
+            super().__init__([_ack("books"), _ack("trades"), _snapshot()])
+            self.waiting_for_market_data = asyncio.Event()
+
+        async def recv(self):
+            if self.frames.empty():
+                self.waiting_for_market_data.set()
+            return await super().recv()
+
+    socket = BlockingAfterSnapshotSocket()
+    attempts = []
+
+    class SocketContext:
+        async def __aenter__(self):
+            return socket
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            await socket.close()
+            return False
+
+    def connector(*args, **kwargs):
+        attempts.append((args, kwargs))
+        return SocketContext()
+
+    supervisor = OKXSpotStreamSupervisor(
+        connector=connector,
+        book_idle_timeout=10.0,
+        trade_idle_timeout=10.0,
+        heartbeat_interval=10.0,
+    )
+    task = asyncio.create_task(supervisor.run_forever())
+    await asyncio.wait_for(socket.waiting_for_market_data.wait(), timeout=1.0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert len(attempts) == 1
+    assert socket.closed is True
+    assert supervisor.reconnect_count == 0
+    assert supervisor.state == OKXStreamState.STOPPED
+    assert supervisor.book_healthy is False
+    assert supervisor.adapter.sequence_id is None
