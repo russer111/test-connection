@@ -223,3 +223,37 @@ A read-only audit of all current lineage paths narrows the earlier naming concer
 - No single canonical root registry or alias-resolution layer is currently enforced across these contracts. Therefore the values `binance.com` and `exchange:binance` must not be assumed equivalent by string comparison, nor should both be counted as separate roots.
 
 **Decision:** do not normalize persisted values in place and do not loosen any current quality check. Before multi-provider quorum or cross-contract lineage aggregation is enabled, introduce a versioned canonical-root registry with reviewed alias mappings, provider/source-version binding, explicit unknown-root rejection, and migration/compatibility tests. Until then, keep the BTC valuation quorum isolated to its own registered source-version lineage and keep the Binance market-flow gate on its existing legacy identifier. No source is added to an approved allowlist by this documentation change.
+
+
+## Canonical lineage enforcement in BTC quorum — 2026-12-21
+
+The separate canonical-root registry foundation is now connected to the read-only BTC
+observation adapter and paper valuation collector. The integration is intentionally
+fail-closed and does not change legacy Binance market-flow quality requirements.
+
+- Each persisted observation is first checked against the immutable source-version
+  entry hash. A failed integrity check is excluded before lineage resolution.
+- The adapter then resolves the exact `source_id`, `source_version`, `provider_id`,
+  and every declared upstream root against the explicitly supplied
+  `CanonicalRootRegistry`.
+- Missing registry, unknown roots, unapproved aliases, and mismatched provider/version
+  bindings exclude the observation. There is no raw-root pass-through.
+- Quorum selection receives canonical root IDs only. Declared roots remain attached
+  separately for audit, so the normalization is not destructive.
+- BTC valuation requires every constituent to carry the same registry version and
+  SHA-256 digest; canonical root identifiers must be namespaced and unique, and the
+  aggregate quote root set must equal the union of constituent roots.
+- The collector will not persist a position-bearing valuation if no registry is
+  supplied or the canonicalized quorum is incomplete. Cash-only BTC portfolios do
+  not need external quote evidence.
+- The implementation does not supply or approve any production registry mapping.
+  Synthetic test fixtures verify that `binance.com` and `exchange:binance` collapse
+  to one root when, and only when, an explicit reviewed alias mapping is provided.
+- Registry snapshots are currently passed as immutable in-memory objects. Persisting
+  registry snapshots and pinning their version/digest directly to source-version rows
+  remains a future hardening task. The valuation evidence itself records the exact
+  registry version/digest used.
+
+This is lineage canonicalization, not proof of truthful data or operational
+independence. Approved source IDs remain a separate control; alias registration
+never approves a source for use.
