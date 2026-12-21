@@ -554,3 +554,38 @@ async def test_btc_valuation_history_rejects_payload_tampering():
             await store.get_paper_portfolio_valuation_history(strategy_id)
     finally:
         await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_valuation_history_rejects_database_row_identity_mismatch():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        strategy_id = "btc-history-row-identity"
+        await store.open_paper_portfolio(
+            strategy_id=strategy_id, initial_cash="0.135", base_currency="BTC",
+            event_key="btc-history-row-identity-open", created_at=NOW,
+        )
+        valuation = {
+            "status": "complete", "base_currency": "BTC",
+            "observed_at": NOW.isoformat(), "equity": "0.135",
+            "cash_balance": "0.135", "market_value": "0",
+            "unrealized_pnl": "0", "live_execution_enabled": False,
+            "position_count": 0, "valued_position_count": 0, "valued_positions": [],
+        }
+        await store.record_paper_portfolio_valuation_snapshot(
+            strategy_id=strategy_id, snapshot_key="btc-history-row-identity-snapshot",
+            valuation=valuation,
+        )
+        async with store.sessions() as session:
+            async with session.begin():
+                row = await session.scalar(select(PaperPortfolioValuationSnapshot).where(
+                    PaperPortfolioValuationSnapshot.snapshot_key == "btc-history-row-identity-snapshot"
+                ))
+                assert row is not None
+                row.observed_at = NOW.replace(minute=1)
+
+        with pytest.raises(ValueError, match="identity"):
+            await store.get_paper_portfolio_valuation_history(strategy_id)
+    finally:
+        await store.close()
