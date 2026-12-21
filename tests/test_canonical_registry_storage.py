@@ -186,3 +186,21 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
         assert history is None or history["snapshot_count"] == 0
     finally:
         await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_database_readiness_requires_canonical_registry_tables():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        async with store.engine.begin() as connection:
+            await connection.exec_driver_sql("DROP TABLE canonical_source_version_pins")
+            await connection.exec_driver_sql("DROP TABLE canonical_root_registry_snapshots")
+        with pytest.raises(RuntimeError, match="Database schema is incomplete") as exc:
+            await store.check_ready()
+        message = str(exc.value)
+        assert "canonical_root_registry_snapshots" in message
+        assert "canonical_source_version_pins" in message
+    finally:
+        await store.close()
