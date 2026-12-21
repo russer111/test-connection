@@ -10,6 +10,8 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any, Mapping, Sequence
 
+from bot.canonical_source_registry import CanonicalRootRegistry
+
 
 def _positive_decimal(value: Any, label: str) -> Decimal:
     try:
@@ -38,6 +40,7 @@ def value_paper_positions_in_btc(
     positions: Sequence[Mapping[str, Any]],
     quotes: Sequence[Mapping[str, Any]],
     approved_source_ids: set[str] | frozenset[str],
+    canonical_root_registry: CanonicalRootRegistry | None = None,
     observed_at: datetime | None = None,
     max_quote_age_seconds: int = 180,
 ) -> dict[str, Any]:
@@ -47,6 +50,10 @@ def value_paper_positions_in_btc(
     source_id, source_version, upstream_ids. Exactly one approved quote per asset
     is required. Any incomplete position makes total equity unavailable.
     """
+    if canonical_root_registry is not None and not isinstance(
+        canonical_root_registry, CanonicalRootRegistry
+    ):
+        raise ValueError("canonical_root_registry must be a CanonicalRootRegistry")
     now = observed_at or datetime.now(UTC)
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("observed_at must be timezone-aware")
@@ -90,6 +97,7 @@ def value_paper_positions_in_btc(
                     break
                 evidence_source = str(evidence.get("source_id") or "").strip()
                 evidence_version = evidence.get("source_version")
+                evidence_provider = evidence.get("provider_id")
                 evidence_upstream = evidence.get("upstream_ids")
                 declared_upstream = evidence.get("declared_upstream_ids")
                 registry_version = evidence.get("canonical_root_registry_version")
@@ -100,6 +108,8 @@ def value_paper_positions_in_btc(
                     or evidence_source in evidence_sources
                     or not isinstance(evidence_version, int) or isinstance(evidence_version, bool)
                     or evidence_version < 1
+                    or not isinstance(evidence_provider, str) or not evidence_provider.strip()
+                    or canonical_root_registry is None
                     or not isinstance(evidence_upstream, list) or not evidence_upstream
                     or any(
                         not isinstance(item, str)
@@ -118,6 +128,19 @@ def value_paper_positions_in_btc(
                     evidence_valid = False
                     break
                 try:
+                    resolution = canonical_root_registry.resolve(
+                        source_id=evidence_source,
+                        source_version=evidence_version,
+                        provider_id=evidence_provider,
+                        declared_roots=tuple(declared_upstream),
+                    )
+                    if (
+                        resolution.registry_version != registry_version
+                        or resolution.registry_sha256 != registry_digest
+                        or resolution.canonical_roots != tuple(evidence_upstream)
+                    ):
+                        evidence_valid = False
+                        break
                     evidence_prices.append(_positive_decimal(evidence.get("price_btc"), "quorum evidence price"))
                     evidence_timestamp = _aware_timestamp(evidence_time)
                     evidence_age = (now - evidence_timestamp).total_seconds()
