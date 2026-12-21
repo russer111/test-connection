@@ -397,6 +397,7 @@ async def test_order_book_storage_links_consecutive_l2_evidence_checkpoints():
         lambda item: item.update(base_asset="ETH"),
         lambda item: item.update(sequence_id="+987"),
         lambda item: item.update(event_payload_sha256=["d" * 64]),
+        lambda item: item.update(normalized_book_sha256="d" * 64),
         lambda item: item.update(previous_evidence_sha256="d" * 64),
         lambda item: item.update(applied_event_count=True),
         lambda item: item.update(bids=[[100, "2"]]),
