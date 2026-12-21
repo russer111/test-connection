@@ -1,4 +1,4 @@
-""""Append-only persistence for canonical lineage registry snapshots and source pins."""
+"""Append-only persistence for canonical lineage registry snapshots and source pins."""
 from __future__ import annotations
 
 from datetime import UTC, datetime
