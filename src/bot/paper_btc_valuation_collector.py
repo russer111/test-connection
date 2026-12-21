@@ -137,6 +137,45 @@ async def collect_paper_btc_valuation_snapshot(
             "live_execution_enabled": False,
         }
 
+    # Re-verify persisted source-version pins immediately before a valuation
+    # snapshot can be written. The adapter's earlier verification is not used as
+    # a substitute for this persistence-boundary check.
+    registry_store = canonical_registry_store
+    if registry_store is None and hasattr(research_store, "sessions"):
+        registry_store = CanonicalRegistryStore(research_store.sessions)
+    if registry_store is None:
+        return {
+            "persisted": False,
+            "reason": "canonical_registry_pin_store_unavailable",
+            "evidence": evidence,
+            "valuation": valuation,
+            "live_execution_enabled": False,
+        }
+    if not isinstance(registry_store, CanonicalRegistryStore):
+        raise ValueError("canonical_registry_store must be a CanonicalRegistryStore")
+    for asset in assets:
+        for item in evidence["reports"][asset]["selected_evidence"]:
+            pin = await registry_store.verify_source_version_pin(
+                source_id=item["source_id"],
+                source_version=item["source_version"],
+            )
+            if (
+                pin is None
+                or pin.get("pin_sha256") != item.get("canonical_source_version_pin_sha256")
+                or pin.get("registry_version") != item.get("canonical_root_registry_version")
+                or pin.get("registry_sha256") != item.get("canonical_root_registry_sha256")
+                or pin.get("declared_roots") != item.get("declared_upstream_ids")
+                or pin.get("canonical_roots") != item.get("upstream_ids")
+            ):
+                return {
+                    "persisted": False,
+                    "reason": "canonical_source_version_pin_changed_before_persistence",
+                    "source_id": item.get("source_id"),
+                    "evidence": evidence,
+                    "valuation": valuation,
+                    "live_execution_enabled": False,
+                }
+
     canonical = json.dumps(
         {"strategy_id": strategy_id, "valuation": valuation},
         sort_keys=True, separators=(",", ":"), ensure_ascii=False,
