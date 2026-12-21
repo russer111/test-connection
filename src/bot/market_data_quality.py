@@ -571,10 +571,10 @@ class MarketDataQualityReport:
             fail("flow_orderbook_quote_symbol_mismatch")
         if book_sample.get("quote_currency") != "USDT":
             fail("flow_orderbook_quote_currency_mismatch")
-        if (
-            sample_venue != "binance"
-            or sample_source != "binance_spot_diff_depth"
-            or source_id != "binance_spot_l2"
+        if sample_venue != "binance" or sample_source != "binance_spot_diff_depth":
+            fail("flow_orderbook_quote_source_untrusted")
+        elif (
+            source_id != "binance_spot_l2"
             or source_provider != "binance"
             or market_type != "spot"
             or endpoint_id != "binance_spot_ws_diff_depth+rest_depth_snapshot"
@@ -746,6 +746,15 @@ class MarketDataEvidenceProvider:
                     ask=Decimal(report.book_best_ask),
                     metadata={
                         "source": report.book_sample_source or "",
+                        "source_id": report.book_sample_source_id or "",
+                        "source_provider": report.book_sample_provider or "",
+                        "source_market_type": report.book_sample_market_type or "",
+                        "source_endpoint_id": report.book_sample_endpoint_id or "",
+                        "source_upstream_roots": ",".join(report.book_sample_upstream_roots),
+                        "source_payload_sha256": report.book_sample_payload_sha256 or "",
+                        "source_provenance_sha256": report.book_sample_provenance_sha256 or "",
+                        "source_sequence_id": report.book_sample_sequence_id or "",
+                        "source_received_at": report.book_sample_received_at.isoformat() if report.book_sample_received_at else "",
                         "source_venue": report.book_sample_venue or "",
                         "source_symbol": report.book_sample_symbol or "",
                         "quote_currency": "USDT",
