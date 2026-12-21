@@ -89,6 +89,13 @@ class MarketDataQualityReport:
     candle_history_count: int = 0
     candle_history_gap_count: int = 0
     candle_history_future_dated: bool = False
+    trade_source_id: str | None = None
+    trade_provider: str | None = None
+    trade_market_type: str | None = None
+    trade_endpoint_ids: tuple[str, ...] = ()
+    trade_upstream_roots: tuple[str, ...] = ()
+    trade_payload_sha256: str | None = None
+    trade_ingested_at: datetime | None = None
     market_observation: MarketObservation | None = None
     market_observation_fingerprint: str | None = None
 
@@ -264,6 +271,13 @@ class MarketDataQualityReport:
             "flow_trade_status": self.flow_trade_status,
             "flow_orderbook_status": self.flow_orderbook_status,
             "trade_coverage": self.trade_coverage,
+            "trade_source_id": self.trade_source_id,
+            "trade_provider": self.trade_provider,
+            "trade_market_type": self.trade_market_type,
+            "trade_endpoint_ids": list(self.trade_endpoint_ids),
+            "trade_upstream_roots": list(self.trade_upstream_roots),
+            "trade_payload_sha256": self.trade_payload_sha256,
+            "trade_ingested_at": self.trade_ingested_at.astimezone(UTC).isoformat() if self.trade_ingested_at else None,
             "trade_age_seconds": self.trade_age_seconds,
             "trade_heartbeat_age_seconds": self.trade_heartbeat_age_seconds,
             "book_sample_age_seconds": self.book_sample_age_seconds,
@@ -609,6 +623,13 @@ class MarketDataQualityReport:
             flow_trade_status=flow_trade_status,
             flow_orderbook_status=flow_orderbook_status,
             trade_coverage=coverage,
+            trade_source_id=trade_source_id if isinstance(trade_source_id, str) else None,
+            trade_provider=trade_provider if isinstance(trade_provider, str) else None,
+            trade_market_type=trade_market_type if isinstance(trade_market_type, str) else None,
+            trade_endpoint_ids=trade_endpoints,
+            trade_upstream_roots=tuple(trade_roots) if isinstance(trade_roots, list) and all(isinstance(item, str) for item in trade_roots) else (),
+            trade_payload_sha256=trade_payload_hash if isinstance(trade_payload_hash, str) else None,
+            trade_ingested_at=trade_ingested_at,
             trade_age_seconds=trade_age if trade_age is not None else trade_stream_sample_age,
             trade_heartbeat_age_seconds=trade_heartbeat_age,
             book_sample_age_seconds=book_sample_age,
