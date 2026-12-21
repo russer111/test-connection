@@ -209,3 +209,18 @@ storage design decisions.
   restore, and deployment smoke steps pass on the same commit.
 - No production source mappings have been approved. A valid lineage pin does not
   add a source to the separate approved-source allowlist.
+
+
+## BTC valuation persistence-boundary pin revalidation — 2026-12-21
+
+The BTC valuation collector now performs a second persisted-pin verification
+after valuation has been computed and immediately before creating a snapshot.
+For every selected source it compares the stored pin digest, registry version
+and digest, declared roots, and canonical roots with the evidence used by the
+adapter. If a pin is missing, invalid, or has changed between collection and
+persistence, the snapshot is not written. This is a second fail-closed boundary,
+not a replacement for the adapter's initial verification.
+
+Cash-only BTC portfolios have no quote evidence and remain independently
+valuatable without a registry-pin store. Position-bearing valuations still
+require both the canonical registry and verified persisted pins.
