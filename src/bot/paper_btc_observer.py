@@ -223,13 +223,13 @@ async def get_paper_btc_run_status(
                 PaperRunObservation.btc_valuation_snapshot_key.is_not(None),
             )
         )
+        # Validate the complete run ledger, not just the presentation window.
+        # Otherwise a tampered older cycle could remain hidden behind the limit.
         rows = list((await session.scalars(
             select(PaperRunObservation)
             .where(PaperRunObservation.run_id == run.run_id)
-            .order_by(PaperRunObservation.observed_at.desc(), PaperRunObservation.id.desc())
-            .limit(recent_observation_limit)
+            .order_by(PaperRunObservation.observed_at.asc(), PaperRunObservation.id.asc())
         )).all())
-        rows.reverse()
         snapshots = list((await session.scalars(
             select(PaperPortfolioValuationSnapshot)
             .where(
@@ -243,6 +243,8 @@ async def get_paper_btc_run_status(
             .order_by(PaperPortfolioValuationSnapshot.observed_at.asc(),
                       PaperPortfolioValuationSnapshot.id.asc())
         )).all())
+    recent_rows = rows[-recent_observation_limit:]
+    snapshots_by_key = {snapshot.snapshot_key: snapshot for snapshot in snapshots}
     # Status is a public read path: never derive equity or drawdown from
     # persisted JSON until both observation and valuation records pass integrity
     # and row-binding checks. The history endpoint performs its own validation;
@@ -260,8 +262,35 @@ async def get_paper_btc_run_status(
             or row_payload.get("strategy_id") != run.strategy_id
             or row_payload.get("observed_at") != _utc(row.observed_at).isoformat()
             or row_payload.get("status") != row.status
+            or row.equity_snapshot_key is not None
         ):
             raise ValueError("BTC run observation payload integrity check failed")
+        if row.status == "COMPLETE":
+            snapshot_key = row.btc_valuation_snapshot_key
+            snapshot = snapshots_by_key.get(snapshot_key) if isinstance(snapshot_key, str) else None
+            if (
+                row.reconciliation_status != "RECONCILED"
+                or snapshot is None
+                or not isinstance(row_payload.get("valuation"), dict)
+                or not isinstance(snapshot.payload, dict)
+                or snapshot.payload.get("valuation") != row_payload["valuation"]
+                or snapshot.strategy_id != run.strategy_id
+                or _utc(snapshot.observed_at) != _utc(row.observed_at)
+            ):
+                raise ValueError("BTC run observation-to-valuation binding integrity check failed")
+        elif (
+            row.status != "BLOCKED"
+            or row.btc_valuation_snapshot_key is not None
+            or row_payload.get("valuation") is not None
+        ):
+            raise ValueError("BTC blocked observation unexpectedly references a valuation")
+    if (
+        run.observations_count != len(rows)
+        or run.blocked_count != sum(row.status == "BLOCKED" for row in rows)
+        or (rows and _utc(run.last_observed_at) != _utc(rows[-1].observed_at))
+        or (not rows and run.last_observed_at is not None)
+    ):
+        raise ValueError("BTC run counters or last-observed marker do not match observation ledger")
 
     first_equity: Decimal | None = None
     last_equity: Decimal | None = None
@@ -331,7 +360,7 @@ async def get_paper_btc_run_status(
         "awaiting_first_cycle" if age is None else
         "late" if age > interval * 2 else "healthy"
     )
-    latest_cycle = rows[-1] if rows else None
+    latest_cycle = recent_rows[-1] if recent_rows else None
     latest_valuation = snapshots[-1] if snapshots else None
     valuation_observed_at = (
         _utc(latest_valuation.observed_at) if latest_valuation is not None else None
@@ -369,7 +398,7 @@ async def get_paper_btc_run_status(
                 "btc_valuation_snapshot_key": row.btc_valuation_snapshot_key,
                 "block_reasons": (row.payload or {}).get("block_reasons", []),
             }
-            for row in rows
+            for row in recent_rows
         ],
         "recent_observations_limit": recent_observation_limit,
         "btc_valuation_snapshot_count": len(snapshots),
