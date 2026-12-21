@@ -149,6 +149,13 @@ class OKXSpotStreamSupervisor:
             self._invalidate_session()
             self.state = OKXStreamState.STOPPING
             raise
+        except (OKXStreamError, OKXProtocolError, OKXSequenceError):
+            # Protocol/liveness faults are not evidence of a stable healthy
+            # session, even if both channels were healthy earlier.
+            self._invalidate_health_duration()
+            self._invalidate_session()
+            self.state = OKXStreamState.DEGRADED
+            raise
         except BaseException:
             self._invalidate_session()
             self.state = OKXStreamState.DEGRADED
