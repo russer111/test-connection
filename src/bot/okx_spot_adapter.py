@@ -35,6 +35,7 @@ class OKXSpotBTCUSDTAdapter:
     BOOK_ENDPOINT = "/ws/v5/public#books"
     TRADE_ENDPOINT = "/ws/v5/public#trades"
     MAX_TRADE_ID_DIGITS = 40
+    MAX_TIMESTAMP_DIGITS = 13
 
     def __init__(
         self,
@@ -68,10 +69,18 @@ class OKXSpotBTCUSDTAdapter:
             ],
         }
 
-    @staticmethod
-    def _timestamp(value: Any) -> datetime:
-        if not isinstance(value, str) or not value.isdigit():
-            raise OKXProtocolError("OKX timestamp must be an integer millisecond string")
+    @classmethod
+    def _timestamp(cls, value: Any) -> datetime:
+        if (
+            not isinstance(value, str)
+            or not value
+            or not value.isascii()
+            or not value.isdigit()
+            or len(value) > cls.MAX_TIMESTAMP_DIGITS
+        ):
+            raise OKXProtocolError(
+                "OKX timestamp must be an ASCII integer millisecond string of at most 13 digits"
+            )
         milliseconds = int(value)
         if milliseconds <= 0:
             raise OKXProtocolError("OKX timestamp must be positive")
