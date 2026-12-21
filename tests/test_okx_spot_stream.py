@@ -107,3 +107,18 @@ async def test_okx_stream_invalidation_requires_new_snapshot_after_session_error
     assert adapter.sequence_id is None
     assert adapter.bids == {}
     assert supervisor.book_healthy is False
+
+
+
+@pytest.mark.asyncio
+async def test_okx_market_data_idle_deadlines_are_independent_of_heartbeat():
+    socket = FakeSocket([_ack("books"), _ack("trades")])
+    supervisor = OKXSpotStreamSupervisor(
+        heartbeat_interval=10.0,
+        book_idle_timeout=0.01,
+        trade_idle_timeout=1.0,
+    )
+    with pytest.raises(OKXStreamError, match="books channel exceeded"):
+        await supervisor.run_session(socket)
+    assert supervisor.book_healthy is False
+    assert supervisor.adapter.sequence_id is None
