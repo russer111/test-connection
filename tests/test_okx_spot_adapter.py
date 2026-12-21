@@ -362,7 +362,7 @@ def test_okx_trade_parser_rejects_missing_or_unknown_order_source():
         ("not-a-number", "1", "tradeId"),
         ("123", None, "count"),
         ("123", 1, "count"),
-        ("1", "2", "range"),
+        ("0", "2", "range"),
     ],
 )
 def test_okx_trade_parser_rejects_invalid_trade_identity_and_aggregation_range(
