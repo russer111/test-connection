@@ -144,6 +144,13 @@ async def record_paper_btc_observation(
             )
             if prepared.get("prepared") is not True:
                 reasons.append(str(prepared.get("reason") or "btc_valuation_incomplete"))
+            elif (
+                isinstance(prepared.get("valuation"), dict)
+                and prepared["valuation"].get("valued_positions")
+            ):
+                reasons.append(
+                    "position_bearing_btc_observer_requires_atomic_evidence_revalidation"
+                )
         except (ValueError, KeyError, TypeError) as exc:
             reasons.append("btc_valuation_invalid:" + type(exc).__name__)
 
