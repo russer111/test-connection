@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import os
 import random
 import re
 import time
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 
 from bot.news import NewsAggregator, load_news_sources
 from bot.notifications import TelegramNotifier
@@ -241,6 +243,27 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
         metrics["last_update_id"] = int(raw_book["lastUpdateId"])
         metrics["last_exchange_event_time_ms"] = raw_book.get("event_time_ms")
         metrics["sequence_status"] = "synchronised"
+        # Capture provenance at ingestion. The API must never infer a source
+        # identity from the configured collector or the requested symbol.
+        raw_bytes = json.dumps(
+            raw_book, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+        metrics["evidence_provenance"] = {
+            "schema_version": 1,
+            "source_id": "binance_spot_l2",
+            "provider": "binance",
+            "venue": "binance",
+            "market_type": "spot",
+            "instrument": symbol.upper(),
+            "quote_currency": symbol.upper()[-4:] if symbol.upper().endswith("USDT") else None,
+            "endpoint_id": "binance_spot_ws_diff_depth+rest_depth_snapshot",
+            "upstream_roots": ["binance.com"],
+            "observed_at": sampled_at,
+            "received_at": datetime.now(UTC).isoformat(),
+            "sequence_id": str(int(raw_book["lastUpdateId"])),
+            "payload_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+        }
         await store.save_order_book_sample(symbol, metrics)
         await store.update_service_heartbeat(service_name, "healthy", mark_success=True)
         if time.monotonic() - last_prune >= 3600:
