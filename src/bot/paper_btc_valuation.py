@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation, localcontext
+import re
 from typing import Any, Mapping, Sequence
 
 
@@ -90,6 +91,9 @@ def value_paper_positions_in_btc(
                 evidence_source = str(evidence.get("source_id") or "").strip()
                 evidence_version = evidence.get("source_version")
                 evidence_upstream = evidence.get("upstream_ids")
+                declared_upstream = evidence.get("declared_upstream_ids")
+                registry_version = evidence.get("canonical_root_registry_version")
+                registry_digest = evidence.get("canonical_root_registry_sha256")
                 evidence_time = evidence.get("event_time")
                 if (
                     not evidence_source or evidence_source not in approved_source_ids
@@ -97,7 +101,17 @@ def value_paper_positions_in_btc(
                     or not isinstance(evidence_version, int) or isinstance(evidence_version, bool)
                     or evidence_version < 1
                     or not isinstance(evidence_upstream, list) or not evidence_upstream
-                    or any(not isinstance(item, str) or not item.strip() for item in evidence_upstream)
+                    or any(
+                        not isinstance(item, str)
+                        or re.fullmatch(r"[a-z][a-z0-9_-]*:[a-z0-9][a-z0-9._-]{0,62}", item) is None
+                        for item in evidence_upstream
+                    )
+                    or len(set(evidence_upstream)) != len(evidence_upstream)
+                    or not isinstance(declared_upstream, list) or not declared_upstream
+                    or any(not isinstance(item, str) or not item.strip() for item in declared_upstream)
+                    or type(registry_version) is not int or registry_version < 1
+                    or not isinstance(registry_digest, str)
+                    or re.fullmatch(r"[0-9a-f]{64}", registry_digest) is None
                     or not set(evidence_upstream).isdisjoint(evidence_upstreams)
                     or not isinstance(evidence_time, str)
                 ):
@@ -115,6 +129,8 @@ def value_paper_positions_in_btc(
                     break
                 evidence_sources.add(evidence_source)
                 evidence_upstreams.update(evidence_upstream)
+                registry_versions.add(registry_version)
+                registry_digests.add(registry_digest)
             try:
                 required = quote.get("required_sources", 1)
                 reported_deviation = Decimal(str(quote.get("max_deviation_bps")))
@@ -136,6 +152,14 @@ def value_paper_positions_in_btc(
                 quorum_valid = (
                     evidence_valid and isinstance(required, int) and not isinstance(required, bool)
                     and required >= 1 and len(evidence_sources) >= required
+                    and len(registry_versions) == 1 and len(registry_digests) == 1
+                    and isinstance(upstream_ids, list)
+                    and sorted(set(upstream_ids)) == sorted(evidence_upstreams)
+                    and source_id in evidence_sources
+                    and source_version == next(
+                        item.get("source_version") for item in quorum_evidence
+                        if isinstance(item, Mapping) and item.get("source_id") == source_id
+                    )
                     and calculated_deviation is not None and calculated_deviation <= max_allowed
                     and reported_deviation == calculated_deviation
                     and evidence_median == median_price
@@ -185,6 +209,12 @@ def value_paper_positions_in_btc(
             "source_id": source_id, "source_version": source_version,
             "upstream_ids": list(upstream_ids), "quote_timestamp": quoted_at.isoformat(),
             "quorum_evidence": list(quorum_evidence) if quorum_valid else None,
+            "canonical_root_registry": (
+                {
+                    "version": next(iter(registry_versions)),
+                    "sha256": next(iter(registry_digests)),
+                } if quorum_valid else None
+            ),
             "required_sources": int(quote.get("required_sources", 1)) if quorum_valid else 1,
             "quote_age_seconds": int(age), "market_type": "spot", "status": "fresh",
         })
