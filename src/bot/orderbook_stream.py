@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import math
+import re
 import time
 from datetime import UTC, datetime
 from collections.abc import Awaitable, Callable
@@ -14,6 +15,22 @@ from typing import Any
 import websockets
 
 logger = logging.getLogger(__name__)
+
+
+_DECIMAL_TEXT = re.compile(r"^[0-9]+(?:\\.[0-9]+)?$")
+
+
+def _parse_exchange_decimal(value: Any, field: str) -> Decimal:
+    """Parse Binance's documented non-negative decimal-string wire format strictly."""
+    if not isinstance(value, str) or _DECIMAL_TEXT.fullmatch(value) is None:
+        raise ValueError(f"Invalid {field} decimal string")
+    try:
+        parsed = Decimal(value)
+    except ArithmeticError as exc:
+        raise ValueError(f"Invalid {field} decimal string") from exc
+    if not parsed.is_finite():
+        raise ValueError(f"Invalid {field} decimal string")
+    return parsed
 
 
 class OrderBookSequenceError(RuntimeError):
@@ -41,11 +58,14 @@ class LocalOrderBook:
     @staticmethod
     def _parse_side(rows: list[list[Any]]) -> dict[Decimal, Decimal]:
         result: dict[Decimal, Decimal] = {}
+        if not isinstance(rows, list):
+            raise ValueError("Malformed order-book snapshot side")
         for row in rows:
-            if len(row) < 2:
+            if not isinstance(row, (list, tuple)) or len(row) != 2:
                 raise ValueError("Malformed order-book snapshot level")
-            price, quantity = Decimal(str(row[0])), Decimal(str(row[1]))
-            if not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity <= 0:
+            price = _parse_exchange_decimal(row[0], "snapshot price")
+            quantity = _parse_exchange_decimal(row[1], "snapshot quantity")
+            if price <= 0 or quantity <= 0:
                 raise ValueError("Invalid order-book snapshot level")
             result[price] = quantity
         return result
@@ -54,11 +74,14 @@ class LocalOrderBook:
     def _parse_updates(rows: list[list[Any]]) -> list[tuple[Decimal, Decimal]]:
         """Validate an entire side before mutating either side of the local book."""
         parsed: list[tuple[Decimal, Decimal]] = []
+        if not isinstance(rows, list):
+            raise ValueError("Malformed diff-depth side")
         for row in rows:
-            if len(row) < 2:
+            if not isinstance(row, (list, tuple)) or len(row) != 2:
                 raise ValueError("Malformed diff-depth level")
-            price, quantity = Decimal(str(row[0])), Decimal(str(row[1]))
-            if not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity < 0:
+            price = _parse_exchange_decimal(row[0], "diff-depth price")
+            quantity = _parse_exchange_decimal(row[1], "diff-depth quantity")
+            if price <= 0 or quantity < 0:
                 raise ValueError("Invalid diff-depth level")
             parsed.append((price, quantity))
         return parsed
