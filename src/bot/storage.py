@@ -1380,7 +1380,14 @@ class MarketStore:
                     last_update_id = payload.get("last_update_id")
                 if last_update_id is None:
                     raise ValueError("Order-book sample is missing its update sequence ID")
-                if isinstance(last_update_id, bool):
+                if (
+                    isinstance(last_update_id, bool)
+                    or not (
+                        isinstance(last_update_id, int)
+                        or isinstance(last_update_id, str)
+                        and re.fullmatch(r"[0-9]+", last_update_id) is not None
+                    )
+                ):
                     raise ValueError("Order-book sample has an invalid update sequence ID")
                 last_update_id = int(last_update_id)
                 if last_update_id < 0:
