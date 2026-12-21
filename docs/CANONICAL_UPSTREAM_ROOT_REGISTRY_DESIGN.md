@@ -321,3 +321,12 @@ recompute market value, unrealized P&L, and portfolio equity so the accounting
 still balanced. A regression test exercises that internally consistent but
 evidence-inconsistent snapshot; persistence must reject it without writing a
 history row. This remains paper-only and does not enable execution.
+
+
+## BTC valuation history read-boundary integrity — 2026-12-21
+
+BTC valuation history is now fail-closed when read. Before a stored point contributes to the equity curve or drawdown calculation, the reader recomputes the SHA-256 digest of the canonical JSON payload and checks its strategy, snapshot key, currency, and observation timestamp against the database row. It also checks that the nested valuation detail agrees with the canonical top-level accounting values and that equity equals cash plus market value.
+
+The canonical decimal strings in the payload remain the accounting source for history calculations because SQLite NUMERIC affinity can round high-precision values. The separate numeric columns are not treated as an alternate high-precision source. A corrupted, partially rewritten, or internally inconsistent row raises an error; the reader does not silently omit it and thereby understate drawdown.
+
+This detects accidental or uncoordinated payload/row mutation. A plain SHA-256 digest is an integrity check, not an authentication mechanism against an actor able to rewrite both payload and digest. Source lineage and raw quote evidence are independently pinned and checked at snapshot-write time; this history-read guard does not claim to re-run the full market-data quorum against live source records.
