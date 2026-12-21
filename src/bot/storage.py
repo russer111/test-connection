@@ -4399,6 +4399,22 @@ class MarketStore:
                 "valuation": valuation,
             }
             snapshot_hash = self._paper_event_hash(snapshot_payload)
+        snapshot_has_positions = bool(valuation and (
+            isinstance(valuation.get("valued_positions"), list) and valuation["valued_positions"]
+            or type(valuation.get("position_count")) is int and valuation["position_count"] > 0
+            or snapshot_values.get("market_value", Decimal("0")) > 0
+        ))
+        risk_policy_ref = valuation.get("btc_quorum_policy") if snapshot_has_positions else None
+        if snapshot_has_positions and (
+            not isinstance(risk_policy_ref, dict)
+            or set(risk_policy_ref) != {
+                "policy_id", "policy_version", "policy_sha256", "policy_scope",
+                "required_sources", "max_quote_age_seconds",
+                "max_future_skew_seconds", "max_deviation_bps",
+            }
+            or risk_policy_ref.get("policy_scope") != "production"
+        ):
+            raise ValueError("complete BTC observer valuation lacks an approved quorum policy reference")
 
         async with self.sessions() as session:
             async with session.begin():
@@ -4434,6 +4450,40 @@ class MarketStore:
                 if run.last_observed_at is not None and timestamp <= _utc(run.last_observed_at):
                     raise ValueError("new observation timestamps must be strictly increasing")
                 if snapshot_payload is not None:
+                    from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+                    if snapshot_has_positions:
+                        policy = await BtcQuorumRiskPolicyStore.verify_policy_in_session(
+                            session,
+                            policy_id=risk_policy_ref["policy_id"],
+                            policy_version=risk_policy_ref["policy_version"],
+                            policy_sha256=risk_policy_ref["policy_sha256"],
+                            require_production=True,
+                        )
+                        if (
+                            policy is None
+                            or policy.required_sources != risk_policy_ref.get("required_sources")
+                            or policy.max_quote_age_seconds != risk_policy_ref.get("max_quote_age_seconds")
+                            or policy.max_future_skew_seconds != risk_policy_ref.get("max_future_skew_seconds")
+                            or policy.max_deviation_bps != risk_policy_ref.get("max_deviation_bps")
+                            or valuation.get("max_quote_age_seconds") != policy.max_quote_age_seconds
+                            or valuation.get("max_future_skew_seconds") != policy.max_future_skew_seconds
+                        ):
+                            raise ValueError("BTC observer valuation risk policy is missing or inconsistent")
+                        reports = (
+                            valuation.get("market_evidence", {}).get("reports")
+                            if isinstance(valuation.get("market_evidence"), dict) else None
+                        )
+                        if not isinstance(reports, dict) or not reports:
+                            raise ValueError("BTC observer valuation lacks quorum evidence reports")
+                        for report in reports.values():
+                            if (
+                                not isinstance(report, dict)
+                                or report.get("required_sources") != policy.required_sources
+                                or report.get("max_quote_age_seconds") != policy.max_quote_age_seconds
+                                or report.get("max_future_skew_seconds") != policy.max_future_skew_seconds
+                                or report.get("max_allowed_deviation_bps") != policy.max_deviation_bps
+                            ):
+                                raise ValueError("BTC observer quorum report does not match approved risk policy")
                     existing_snapshot = await session.scalar(select(PaperPortfolioValuationSnapshot).where(
                         PaperPortfolioValuationSnapshot.snapshot_key == snapshot_key
                     ))
@@ -4446,12 +4496,32 @@ class MarketStore:
                             unrealized_pnl=snapshot_values["unrealized_pnl"],
                             payload_hash=snapshot_hash, payload=snapshot_payload,
                         ))
+                        await session.flush()
+                        if snapshot_has_positions:
+                            policy_pin = await BtcQuorumRiskPolicyStore.pin_policy_in_session(
+                                session, snapshot_key=snapshot_key,
+                                policy_id=risk_policy_ref["policy_id"],
+                                policy_version=risk_policy_ref["policy_version"],
+                                policy_sha256=risk_policy_ref["policy_sha256"],
+                                pinned_at=timestamp,
+                            )
+                            if policy_pin is None:
+                                raise ValueError("BTC observer risk policy could not be pinned atomically")
                     elif (
                         existing_snapshot.payload_hash != snapshot_hash
                         or existing_snapshot.strategy_id != strategy
                         or existing_snapshot.base_currency != "BTC"
                     ):
                         raise ValueError("BTC valuation snapshot key already exists with different content")
+                    elif snapshot_has_positions:
+                        policy_pin = await BtcQuorumRiskPolicyStore.verify_policy_pin_in_session(
+                            session, snapshot_key=snapshot_key,
+                            expected_policy_id=risk_policy_ref["policy_id"],
+                            expected_policy_version=risk_policy_ref["policy_version"],
+                            expected_policy_sha256=risk_policy_ref["policy_sha256"],
+                        )
+                        if policy_pin is None:
+                            raise ValueError("BTC observer snapshot policy pin is missing or invalid")
                 session.add(PaperRunObservation(
                     run_id=run_key, observation_key=key, strategy_id=strategy,
                     observed_at=timestamp, status=status,
