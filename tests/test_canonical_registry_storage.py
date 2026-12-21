@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
-from bot.market_research_storage import MarketResearchStore
+from bot.market_research_storage import MarketResearchStore, RawSpotObservation
 from bot.storage import MarketStore
 from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
 from bot.canonical_registry_storage import CanonicalRegistryStore, CanonicalSourceVersionPin
@@ -115,6 +115,13 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
             endpoint="https://venue-tx.example.test/spot", licence_class="review-only",
             declared_at=NOW,
         )
+        observations = {}
+        for asset, price in (("ETH", "0.02"), ("SOL", "0.03")):
+            observations[asset] = await research.append_spot_observation(
+                source_id="venue-tx", source_version=1, instrument=f"{asset}/BTC",
+                event_time=NOW, received_at=NOW, price=price,
+                raw_payload={"instrument": f"{asset}/BTC", "price": price},
+            )
         registry = CanonicalRootRegistry(
             registry_version=1, canonical_roots=("exchange:venue-tx",),
             aliases=(), bindings=(SourceVersionRootBinding(
@@ -135,6 +142,24 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
                 ))
                 row.pin_sha256 = "0" * 64
 
+        def selected_evidence(asset, price):
+            observation = observations[asset]
+            return {
+                "source_id": "venue-tx", "source_version": 1,
+                "canonical_source_version_pin_sha256": pin["pin_sha256"],
+                "canonical_root_registry_version": 1,
+                "canonical_root_registry_sha256": registry.sha256,
+                "declared_upstream_ids": ["exchange:venue-tx"],
+                "upstream_ids": ["exchange:venue-tx"],
+                "event_key": observation["event_key"],
+                "instrument": f"{asset}/BTC",
+                "event_time": NOW.isoformat(),
+                "payload_sha256": observation["payload_hash"],
+                "price_btc": price,
+            }
+
+        eth_evidence = selected_evidence("ETH", "0.02")
+        sol_evidence = selected_evidence("SOL", "0.03")
         valuation = {
             "status": "complete", "base_currency": "BTC",
             "observed_at": NOW.isoformat(), "cash_balance": "0.1",
@@ -142,40 +167,12 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
             "equity": "0.15", "live_execution_enabled": False,
             "position_count": 2, "valued_position_count": 2,
             "valued_positions": [
-                {"asset": "ETH", "quorum_evidence": [{
-                    "source_id": "venue-tx", "source_version": 1,
-                    "canonical_source_version_pin_sha256": pin["pin_sha256"],
-                    "canonical_root_registry_version": 1,
-                    "canonical_root_registry_sha256": registry.sha256,
-                    "declared_upstream_ids": ["exchange:venue-tx"],
-                    "upstream_ids": ["exchange:venue-tx"], "price_btc": "0.02",
-                }]},
-                {"asset": "SOL", "quorum_evidence": [{
-                    "source_id": "venue-tx", "source_version": 1,
-                    "canonical_source_version_pin_sha256": pin["pin_sha256"],
-                    "canonical_root_registry_version": 1,
-                    "canonical_root_registry_sha256": registry.sha256,
-                    "declared_upstream_ids": ["exchange:venue-tx"],
-                    "upstream_ids": ["exchange:venue-tx"], "price_btc": "0.03",
-                }]},
+                {"asset": "ETH", "quorum_evidence": [eth_evidence]},
+                {"asset": "SOL", "quorum_evidence": [sol_evidence]},
             ],
             "market_evidence": {"reports": {
-                "ETH": {"selected_evidence": [{
-                    "source_id": "venue-tx", "source_version": 1,
-                    "canonical_source_version_pin_sha256": pin["pin_sha256"],
-                    "canonical_root_registry_version": 1,
-                    "canonical_root_registry_sha256": registry.sha256,
-                    "declared_upstream_ids": ["exchange:venue-tx"],
-                    "upstream_ids": ["exchange:venue-tx"], "price_btc": "0.02",
-                }]},
-                "SOL": {"selected_evidence": [{
-                    "source_id": "venue-tx", "source_version": 1,
-                    "canonical_source_version_pin_sha256": pin["pin_sha256"],
-                    "canonical_root_registry_version": 1,
-                    "canonical_root_registry_sha256": registry.sha256,
-                    "declared_upstream_ids": ["exchange:venue-tx"],
-                    "upstream_ids": ["exchange:venue-tx"], "price_btc": "0.03",
-                }]},
+                "ETH": {"selected_evidence": [eth_evidence]},
+                "SOL": {"selected_evidence": [sol_evidence]},
             }},
         }
         with pytest.raises(ValueError, match="transaction boundary"):
