@@ -51,13 +51,44 @@ The first provenance implementation is now present on the Draft PR branch:
 - Alembic revisions 0034_trade_source_provenance and 0035_trade_provenance_hash add the aggregate-trade fields. Existing rows are intentionally left NULL rather than backfilled with inferred lineage.
 - The quality gate requires fresh, verified L2 and aggregate-trade provenance. Historical rows without provenance remain available for analytics but cannot satisfy the execution-quality gate. The quality report retains the checked provenance fields and binds the L2 quote to the provenance hashes.
 
-Important limits and next checks:
+### Verified CI follow-up
 
-- The only registered microstructure provider is still Binance Spot. No second provider has been integrated or counted as independent.
-- binance.com is the declared upstream root for the reviewed Binance WS/REST paths; WS and REST transports are not independent sources.
-- The new code and migrations have been committed to the Draft PR branch, but no CI run has yet been observed for the latest implementation commits. Do not treat this implementation as validated until the full GitHub CI, migration upgrade/downgrade checks, PostgreSQL tests, and smoke tests pass.
-- Next: verify migration ordering and idempotent trade provenance on PostgreSQL; add tests for metadata tampering, legacy-row exclusion, mixed REST/WS windows, stale ingestion timestamps, and 451/reconnect recovery. Then review the actual API-to-risk call path to ensure the new report is the only accepted execution-quality evidence.
-- This remains read-only/Paper Trading work. It does not enable live execution or authorize transaction signing/sending.
+The complete GitHub Actions run for PR #34, run `50700679878`, completed successfully on exact head `81edd9196793c0a18e4b023d9ebf9a887121dc5e` on 2026-12-21:
+
+- 920 tests passed across SQLite and PostgreSQL; one non-blocking Starlette/httpx deprecation warning was reported.
+- Ruff passed.
+- Shell and portal JavaScript syntax checks passed.
+- Encrypted PostgreSQL backup, isolated restore, and remote-copy verification passed.
+- Docker Compose validation, isolated DEMO Compose validation, isolated DEMO build/smoke test, and full Compose build/smoke test passed.
+- All 18 main workflow steps completed successfully.
+
+Run: https://github.com/russer111/test-connection/actions/runs/50700679878
+
+The DEMO smoke test also confirmed that Binance Spot WebSocket streams returned HTTP 451 in that CI environment. Order-book and aggregate-trade streams therefore remained degraded with no samples. The smoke test is a container/health check, not proof that all external data sources are available.
+
+### Preliminary review of alternate public market-data APIs
+
+Official vendor documentation confirms that several exchanges publish public L2 and trade feeds. These are candidates for a separate adapter, not yet approved or integrated:
+
+| Venue | Public market-data interface | Relevant documented feed | Important protocol distinction |
+|---|---|---|---|
+| OKX Spot | `wss://ws.okx.com/ws/v5/public` | `books` and `trades` channels | Book snapshots and incremental updates use `seqId` / `prevSeqId`; the `trades` channel may aggregate multiple matches into one taker-order update. |
+| Coinbase Advanced Trade | `wss://advanced-trade-ws.coinbase.com` | `level2` and `market_trades` channels | Public channels do not require authentication. Its common BTC product is BTC-USD, not BTC-USDT, so it cannot be substituted into a USDT quote gate without an explicit, separately verified conversion model. |
+| Kraken Spot | `wss://ws.kraken.com/v2` | `book` and `trade` channels | L2 snapshots and updates carry CRC32 checksums; updates must be applied in sequence and checksum-validated. |
+
+Official documentation reviewed:
+
+- OKX API V5: https://www.okx.com/docs-v5/en/ (production public WebSocket URL, order-book sequence rules, and trade-channel aggregation semantics).
+- Coinbase Advanced Trade WebSocket guide: https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/guides/websocket
+- Kraken WebSocket v2 book: https://docs-legacy.kraken.com/api/docs/websocket-v2/book/
+
+Initial engineering assessment:
+
+- OKX is the most direct first candidate for a BTC/USDT failover because its documented public Spot book and trade channels use the same quote asset as the current Binance quality gate. This is only a protocol-fit assessment, not an access or reliability guarantee.
+- Coinbase BTC-USD and Kraken BTC/USD must remain separate quote instruments unless a distinct USD/USDT conversion evidence path is explicitly modeled and quality-checked. No implicit 1:1 conversion is allowed.
+- The OKX `trades` channel's aggregation semantics are not interchangeable with Binance `aggTrade` IDs or one-event-per-trade assumptions. Trade-flow coverage and aggressor-side calculations require an adapter-specific normalization contract and dedicated tests.
+- Kraken's checksum validation and OKX's `seqId`/`prevSeqId` continuity rules require independent protocol implementations. The Binance snapshot-bridge algorithm must not be reused by relabeling the venue.
+- Different exchange names alone do not prove independent lineage. Before any source is added to a quorum, record and review the exact official endpoint, upstream root, instrument semantics, terms/access conditions, and whether a shared data vendor or upstream is involved. No alternate venue is currently counted in the approved-source registry.
 
 ## Implementation boundary
 
@@ -69,4 +100,4 @@ Important limits and next checks:
 
 ## Next engineering step
 
-The first provider-specific provenance path now exists for Binance Spot L2 and aggregate trades; it does not yet create a generic multi-provider adapter or establish a second independent source. Next, run the complete CI and migration checks, add database-tampering and legacy-row exclusion tests, and trace the report through the risk/paper-controller call path. Then design a provider-neutral L2/trade evidence contract only where the current report still lacks required semantics. Keep Binance's strict protocol validation as the first adapter. Add a second adapter only after its upstream roots and endpoint behavior have been independently reviewed. The BTC valuation quorum remains separate from executable-liquidity qualification.
+Implement the provider-neutral immutable L2/trade evidence contract without weakening the Binance adapter, then implement an isolated OKX Spot BTC-USDT adapter using OKX-native sequence and trade semantics. Keep the adapter read-only and independently testable. Do not wire it into a healthy execution-quality report or approved-source quorum until protocol tests, provenance review, regional connectivity checks, and source-switch/recovery tests pass. Keep BTC valuation quorum separate from executable-liquidity qualification.
