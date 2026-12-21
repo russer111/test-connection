@@ -3992,10 +3992,48 @@ class MarketStore:
                         raise ValueError(
                             "cash-only BTC valuation must have zero positions, market value, and unrealized P&L"
                         )
+                risk_policy_ref = None
                 if currency == "BTC" and has_positions:
-                    max_quote_age_seconds = valuation.get("max_quote_age_seconds")
-                    if type(max_quote_age_seconds) is not int or max_quote_age_seconds < 1:
-                        raise ValueError("BTC valuation max_quote_age_seconds is invalid")
+                    from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+
+                    risk_policy_ref = valuation.get("btc_quorum_policy")
+                    expected_policy_fields = {
+                        "policy_id", "policy_version", "policy_sha256", "policy_scope",
+                        "required_sources", "max_quote_age_seconds",
+                        "max_future_skew_seconds", "max_deviation_bps",
+                    }
+                    if (
+                        not isinstance(risk_policy_ref, dict)
+                        or set(risk_policy_ref) != expected_policy_fields
+                        or risk_policy_ref.get("policy_scope") != "production"
+                        or type(risk_policy_ref.get("policy_version")) is not int
+                        or type(risk_policy_ref.get("required_sources")) is not int
+                        or type(risk_policy_ref.get("max_quote_age_seconds")) is not int
+                        or type(risk_policy_ref.get("max_future_skew_seconds")) is not int
+                        or not isinstance(risk_policy_ref.get("policy_id"), str)
+                        or not isinstance(risk_policy_ref.get("policy_sha256"), str)
+                        or not isinstance(risk_policy_ref.get("max_deviation_bps"), str)
+                    ):
+                        raise ValueError("BTC position valuation lacks an exact approved quorum policy reference")
+                    risk_policy = await BtcQuorumRiskPolicyStore.verify_policy_in_session(
+                        session,
+                        policy_id=risk_policy_ref["policy_id"],
+                        policy_version=risk_policy_ref["policy_version"],
+                        policy_sha256=risk_policy_ref["policy_sha256"],
+                        require_production=True,
+                    )
+                    if (
+                        risk_policy is None
+                        or risk_policy.policy_scope != risk_policy_ref["policy_scope"]
+                        or risk_policy.required_sources != risk_policy_ref["required_sources"]
+                        or risk_policy.max_quote_age_seconds != risk_policy_ref["max_quote_age_seconds"]
+                        or risk_policy.max_future_skew_seconds != risk_policy_ref["max_future_skew_seconds"]
+                        or risk_policy.max_deviation_bps != risk_policy_ref["max_deviation_bps"]
+                        or valuation.get("max_quote_age_seconds") != risk_policy.max_quote_age_seconds
+                        or valuation.get("max_future_skew_seconds") != risk_policy.max_future_skew_seconds
+                    ):
+                        raise ValueError("BTC valuation risk policy is missing, unapproved, or inconsistent")
+                    max_quote_age_seconds = risk_policy.max_quote_age_seconds
                     # Final guard: pin verification and snapshot insertion share this
                     # transaction. FOR UPDATE locks the pin/source/registry rows on
                     # databases that support row locks, closing the collector-level
@@ -4091,7 +4129,11 @@ class MarketStore:
                             if isinstance(item, dict)
                         ]
                         if (
-                            len(source_ids) != len(selected)
+                            report.get("required_sources") != risk_policy.required_sources
+                            or report.get("max_quote_age_seconds") != risk_policy.max_quote_age_seconds
+                            or report.get("max_future_skew_seconds") != risk_policy.max_future_skew_seconds
+                            or report.get("max_allowed_deviation_bps") != risk_policy.max_deviation_bps
+                            or len(source_ids) != len(selected)
                             or any(not isinstance(item, str) or not item for item in source_ids)
                             or len(set(source_ids)) != len(source_ids)
                             or report.get("status") != "eligible"
@@ -4240,6 +4282,17 @@ class MarketStore:
                 if existing is not None:
                     if existing.payload_hash != payload_hash:
                         raise ValueError("snapshot_key already exists with different content")
+                    if currency == "BTC" and has_positions:
+                        from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+                        verified_pin = await BtcQuorumRiskPolicyStore.verify_policy_pin_in_session(
+                            session,
+                            snapshot_key=key,
+                            expected_policy_id=risk_policy_ref["policy_id"],
+                            expected_policy_version=risk_policy_ref["policy_version"],
+                            expected_policy_sha256=risk_policy_ref["policy_sha256"],
+                        )
+                        if verified_pin is None:
+                            raise ValueError("BTC valuation policy pin is missing or invalid on snapshot replay")
                     return {"id": existing.id, "snapshot_key": key, "replayed": True}
                 record = PaperPortfolioValuationSnapshot(
                     snapshot_key=key, strategy_id=strategy, base_currency=currency,
@@ -4250,6 +4303,18 @@ class MarketStore:
                 )
                 session.add(record)
                 await session.flush()
+                if currency == "BTC" and has_positions:
+                    from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+                    policy_pin = await BtcQuorumRiskPolicyStore.pin_policy_in_session(
+                        session,
+                        snapshot_key=key,
+                        policy_id=risk_policy_ref["policy_id"],
+                        policy_version=risk_policy_ref["policy_version"],
+                        policy_sha256=risk_policy_ref["policy_sha256"],
+                        pinned_at=observed_at,
+                    )
+                    if policy_pin is None:
+                        raise ValueError("BTC quorum risk policy could not be pinned atomically to valuation")
                 return {"id": record.id, "snapshot_key": key, "replayed": False}
 
     async def record_paper_btc_run_observation_atomic(
