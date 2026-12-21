@@ -3955,6 +3955,22 @@ class MarketStore:
                         or values["market_value"] > 0
                     )
                 )
+                if currency == "BTC" and not has_positions:
+                    # An empty ledger is a cash-only portfolio, not permission to
+                    # accept caller-supplied market value or unrealized P&L.
+                    if (
+                        type(position_count) is not int
+                        or position_count != 0
+                        or type(valuation.get("valued_position_count")) is not int
+                        or valuation["valued_position_count"] != 0
+                        or not isinstance(valued_positions, list)
+                        or valued_positions
+                        or values["market_value"] != 0
+                        or values["unrealized_pnl"] != 0
+                    ):
+                        raise ValueError(
+                            "cash-only BTC valuation must have zero positions, market value, and unrealized P&L"
+                        )
                 if currency == "BTC" and has_positions:
                     # Final guard: pin verification and snapshot insertion share this
                     # transaction. FOR UPDATE locks the pin/source/registry rows on
