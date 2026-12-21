@@ -62,6 +62,7 @@ def payloads(now=None):
                         "upstream_roots": ["binance.com"],
                         "payload_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                         "sequence_id": "12345",
+                        "received_at": timestamp,
                         "provenance_valid": True,
                         "best_bid": "59999",
                         "best_ask": "60001",
@@ -106,6 +107,7 @@ def test_market_data_quality_requires_all_current_btc_sources():
         (lambda s, f: f["data"]["source_health"]["orderbook"]["sample"].update(status="stale"), "flow_orderbook_sample_not_healthy"),
         (lambda s, f: f["data"]["source_health"]["orderbook"]["sample"].pop("source_id"), "flow_orderbook_provenance_missing_invalid_or_untrusted"),
         (lambda s, f: f["data"]["source_health"]["orderbook"]["sample"].update(upstream_roots=["unknown"]), "flow_orderbook_provenance_missing_invalid_or_untrusted"),
+        (lambda s, f: f["data"]["source_health"]["orderbook"]["sample"].pop("received_at"), "flow_orderbook_receive_timestamp_invalid_or_stale"),
         (lambda s, f: f["data"]["source_health"]["aggregate_trades"].update(heartbeat_age_seconds=31), "flow_trade_heartbeat_age_invalid_or_stale"),
     ],
 )
@@ -293,6 +295,7 @@ def test_market_data_report_rejects_market_observation_quote_or_identity_mismatc
             "source_upstream_roots": ",".join(report.book_sample_upstream_roots),
             "source_payload_sha256": report.book_sample_payload_sha256,
             "source_sequence_id": report.book_sample_sequence_id,
+            "source_received_at": report.book_sample_received_at.isoformat(),
             "source_venue": "binance",
             "source_symbol": "BTCUSDT",
             "quote_currency": "USDT",
