@@ -192,6 +192,11 @@ class OKXSpotStreamSupervisor:
             try:
                 raw = await asyncio.wait_for(websocket.recv(), timeout=timeout)
             except TimeoutError:
+                timed_out_at = loop.time()
+                if timed_out_at - last_book_event >= self.book_idle_timeout:
+                    raise OKXStreamError("OKX books channel exceeded its market-data idle deadline")
+                if timed_out_at - last_trade_event >= self.trade_idle_timeout:
+                    raise OKXStreamError("OKX trades channel exceeded its market-data idle deadline")
                 if awaiting_pong:
                     raise OKXStreamError("OKX application heartbeat pong timed out")
                 await websocket.send("ping")
