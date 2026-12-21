@@ -10,6 +10,8 @@ from typing import Any
 
 from sqlalchemy import func, select
 
+from bot.btc_quorum_policy import BtcQuorumRiskPolicy
+from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
 from bot.paper_btc_valuation_collector import collect_paper_btc_valuation_snapshot
 from bot.paper_reconciliation import reconcile_paper_portfolio
 from bot.storage import (
@@ -105,10 +107,12 @@ async def record_paper_btc_observation(
     observation_key: str,
     observed_at: datetime,
     approved_source_ids: set[str] | frozenset[str],
-    required_sources: int = 3,
-    max_quote_age_seconds: int = 180,
-    max_future_skew_seconds: int = 2,
-    max_deviation_bps: str = "50",
+    risk_policy: BtcQuorumRiskPolicy | None = None,
+    risk_policy_store: BtcQuorumRiskPolicyStore | None = None,
+    required_sources: int | None = None,
+    max_quote_age_seconds: int | None = None,
+    max_future_skew_seconds: int | None = None,
+    max_deviation_bps: str | None = None,
 ) -> dict[str, Any]:
     """Record a BTC-only observation; valuation and cycle commit atomically."""
     run_key = str(run_id or "").strip()
@@ -131,6 +135,7 @@ async def record_paper_btc_observation(
             prepared = await collect_paper_btc_valuation_snapshot(
                 store=store, research_store=research_store, strategy_id=strategy,
                 approved_source_ids=approved_source_ids, observed_at=cycle_time,
+                risk_policy=risk_policy, risk_policy_store=risk_policy_store,
                 required_sources=required_sources,
                 max_quote_age_seconds=max_quote_age_seconds,
                 max_future_skew_seconds=max_future_skew_seconds,
