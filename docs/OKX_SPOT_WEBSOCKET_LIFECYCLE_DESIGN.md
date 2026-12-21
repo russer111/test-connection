@@ -57,7 +57,7 @@ A successful subscription acknowledgement is not proof of market-data health. A 
 - Reconnect with capped exponential backoff and bounded random jitter. Reset backoff only after a stable, healthy session interval—not immediately after TCP/WebSocket connect.
 - Cancellation and shutdown must interrupt backoff and socket receive promptly. Do not swallow `asyncio.CancelledError`.
 - Ensure only one supervisor owns a given instrument/channel connection. No duplicate concurrent sessions for BTC-USDT.
-- Downstream book/trade callbacks must be asynchronous and non-blocking. Bound each awaited callback with a configurable processing deadline; timeout is a failed session, invalidates the book, and reconnects with backoff. A callback must not perform blocking CPU or synchronous I/O on the event loop; move such work to an executor or a separately bounded worker.
+- Downstream book/trade callbacks must be asynchronous and non-blocking. Bound each awaited callback with a configurable processing deadline; timeout or any callback exception is a failed session, invalidates the book, and reconnects with backoff. Propagate cancellation without converting it into a callback failure. A callback must not perform blocking CPU or synchronous I/O on the event loop; move such work to an executor or a separately bounded worker.
 - Queueing, if introduced, must be bounded. Queue overflow is data loss: mark the affected channel degraded and restart/resynchronize rather than silently dropping events.
 
 ## Evidence and health semantics
