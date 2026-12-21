@@ -57,6 +57,9 @@ async def test_postgres_btc_observer_concurrent_cycles_never_regress_timestamp()
                 "cash_balance": "1",
                 "market_value": "0",
                 "unrealized_pnl": "0",
+                "position_count": 0,
+                "valued_position_count": 0,
+                "valued_positions": [],
                 "live_execution_enabled": False,
             }
             payload = {
