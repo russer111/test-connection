@@ -36,8 +36,13 @@ from bot.historical_research import analyze_price_history, correlate_daily_retur
 from bot.market_liquidity import analyze_order_book, analyze_order_book_history
 from bot.market_flow_analytics import analyze_flow_liquidity
 from bot.storage import MarketStore
+from bot.market_research_storage import MarketResearchStore
 from bot.paper_valuation_scheduler import PaperValuationSettings, run_paper_valuation_scheduler
 from bot.paper_observer_scheduler import PaperObserverSettings, run_paper_observer_scheduler
+from bot.paper_btc_valuation_scheduler import (
+    PaperBtcValuationSettings,
+    run_paper_btc_valuation_scheduler,
+)
 from bot.paper_observer import get_paper_run_status
 
 
@@ -224,8 +229,31 @@ def create_app(
         try:
             valuation_settings = PaperValuationSettings.from_env()
             observer_settings = PaperObserverSettings.from_env()
+            btc_valuation_settings = PaperBtcValuationSettings.from_env()
             if valuation_settings.enabled and observer_settings.enabled:
                 raise ValueError("PAPER_VALUATION_ENABLED and PAPER_OBSERVER_ENABLED cannot both be enabled")
+
+            active_strategy_ids = {
+                settings.strategy_id
+                for settings in (
+                    valuation_settings,
+                    observer_settings,
+                    btc_valuation_settings,
+                )
+                if settings.enabled
+            }
+            configured_strategy_ids = [
+                settings.strategy_id
+                for settings in (
+                    valuation_settings,
+                    observer_settings,
+                    btc_valuation_settings,
+                )
+                if settings.enabled
+            ]
+            if len(active_strategy_ids) != len(configured_strategy_ids):
+                raise ValueError("Enabled paper schedulers must use distinct strategy IDs")
+
             if valuation_settings.enabled:
                 scheduler_tasks.append(asyncio.create_task(
                     run_paper_valuation_scheduler(
@@ -243,6 +271,16 @@ def create_app(
                         settings=observer_settings,
                     ),
                     name="paper-observer-scheduler",
+                ))
+            if btc_valuation_settings.enabled:
+                research_store = MarketResearchStore(market_store.sessions)
+                scheduler_tasks.append(asyncio.create_task(
+                    run_paper_btc_valuation_scheduler(
+                        store=market_store,
+                        research_store=research_store,
+                        settings=btc_valuation_settings,
+                    ),
+                    name="paper-btc-valuation-scheduler",
                 ))
             yield
         finally:
