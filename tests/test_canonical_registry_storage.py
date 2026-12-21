@@ -589,3 +589,87 @@ async def test_btc_valuation_history_rejects_database_row_identity_mismatch():
             await store.get_paper_portfolio_valuation_history(strategy_id)
     finally:
         await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_valuation_history_rejects_raw_quote_mutation_after_snapshot():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        strategy_id = "btc-history-raw-quote"
+        await store.open_paper_portfolio(
+            strategy_id=strategy_id, initial_cash="0.1", base_currency="BTC",
+            event_key="btc-history-raw-quote-open", created_at=NOW,
+        )
+        await _seed_paper_position(store, strategy_id, "ETH", "1", "0.01")
+        research = MarketResearchStore(store.sessions)
+        registry_store = CanonicalRegistryStore(store.sessions)
+        await research.record_source_version(
+            source_id="venue-history", version=1, provider_id="venue-history",
+            upstream_ids=["exchange:venue-history"], instrument_scope=["ETH/BTC"],
+            endpoint="https://venue-history.example.test/spot",
+            licence_class="review-only", declared_at=NOW,
+        )
+        observation = await research.append_spot_observation(
+            source_id="venue-history", source_version=1, instrument="ETH/BTC",
+            event_time=NOW, received_at=NOW, price="0.02",
+            raw_payload={"instrument": "ETH/BTC", "price": "0.02"},
+        )
+        registry = CanonicalRootRegistry(
+            registry_version=1, canonical_roots=("exchange:venue-history",),
+            aliases=(), bindings=(SourceVersionRootBinding(
+                source_id="venue-history", source_version=1, provider_id="venue-history",
+                declared_root="exchange:venue-history",
+                canonical_root="exchange:venue-history",
+            ),),
+        )
+        await registry_store.persist_snapshot(registry, created_by="test", created_at=NOW)
+        pin = await registry_store.pin_source_version(
+            source_id="venue-history", source_version=1, registry_version=1,
+            registry_sha256=registry.sha256, pinned_by="test", pinned_at=NOW,
+        )
+        selected = {
+            "source_id": "venue-history", "source_version": 1,
+            "canonical_source_version_pin_sha256": pin["pin_sha256"],
+            "canonical_root_registry_version": 1,
+            "canonical_root_registry_sha256": registry.sha256,
+            "declared_upstream_ids": ["exchange:venue-history"],
+            "upstream_ids": ["exchange:venue-history"],
+            "event_key": observation["event_key"], "instrument": "ETH/BTC",
+            "event_time": NOW.isoformat(), "payload_sha256": observation["payload_hash"],
+            "price_btc": "0.02",
+        }
+        valuation = {
+            "status": "complete", "base_currency": "BTC",
+            "observed_at": NOW.isoformat(), "cash_balance": "0.1",
+            "market_value": "0.02", "unrealized_pnl": "0.01",
+            "equity": "0.12", "live_execution_enabled": False,
+            "position_count": 1, "valued_position_count": 1,
+            "valued_positions": [{
+                "asset": "ETH", "quantity": "1", "price_btc": "0.02",
+                "market_value_btc": "0.02", "cost_basis_btc": "0.01",
+                "unrealized_pnl_btc": "0.01", "quorum_evidence": [selected],
+            }],
+            "market_evidence": {"reports": {"ETH": {
+                "status": "eligible", "required_sources": 1,
+                "independent_source_count": 1, "selected_source_ids": ["venue-history"],
+                "median_price_btc": "0.02", "max_deviation_bps": "0",
+                "max_allowed_deviation_bps": "50", "selected_evidence": [selected],
+            }}},
+        }
+        await store.record_paper_portfolio_valuation_snapshot(
+            strategy_id=strategy_id, snapshot_key="btc-history-raw-quote-snapshot",
+            valuation=valuation,
+        )
+        async with store.sessions() as session:
+            async with session.begin():
+                row = await session.scalar(select(RawSpotObservation).where(
+                    RawSpotObservation.event_key == observation["event_key"]
+                ))
+                assert row is not None
+                row.raw_payload = {"instrument": "ETH/BTC", "price": "0.99"}
+
+        with pytest.raises(ValueError, match="raw source observation"):
+            await store.get_paper_portfolio_valuation_history(strategy_id)
+    finally:
+        await store.close()
