@@ -101,6 +101,9 @@ class OKXSpotStreamSupervisor:
         backoff = self.initial_backoff
         try:
             while True:
+                # A previous session's health may reset backoff only for the
+                # failure that ended that session, never for a later connect failure.
+                self._last_healthy_duration = 0.0
                 self.state = OKXStreamState.CONNECTING
                 try:
                     connector = self.connector
