@@ -64,7 +64,7 @@ def test_policy_is_immutable():
         ("max_deviation_bps", 50.0),
         ("max_deviation_bps", "1e2"),
         ("max_deviation_bps", "10000.0001"),
-        ("policy_scope", "test"),
+        ("policy_scope", "staging"),
     ],
 )
 def test_policy_rejects_invalid_values(field, value):
