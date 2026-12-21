@@ -350,3 +350,18 @@ async def test_collector_rechecks_pin_before_persisting_snapshot():
     assert result["persisted"] is False
     assert result["reason"] == "canonical_source_version_pin_changed_before_persistence"
     assert store.saved == []
+
+
+@pytest.mark.asyncio
+async def test_collector_rejects_quorum_dispersion_policy_above_10000_bps():
+    with pytest.raises(ValueError, match="at most 10000 bps"):
+        await collect_paper_btc_valuation_snapshot(
+            store=FakeStore(),
+            research_store=FakeResearchStore(),
+            strategy_id="btc-collector-test",
+            canonical_root_registry=_test_registry(),
+            canonical_registry_store=FakeCanonicalRegistryStore(_test_registry()),
+            approved_source_ids={"venue-a", "venue-b", "venue-c"},
+            observed_at=datetime.now(UTC),
+            max_deviation_bps="10000.0001",
+        )
