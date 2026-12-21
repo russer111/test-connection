@@ -226,7 +226,7 @@ def test_okx_trade_parser_preserves_taker_order_aggregation_semantics():
     }
     trade = adapter.parse_trade_message(message, received_at=now)
     assert trade.source_id == "okx_spot_trades"
-    assert trade.order_source == "1"
+    assert trade.provider_metadata == (("okx.source", "1"),)
     assert trade.aggregation_count == 3
     assert trade.aggregation_semantics == "one_taker_order_message_may_aggregate_multiple_matches"
     assert trade.taker_side == "buy"
