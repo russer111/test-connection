@@ -55,7 +55,10 @@ async def test_okx_session_requires_both_acks_and_fresh_snapshot_before_live():
         _ack("books"), _ack("trades"), _snapshot(),
         RuntimeError("test session end"),
     ])
-    supervisor = OKXSpotStreamSupervisor(on_book=captured.append)
+    async def on_book(observation):
+        captured.append(observation)
+
+    supervisor = OKXSpotStreamSupervisor(on_book=on_book)
     with pytest.raises(RuntimeError, match="test session end"):
         await supervisor.run_session(socket)
     assert len(captured) == 1
