@@ -17,7 +17,7 @@ import websockets
 logger = logging.getLogger(__name__)
 
 
-_DECIMAL_TEXT = re.compile(r"^[0-9]+(?:\\.[0-9]+)?$")
+_DECIMAL_TEXT = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
 
 
 def _parse_exchange_decimal(value: Any, field: str) -> Decimal:
