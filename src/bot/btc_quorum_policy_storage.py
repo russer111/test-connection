@@ -87,8 +87,11 @@ class BtcQuorumRiskPolicyStore:
     ) -> dict[str, Any]:
         if not isinstance(policy, BtcQuorumRiskPolicy):
             raise TypeError("policy must be a BtcQuorumRiskPolicy")
-        if not isinstance(persisted_by, str) or not persisted_by.strip():
-            raise ValueError("persisted_by must be explicit")
+        if (
+            not isinstance(persisted_by, str) or not persisted_by.strip()
+            or len(persisted_by.strip()) > 120
+        ):
+            raise ValueError("persisted_by must contain 1 to 120 characters")
         now = persisted_at or datetime.now(UTC)
         if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("persisted_at must be timezone-aware")
@@ -171,6 +174,8 @@ class BtcQuorumRiskPolicyStore:
         session: Any, *, snapshot_key: str, policy_id: str, policy_version: int,
         policy_sha256: str, pinned_at: datetime | None = None,
     ) -> dict[str, Any] | None:
+        if not isinstance(snapshot_key, str) or not snapshot_key or len(snapshot_key) > 64:
+            return None
         policy = await BtcQuorumRiskPolicyStore.verify_policy_in_session(
             session, policy_id=policy_id, policy_version=policy_version,
             policy_sha256=policy_sha256, require_production=True,
