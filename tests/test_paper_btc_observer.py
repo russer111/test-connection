@@ -647,7 +647,7 @@ async def test_btc_observer_status_checks_history_older_than_presentation_limit(
             )
         )
         forged_payload = dict(first.payload)
-        forged_payload["status"] = "COMPLETE"
+        forged_payload["tampered_marker"] = True
         first.payload = forged_payload
         await session.commit()
 
