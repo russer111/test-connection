@@ -162,7 +162,7 @@ async def _replay_persisted_btc_observation(
         run_id=run_id,
         observation_key=observation_key,
         strategy_id=row["strategy_id"],
-        observed_at=row["observed_at"],
+        observed_at=_utc(row["observed_at"]),
         status=row["status"],
         reconciliation_status=row["reconciliation_status"],
         payload_hash=row["payload_hash"],
