@@ -63,10 +63,11 @@ async def test_okx_session_requires_both_acks_and_fresh_snapshot_before_live():
         await supervisor.run_session(socket)
     assert len(captured) == 1
     assert captured[0].sequence_id == "10"
-    assert supervisor.book_healthy is True
-    assert supervisor.book_channel_acknowledged is True
-    assert supervisor.trade_channel_acknowledged is True
-    assert supervisor.state == OKXStreamState.LIVE
+    assert supervisor.book_healthy is False
+    assert supervisor.book_channel_acknowledged is False
+    assert supervisor.trade_channel_acknowledged is False
+    assert supervisor.adapter.sequence_id is None
+    assert supervisor.state == OKXStreamState.DEGRADED
     assert json.loads(socket.sent[0]) == OKXSpotBTCUSDTAdapter.subscription_message()
 
 
@@ -192,3 +193,24 @@ async def test_okx_unexpected_pong_without_outstanding_ping_fails_closed():
     )
     with pytest.raises(OKXStreamError, match="Unexpected OKX application heartbeat pong"):
         await supervisor.run_session(socket)
+
+
+@pytest.mark.asyncio
+async def test_okx_session_cancellation_invalidates_state_and_does_not_swallow_cancel():
+    socket = FakeSocket([_ack("books"), _ack("trades"), _snapshot()])
+    supervisor = OKXSpotStreamSupervisor(
+        book_idle_timeout=10.0,
+        trade_idle_timeout=10.0,
+        heartbeat_interval=10.0,
+    )
+    task = asyncio.create_task(supervisor.run_session(socket))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert supervisor.book_healthy is False
+    assert supervisor.book_channel_acknowledged is False
+    assert supervisor.trade_channel_acknowledged is False
+    assert supervisor.adapter.sequence_id is None
+    assert supervisor.state == OKXStreamState.STOPPING
