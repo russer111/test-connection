@@ -259,3 +259,81 @@ async def test_observer_atomic_writer_rejects_position_valuation_without_policy_
             valuation=valuation,
         )
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_atomic_writer_rejects_cash_only_balance_not_in_ledger(monkeypatch):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-ledger-boundary"
+    at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="1.25",
+        event_key="btc-observer-ledger-opening",
+        base_currency="BTC",
+        created_at=at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-ledger-run",
+        strategy_id=strategy,
+        config={},
+        started_at=at,
+    )
+    cycle_time = datetime.now(UTC)
+    forged_valuation = {
+        "status": "complete",
+        "base_currency": "BTC",
+        "observed_at": cycle_time.isoformat(),
+        "cash_balance": "1.5",
+        "market_value": "0",
+        "unrealized_pnl": "0",
+        "equity": "1.5",
+        "position_count": 0,
+        "valued_position_count": 0,
+        "valued_positions": [],
+        "live_execution_enabled": False,
+    }
+
+    async def forged_cash_only_valuation(**kwargs):
+        return {
+            "prepared": True,
+            "persisted": False,
+            "snapshot_key": "b" * 64,
+            "valuation": forged_valuation,
+            "evidence": {"status": "complete", "reports": {}},
+            "live_execution_enabled": False,
+        }
+
+    monkeypatch.setattr(
+        "bot.paper_btc_observer.collect_paper_btc_valuation_snapshot",
+        forged_cash_only_valuation,
+    )
+    with pytest.raises(
+        ValueError,
+        match="cash-only BTC observer valuation does not match the opening ledger",
+    ):
+        await record_paper_btc_observation(
+            store,
+            research_store=object(),
+            run_id="btc-observer-ledger-run",
+            observation_key="btc-ledger-forged-cycle",
+            observed_at=cycle_time,
+            approved_source_ids=set(),
+        )
+
+    async with store.sessions() as session:
+        snapshot_count = await session.scalar(
+            select(PaperPortfolioValuationSnapshot.id).where(
+                PaperPortfolioValuationSnapshot.strategy_id == strategy
+            )
+        )
+        observation_count = await session.scalar(
+            select(PaperRunObservation.id).where(
+                PaperRunObservation.run_id == "btc-observer-ledger-run"
+            )
+        )
+    assert snapshot_count is None
+    assert observation_count is None
+    await store.close()
