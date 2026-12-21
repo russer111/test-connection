@@ -49,10 +49,10 @@ which removes alias cycles and makes resolution deterministic.
   plus the exact registry version and digest. The valuation layer rejects missing,
   malformed, or mixed registry attestations and verifies that the quote's aggregate
   roots equal the union of constituent canonical roots.
-- Registry snapshots are not yet stored in a dedicated database table or pinned
-  directly onto `market_source_versions`. The valuation evidence snapshot records
-  the registry version/digest used. A dedicated immutable registry persistence and
-  source-version pinning layer remains a separate future hardening step.
+- Immutable registry snapshots and source-version pins are stored in dedicated
+  append-only tables. Pins reference the exact source-version entry hash and exact
+  registry version/digest. BTC quorum requires a valid persisted pin; an in-memory
+  registry mapping alone is insufficient.
 
 ## Next gated integration steps
 
@@ -93,7 +93,7 @@ or live-trading behavior.
   immutable source-version pinning remain outstanding.
 
 
-## Persistent snapshot and source-version pinning design — 2026-12-21
+## Persistent snapshot and source-version pinning implementation — 2026-12-21
 
 The storage audit confirms that `MarketSourceVersion` is already an append-only
 source declaration with a unique `(source_id, version)` key and an `entry_hash`.
@@ -102,7 +102,7 @@ two separate records rather than adding mutable registry columns to that table.
 
 ### 1. Immutable registry snapshot record
 
-Proposed table: `canonical_root_registry_snapshots`.
+Implemented table: `canonical_root_registry_snapshots`.
 
 - `registry_version`: positive integer primary key.
 - `registry_sha256`: 64-character lowercase digest; unique and also part of a
@@ -122,7 +122,7 @@ version and digest.
 
 ### 2. Immutable source-version pin
 
-Proposed table: `canonical_source_version_pins`.
+Implemented table: `canonical_source_version_pins`.
 
 - Composite foreign key to `market_source_versions(source_id, version)`.
 - Composite foreign key to the exact registry snapshot
@@ -138,10 +138,11 @@ Proposed table: `canonical_source_version_pins`.
   version. A changed lineage declaration or a reviewed correction requires a
   new source version and a new pin; it must not rewrite the old pin.
 
-Pin creation is one transaction: load the source row; recompute and compare its
-existing `entry_hash`; resolve its exact provider/source/version/root binding
-through the supplied registry; persist or verify the immutable registry
-snapshot; then insert the pin. A source must never be pinned from caller-supplied
+Pin creation is one transaction after the exact registry snapshot has already
+been persisted: load the source row; recompute and compare its existing
+`entry_hash`; load and verify the exact snapshot version/digest; resolve its
+exact provider/source/version/root binding; then insert the pin. Snapshot
+persistence and pin creation are separate explicit operations. A source must never be pinned from caller-supplied
 provider/root values that differ from the stored source row.
 
 ### 3. Read-time verification and fail-closed behavior
@@ -184,3 +185,27 @@ or promoted into BTC quorum.
 This section is an implementation contract, not production approval. No real
 provider mapping is approved and no runtime registry is activated by these
 storage design decisions.
+
+
+## Implementation status — 2026-12-21
+
+- Migration `0036_canonical_registry_pins` creates both append-only tables with
+  composite foreign keys to the exact source version and registry snapshot.
+- `CanonicalRegistryStore.persist_snapshot` validates and stores deterministic,
+  immutable registry snapshots. Same-version replay is accepted only for identical
+  content; conflicting content and digest collisions are rejected.
+- `pin_source_version` requires a previously persisted exact snapshot, validates
+  the immutable source entry hash, resolves the exact source/provider/version/root
+  binding, and creates one immutable pin per source version.
+- `verify_source_version_pin` rechecks source, snapshot, resolution and pin hashes
+  at read time. Invalid or missing pins return no attestation.
+- BTC quorum now requires this persisted verification in addition to the explicit
+  in-memory registry resolution. Missing pin storage, missing/invalid pins, or
+  mismatched attestations exclude the source.
+- CI migration smoke checks now expect revision
+  `0036_canonical_registry_pins`.
+- The implementation remains unverified by CI after the latest integration
+  changes; do not treat it as complete until SQLite/PostgreSQL tests, lint, backup
+  restore, and deployment smoke steps pass on the same commit.
+- No production source mappings have been approved. A valid lineage pin does not
+  add a source to the separate approved-source allowlist.
