@@ -325,6 +325,7 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             "evidence_sha256": typed_observation.evidence_sha256,
             "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
             "snapshot_payload_sha256": raw_book["snapshot_payload_sha256"],
+            "normalized_book_sha256": raw_book["normalized_book_sha256"],
             "previous_evidence_sha256": raw_book["bridge_previous_evidence_sha256"],
             "event_payload_sha256": list(raw_book["bridge_event_payload_sha256"]),
             "snapshot_update_id": raw_book["bridge_snapshot_update_id"],
