@@ -3,11 +3,37 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import update
 
+from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
 from bot.market_research_storage import MarketResearchStore, MarketSourceVersion
 from bot.paper_btc_observation_adapter import build_btc_quorum_evidence
 from bot.storage import MarketStore
 
 
+
+
+def _registry_for_sources(sources):
+    roots = sorted({root for _, version, provider, upstream in sources for root in upstream})
+    bindings = tuple(
+        SourceVersionRootBinding(source_id, version, provider, root, root)
+        for source_id, version, provider, upstream in sources
+        for root in upstream
+    )
+    return CanonicalRootRegistry(
+        registry_version=1,
+        canonical_roots=tuple(roots),
+        aliases=(),
+        bindings=bindings,
+    )
+
+
+def _seed_registry():
+    return _registry_for_sources((
+        ("venue-a", 1, "venue-a", ("exchange:a",)),
+        ("venue-b", 1, "venue-b", ("exchange:b",)),
+        ("venue-c", 1, "venue-c", ("exchange:c",)),
+        ("aggregator", 1, "aggregator", ("exchange:a", "exchange:b", "exchange:c")),
+        ("unapproved", 1, "unapproved", ("exchange:d",)),
+    ))
 
 
 async def _seed_sources(research, now):
@@ -42,7 +68,7 @@ async def test_btc_adapter_requires_three_independent_approved_persisted_sources
     await _seed_sources(research, now)
 
     result = await build_btc_quorum_evidence(
-        research_store=research, assets=["ETH"],
+        research_store=research, canonical_root_registry=_seed_registry(), assets=["ETH"],
         approved_source_ids={"venue-a", "venue-b", "venue-c", "aggregator"},
         observed_at=now, required_sources=3, max_quote_age_seconds=30,
         max_deviation_bps="50",
@@ -83,7 +109,7 @@ async def test_btc_adapter_blocks_unapproved_or_insufficient_sources_and_high_di
     )
 
     dispersed = await build_btc_quorum_evidence(
-        research_store=research, assets=["ETH"],
+        research_store=research, canonical_root_registry=_seed_registry(), assets=["ETH"],
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
         observed_at=now, required_sources=3, max_quote_age_seconds=30,
         max_deviation_bps="1",
@@ -132,7 +158,11 @@ async def test_btc_adapter_does_not_count_repeated_observations_from_one_source_
             trade_id=f"trade-{seconds_ago}",
         )
     result = await build_btc_quorum_evidence(
-        research_store=research, assets=["ETH"], approved_source_ids={"venue-a"},
+        research_store=research,
+        canonical_root_registry=_registry_for_sources((
+            ("venue-a", 1, "venue-a", ("exchange:a",)),
+        )),
+        assets=["ETH"], approved_source_ids={"venue-a"},
         observed_at=now + timedelta(seconds=1), required_sources=2, max_quote_age_seconds=30,
     )
     report = result["reports"]["ETH"]
@@ -179,7 +209,11 @@ async def test_btc_adapter_rejects_source_lineage_metadata_changed_after_hashing
     assert rows[0]["lineage_integrity_valid"] is False
 
     result = await build_btc_quorum_evidence(
-        research_store=research, assets=["ETH"],
+        research_store=research,
+        canonical_root_registry=_registry_for_sources((
+            ("venue-tamper", 1, "venue-tamper", ("exchange:original",)),
+        )),
+        assets=["ETH"],
         approved_source_ids={"venue-tamper"},
         observed_at=now + timedelta(seconds=1), required_sources=1, max_quote_age_seconds=30,
     )
