@@ -346,6 +346,9 @@ async def test_order_book_sample_round_trip_and_history():
         lambda item: item.update(upstream_ids=["exchange:other"]),
         lambda item: item.update(base_asset="ETH"),
         lambda item: item.update(sequence_id="+987"),
+        lambda item: item.update(event_payload_sha256=["d" * 64]),
+        lambda item: item.update(previous_evidence_sha256="d" * 64),
+        lambda item: item.update(applied_event_count=True),
         lambda item: item.update(bids=[[100, "2"]]),
     ],
 )
