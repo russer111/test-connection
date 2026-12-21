@@ -304,6 +304,10 @@ class OKXSpotStreamSupervisor:
             raise OKXStreamError(
                 f"OKX {channel} callback exceeded its processing deadline"
             ) from exc
+        except Exception as exc:
+            raise OKXStreamError(
+                f"OKX {channel} callback failed"
+            ) from exc
 
     @staticmethod
     def _decode(raw: str | bytes) -> dict[str, Any]:
