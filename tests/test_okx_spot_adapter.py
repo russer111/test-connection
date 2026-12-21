@@ -191,3 +191,18 @@ def test_okx_subscription_is_public_read_only_and_spot_specific():
         {"channel": "books", "instId": "BTC-USDT"},
         {"channel": "trades", "instId": "BTC-USDT"},
     ]
+
+
+def test_okx_trade_parser_rejects_inner_instrument_mismatch():
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    message = {
+        "arg": {"channel": "trades", "instId": "BTC-USDT"},
+        "data": [{
+            "instId": "BTC-USD", "tradeId": "123", "px": "60010",
+            "sz": "0.1", "side": "buy", "count": "1",
+            "ts": ts(now - timedelta(milliseconds=100)),
+        }],
+    }
+    with pytest.raises(OKXProtocolError, match="instrument mismatch"):
+        adapter.parse_trade_message(message, received_at=now)
