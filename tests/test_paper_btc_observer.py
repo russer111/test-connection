@@ -540,3 +540,59 @@ async def test_btc_observer_status_rejects_tampered_snapshot_reference():
             store, run_id="btc-observer-status-snapshot-reference-run"
         )
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_atomic_replay_rejects_unexpected_usd_snapshot_reference():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-replay-usd-reference"
+    at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="0.9",
+        event_key="btc-observer-replay-usd-reference-opening",
+        base_currency="BTC",
+        created_at=at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-replay-usd-reference-run",
+        strategy_id=strategy,
+        config={},
+        started_at=at,
+    )
+
+    class EmptyResearchStore:
+        async def get_recent_spot_observations(self, *args, **kwargs):
+            return []
+
+    cycle_time = datetime.now(UTC)
+    await record_paper_btc_observation(
+        store,
+        research_store=EmptyResearchStore(),
+        run_id="btc-observer-replay-usd-reference-run",
+        observation_key="btc-replay-usd-reference-cycle",
+        observed_at=cycle_time,
+        approved_source_ids=set(),
+    )
+    async with store.sessions() as session:
+        observation = await session.scalar(select(PaperRunObservation))
+        request = {
+            "run_id": observation.run_id,
+            "observation_key": observation.observation_key,
+            "strategy_id": observation.strategy_id,
+            "observed_at": cycle_time,
+            "status": observation.status,
+            "reconciliation_status": observation.reconciliation_status,
+            "payload_hash": observation.payload_hash,
+            "payload": dict(observation.payload),
+            "snapshot_key": observation.btc_valuation_snapshot_key,
+            "valuation": dict(observation.payload["valuation"]),
+        }
+        observation.equity_snapshot_key = "f" * 64
+        await session.commit()
+
+    with pytest.raises(ValueError, match="stored BTC observation replay integrity"):
+        await store.record_paper_btc_run_observation_atomic(**request)
+    await store.close()
