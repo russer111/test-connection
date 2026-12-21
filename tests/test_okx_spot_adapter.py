@@ -1,0 +1,193 @@
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from bot.okx_spot_adapter import (
+    OKXProtocolError,
+    OKXSequenceError,
+    OKXSpotBTCUSDTAdapter,
+)
+
+
+def received():
+    return datetime.now(UTC)
+
+
+def ts(value):
+    return str(int(value.timestamp() * 1000))
+
+
+def snapshot(now=None):
+    now = now or received()
+    return {
+        "arg": {"channel": "books", "instId": "BTC-USDT"},
+        "action": "snapshot",
+        "data": [{
+            "ts": ts(now - timedelta(milliseconds=100)),
+            "seqId": 100,
+            "prevSeqId": -1,
+            "bids": [["60000", "1.5", "0", "2"], ["59999", "2", "0", "1"]],
+            "asks": [["60001", "1.2", "0", "1"], ["60002", "3", "0", "2"]],
+            "checksum": 0,
+        }],
+    }
+
+
+def update(prev, seq, *, bids=None, asks=None, now=None):
+    now = now or received()
+    return {
+        "arg": {"channel": "books", "instId": "BTC-USDT"},
+        "action": "update",
+        "data": [{
+            "ts": ts(now - timedelta(milliseconds=100)),
+            "seqId": seq,
+            "prevSeqId": prev,
+            "bids": bids or [],
+            "asks": asks or [],
+            "checksum": 0,
+        }],
+    }
+
+
+def test_okx_snapshot_creates_provider_bound_btc_usdt_evidence():
+    adapter = OKXSpotBTCUSDTAdapter()
+    evidence = adapter.apply_book_message(snapshot(), received_at=received())
+    assert evidence is not None
+    assert evidence.source_id == "okx_spot_l2"
+    assert evidence.lineage.provider_id == "okx"
+    assert evidence.lineage.upstream_ids == ("okx.com",)
+    assert evidence.instrument == "BTC-USDT"
+    assert evidence.quote_asset == "USDT"
+    assert evidence.sequence_id == "100"
+    assert evidence.bids[0] == (Decimal("60000"), Decimal("1.5"))
+    assert len(evidence.raw_payload_sha256) == 64
+
+
+def test_okx_incremental_update_uses_prev_seq_id_and_absolute_quantities():
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    adapter.apply_book_message(snapshot(now), received_at=now)
+    evidence = adapter.apply_book_message(
+        update(100, 101, bids=[["60000", "0"], ["59998", "4"]], asks=[["60001", "2"]], now=now),
+        received_at=now,
+    )
+    assert evidence.sequence_id == "101"
+    assert Decimal("60000") not in adapter.bids
+    assert adapter.bids[Decimal("59998")] == Decimal("4")
+    assert adapter.asks[Decimal("60001")] == Decimal("2")
+
+
+def test_okx_empty_unchanged_sequence_is_heartbeat_not_book_mutation():
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    adapter.apply_book_message(snapshot(now), received_at=now)
+    before = dict(adapter.bids), dict(adapter.asks)
+    evidence = adapter.apply_book_message(update(100, 100, now=now), received_at=now)
+    assert evidence.sequence_id == "100"
+    assert (adapter.bids, adapter.asks) == before
+
+
+def test_okx_incremental_before_snapshot_is_rejected():
+    with pytest.raises(OKXSequenceError, match="before snapshot"):
+        OKXSpotBTCUSDTAdapter().apply_book_message(update(99, 100), received_at=received())
+
+
+def test_okx_sequence_gap_does_not_mutate_book():
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    adapter.apply_book_message(snapshot(now), received_at=now)
+    before = dict(adapter.bids), dict(adapter.asks)
+    with pytest.raises(OKXSequenceError, match="sequence gap"):
+        adapter.apply_book_message(update(99, 101, bids=[["60000", "0"]], now=now), received_at=now)
+    assert adapter.sequence_id == 100
+    assert (adapter.bids, adapter.asks) == before
+
+
+def test_okx_sequence_reset_requires_new_snapshot():
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    adapter.apply_book_message(snapshot(now), received_at=now)
+    with pytest.raises(OKXSequenceError, match="reset"):
+        adapter.apply_book_message(update(101, 100, now=now), received_at=now)
+    assert adapter.sequence_id == 100
+
+
+def test_okx_malformed_or_crossed_update_is_atomic():
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    adapter.apply_book_message(snapshot(now), received_at=now)
+    before = dict(adapter.bids), dict(adapter.asks)
+    with pytest.raises(OKXProtocolError, match="price or quantity"):
+        adapter.apply_book_message(
+            update(100, 101, bids=[["60000", "-1"]], now=now), received_at=now
+        )
+    assert adapter.sequence_id == 100
+    assert (adapter.bids, adapter.asks) == before
+    with pytest.raises(OKXProtocolError, match="crossed"):
+        adapter.apply_book_message(
+            update(100, 101, bids=[["60002", "1"]], now=now), received_at=now
+        )
+    assert adapter.sequence_id == 100
+    assert (adapter.bids, adapter.asks) == before
+
+
+def test_okx_wrong_instrument_and_invalid_snapshot_sentinel_are_rejected():
+    adapter = OKXSpotBTCUSDTAdapter()
+    wrong = snapshot()
+    wrong["arg"]["instId"] = "BTC-USD"
+    with pytest.raises(OKXProtocolError, match="channel or instrument"):
+        adapter.apply_book_message(wrong, received_at=received())
+    bad_sentinel = snapshot()
+    bad_sentinel["data"][0]["prevSeqId"] = 0
+    with pytest.raises(OKXProtocolError, match="prevSeqId must be -1"):
+        adapter.apply_book_message(bad_sentinel, received_at=received())
+
+
+def test_okx_trade_parser_preserves_taker_order_aggregation_semantics():
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    message = {
+        "arg": {"channel": "trades", "instId": "BTC-USDT"},
+        "data": [{
+            "instId": "BTC-USDT",
+            "tradeId": "123",
+            "px": "60010.5",
+            "sz": "0.25",
+            "side": "buy",
+            "count": "3",
+            "ts": ts(now - timedelta(milliseconds=100)),
+        }],
+    }
+    trade = adapter.parse_trade_message(message, received_at=now)
+    assert trade.source_id == "okx_spot_trades"
+    assert trade.aggregation_count == 3
+    assert trade.aggregation_semantics == "one_taker_order_message_may_aggregate_multiple_matches"
+    assert trade.taker_side == "buy"
+    assert trade.quantity == Decimal("0.25")
+
+
+def test_okx_trade_parser_rejects_bad_count_and_unknown_side():
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    message = {
+        "arg": {"channel": "trades", "instId": "BTC-USDT"},
+        "data": [{
+            "tradeId": "123", "px": "60010", "sz": "0.1",
+            "side": "buy", "count": "0", "ts": ts(now - timedelta(milliseconds=100)),
+        }],
+    }
+    with pytest.raises(OKXProtocolError, match="count"):
+        adapter.parse_trade_message(message, received_at=now)
+    message["data"][0]["count"] = "1"
+    message["data"][0]["side"] = "unknown"
+    with pytest.raises(OKXProtocolError, match="side"):
+        adapter.parse_trade_message(message, received_at=now)
+
+
+def test_okx_subscription_is_public_read_only_and_spot_specific():
+    args = OKXSpotBTCUSDTAdapter.subscription_message()["args"]
+    assert args == [
+        {"channel": "books", "instId": "BTC-USDT"},
+        {"channel": "trades", "instId": "BTC-USDT"},
+    ]
