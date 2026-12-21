@@ -304,7 +304,7 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             asks=tuple((Decimal(str(price)), Decimal(str(quantity))) for price, quantity in raw_book["asks"]),
             raw_payload_sha256=str(raw_book["latest_update_payload_sha256"]),
             evidence_sha256=bridge_digest,
-            evidence_hash_semantics="binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1",
+            evidence_hash_semantics="binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
         )
         typed_observation_payload = {
             "schema_version": 2,
@@ -348,7 +348,7 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             "exchange_event_time_ms": raw_book.get("event_time_ms"),
             "sequence_id": str(int(raw_book["lastUpdateId"])),
             "payload_sha256": bridge_digest,
-            "payload_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1",
+            "payload_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
             "normalized_sample_sha256": hashlib.sha256(raw_bytes).hexdigest(),
             "snapshot_payload_sha256": raw_book.get("snapshot_payload_sha256"),
             "snapshot_payload_hash_semantics": "canonical_json_response_object_v1",
