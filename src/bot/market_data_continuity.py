@@ -78,10 +78,10 @@ class ProviderTradeContinuityTracker:
     @staticmethod
     def _decimal_id(value: str) -> int:
         if (
-            not isinstance(value, str) or not value or not value.isascii()
-            or not value.isdigit()
+            not isinstance(value, str) or not value or len(value) > 40
+            or not value.isascii() or not value.isdigit()
         ):
-            raise ValueError("trade_id must be a non-negative ASCII decimal string")
+            raise ValueError("trade_id must be a non-negative ASCII decimal string of at most 40 digits")
         return int(value)
 
     def observe(self, observation: AggregateTradeObservation) -> TradeContinuityResult:
