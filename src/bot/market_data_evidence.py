@@ -73,7 +73,7 @@ def _levels(
 
 @dataclass(frozen=True, slots=True)
 class L2BookObservation:
-    """One immutable L2 image bound to its source, instrument, sequence and payload."""
+    """Immutable L2 image; raw_payload_sha256 identifies its latest raw event,\n    while evidence_sha256 may identify a multi-message reconstruction bundle.\n    """
 
     source_id: str
     lineage: SourceLineage
@@ -86,6 +86,8 @@ class L2BookObservation:
     bids: tuple[BookLevel, ...]
     asks: tuple[BookLevel, ...]
     raw_payload_sha256: str
+    evidence_sha256: str | None = None
+    evidence_hash_semantics: str | None = None
     persisted_at: datetime | None = None
 
     def __post_init__(self) -> None:
@@ -110,6 +112,12 @@ class L2BookObservation:
         if bids[0][0] >= asks[0][0]:
             raise ValueError("L2 book must not be crossed")
         _digest(self.raw_payload_sha256, "raw_payload_sha256")
+        if self.evidence_sha256 is not None:
+            _digest(self.evidence_sha256, "evidence_sha256")
+        if (self.evidence_sha256 is None) != (self.evidence_hash_semantics is None):
+            raise ValueError("evidence hash and semantics must be provided together")
+        if self.evidence_hash_semantics is not None and not self.evidence_hash_semantics.strip():
+            raise ValueError("evidence_hash_semantics must be non-empty")
         if self.lineage.instrument != self.instrument or self.lineage.market_type != "spot":
             raise ValueError("lineage instrument/market_type mismatch")
         if self.lineage.endpoint == "":
