@@ -207,6 +207,7 @@ async def collect_paper_btc_valuation_snapshot(
         canonical_root_registry=canonical_root_registry,
         observed_at=now,
         max_quote_age_seconds=max_quote_age_seconds,
+        max_future_skew_seconds=max_future_skew_seconds,
     )
     valuation["market_evidence"] = evidence
     valuation["max_future_skew_seconds"] = max_future_skew_seconds
