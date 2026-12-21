@@ -143,6 +143,8 @@ class CanonicalRootRegistry:
                 raise ValueError("provider-scoped alias declarations must be unique")
             if alias.canonical_root not in self.canonical_roots:
                 raise ValueError("alias target is not a registered canonical root")
+            if alias.declared_root in self.canonical_roots:
+                raise ValueError("alias declaration cannot shadow a canonical root")
             alias_by_id[alias.alias_id] = alias
             alias_keys.add(key)
 
