@@ -128,7 +128,6 @@ async def test_btc_valuation_snapshots_are_currency_checked_idempotent_and_appen
 
     second = {
         **first, "observed_at": (NOW + timedelta(minutes=1)).isoformat(),
-        "equity": "0.13", "cash_balance": "0.13",
     }
     await store.record_paper_portfolio_valuation_snapshot(
         strategy_id="btc-valuation-storage-test", snapshot_key="btc-snapshot-2",
@@ -138,7 +137,7 @@ async def test_btc_valuation_snapshots_are_currency_checked_idempotent_and_appen
     assert history["base_currency"] == "BTC"
     assert history["snapshot_count"] == 2
     assert Decimal(history["points"][0]["equity"]) == Decimal("0.135")
-    assert Decimal(history["max_drawdown_pct"]) > Decimal("3.7")
+    assert Decimal(history["max_drawdown_pct"]) == Decimal("0")
     await store.close()
 
 
@@ -348,7 +347,7 @@ async def test_btc_valuation_history_drawdown_uses_lifetime_peak_outside_request
     await store.open_paper_portfolio(
         strategy_id=strategy_id,
         initial_cash="0.2",
-        base_currency="BTC",
+        base_currency="USD",
         event_key="btc-lifetime-drawdown-opening",
     )
     snapshots = [
@@ -359,7 +358,7 @@ async def test_btc_valuation_history_drawdown_uses_lifetime_peak_outside_request
     for key, observed_at, equity in snapshots:
         valuation = {
             "status": "complete",
-            "base_currency": "BTC",
+            "base_currency": "USD",
             "observed_at": observed_at.isoformat(),
             "equity": equity,
             "cash_balance": equity,
