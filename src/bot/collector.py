@@ -250,8 +250,16 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             evidence_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
             allow_nan=False,
         ).encode("utf-8")
+        # The canonical payload digest identifies the full REST-snapshot + applied-WS
+        # evidence chain. The metrics digest is kept separate and is never labelled raw.
+        bridge_digest = raw_book.get("bridge_evidence_sha256")
+        received_at = raw_book.get("latest_update_received_at")
+        if not isinstance(bridge_digest, str) or re.fullmatch(r"[0-9a-f]{64}", bridge_digest) is None:
+            raise ValueError("Missing or invalid Binance L2 bridge evidence digest")
+        if not isinstance(received_at, str) or not received_at:
+            raise ValueError("Missing Binance L2 WebSocket receive timestamp")
         provenance = {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_id": "binance_spot_l2",
             "provider": "binance",
             "venue": "binance",
@@ -261,9 +269,19 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             "endpoint_id": "binance_spot_ws_diff_depth+rest_depth_snapshot",
             "upstream_roots": ["binance.com"],
             "observed_at": sampled_at,
-            "received_at": datetime.now(UTC).isoformat(),
+            "received_at": received_at,
+            "snapshot_received_at": raw_book.get("snapshot_received_at"),
+            "exchange_event_time_ms": raw_book.get("event_time_ms"),
             "sequence_id": str(int(raw_book["lastUpdateId"])),
-            "payload_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+            "payload_sha256": bridge_digest,
+            "payload_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1",
+            "normalized_sample_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+            "snapshot_payload_sha256": raw_book.get("snapshot_payload_sha256"),
+            "latest_update_payload_sha256": raw_book.get("latest_update_payload_sha256"),
+            "bridge_snapshot_update_id": raw_book.get("bridge_snapshot_update_id"),
+            "bridge_first_update_id": raw_book.get("bridge_first_update_id"),
+            "bridge_latest_update_id": raw_book.get("bridge_latest_update_id"),
+            "bridge_applied_event_count": raw_book.get("bridge_applied_event_count"),
         }
         provenance_bytes = json.dumps(
             provenance, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
