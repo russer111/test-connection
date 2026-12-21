@@ -382,3 +382,31 @@ async def test_okx_run_forever_cancellation_during_receive_closes_socket_without
     assert supervisor.state == OKXStreamState.STOPPED
     assert supervisor.book_healthy is False
     assert supervisor.adapter.sequence_id is None
+
+
+@pytest.mark.asyncio
+async def test_okx_reconnect_jitter_never_exceeds_max_backoff():
+    attempts = []
+    delays = []
+
+    def connector(*args, **kwargs):
+        attempts.append((args, kwargs))
+        raise OSError("simulated connect failure")
+
+    async def stop_after_two_backoffs(delay):
+        delays.append(delay)
+        if len(delays) == 2:
+            raise asyncio.CancelledError
+
+    supervisor = OKXSpotStreamSupervisor(
+        connector=connector,
+        initial_backoff=1.0,
+        max_backoff=1.0,
+        random_source=lambda: 1.0,
+        sleep=stop_after_two_backoffs,
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await supervisor.run_forever()
+
+    assert len(attempts) == 2
+    assert delays == [1.0, 1.0]
