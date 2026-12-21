@@ -254,7 +254,7 @@ def _validate_persisted_l2_observation(
         or observation["first_update_id"] is not None
            and (isinstance(observation["first_update_id"], bool)
                 or not isinstance(observation["first_update_id"], int)
-                or observation["first_update_id"] <= observation["snapshot_update_id"]
+                or observation["first_update_id"] < 0
                 or observation["first_update_id"] > observation["latest_update_id"])
     ):
         raise ValueError("Typed L2 bridge sequence metadata is invalid")
