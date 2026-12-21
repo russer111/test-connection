@@ -1,0 +1,154 @@
+"""Provider-neutral immutable evidence contracts for executable market data.
+
+These envelopes describe evidence; they do not establish that a source is approved,
+independent, fresh enough for execution, or safe to trade. Those decisions remain in
+separate quality and policy gates.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from typing import TypeAlias
+
+from bot.market_data_sources import SourceLineage
+
+BookLevel: TypeAlias = tuple[Decimal, Decimal]
+
+
+def _aware(value: datetime, field: str) -> None:
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{field} must be timezone-aware")
+
+
+def _digest(value: str, field: str) -> None:
+    if (
+        not isinstance(value, str)
+        or len(value) != 64
+        or any(char not in "0123456789abcdef" for char in value)
+    ):
+        raise ValueError(f"{field} must be a lowercase SHA-256 digest")
+
+
+def canonical_payload_sha256(payload: object) -> str:
+    """Hash a JSON-compatible payload deterministically."""
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _levels(value: tuple[BookLevel, ...], field: str, *, allow_zero: bool) -> None:
+    if not isinstance(value, tuple) or not value:
+        raise ValueError(f"{field} must be a non-empty tuple")
+    previous: Decimal | None = None
+    for level in value:
+        if not isinstance(level, tuple) or len(level) != 2:
+            raise ValueError(f"{field} contains an invalid level")
+        price, quantity = (Decimal(str(part)) for part in level)
+        if (
+            not price.is_finite()
+            or not quantity.is_finite()
+            or price <= 0
+            or (quantity < 0 if allow_zero else quantity <= 0)
+        ):
+            raise ValueError(f"{field} contains a non-positive or non-finite level")
+        if previous is not None:
+            if (field == "bids" and price >= previous) or (
+                field == "asks" and price <= previous
+            ):
+                raise ValueError(f"{field} must be strictly price sorted")
+        previous = price
+
+
+@dataclass(frozen=True, slots=True)
+class L2BookObservation:
+    """One immutable L2 image bound to its source, instrument, sequence and payload."""
+
+    source_id: str
+    lineage: SourceLineage
+    instrument: str
+    base_asset: str
+    quote_asset: str
+    event_time: datetime
+    received_at: datetime
+    sequence_id: str
+    bids: tuple[BookLevel, ...]
+    asks: tuple[BookLevel, ...]
+    raw_payload_sha256: str
+    persisted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("source_id", "instrument", "base_asset", "quote_asset", "sequence_id"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be non-empty")
+        if not isinstance(self.lineage, SourceLineage):
+            raise ValueError("lineage must be SourceLineage")
+        _aware(self.event_time, "event_time")
+        _aware(self.received_at, "received_at")
+        if self.persisted_at is not None:
+            _aware(self.persisted_at, "persisted_at")
+            if self.persisted_at < self.received_at:
+                raise ValueError("persisted_at cannot precede received_at")
+        if self.received_at < self.event_time:
+            raise ValueError("received_at cannot precede event_time")
+        _levels(self.bids, "bids", allow_zero=False)
+        _levels(self.asks, "asks", allow_zero=False)
+        if self.bids[0][0] >= self.asks[0][0]:
+            raise ValueError("L2 book must not be crossed")
+        _digest(self.raw_payload_sha256, "raw_payload_sha256")
+        if self.lineage.instrument != self.instrument or self.lineage.market_type != "spot":
+            raise ValueError("lineage instrument/market_type mismatch")
+        if self.lineage.endpoint == "":
+            raise ValueError("lineage endpoint must be present")
+
+
+@dataclass(frozen=True, slots=True)
+class AggregateTradeObservation:
+    """One provider trade message without pretending aggregated matches are individual fills."""
+
+    source_id: str
+    lineage: SourceLineage
+    instrument: str
+    trade_id: str
+    event_time: datetime
+    received_at: datetime
+    price: Decimal
+    quantity: Decimal
+    taker_side: str
+    aggregation_count: int
+    aggregation_semantics: str
+    raw_payload_sha256: str
+    persisted_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("source_id", "instrument", "trade_id"):
+            if not isinstance(getattr(self, name), str) or not getattr(self, name).strip():
+                raise ValueError(f"{name} must be non-empty")
+        if not isinstance(self.lineage, SourceLineage):
+            raise ValueError("lineage must be SourceLineage")
+        if self.lineage.instrument != self.instrument or self.lineage.market_type != "spot":
+            raise ValueError("lineage instrument/market_type mismatch")
+        _aware(self.event_time, "event_time")
+        _aware(self.received_at, "received_at")
+        if self.received_at < self.event_time:
+            raise ValueError("received_at cannot precede event_time")
+        if self.persisted_at is not None:
+            _aware(self.persisted_at, "persisted_at")
+            if self.persisted_at < self.received_at:
+                raise ValueError("persisted_at cannot precede received_at")
+        price, quantity = Decimal(str(self.price)), Decimal(str(self.quantity))
+        if not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity <= 0:
+            raise ValueError("trade price and quantity must be positive finite decimals")
+        object.__setattr__(self, "price", price)
+        object.__setattr__(self, "quantity", quantity)
+        if self.taker_side not in {"buy", "sell"}:
+            raise ValueError("taker_side must be buy or sell")
+        if type(self.aggregation_count) is not int or self.aggregation_count < 1:
+            raise ValueError("aggregation_count must be a positive integer")
+        if not isinstance(self.aggregation_semantics, str) or not self.aggregation_semantics:
+            raise ValueError("aggregation_semantics must be explicit")
+        _digest(self.raw_payload_sha256, "raw_payload_sha256")
