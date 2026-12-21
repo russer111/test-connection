@@ -278,6 +278,25 @@ async def test_order_book_sample_round_trip_and_history():
         "data_status": "sequence_synchronised",
         "spread_bps": 2.5,
         "depth_usd": {"0.5": {"bid_usd": 100000, "ask_usd": 90000}},
+        "l2_observation": {
+            "schema_version": 1,
+            "source_id": "binance_spot_l2",
+            "provider_id": "binance",
+            "upstream_ids": ["exchange:binance"],
+            "instrument": "BTCUSDT",
+            "market_type": "spot",
+            "endpoint": "binance_spot_ws_diff_depth+rest_depth_snapshot",
+            "base_asset": "BTC",
+            "quote_asset": "USDT",
+            "event_time": now.isoformat(),
+            "received_at": now.isoformat(),
+            "sequence_id": "987",
+            "bids": [["100", "2.5"], ["99", "4"]],
+            "asks": [["101", "3"], ["102", "5"]],
+            "raw_payload_sha256": "a" * 64,
+            "evidence_sha256": "b" * 64,
+            "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1",
+        },
     }
     await store.save_order_book_sample("BTCUSDT", payload)
     latest = await store.get_latest_order_book_sample("BTCUSDT")
@@ -286,7 +305,19 @@ async def test_order_book_sample_round_trip_and_history():
     assert latest.last_update_id == 987
     assert latest.data_status == "sequence_synchronised"
     assert latest.payload["spread_bps"] == 2.5
+    restored = latest.payload["l2_observation"]
+    assert restored["source_id"] == "binance_spot_l2"
+    assert restored["instrument"] == "BTCUSDT"
+    assert restored["sequence_id"] == "987"
+    assert restored["bids"] == [["100", "2.5"], ["99", "4"]]
+    assert restored["asks"] == [["101", "3"], ["102", "5"]]
+    assert restored["raw_payload_sha256"] == "a" * 64
+    assert restored["evidence_sha256"] == "b" * 64
+    assert restored["evidence_hash_semantics"] == (
+        "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1"
+    )
     assert len(history) == 1
+    assert history[0].payload["l2_observation"] == restored
     assert await store.prune_order_book_samples(retention_days=30) == 0
     await store.close()
 
