@@ -266,3 +266,16 @@ The BTC valuation evidence chain now verifies the persisted spot observation its
 - BTC quorum excludes observations whose raw payload digest or event identity does not verify. Selected evidence carries the event key, instrument, event time, exact price, and raw payload digest.
 - Immediately before a BTC valuation snapshot is inserted, the storage layer locks and re-verifies every selected observation in the same transaction as the snapshot write. It compares source identity, instrument, event time, exact price, and payload digest against the valuation evidence. Any mismatch aborts the transaction.
 - Regression tests cover tampering before quorum selection and after selection but before snapshot persistence. These checks detect inconsistent or partial out-of-band mutation; they do not claim protection against an administrator who can rewrite the database and all associated hashes coherently.
+
+
+## BTC portfolio accounting reconciliation at persistence boundary — 2026-12-21
+
+The final BTC valuation snapshot guard now independently recomputes each valued position before accepting its source evidence and writing the immutable snapshot. It requires exact positive integer position counters, unique non-empty asset identities, finite positive quantity/price/market value/cost basis, and checks:
+
+- `quantity × price_btc = market_value_btc`;
+- `market_value_btc − cost_basis_btc = unrealized_pnl_btc`;
+- sum of position market values equals portfolio `market_value`;
+- sum of position unrealized P&L equals portfolio `unrealized_pnl`;
+- `cash_balance + market_value = equity`.
+
+All recomputation uses Decimal arithmetic at precision 80. The persistence boundary does not trust aggregate totals supplied by the valuation caller. Regression tests cover independently inconsistent per-position market value and P&L, and existing transaction-boundary fixtures now carry complete reconciled position records. This remains a paper-only BTC valuation path; no execution capability is added.
