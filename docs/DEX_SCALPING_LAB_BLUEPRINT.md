@@ -10,7 +10,7 @@
 
 Add a separate portal module named **DEX Scalping Lab**. It will research, rank and paper-test short-horizon spot opportunities on established, high-liquidity decentralized exchanges and aggregators, with user-controlled wallets as the eventual execution model.
 
-This is not a request to build a conventional high-frequency bot that maximizes trade count. Its objective is capital preservation first and only then a modest, repeatable BTC-denominated net return. The module must be willing to do nothing for long periods.
+This is not a request to build a conventional high-frequency bot that maximizes trade count. Its objective is capital preservation first and only then a modest, repeatable **quote-currency-denominated** net return. It is an independent trading sleeve and is not required to convert profits back into BTC. The module must be willing to do nothing for long periods.
 
 **Execution remains out of scope.** The first implementation stage, when eventually authorized by the roadmap gate, is read-only research and historical replay. The next stage is paper trading. Wallet connection, transaction construction, signing, broadcasting or autonomous execution are separate future security decisions and are not authorized by this document.
 
@@ -224,3 +224,89 @@ A later transaction builder/signer would be a separately isolated capability and
 The current DefiLlama ranking is a moving snapshot and must be rechecked at implementation time. The 2026 CoinGecko report describes the broader market and is not a guarantee of liquidity in a particular pool. Aggregator documentation describes provider capabilities and design claims; it does not independently prove realized execution quality for our wallet, route, size or latency. Security claims, audits and MEV protections reduce specific risks but do not make protocols risk-free.
 
 This document is a product/architecture blueprint, not a completed security audit, legal opinion, profitability validation or authorization to trade. No third-party code was copied, installed or executed. No wallet was connected, no transaction was built/signed/broadcast, no deployment was made and no funds were used.
+
+
+## 15. Revised capital model: independent multi-chain DEX trading sleeve
+
+The user's clarified direction supersedes the earlier BTC-only return assumption in this blueprint. DEX Scalping Lab may trade and account in USDC, USDT or another approved chain-native quote asset. It does **not** need to convert each winning trade back into BTC. BTC accumulation remains the separate core strategy. The two modules share portfolio-level risk visibility, but do not share an execution mandate.
+
+### Capital segregation
+
+- Define a dedicated DEX risk sleeve as a hard cap on capital allocated to this module; the cap is a percentage and an absolute amount, configurable by the user after paper evidence exists.
+- Keep the main BTC accumulator allocation outside this sleeve. Never automatically top up the scalping sleeve from the BTC reserve or from another portfolio module.
+- Use separate, user-controlled wallets/sub-wallets per chain and strategy. Do not mix long-term holdings with active trading inventory.
+- Maintain separate accounting for each chain and quote asset: starting equity, realized/unrealized P&L, fees, gas, failed swaps, open inventory, drawdown and available balance.
+- Keep a small native-token gas reserve outside the strategy's tradable notional. If gas reserve is insufficient, the bot stops opening positions; it must not silently sell core assets to refill it.
+- Do not bridge funds automatically during a trading session. Cross-chain rebalancing is a separate, human-approved operation with its own bridge, finality and counterparty risk assessment.
+- No automatic capital recycling across strategies. Profits remain in the sleeve until a scheduled risk review; withdrawals back to the main portfolio are user-controlled.
+- A hard global stop disables new entries across all chains. Chain-specific stops can disable one venue without affecting the core BTC accumulator.
+
+### Suggested rollout limits (proposal, not authorization)
+
+- Stage 0: 0% real capital; read-only and historical research.
+- Stage 1: 0% real capital; paper trading with a virtual sleeve and realistic costs.
+- Stage 2: only after statistical acceptance, independent security review and a new explicit user decision, consider a very small pilot. A conservative starting hypothesis for review is 0.5–1.0% of liquid portfolio capital in total across the DEX sleeve, not per chain. This is a discussion range, not a recommendation or permission to fund it.
+- Within any future sleeve, cap a single position initially at no more than 5–10% of sleeve equity, with lower limits for volatile/long-tail tokens. Limits must be calibrated from liquidity, volatility, stop distance and loss budget rather than treated as universal safe values.
+- Stop the session on a pre-defined daily loss, rolling drawdown, consecutive execution failures, source-quality degradation or abnormal chain/protocol event. Do not increase limits to recover losses.
+
+No capital allocation is active or implied by this document. The user must choose and explicitly authorize any real allocation later.
+
+### Quote assets and pair families
+
+- **Primary accounting/quote assets:** USDC and USDT, with exact chain-specific contract/mint addresses verified from issuer and chain sources. Treat bridged/wrapped variants as distinct assets; do not assume same-chain tickers are interchangeable.
+- **Solana:** begin with SOL/USDC and SOL/USDT as liquid reference markets. Research established ecosystem tokens such as JUP and RAY; BONK and WIF may be considered only in a separate high-volatility tier with much stricter depth, holder and contract screening. Jupiter routes should be compared against underlying Raydium, Orca and Meteora pools where data allows.
+- **Base:** begin with ETH/USDC and major stablecoin routes; research AERO and other tokens only if pool depth, route quality and verified contract controls pass. Aerodrome and Uniswap are the main venue candidates.
+- **BNB Smart Chain:** begin with BNB/USDT and BNB/USDC; research CAKE and other liquid ecosystem tokens after contract, holder and pool review. PancakeSwap is the primary venue candidate.
+- **TRON:** TRX/USDT is the natural reference pair; study SunSwap V3/V4 and selected SUN/JST pools only if real executable depth and fee/energy economics justify it. TRON is a secondary venue for this module, not automatically a cheap high-frequency venue.
+- **TON:** TON/USDT is the reference pair; STON.fi first, DeDust second. TONCO may be monitored. Current aggregate DEX turnover is materially smaller than Solana/Base/BSC, so TON remains observation-only until individual pools prove enough depth for the intended order size.
+- **Ethereum mainnet:** keep for research and occasional larger-notional route comparison, not default small-ticket scalping. High DEX turnover does not cancel the gas-cost disadvantage on small trades.
+- Other networks (Arbitrum, Polygon, Avalanche, Near, Monad, etc.) enter only through periodic measured rankings and full admission review; no chain is included solely because it advertises low fees.
+
+Token examples above are research candidates, not endorsements, buy recommendations or a fixed allowlist. The production watchlist must be generated dynamically from verified contract identities, sustained volume, executable depth, trade count, liquidity distribution, source agreement and security gates. Exclude new launches by default; any later exception requires a separate high-risk sandbox with a tiny isolated paper budget and must never leak into the normal strategy universe.
+
+### Current chain landscape snapshot (2026-12-19/20)
+
+DefiLlama's chain DEX volume snapshot ranks Base, Ethereum, Solana and BSC as the largest listed spot DEX ecosystems by 30-day turnover; TRON is materially smaller, and TON's DEX venues are much smaller still. The exact order varies by snapshot and methodology. This supports a practical first research order:
+1. Solana — high activity and fast low base transaction fees, but priority fees, congestion, MEV and token-launch risk matter.
+2. Base — meaningful spot volume and low L2 execution fees, but total transaction cost includes an Ethereum L1 security component.
+3. BNB Smart Chain — substantial DEX activity and broad stablecoin liquidity; pool fee tiers and token/contract risk remain relevant.
+4. TRON — stablecoin-heavy ecosystem and SunSwap, but contract energy/bandwidth and pool fee tiers must be included.
+5. TON — active native DEX ecosystem but current tracked turnover and liquidity are too small to assume scalable scalping capacity.
+6. Ethereum mainnet — very deep overall markets, but often uneconomic for small frequent swaps after full gas cost.
+
+This is a research priority, not a fixed ranking or promise of low-cost execution. Measure actual end-to-end costs per route and order size at run time.
+
+### Cost model update
+
+The previous "convert result to BTC" requirement is removed from the strategy's per-trade gate. Instead:
+- Evaluate net P&L in the pair's quote asset (USDC/USDT) and chain-native asset units.
+- Maintain a separate portfolio-level valuation in a common reporting unit (USD and BTC equivalents) for risk aggregation only; reporting conversion is not an instruction to trade or convert.
+- Include both entry and exit pool fees, aggregator/platform fees, gas/priority fees, price impact, slippage, latency/adverse selection, failed/reverted transaction costs and stablecoin depeg/issuer/bridge risk.
+- Treat USDC and USDT as separate exposures and chain-specific token contracts as separate assets. Monitor peg deviation and issuer/bridge risk.
+- The strategy may retain quote assets or rotate between approved pairs; any conversion of realized profits to BTC is optional, user-directed treasury management, not a mandatory strategy step.
+
+### High-volatility token risk tier
+
+Create three distinct universes:
+- **Tier A — liquid core:** large, established tokens and stablecoin pairs with sustained depth and reliable pricing. Eligible for normal paper strategies.
+- **Tier B — liquid volatile:** established ecosystem tokens with higher realized volatility but sufficient depth and exit liquidity. Smaller position limits, higher edge hurdle and shorter maximum holding period.
+- **Tier C — speculative/new/meme:** new launches, thin pools, concentrated holders, uncertain authorities or highly unstable liquidity. Excluded from the normal scanner and all real-capital strategies by default. May be used only for offline research or isolated paper experiments.
+
+For Tier B, require multiple independent price/flow sources, holder concentration checks, sellability simulation, pool-liquidity withdrawal alerts, maximum price impact and conservative stop/timeout logic. No single automated honeypot or audit badge is sufficient. Any unknown, upgradeable, pausable, blacklistable, fee-changing or transfer-restricted behavior is a rejection unless explicitly understood and accepted in a separately reviewed sandbox.
+
+## 16. Additional sources for the revised model
+
+- DefiLlama chain spot DEX volume rankings: https://defillama.com/dexs/chains
+- DefiLlama Solana chain metrics: https://defillama.com/chain/solana
+- DefiLlama BNB Chain metrics: https://defillama.com/chain/bsc
+- DefiLlama TON DEX rankings: https://defillama.com/dexs/chain/ton
+- Solana transaction fee documentation: https://solana.com/developers/docs/core/fees
+- Base transaction fee components: https://www.base.org/payments
+- PancakeSwap swap fee tiers: https://docs.pancakeswap.finance/trade/pancakeswap-exchange/trade
+- SUN.io swap fee tiers: https://docs.sun.io/trade/trading-fee/
+- TON transaction fee model: https://docs.ton.org/foundations/fees
+- STON.fi AMM and pool model: https://help.ston.fi/hc/en-us/articles/28370513630364-How-does-STON-fi-work-as-an-AMM-protocol
+- DeDust TON DEX activity and custom pool fees: https://t.me/s/dedust_en
+- Token risk and honeypot-check limitations: https://docs.dexdata.org/guides/evm-honeypot-checks
+
+The snapshot is time-sensitive and must be refreshed before implementation. Network fees are only one component of transaction cost; low nominal gas does not imply low round-trip cost or a profitable scalp.
