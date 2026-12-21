@@ -315,3 +315,36 @@ async def test_collector_can_prepare_complete_btc_valuation_without_persisting()
     assert result["valuation"]["status"] == "complete"
     assert store.saved == []
 
+
+
+@pytest.mark.asyncio
+async def test_collector_rechecks_pin_before_persisting_snapshot():
+    class PinChangesAfterAdapterVerification(FakeCanonicalRegistryStore):
+        def __init__(self, registry):
+            super().__init__(registry)
+            self.calls = 0
+
+        async def verify_source_version_pin(self, *, source_id, source_version):
+            self.calls += 1
+            result = await super().verify_source_version_pin(
+                source_id=source_id, source_version=source_version,
+            )
+            if self.calls > 3 and result is not None:
+                return {**result, "pin_sha256": "0" * 64}
+            return result
+
+    store = FakeStore()
+    pin_store = PinChangesAfterAdapterVerification(_test_registry())
+    result = await collect_paper_btc_valuation_snapshot(
+        store=store,
+        research_store=FakeResearchStore(),
+        strategy_id="btc-collector-test",
+        canonical_root_registry=_test_registry(),
+        canonical_registry_store=pin_store,
+        approved_source_ids={"venue-a", "venue-b", "venue-c"},
+        observed_at=datetime.now(UTC),
+    )
+    assert pin_store.calls >= 4
+    assert result["persisted"] is False
+    assert result["reason"] == "canonical_source_version_pin_changed_before_persistence"
+    assert store.saved == []
