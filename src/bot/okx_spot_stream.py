@@ -126,7 +126,7 @@ class OKXSpotStreamSupervisor:
                     if elapsed >= self.stable_session_seconds:
                         backoff = self.initial_backoff
                     jitter = 0.8 + min(1.0, max(0.0, self.random_source())) * 0.4
-                    await self.sleep(min(self.max_backoff, backoff) * jitter)
+                    await self.sleep(min(self.max_backoff, min(self.max_backoff, backoff) * jitter))
                     backoff = min(self.max_backoff, backoff * 2)
         finally:
             self._invalidate_session()
