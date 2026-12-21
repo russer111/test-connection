@@ -68,6 +68,7 @@ async def test_gap_recovery_apply_fills_gap_and_audit_becomes_contiguous():
     assert all(row.endpoint_id == "binance_spot_rest_aggtrades" for row in recovered)
     assert all(row.upstream_roots == ["binance.com"] for row in recovered)
     assert all(row.ingested_at is not None for row in recovered)
+    assert all(row.provenance_hash and len(row.provenance_hash) == 64 for row in recovered)
     audit = await audit_aggregate_trade_history(store)
     assert audit.status == "complete"
     assert audit.missing_count == 0
