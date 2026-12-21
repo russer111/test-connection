@@ -44,6 +44,13 @@ def _registry(*, alias_status="approved"):
                 declared_root="exchange:coinbase",
                 canonical_root="exchange:coinbase",
             ),
+            SourceVersionRootBinding(
+                source_id="binance-typed-l2",
+                source_version=1,
+                provider_id="binance-l2-adapter",
+                declared_root="exchange:binance",
+                canonical_root="exchange:binance",
+            ),
         ),
     )
 
@@ -96,7 +103,7 @@ def test_unknown_roots_never_pass_through_even_if_namespaced():
         )
 
 
-def test_alias_and_canonical_name_cannot_be_counted_as_two_roots():
+def test_alias_and_canonical_spelling_resolve_to_the_same_root():
     registry = _registry()
     alias = registry.resolve(
         source_id="binance-spot",
@@ -105,14 +112,14 @@ def test_alias_and_canonical_name_cannot_be_counted_as_two_roots():
         declared_roots=("binance.com",),
     )
     direct = registry.resolve(
-        source_id="coinbase-spot",
-        source_version=2,
-        provider_id="coinbase-adapter",
-        declared_roots=("exchange:coinbase",),
+        source_id="binance-typed-l2",
+        source_version=1,
+        provider_id="binance-l2-adapter",
+        declared_roots=("exchange:binance",),
     )
     assert alias.canonical_roots == ("exchange:binance",)
-    assert direct.canonical_roots == ("exchange:coinbase",)
-    assert set(alias.canonical_roots).isdisjoint(direct.canonical_roots)
+    assert direct.canonical_roots == ("exchange:binance",)
+    assert set(alias.canonical_roots) & set(direct.canonical_roots) == {"exchange:binance"}
 
 
 def test_multiple_declared_aliases_resolving_to_one_root_are_deduplicated():
