@@ -596,3 +596,65 @@ async def test_btc_observer_atomic_replay_rejects_unexpected_usd_snapshot_refere
     with pytest.raises(ValueError, match="stored BTC observation replay integrity"):
         await store.record_paper_btc_run_observation_atomic(**request)
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_status_checks_history_older_than_presentation_limit():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-full-history-integrity"
+    at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="0.8",
+        event_key="btc-observer-full-history-opening",
+        base_currency="BTC",
+        created_at=at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-full-history-run",
+        strategy_id=strategy,
+        config={},
+        started_at=at,
+    )
+
+    class EmptyResearchStore:
+        async def get_recent_spot_observations(self, *args, **kwargs):
+            return []
+
+    first_time = datetime.now(UTC)
+    await record_paper_btc_observation(
+        store,
+        research_store=EmptyResearchStore(),
+        run_id="btc-observer-full-history-run",
+        observation_key="btc-full-history-cycle-1",
+        observed_at=first_time,
+        approved_source_ids=set(),
+    )
+    await record_paper_btc_observation(
+        store,
+        research_store=EmptyResearchStore(),
+        run_id="btc-observer-full-history-run",
+        observation_key="btc-full-history-cycle-2",
+        observed_at=first_time + timedelta(seconds=1),
+        approved_source_ids=set(),
+    )
+    async with store.sessions() as session:
+        first = await session.scalar(
+            select(PaperRunObservation).where(
+                PaperRunObservation.observation_key == "btc-full-history-cycle-1"
+            )
+        )
+        forged_payload = dict(first.payload)
+        forged_payload["status"] = "COMPLETE"
+        first.payload = forged_payload
+        await session.commit()
+
+    with pytest.raises(ValueError, match="BTC run observation payload integrity"):
+        await get_paper_btc_run_status(
+            store,
+            run_id="btc-observer-full-history-run",
+            recent_observation_limit=1,
+        )
+    await store.close()
