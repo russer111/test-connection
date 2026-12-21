@@ -29,7 +29,6 @@ def observation(trade_id, *, count=1, second=0, payload_hash=None):
         price=Decimal("90000"),
         quantity=Decimal("0.01"),
         taker_side="buy",
-        order_source="0",
         aggregation_count=count,
         aggregation_semantics="test provider aggregation",
         raw_payload_sha256=payload_hash or f"{trade_id:064x}",
@@ -115,6 +114,12 @@ def test_single_id_rejects_aggregation_count_that_would_change_identity_semantic
         flow.observe(observation(10, count=2))
 
 
+def test_trade_ids_over_40_digits_are_rejected():
+    flow = tracker()
+    with pytest.raises(ValueError, match="40 digits"):
+        flow.observe(observation("1" * 41))
+
+
 @pytest.mark.parametrize("trade_id", ["١", "-1"])
 def test_trade_ids_must_be_ascii_decimal(trade_id):
     flow = tracker()
@@ -150,7 +155,6 @@ def test_tracker_rejects_cross_source_observations():
         price=item.price,
         quantity=item.quantity,
         taker_side=item.taker_side,
-        order_source=item.order_source,
         aggregation_count=item.aggregation_count,
         aggregation_semantics=item.aggregation_semantics,
         raw_payload_sha256=item.raw_payload_sha256,
