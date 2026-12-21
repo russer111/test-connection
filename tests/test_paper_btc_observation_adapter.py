@@ -9,6 +9,7 @@ from bot.canonical_source_registry import (
     SourceVersionRootBinding,
 )
 from bot.market_research_storage import MarketResearchStore, MarketSourceVersion
+from bot.canonical_registry_storage import CanonicalRegistryStore
 from bot.paper_btc_observation_adapter import build_btc_quorum_evidence
 from bot.storage import MarketStore
 
@@ -38,6 +39,17 @@ def _seed_registry():
         ("aggregator", 1, "aggregator", ("exchange:a", "exchange:b", "exchange:c")),
         ("unapproved", 1, "unapproved", ("exchange:d",)),
     ))
+
+
+async def _persist_registry_and_pins(store, registry, source_ids):
+    registry_store = CanonicalRegistryStore(store.sessions)
+    await registry_store.persist_snapshot(registry, created_by="test", created_at=NOW)
+    for source_id in source_ids:
+        await registry_store.pin_source_version(
+            source_id=source_id, source_version=1,
+            registry_version=registry.registry_version,
+            registry_sha256=registry.sha256, pinned_by="test", pinned_at=NOW,
+        )
 
 
 async def _seed_sources(research, now):
@@ -70,9 +82,13 @@ async def test_btc_adapter_requires_three_independent_approved_persisted_sources
     research = MarketResearchStore(store.sessions)
     now = datetime.now(UTC)
     await _seed_sources(research, now)
+    registry = _seed_registry()
+    await _persist_registry_and_pins(
+        store, registry, ("venue-a", "venue-b", "venue-c", "aggregator", "unapproved")
+    )
 
     result = await build_btc_quorum_evidence(
-        research_store=research, canonical_root_registry=_seed_registry(), assets=["ETH"],
+        research_store=research, canonical_root_registry=registry, assets=["ETH"],
         approved_source_ids={"venue-a", "venue-b", "venue-c", "aggregator"},
         observed_at=now, required_sources=3, max_quote_age_seconds=30,
         max_deviation_bps="50",
@@ -99,9 +115,13 @@ async def test_btc_adapter_blocks_unapproved_or_insufficient_sources_and_high_di
     research = MarketResearchStore(store.sessions)
     now = datetime.now(UTC)
     await _seed_sources(research, now)
+    registry = _seed_registry()
+    await _persist_registry_and_pins(
+        store, registry, ("venue-a", "venue-b", "venue-c", "aggregator", "unapproved")
+    )
 
     insufficient = await build_btc_quorum_evidence(
-        research_store=research, canonical_root_registry=_seed_registry(), assets=["ETH"],
+        research_store=research, canonical_root_registry=registry, assets=["ETH"],
         approved_source_ids={"venue-a", "venue-b"},
         observed_at=now, required_sources=3, max_quote_age_seconds=30,
     )
@@ -170,6 +190,9 @@ async def test_btc_adapter_does_not_count_alias_and_canonical_spelling_as_indepe
                 "exchange:binance", "exchange:binance",
             ),
         ),
+    )
+    await _persist_registry_and_pins(
+        store, registry, ("binance-domain-feed", "binance-typed-feed")
     )
     result = await build_btc_quorum_evidence(
         research_store=research,
@@ -256,11 +279,13 @@ async def test_btc_adapter_does_not_count_repeated_observations_from_one_source_
             price=price, raw_payload={"price": price},
             trade_id=f"trade-{seconds_ago}",
         )
+    registry = _registry_for_sources((
+        ("venue-a", 1, "venue-a", ("exchange:a",)),
+    ))
+    await _persist_registry_and_pins(store, registry, ("venue-a",))
     result = await build_btc_quorum_evidence(
         research_store=research,
-        canonical_root_registry=_registry_for_sources((
-            ("venue-a", 1, "venue-a", ("exchange:a",)),
-        )),
+        canonical_root_registry=registry,
         assets=["ETH"], approved_source_ids={"venue-a"},
         observed_at=now + timedelta(seconds=1), required_sources=2, max_quote_age_seconds=30,
     )
