@@ -205,7 +205,21 @@ def _validate_persisted_l2_observation(
                                "evidence_hash_semantics"))
     ):
         raise ValueError("Typed L2 observation identity is inconsistent")
-    if observation["sequence_id"] != str(last_update_id):
+    # This persisted path currently accepts only the Binance Spot adapter. Do not
+    # let caller-supplied labels disguise another venue or an unknown lineage.
+    if (
+        observation["source_id"] != "binance_spot_l2"
+        or observation["provider_id"] != "binance"
+        or observation["endpoint"] != "binance_spot_ws_diff_depth+rest_depth_snapshot"
+        or observation["upstream_ids"] != ["exchange:binance"]
+        or observation["base_asset"] + observation["quote_asset"] != normalized_symbol
+    ):
+        raise ValueError("Typed L2 provider lineage or asset identity is inconsistent")
+    if (
+        not isinstance(observation["sequence_id"], str)
+        or not re.fullmatch(r"[0-9]+", observation["sequence_id"])
+        or observation["sequence_id"] != str(last_update_id)
+    ):
         raise ValueError("Typed L2 sequence does not match stored sample")
     roots = observation["upstream_ids"]
     if not isinstance(roots, list) or not roots or any(
@@ -228,8 +242,8 @@ def _validate_persisted_l2_observation(
         raise ValueError("Typed L2 timestamps must be aware and ordered")
 
     def validate_side(levels: Any, *, bids: bool) -> None:
-        if not isinstance(levels, list) or not levels:
-            raise ValueError("Typed L2 book side must be a non-empty list")
+        if not isinstance(levels, list) or not levels or len(levels) > 5000:
+            raise ValueError("Typed L2 book side must contain between 1 and 5000 levels")
         previous: Decimal | None = None
         for level in levels:
             if not isinstance(level, list) or len(level) != 2:
