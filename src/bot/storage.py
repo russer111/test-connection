@@ -4106,6 +4106,7 @@ class MarketStore:
                             not reported_median.is_finite() or reported_median <= 0
                             or not reported_deviation.is_finite() or reported_deviation < 0
                             or not allowed_deviation.is_finite() or allowed_deviation <= 0
+                            or allowed_deviation > Decimal("10000")
                             or reported_median != median_price
                             or reported_deviation != calculated_deviation
                             or calculated_deviation > allowed_deviation
@@ -4511,6 +4512,7 @@ class MarketStore:
                             reported_median != median or position_price != median
                             or reported_deviation != deviation
                             or not allowed_deviation.is_finite() or allowed_deviation <= 0
+                            or allowed_deviation > Decimal("10000")
                             or deviation > allowed_deviation
                         ):
                             raise ValueError("stored BTC valuation quorum median or dispersion changed")
