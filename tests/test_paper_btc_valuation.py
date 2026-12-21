@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytest
 
+from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
 from bot.storage import MarketStore
 from bot.paper_btc_valuation import value_paper_positions_in_btc
 
@@ -18,10 +19,24 @@ QUOTE = {
 }
 
 
+def _quorum_registry():
+    sources = (("spot-venue-a", "exchange:a"), ("spot-venue-b", "exchange:b"), ("spot-venue-c", "exchange:c"))
+    return CanonicalRootRegistry(
+        registry_version=1,
+        canonical_roots=tuple(root for _, root in sources),
+        aliases=(),
+        bindings=tuple(
+            SourceVersionRootBinding(source, 1, source, root, root)
+            for source, root in sources
+        ),
+    )
+
+
 def value(**overrides):
     args = {
         "cash_balance": "0.12499", "positions": [POSITION], "quotes": [QUOTE],
-        "approved_source_ids": APPROVED, "observed_at": NOW,
+        "approved_source_ids": APPROVED, "canonical_root_registry": _quorum_registry(),
+        "observed_at": NOW,
     }
     args.update(overrides)
     return value_paper_positions_in_btc(**args)
@@ -188,6 +203,7 @@ def _valid_quorum_quote():
         {
             "source_id": f"spot-venue-{letter}",
             "source_version": 1,
+            "provider_id": f"spot-venue-{letter}",
             "upstream_ids": [f"exchange:{letter}"],
             "declared_upstream_ids": [f"exchange:{letter}"],
             "canonical_root_registry_version": 1,
