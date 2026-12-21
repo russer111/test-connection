@@ -2202,3 +2202,50 @@ def test_system_status_handles_unavailable_storage_for_auxiliary_collectors(monk
     assert auxiliary["okx_copy_trading"]["configured"] is True
     assert auxiliary["hyperliquid"]["status"] == "unavailable"
     assert auxiliary["hyperliquid"]["configured"] is False
+
+
+def test_api_lifespan_wires_opt_in_btc_paper_valuation_scheduler(monkeypatch):
+    from bot.api import run_paper_btc_valuation_scheduler
+
+    captured = []
+
+    async def fake_scheduler(**kwargs):
+        captured.append(kwargs)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("bot.api.run_paper_btc_valuation_scheduler", fake_scheduler)
+    monkeypatch.setenv("PAPER_BTC_VALUATION_ENABLED", "true")
+    monkeypatch.setenv("PAPER_BTC_VALUATION_STRATEGY_ID", "btc-accumulator")
+    monkeypatch.setenv(
+        "PAPER_BTC_VALUATION_APPROVED_SOURCE_IDS",
+        json.dumps(["venue-a", "venue-b", "venue-c"]),
+    )
+    monkeypatch.setenv("PAPER_BTC_VALUATION_INTERVAL_SECONDS", "300")
+    monkeypatch.setenv("PAPER_BTC_VALUATION_REQUIRED_SOURCES", "3")
+    monkeypatch.setenv("PAPER_VALUATION_ENABLED", "false")
+    monkeypatch.setenv("PAPER_OBSERVER_ENABLED", "false")
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    app = create_app(
+        FakeThorchainClient(),
+        FakeBTCClient(),
+        store,
+        FakeOKXCopyTradingClient(),
+        FakeMarketCatalogClient(),
+        FakeDexSearchClient(),
+    )
+
+    async def exercise_lifespan():
+        async with app.router.lifespan_context(app):
+            await asyncio.sleep(0)
+            assert len(captured) == 1
+            kwargs = captured[0]
+            assert kwargs["store"] is store
+            assert kwargs["research_store"].sessions is store.sessions
+            assert kwargs["settings"].enabled is True
+            assert kwargs["settings"].strategy_id == "btc-accumulator"
+            assert kwargs["settings"].approved_source_ids == frozenset({
+                "venue-a", "venue-b", "venue-c",
+            })
+
+    asyncio.run(exercise_lifespan())
