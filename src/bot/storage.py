@@ -4438,6 +4438,7 @@ class MarketStore:
                         or _utc(duplicate.observed_at) != timestamp
                         or duplicate.status != status
                         or duplicate.reconciliation_status != reconciliation_status
+                        or duplicate.equity_snapshot_key is not None
                         or duplicate.payload != payload
                     ):
                         raise ValueError("stored BTC observation replay integrity check failed")
