@@ -138,3 +138,8 @@ The isolated adapter now applies the following conservative rules before publish
 - These limits are initial defensive defaults for the isolated parser only. Before any production collector integration, measure observed event-to-receive latency across the intended deployment region, validate host clock synchronization, and set policy from recorded distributions plus a safety margin. Freshness policy must remain fail-closed.
 
 The adapter remains read-only and isolated: no socket lifecycle, collector wiring, source quorum approval, quality-gate substitution, or live execution is enabled.
+
+
+### OKX trade-event freshness
+
+The same configurable event-time policy now applies to the isolated OKX trade parser as to its L2 book parser. Stale or excessively future-dated trade messages are rejected before an aggregate-trade observation is emitted. This prevents delayed trade-flow evidence from being treated as current merely because it was received recently. The policy defaults remain provisional (5-second maximum age, 1-second future skew) and must be calibrated from measured regional latency and verified host clock synchronization before any collector integration.
