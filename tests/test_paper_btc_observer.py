@@ -756,3 +756,50 @@ async def test_btc_observer_writer_rejects_reused_snapshot_key_with_tampered_pay
         )
         assert second is None
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_status_starts_explicit_sqlite_read_snapshot():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-status-read-snapshot"
+    at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="1",
+        event_key="btc-observer-status-read-snapshot-opening",
+        base_currency="BTC",
+        created_at=at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-status-read-snapshot-run",
+        strategy_id=strategy,
+        config={},
+        started_at=at,
+    )
+
+    statements = []
+
+    def capture_statement(
+        connection, cursor, statement, parameters, context, executemany
+    ):
+        if statement.strip().upper() == "BEGIN":
+            statements.append(statement)
+
+    event.listen(
+        store.engine.sync_engine, "before_cursor_execute", capture_statement
+    )
+    try:
+        status = await get_paper_btc_run_status(
+            store, run_id="btc-observer-status-read-snapshot-run"
+        )
+    finally:
+        event.remove(
+            store.engine.sync_engine, "before_cursor_execute", capture_statement
+        )
+
+    assert status is not None
+    assert status["observations_count"] == 0
+    assert statements == ["BEGIN"]
+    await store.close()
