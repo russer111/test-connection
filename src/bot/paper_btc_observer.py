@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import func, select
@@ -243,6 +243,26 @@ async def get_paper_btc_run_status(
             .order_by(PaperPortfolioValuationSnapshot.observed_at.asc(),
                       PaperPortfolioValuationSnapshot.id.asc())
         )).all())
+    # Status is a public read path: never derive equity or drawdown from
+    # persisted JSON until both observation and valuation records pass integrity
+    # and row-binding checks. The history endpoint performs its own validation;
+    # this run-scoped view must enforce the same minimum trust boundary.
+    for row in rows:
+        row_payload = row.payload
+        if (
+            not isinstance(row_payload, dict)
+            or not isinstance(row.payload_hash, str)
+            or len(row.payload_hash) != 64
+            or any(ch not in "0123456789abcdef" for ch in row.payload_hash)
+            or _canonical_hash(row_payload) != row.payload_hash
+            or row_payload.get("run_id") != run.run_id
+            or row_payload.get("observation_key") != row.observation_key
+            or row_payload.get("strategy_id") != run.strategy_id
+            or row_payload.get("observed_at") != _utc(row.observed_at).isoformat()
+            or row_payload.get("status") != row.status
+        ):
+            raise ValueError("BTC run observation payload integrity check failed")
+
     first_equity: Decimal | None = None
     last_equity: Decimal | None = None
     peak = ZERO
@@ -250,7 +270,50 @@ async def get_paper_btc_run_status(
     for snapshot in snapshots:
         if snapshot.base_currency != "BTC" or snapshot.strategy_id != run.strategy_id:
             raise ValueError("BTC run references a snapshot with mismatched currency or strategy")
-        equity = Decimal(str(snapshot.payload["equity"]))
+        snapshot_payload = snapshot.payload
+        if (
+            not isinstance(snapshot_payload, dict)
+            or not isinstance(snapshot.payload_hash, str)
+            or len(snapshot.payload_hash) != 64
+            or any(ch not in "0123456789abcdef" for ch in snapshot.payload_hash)
+            or _canonical_hash(snapshot_payload) != snapshot.payload_hash
+        ):
+            raise ValueError("BTC run valuation snapshot payload integrity check failed")
+        observed_iso = _utc(snapshot.observed_at).isoformat()
+        valuation_payload = snapshot_payload.get("valuation")
+        if (
+            snapshot_payload.get("strategy_id") != snapshot.strategy_id
+            or snapshot_payload.get("snapshot_key") != snapshot.snapshot_key
+            or snapshot_payload.get("base_currency") != snapshot.base_currency
+            or snapshot_payload.get("observed_at") != observed_iso
+            or not isinstance(valuation_payload, dict)
+            or valuation_payload.get("status") != "complete"
+            or valuation_payload.get("base_currency") != "BTC"
+            or valuation_payload.get("live_execution_enabled") is not False
+            or valuation_payload.get("observed_at") != observed_iso
+        ):
+            raise ValueError("BTC run valuation snapshot identity or detail is inconsistent")
+        try:
+            values = {
+                name: Decimal(str(snapshot_payload[name]))
+                for name in ("equity", "cash_balance", "market_value", "unrealized_pnl")
+            }
+            detail_values = {
+                name: Decimal(str(valuation_payload[name]))
+                for name in ("equity", "cash_balance", "market_value", "unrealized_pnl")
+            }
+        except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+            raise ValueError("BTC run valuation snapshot contains invalid accounting values") from exc
+        if (
+            any(not value.is_finite() for value in (*values.values(), *detail_values.values()))
+            or values["equity"] < ZERO
+            or values["cash_balance"] < ZERO
+            or values["market_value"] < ZERO
+            or values["equity"] != values["cash_balance"] + values["market_value"]
+            or detail_values != values
+        ):
+            raise ValueError("BTC run valuation snapshot accounting integrity check failed")
+        equity = values["equity"]
         if first_equity is None:
             first_equity = equity
         last_equity = equity
