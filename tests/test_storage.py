@@ -279,7 +279,7 @@ async def test_order_book_sample_round_trip_and_history():
         "spread_bps": 2.5,
         "depth_usd": {"0.5": {"bid_usd": 100000, "ask_usd": 90000}},
         "l2_observation": {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_id": "binance_spot_l2",
             "provider_id": "binance",
             "upstream_ids": ["exchange:binance"],
@@ -294,8 +294,15 @@ async def test_order_book_sample_round_trip_and_history():
             "bids": [["100", "2.5"], ["99", "4"]],
             "asks": [["101", "3"], ["102", "5"]],
             "raw_payload_sha256": "a" * 64,
-            "evidence_sha256": "b" * 64,
-            "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1",
+            "evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
+            "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
+            "snapshot_payload_sha256": "c" * 64,
+            "previous_evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
+            "event_payload_sha256": [],
+            "snapshot_update_id": 987,
+            "first_update_id": None,
+            "latest_update_id": 987,
+            "applied_event_count": 0,
         },
     }
     await store.save_order_book_sample("BTCUSDT", payload)
@@ -312,9 +319,11 @@ async def test_order_book_sample_round_trip_and_history():
     assert restored["bids"] == [["100", "2.5"], ["99", "4"]]
     assert restored["asks"] == [["101", "3"], ["102", "5"]]
     assert restored["raw_payload_sha256"] == "a" * 64
-    assert restored["evidence_sha256"] == "b" * 64
+    assert restored["evidence_sha256"] == (
+        "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c"
+    )
     assert restored["evidence_hash_semantics"] == (
-        "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1"
+        "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2"
     )
     assert len(history) == 1
     assert history[0].payload["l2_observation"] == restored
