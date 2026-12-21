@@ -103,3 +103,25 @@ Initial engineering assessment:
 ## Next engineering step
 
 Implement the provider-neutral immutable L2/trade evidence contract without weakening the Binance adapter, then implement an isolated OKX Spot BTC-USDT adapter using OKX-native sequence and trade semantics. Keep the adapter read-only and independently testable. Do not wire it into a healthy execution-quality report or approved-source quorum until protocol tests, provenance review, regional connectivity checks, and source-switch/recovery tests pass. Keep BTC valuation quorum separate from executable-liquidity qualification.
+
+### OKX adapter prototype (isolated; not approved for execution)
+
+A separate branch now contains an initial read-only OKX Spot BTC-USDT protocol adapter and provider-neutral immutable evidence contracts:
+
+- `src/bot/market_data_evidence.py` defines immutable L2-book and trade-message evidence envelopes with source lineage, instrument identity, event/receive/persist timestamps, sequence/trade identity, canonical payload SHA-256, and validation of price/quantity structure.
+- `src/bot/okx_spot_adapter.py` parses only the public `books` and `trades` channels for `BTC-USDT`. It uses the official OKX public WebSocket endpoint and does not create sockets, use credentials, submit orders, or authorize execution.
+- The book adapter requires a fresh snapshot before updates, validates `prevSeqId == last seqId`, rejects sequence gaps and sequence resets, applies updates atomically, rejects crossed/empty books, and treats unchanged-sequence empty updates as liveness messages. It intentionally ignores the deprecated checksum field.
+- The trade adapter preserves OKX's `count` and explicitly labels the message as potentially aggregating multiple matches for one taker order. It does not expand one message into fabricated individual fills or claim Binance aggTrade ID equivalence.
+- The adapter emits source identity `okx`, upstream root `okx.com`, instrument `BTC-USDT`, and endpoint-specific lineage. This declared root is provenance metadata, not yet an approved independent-source attestation.
+- Deterministic tests cover snapshot initialization, normal update/removal, no-change heartbeat, update-before-snapshot, sequence gap, sequence reset, atomic malformed/crossed updates, instrument/sentinel validation, aggregated trade semantics, and read-only subscription shape.
+
+Important limitations:
+- This prototype is not wired into the production collector, persisted L2 sample schema, market-data quality report, or approved-source registry.
+- It does not yet implement WebSocket connection/reconnect lifecycle, REST recovery, receive-age/future-skew policy, subscription acknowledgement handling, or end-to-end regional connectivity tests.
+- A clean unit-test result cannot establish that OKX is reachable from the deployment region or that OKX is economically independent from every other source.
+- No source switch, failover, or execution-quality upgrade is enabled. Binance's existing gate remains unchanged and fail-closed.
+
+Official protocol references reviewed:
+- OKX public WebSocket books sequencing and checksum deprecation: https://app.okx.com/docs-v5/en/
+- OKX public trades channel aggregation semantics: https://my.okx.com/docs-v5/en/?language=python
+- OKX API change log on checksum deprecation: https://app.okx.com/docs-v5/log_en/
