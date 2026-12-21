@@ -874,14 +874,43 @@ def create_app(
                 )
                 endpoint = getattr(trade_row, "endpoint_id", None)
                 roots = getattr(trade_row, "upstream_roots", None)
+                expected_endpoint = (
+                    "binance_spot_ws_aggtrade"
+                    if getattr(trade_row, "source", None) == "binance_spot_aggtrade"
+                    else "binance_spot_rest_aggtrades"
+                    if getattr(trade_row, "source", None) == "binance_spot_aggtrade_rest"
+                    else None
+                )
+                provenance_identity = (
+                    {
+                        "source_id": getattr(trade_row, "source_id", None),
+                        "provider": getattr(trade_row, "provider", None),
+                        "market_type": getattr(trade_row, "market_type", None),
+                        "endpoint_id": endpoint,
+                        "upstream_roots": roots,
+                        "ingested_at": ingested.isoformat(),
+                        "payload_hash": getattr(trade_row, "payload_hash", None),
+                    }
+                    if ingested is not None else None
+                )
+                expected_provenance_hash = (
+                    hashlib.sha256(json.dumps(
+                        provenance_identity, sort_keys=True, separators=(",", ":"),
+                        ensure_ascii=False, allow_nan=False,
+                    ).encode("utf-8")).hexdigest()
+                    if provenance_identity is not None else None
+                )
                 valid_row = (
                     getattr(trade_row, "source_id", None) == "binance_spot_aggtrade"
                     and getattr(trade_row, "provider", None) == "binance"
                     and getattr(trade_row, "market_type", None) == "spot"
+                    and endpoint == expected_endpoint
                     and endpoint in allowed_trade_endpoints
                     and roots == ["binance.com"]
                     and isinstance(getattr(trade_row, "payload_hash", None), str)
                     and len(trade_row.payload_hash) == 64
+                    and isinstance(getattr(trade_row, "provenance_hash", None), str)
+                    and trade_row.provenance_hash == expected_provenance_hash
                     and ingested is not None
                 )
                 trade_provenance_valid = trade_provenance_valid and valid_row
