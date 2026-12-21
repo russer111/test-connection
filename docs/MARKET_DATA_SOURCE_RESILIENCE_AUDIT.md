@@ -257,3 +257,8 @@ fail-closed and does not change legacy Binance market-flow quality requirements.
 This is lineage canonicalization, not proof of truthful data or operational
 independence. Approved source IDs remain a separate control; alias registration
 never approves a source for use.
+
+
+## BTC quorum dispersion-policy ceiling — 2026-12-22
+
+The BTC quorum dispersion threshold is a risk-policy input, not a value that may be widened without bound by a caller. The observation adapter now rejects non-finite, non-positive, or greater-than-10,000-basis-point thresholds. The BTC snapshot persistence boundary and historical read verifier independently enforce the same upper ceiling before accepting the reported quorum median and dispersion. This ceiling is a hard sanity bound; it does not authenticate the operator's chosen threshold or replace a future versioned, controlled policy registry. The selected threshold remains recorded with each valuation for audit and replay.
