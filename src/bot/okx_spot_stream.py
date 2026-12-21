@@ -90,6 +90,7 @@ class OKXSpotStreamSupervisor:
         self.sleep = sleep
         self.state = OKXStreamState.DISCONNECTED
         self.book_healthy = False
+        self.trade_healthy = False
         self.trade_channel_acknowledged = False
         self.book_channel_acknowledged = False
         self.reconnect_count = 0
@@ -248,7 +249,7 @@ class OKXSpotStreamSupervisor:
                 if observation is not None:
                     last_book_event = loop.time()
                     self.book_healthy = True
-                    if self._healthy_since is None:
+                    if self.trade_healthy and self._healthy_since is None:
                         self._healthy_since = loop.time()
                     self.state = OKXStreamState.LIVE
                     if self.on_book is not None:
@@ -256,6 +257,9 @@ class OKXSpotStreamSupervisor:
             elif channel == self.adapter.TRADE_CHANNEL:
                 observation = self.adapter.parse_trade_message(message, received_at=received_at)
                 last_trade_event = loop.time()
+                self.trade_healthy = True
+                if self.book_healthy and self._healthy_since is None:
+                    self._healthy_since = loop.time()
                 if self.on_trade is not None:
                     await self.on_trade(observation)
             else:
@@ -284,5 +288,6 @@ class OKXSpotStreamSupervisor:
             self._healthy_since = None
         self.adapter.reset_book_state()
         self.book_healthy = False
+        self.trade_healthy = False
         self.book_channel_acknowledged = False
         self.trade_channel_acknowledged = False
