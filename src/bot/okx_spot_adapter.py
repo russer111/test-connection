@@ -109,7 +109,33 @@ class OKXSpotBTCUSDTAdapter:
             raise OKXProtocolError("expected exactly one OKX data item")
         return data[0]
 
+    def reset_book_state(self) -> None:
+        """Discard all depth state; a new WebSocket snapshot is required."""
+        self.sequence_id = None
+        self.bids.clear()
+        self.asks.clear()
+        self.event_time = None
+        self._last_payload = None
+
     def apply_book_message(self, message: Any, *, received_at: datetime) -> L2BookObservation | None:
+        """Apply one WS message; invalidate depth after any in-scope update error."""
+        try:
+            return self._apply_book_message(message, received_at=received_at)
+        except (OKXProtocolError, OKXSequenceError):
+            # A malformed or discontinuous incremental message means the local
+            # book can no longer be proven complete. Do not retain stale depth.
+            if isinstance(message, Mapping):
+                arg = message.get("arg")
+                if (
+                    message.get("action") == "update"
+                    and isinstance(arg, Mapping)
+                    and arg.get("channel") == self.BOOK_CHANNEL
+                    and arg.get("instId") == self.INSTRUMENT
+                ):
+                    self.reset_book_state()
+            raise
+
+    def _apply_book_message(self, message: Any, *, received_at: datetime) -> L2BookObservation | None:
         if received_at.tzinfo is None or received_at.utcoffset() is None:
             raise OKXProtocolError("received_at must be timezone-aware")
         item = self._validate_envelope(message, self.BOOK_CHANNEL)
