@@ -67,8 +67,9 @@ which removes alias cycles and makes resolution deterministic.
 5. Keep approved-source allowlists separate from lineage canonicalization. A correct
    alias mapping does not automatically approve a source for use.
 
-No collector, source quality gate, paper valuation output, execution permission, or
-live-trading behavior is changed by this isolated foundation.
+The integration changes only the read-only BTC paper valuation evidence path. It does
+not alter market collectors, legacy market-data quality gates, execution permissions,
+or live-trading behavior.
 
 
 ## BTC quorum integration — 2026-12-21
