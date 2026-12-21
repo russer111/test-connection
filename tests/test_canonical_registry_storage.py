@@ -5,12 +5,21 @@ import pytest
 from sqlalchemy import select
 
 from bot.market_research_storage import MarketResearchStore, RawSpotObservation
-from bot.storage import MarketStore
+from bot.storage import MarketStore, PaperPosition
 from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
 from bot.canonical_registry_storage import CanonicalRegistryStore, CanonicalSourceVersionPin
 
 
 NOW = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
+
+
+async def _seed_paper_position(store, strategy_id, asset, quantity, average_cost):
+    async with store.sessions() as session:
+        async with session.begin():
+            session.add(PaperPosition(
+                strategy_id=strategy_id, asset=asset, quantity=Decimal(quantity),
+                average_cost=Decimal(average_cost), updated_at=NOW,
+            ))
 
 
 @pytest.mark.asyncio
@@ -108,6 +117,8 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
             event_key="btc-pin-transaction-boundary-open",
             created_at=NOW,
         )
+        await _seed_paper_position(store, strategy_id, "ETH", "1", "0.015")
+        await _seed_paper_position(store, strategy_id, "SOL", "1", "0.025")
         research = MarketResearchStore(store.sessions)
         registry_store = CanonicalRegistryStore(store.sessions)
         await research.record_source_version(
@@ -196,6 +207,34 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
 
 
 @pytest.mark.asyncio
+async def test_btc_snapshot_rejects_cash_only_report_when_ledger_has_positions():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        strategy_id = "btc-cash-only-ledger-mismatch"
+        await store.open_paper_portfolio(
+            strategy_id=strategy_id, initial_cash="0.1", base_currency="BTC",
+            event_key="btc-cash-only-ledger-mismatch-open", created_at=NOW,
+        )
+        await _seed_paper_position(store, strategy_id, "ETH", "1", "0.01")
+        valuation = {
+            "status": "complete", "base_currency": "BTC",
+            "observed_at": NOW.isoformat(), "cash_balance": "0.1",
+            "market_value": "0", "unrealized_pnl": "0", "equity": "0.1",
+            "live_execution_enabled": False, "position_count": 0,
+            "valued_position_count": 0, "valued_positions": [],
+        }
+        with pytest.raises(ValueError, match="do not match paper portfolio ledger"):
+            await store.record_paper_portfolio_valuation_snapshot(
+                strategy_id=strategy_id, snapshot_key="d" * 64, valuation=valuation,
+            )
+        history = await store.get_paper_portfolio_valuation_history(strategy_id)
+        assert history is None or history["snapshot_count"] == 0
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
 async def test_database_readiness_requires_canonical_registry_tables():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
@@ -223,6 +262,7 @@ async def test_btc_snapshot_rejects_observation_mutation_inside_snapshot_transac
             strategy_id=strategy_id, initial_cash="0.1", base_currency="BTC",
             event_key="btc-observation-transaction-boundary-open", created_at=NOW,
         )
+        await _seed_paper_position(store, strategy_id, "ETH", "1", "0.01")
         research = MarketResearchStore(store.sessions)
         await research.record_source_version(
             source_id="venue-observation-tx", version=1,
@@ -318,6 +358,7 @@ async def test_btc_snapshot_rejects_position_accounting_mismatch(
             strategy_id=strategy_id, initial_cash="0.1", base_currency="BTC",
             event_key="btc-accounting-boundary-open", created_at=NOW,
         )
+        await _seed_paper_position(store, strategy_id, "ETH", "1", "0.01")
         valuation = {
             "status": "complete", "base_currency": "BTC",
             "observed_at": NOW.isoformat(), "cash_balance": "0.1",
