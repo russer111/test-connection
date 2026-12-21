@@ -60,7 +60,7 @@ def payloads(now=None):
                         "market_type": "spot",
                         "endpoint_id": "binance_spot_ws_diff_depth+rest_depth_snapshot",
                         "upstream_roots": ["binance.com"],
-                        "payload_sha256": "a".repeat(64),
+                        "payload_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                         "sequence_id": "12345",
                         "provenance_valid": True,
                         "best_bid": "59999",
