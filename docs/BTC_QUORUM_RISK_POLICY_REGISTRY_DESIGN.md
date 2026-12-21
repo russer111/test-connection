@@ -1,6 +1,6 @@
 # BTC quorum risk-policy registry — design and enforcement contract
 
-Status: design approved for implementation planning only. No numerical risk thresholds are approved by this document. Position-bearing BTC valuations remain blocked unless they are bound to an explicitly approved immutable policy.
+Status: proposed design for review and implementation planning. It is not a production approval. No numerical risk thresholds are approved by this document. Position-bearing BTC valuations remain blocked unless they are bound to an explicitly approved immutable policy.
 
 ## 1. Problem and safety boundary
 
