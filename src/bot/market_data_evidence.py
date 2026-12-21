@@ -119,10 +119,10 @@ class AggregateTradeObservation:
     price: Decimal
     quantity: Decimal
     taker_side: str
-    order_source: str
     aggregation_count: int
     aggregation_semantics: str
     raw_payload_sha256: str
+    provider_metadata: tuple[tuple[str, str], ...] = ()
     persisted_at: datetime | None = None
 
     def __post_init__(self) -> None:
@@ -148,8 +148,19 @@ class AggregateTradeObservation:
         object.__setattr__(self, "quantity", quantity)
         if self.taker_side not in {"buy", "sell"}:
             raise ValueError("taker_side must be buy or sell")
-        if not isinstance(self.order_source, str) or self.order_source not in {"0", "1"}:
-            raise ValueError("order_source must be a documented OKX source code")
+        if not isinstance(self.provider_metadata, tuple):
+            raise ValueError("provider_metadata must be an immutable tuple")
+        metadata_keys: set[str] = set()
+        for item in self.provider_metadata:
+            if (
+                not isinstance(item, tuple) or len(item) != 2
+                or not isinstance(item[0], str) or not item[0].strip()
+                or not isinstance(item[1], str)
+            ):
+                raise ValueError("provider_metadata entries must be (non-empty key, string value) tuples")
+            if item[0] in metadata_keys:
+                raise ValueError("provider_metadata keys must be unique")
+            metadata_keys.add(item[0])
         if type(self.aggregation_count) is not int or self.aggregation_count < 1:
             raise ValueError("aggregation_count must be a positive integer")
         if not isinstance(self.aggregation_semantics, str) or not self.aggregation_semantics:
