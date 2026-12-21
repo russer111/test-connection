@@ -3887,7 +3887,14 @@ class MarketStore:
         payload_hash = self._paper_event_hash(payload)
         async with self.sessions() as session:
             async with session.begin():
-                if currency == "BTC" and valuation.get("position_count", 0) > 0:
+                valued_positions = valuation.get("valued_positions")
+                position_count = valuation.get("position_count")
+                has_positions = (
+                    type(position_count) is int and position_count > 0
+                    or isinstance(valued_positions, list) and bool(valued_positions)
+                    or values["market_value"] > 0
+                )
+                if currency == "BTC" and has_positions:
                     # Final guard: pin verification and snapshot insertion share this
                     # transaction. FOR UPDATE locks the pin/source/registry rows on
                     # databases that support row locks, closing the collector-level
@@ -3898,6 +3905,23 @@ class MarketStore:
                     reports = market_evidence.get("reports") if isinstance(market_evidence, dict) else None
                     if not isinstance(reports, dict) or not reports:
                         raise ValueError("BTC position valuation is missing canonical market evidence")
+                    if (
+                        not isinstance(valued_positions, list)
+                        or type(position_count) is not int
+                        or position_count != len(valued_positions)
+                        or valuation.get("valued_position_count") != len(valued_positions)
+                    ):
+                        raise ValueError("BTC position valuation position metadata is inconsistent")
+                    expected_assets = {
+                        str(item.get("asset") or "").strip().upper()
+                        for item in valued_positions if isinstance(item, dict)
+                    }
+                    if (
+                        len(expected_assets) != len(valued_positions)
+                        or not expected_assets
+                        or set(reports) != expected_assets
+                    ):
+                        raise ValueError("BTC position valuation assets do not match market evidence")
                     expected_pins: dict[tuple[str, int], dict[str, Any]] = {}
                     for report in reports.values():
                         selected = report.get("selected_evidence") if isinstance(report, dict) else None
