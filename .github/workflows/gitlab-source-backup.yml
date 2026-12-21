@@ -1,9 +1,6 @@
 name: Daily GitLab source backup
 
 on:
-  push:
-    branches:
-      - main
   schedule:
     - cron: "30 3 * * *"
   workflow_dispatch:
