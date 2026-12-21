@@ -121,6 +121,33 @@ async def test_btc_adapter_blocks_unapproved_or_insufficient_sources_and_high_di
 
 
 @pytest.mark.asyncio
+async def test_btc_adapter_fails_closed_when_canonical_registry_is_not_supplied():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    now = datetime.now(UTC)
+    await _seed_sources(research, now)
+
+    result = await build_btc_quorum_evidence(
+        research_store=research,
+        assets=["ETH"],
+        approved_source_ids={"venue-a", "venue-b", "venue-c"},
+        observed_at=now,
+        required_sources=3,
+        max_quote_age_seconds=30,
+    )
+    report = result["reports"]["ETH"]
+    assert result["status"] == "blocked"
+    assert report["independent_source_count"] == 0
+    assert report["canonical_root_registry"] is None
+    assert all(
+        item["reason"] == "canonical_root_registry_unavailable"
+        for item in report["excluded"]
+    )
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_btc_adapter_rejects_bad_asset_and_invalid_deviation_limit():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
