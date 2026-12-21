@@ -14,6 +14,7 @@ from bot.canonical_source_registry import (
     CanonicalRootRegistry,
     UnknownOrUnreviewedRootError,
 )
+from bot.canonical_registry_storage import CanonicalRegistryStore
 from bot.market_data_sources import (
     MarketDataObservation,
     SourceLineage,
@@ -25,6 +26,7 @@ async def build_btc_quorum_evidence(
     *,
     research_store: Any,
     canonical_root_registry: CanonicalRootRegistry | None = None,
+    canonical_registry_store: CanonicalRegistryStore | None = None,
     assets: Iterable[str],
     approved_source_ids: set[str] | frozenset[str],
     observed_at: datetime | None = None,
@@ -57,6 +59,11 @@ async def build_btc_quorum_evidence(
         raise ValueError("max_deviation_bps must be a positive finite decimal") from exc
     if not deviation_limit.is_finite() or deviation_limit <= 0:
         raise ValueError("max_deviation_bps must be a positive finite decimal")
+    registry_store = canonical_registry_store
+    if registry_store is None and hasattr(research_store, "sessions"):
+        registry_store = CanonicalRegistryStore(research_store.sessions)
+    if registry_store is not None and not isinstance(registry_store, CanonicalRegistryStore):
+        raise ValueError("canonical_registry_store must be a CanonicalRegistryStore")
     normalized_assets = sorted(set(str(asset).strip().upper() for asset in assets if str(asset).strip()))
     if not normalized_assets or any("/" in asset for asset in normalized_assets):
         raise ValueError("assets must contain base asset symbols only")
@@ -105,6 +112,36 @@ async def build_btc_quorum_evidence(
                     provider_id=str(row["provider_id"]),
                     declared_roots=tuple(row["upstream_ids"]),
                 )
+                if registry_store is None:
+                    rejected.append({
+                        "source_id": source_id,
+                        "reason": "canonical_registry_pin_store_unavailable",
+                    })
+                    continue
+                pin = await registry_store.verify_source_version_pin(
+                    source_id=source_id, source_version=source_version,
+                )
+                if pin is None:
+                    rejected.append({
+                        "source_id": source_id,
+                        "reason": "canonical_source_version_pin_missing_or_invalid",
+                    })
+                    continue
+                if (
+                    pin["registry_version"] != resolution.registry_version
+                    or pin["registry_sha256"] != resolution.registry_sha256
+                    or pin["declared_roots"] != list(resolution.declared_roots)
+                    or pin["canonical_roots"] != list(resolution.canonical_roots)
+                ):
+                    rejected.append({
+                        "source_id": source_id,
+                        "reason": "canonical_source_version_pin_mismatch",
+                    })
+                    continue
+                row = {
+                    **row,
+                    "canonical_source_version_pin_sha256": pin["pin_sha256"],
+                }
                 candidate = MarketDataObservation(
                     source_id=source_id,
                     lineage=SourceLineage(
@@ -185,6 +222,9 @@ async def build_btc_quorum_evidence(
                     "declared_upstream_ids": list(candidate_rows_by_source[item.source_id]["upstream_ids"]),
                     "canonical_root_registry_version": canonical_root_registry.registry_version,
                     "canonical_root_registry_sha256": canonical_root_registry.sha256,
+                    "canonical_source_version_pin_sha256": candidate_rows_by_source[item.source_id].get(
+                        "canonical_source_version_pin_sha256"
+                    ),
                     "payload_sha256": item.raw_payload_sha256,
                     "revision": item.revision,
                 }
