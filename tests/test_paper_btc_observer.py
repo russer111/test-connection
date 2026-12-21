@@ -337,3 +337,95 @@ async def test_btc_observer_atomic_writer_rejects_cash_only_balance_not_in_ledge
     assert snapshot_count is None
     assert observation_count is None
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_status_rejects_tampered_snapshot_payload():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-status-snapshot-tamper"
+    at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="1.25",
+        event_key="btc-observer-status-snapshot-opening",
+        base_currency="BTC",
+        created_at=at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-status-snapshot-run",
+        strategy_id=strategy,
+        config={},
+        started_at=at,
+    )
+
+    class EmptyResearchStore:
+        async def get_recent_spot_observations(self, *args, **kwargs):
+            return []
+
+    await record_paper_btc_observation(
+        store,
+        research_store=EmptyResearchStore(),
+        run_id="btc-observer-status-snapshot-run",
+        observation_key="btc-status-snapshot-cycle",
+        observed_at=datetime.now(UTC),
+        approved_source_ids=set(),
+    )
+    async with store.sessions() as session:
+        snapshot = await session.scalar(select(PaperPortfolioValuationSnapshot))
+        forged_payload = dict(snapshot.payload)
+        forged_payload["equity"] = "999"
+        snapshot.payload = forged_payload
+
+    with pytest.raises(ValueError, match="valuation snapshot payload integrity"):
+        await get_paper_btc_run_status(
+            store, run_id="btc-observer-status-snapshot-run"
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_status_rejects_tampered_observation_payload():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-status-observation-tamper"
+    at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="0.75",
+        event_key="btc-observer-status-observation-opening",
+        base_currency="BTC",
+        created_at=at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-status-observation-run",
+        strategy_id=strategy,
+        config={},
+        started_at=at,
+    )
+
+    class EmptyResearchStore:
+        async def get_recent_spot_observations(self, *args, **kwargs):
+            return []
+
+    await record_paper_btc_observation(
+        store,
+        research_store=EmptyResearchStore(),
+        run_id="btc-observer-status-observation-run",
+        observation_key="btc-status-observation-cycle",
+        observed_at=datetime.now(UTC),
+        approved_source_ids=set(),
+    )
+    async with store.sessions() as session:
+        observation = await session.scalar(select(PaperRunObservation))
+        forged_payload = dict(observation.payload)
+        forged_payload["valuation"] = {"equity": "12345"}
+        observation.payload = forged_payload
+
+    with pytest.raises(ValueError, match="observation payload integrity"):
+        await get_paper_btc_run_status(
+            store, run_id="btc-observer-status-observation-run"
+        )
+    await store.close()
