@@ -289,3 +289,15 @@ The paper-fill path also locks the same `PaperPortfolio` row before it changes c
 The position arithmetic reconciliation (quantity × BTC price, cost basis and unrealized P&L, and portfolio totals) is evaluated before the separate canonical-market-evidence completeness check. This keeps independent accounting failures observable in their own tests; it does not relax the subsequent requirement for complete, pinned, transaction-verified source evidence before a position-bearing BTC snapshot is persisted. Cash-only BTC snapshots must explicitly report an empty position list and zero position counts.
 
 Regression coverage includes a cash-only report rejected when the ledger contains an open position, and independent arithmetic mismatch cases. These controls remain paper-only and do not authorize order execution.
+
+
+## Cash-only BTC snapshot boundary — 2026-12-21
+
+A BTC portfolio with no persisted open positions is accepted as cash-only only when
+its position metadata is exactly zero/empty and both market value and unrealized
+P&L are exactly zero. The equity equation alone is insufficient: without this
+guard, a caller could submit nonzero market value while claiming an empty position
+list and still produce a self-consistent cash-plus-market-value total. Regression
+tests cover fabricated market value, fabricated unrealized P&L, and inconsistent
+position counts. The check is performed in the same transaction that locks and
+reads the BTC paper portfolio ledger.
