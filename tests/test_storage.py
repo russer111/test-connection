@@ -322,6 +322,45 @@ async def test_order_book_sample_round_trip_and_history():
     await store.close()
 
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda item: item.update(sequence_id="988"),
+        lambda item: item.update(raw_payload_sha256="not-a-digest"),
+        lambda item: item.update(received_at="2026-12-20T00:00:00+00:00"),
+        lambda item: item.update(bids=[["100", "2"], ["101", "1"]]),
+        lambda item: item.update(asks=[["100", "2"]]),
+        lambda item: item.update(upstream_ids=[]),
+        lambda item: item.update(bids=[[100, "2"]]),
+    ],
+)
+async def test_order_book_storage_rejects_invalid_typed_l2_evidence(mutate):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    now = datetime.now(UTC)
+    observation = {
+        "schema_version": 1, "source_id": "binance_spot_l2",
+        "provider_id": "binance", "upstream_ids": ["exchange:binance"],
+        "instrument": "BTCUSDT", "market_type": "spot",
+        "endpoint": "binance_spot_ws_diff_depth+rest_depth_snapshot",
+        "base_asset": "BTC", "quote_asset": "USDT",
+        "event_time": now.isoformat(), "received_at": now.isoformat(),
+        "sequence_id": "987", "bids": [["100", "2.5"], ["99", "4"]],
+        "asks": [["101", "3"], ["102", "5"]],
+        "raw_payload_sha256": "a" * 64, "evidence_sha256": "b" * 64,
+        "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1",
+    }
+    mutate(observation)
+    with pytest.raises(ValueError):
+        await store.save_order_book_sample("BTCUSDT", {
+            "sampled_at": now.isoformat(), "lastUpdateId": 987,
+            "data_status": "sequence_synchronised", "l2_observation": observation,
+        })
+    assert await store.get_order_book_samples("BTCUSDT", hours=1) == []
+    await store.close()
+
 @pytest.mark.asyncio
 async def test_copy_trader_profile_snapshot_is_append_only_and_forced_unverified():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
