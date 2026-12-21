@@ -194,6 +194,25 @@ async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(
     assert received[0]["lastUpdateId"] >= 102
     assert ["100", "1.5"] in received[0]["bids"]
     assert ["101", "4"] in received[0]["asks"]
+    from datetime import datetime
+    received_at = datetime.fromisoformat(received[0]["latest_update_received_at"])
+    snapshot_received_at = datetime.fromisoformat(received[0]["snapshot_received_at"])
+    sampled_at = datetime.fromisoformat(received[0]["sampled_at"])
+    assert received_at.tzinfo is not None
+    assert snapshot_received_at.tzinfo is not None
+    assert snapshot_received_at <= sampled_at
+    assert received_at <= sampled_at
+    for digest_field in (
+        "snapshot_payload_sha256",
+        "latest_update_payload_sha256",
+        "bridge_evidence_sha256",
+    ):
+        assert len(received[0][digest_field]) == 64
+        assert all(char in "0123456789abcdef" for char in received[0][digest_field])
+    assert received[0]["bridge_snapshot_update_id"] == 100
+    assert received[0]["bridge_first_update_id"] == 101
+    assert received[0]["bridge_latest_update_id"] == received[0]["lastUpdateId"]
+    assert received[0]["bridge_applied_event_count"] >= 2
     assert "Order-book WebSocket connected symbol=BTCUSDT" in caplog.text
     assert "Order-book snapshot bridge synchronized symbol=BTCUSDT" in caplog.text
     assert "Order-book sample callback completed symbol=BTCUSDT" in caplog.text
