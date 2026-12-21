@@ -129,6 +129,22 @@ async def test_collector_fails_closed_without_independent_quorum():
 
 
 @pytest.mark.asyncio
+async def test_collector_does_not_persist_position_valuation_without_canonical_registry():
+    store = FakeStore()
+    result = await collect_paper_btc_valuation_snapshot(
+        store=store,
+        research_store=FakeResearchStore(),
+        strategy_id="btc-collector-test",
+        approved_source_ids={"venue-a", "venue-b", "venue-c"},
+        observed_at=datetime.now(UTC),
+    )
+    assert result["persisted"] is False
+    assert result["reason"] == "btc_quote_quorum_incomplete"
+    assert result["evidence"]["reports"]["ETH"]["canonical_root_registry"] is None
+    assert store.saved == []
+
+
+@pytest.mark.asyncio
 async def test_cash_only_btc_portfolio_can_be_valued_without_quote_sources():
     store = FakeStore(positions=[])
     research = FakeResearchStore(count=0)
