@@ -114,6 +114,7 @@ async def test_btc_valuation_snapshots_are_currency_checked_idempotent_and_appen
         "cash_balance": "0.135", "market_value": "0",
         "unrealized_pnl": "0", "live_execution_enabled": False,
         "position_count": 0, "valued_position_count": 0, "valued_positions": [],
+        "market_evidence": {"reports": {}},
     }
     saved = await store.record_paper_portfolio_valuation_snapshot(
         strategy_id="btc-valuation-storage-test", snapshot_key="btc-snapshot-1",
