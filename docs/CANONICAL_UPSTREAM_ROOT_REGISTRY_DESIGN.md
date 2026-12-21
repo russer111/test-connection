@@ -224,3 +224,34 @@ not a replacement for the adapter's initial verification.
 Cash-only BTC portfolios have no quote evidence and remain independently
 valuatable without a registry-pin store. Position-bearing valuations still
 require both the canonical registry and verified persisted pins.
+
+
+
+## Atomic BTC snapshot pin verification — 2026-12-21
+
+The collector's second pin check was not, by itself, an atomic persistence
+boundary: it used a separate database session from the subsequent snapshot
+insert. A pin could theoretically be changed between those operations.
+
+The final storage method now independently verifies every selected source
+version pin inside the same transaction that inserts the BTC valuation
+snapshot. It checks the source entry hash, exact registry snapshot digest,
+reconstructed source-version binding, declared roots, canonical roots, and
+pin digest against the evidence embedded in the valuation. A missing,
+malformed, changed, or mismatched pin aborts the transaction and prevents
+snapshot creation.
+
+The verification query requests row locks for the pin, source-version, and
+registry-snapshot rows on databases that support them (including PostgreSQL).
+The collector-level pre-check remains useful for early rejection and clear
+diagnostics, but it is no longer the final persistence control.
+
+A regression test mutates the persisted pin digest before the storage call and
+asserts that the snapshot is rejected and no history row is written. SQLite
+and PostgreSQL CI must pass on the same final commit before this control is
+considered verified.
+
+This is still an application-level integrity control, not protection against
+a privileged database operator who can alter schema, disable constraints, or
+rewrite the database outside the application. No production lineage mapping
+is approved by this change.
