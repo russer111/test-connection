@@ -1353,9 +1353,57 @@ class MarketStore:
                             existing.endpoint_id = "binance_spot_ws_aggtrade"
                             existing.upstream_roots = ["binance.com"]
                             existing.ingested_at = datetime.now(UTC)
+                            provenance_identity = {
+                                "source_id": existing.source_id,
+                                "provider": existing.provider,
+                                "market_type": existing.market_type,
+                                "endpoint_id": existing.endpoint_id,
+                                "upstream_roots": existing.upstream_roots,
+                                "ingested_at": existing.ingested_at.isoformat(),
+                                "payload_hash": existing.payload_hash,
+                            }
+                            existing.provenance_hash = hashlib.sha256(json.dumps(
+                                provenance_identity, sort_keys=True, separators=(",", ":"),
+                                ensure_ascii=False, allow_nan=False,
+                            ).encode("utf-8")).hexdigest()
                         continue
                     if quote_quantity != price * quantity:
                         raise ValueError("Invalid normalized aggregate trade")
+                    ingested_at = datetime.now(UTC)
+                    source_id = (
+                        "binance_spot_aggtrade"
+                        if source in {"binance_spot_aggtrade", "binance_spot_aggtrade_rest"}
+                        else None
+                    )
+                    provider = "binance" if source_id is not None else None
+                    market_type = "spot" if source_id is not None else None
+                    endpoint_id = (
+                        "binance_spot_ws_aggtrade"
+                        if source == "binance_spot_aggtrade"
+                        else "binance_spot_rest_aggtrades"
+                        if source == "binance_spot_aggtrade_rest"
+                        else None
+                    )
+                    upstream_roots = ["binance.com"] if source_id is not None else None
+                    provenance_identity = (
+                        {
+                            "source_id": source_id,
+                            "provider": provider,
+                            "market_type": market_type,
+                            "endpoint_id": endpoint_id,
+                            "upstream_roots": upstream_roots,
+                            "ingested_at": ingested_at.isoformat(),
+                            "payload_hash": digest,
+                        }
+                        if source_id is not None else None
+                    )
+                    provenance_hash = (
+                        hashlib.sha256(json.dumps(
+                            provenance_identity, sort_keys=True, separators=(",", ":"),
+                            ensure_ascii=False, allow_nan=False,
+                        ).encode("utf-8")).hexdigest()
+                        if provenance_identity is not None else None
+                    )
                     session.add(AggregateTradeRecord(
                         symbol=symbol,
                         aggregate_trade_id=trade_id,
@@ -1367,28 +1415,13 @@ class MarketStore:
                         quantity=quantity,
                         quote_quantity=quote_quantity,
                         payload_hash=digest,
-                        source_id=(
-                            "binance_spot_aggtrade"
-                            if source in {"binance_spot_aggtrade", "binance_spot_aggtrade_rest"}
-                            else None
-                        ),
-                        provider="binance" if source in {
-                            "binance_spot_aggtrade", "binance_spot_aggtrade_rest"
-                        } else None,
-                        market_type="spot" if source in {
-                            "binance_spot_aggtrade", "binance_spot_aggtrade_rest"
-                        } else None,
-                        endpoint_id=(
-                            "binance_spot_ws_aggtrade"
-                            if source == "binance_spot_aggtrade"
-                            else "binance_spot_rest_aggtrades"
-                            if source == "binance_spot_aggtrade_rest"
-                            else None
-                        ),
-                        upstream_roots=["binance.com"] if source in {
-                            "binance_spot_aggtrade", "binance_spot_aggtrade_rest"
-                        } else None,
-                        ingested_at=datetime.now(UTC),
+                        source_id=source_id,
+                        provider=provider,
+                        market_type=market_type,
+                        endpoint_id=endpoint_id,
+                        upstream_roots=upstream_roots,
+                        ingested_at=ingested_at,
+                        provenance_hash=provenance_hash,
                     ))
                     saved += 1
         return saved
