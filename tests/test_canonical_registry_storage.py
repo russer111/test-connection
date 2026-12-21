@@ -5,12 +5,57 @@ import pytest
 from sqlalchemy import select
 
 from bot.market_research_storage import MarketResearchStore, RawSpotObservation
+from bot.btc_quorum_policy import BtcQuorumRiskPolicy
+from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
 from bot.storage import MarketStore, PaperPosition, PaperPortfolioValuationSnapshot
 from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
 from bot.canonical_registry_storage import CanonicalRegistryStore, CanonicalSourceVersionPin
 
 
 NOW = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
+
+
+
+async def _attach_test_risk_policy(store, valuation):
+    policy = BtcQuorumRiskPolicy(
+        policy_id="btc.quorum.storage-test",
+        policy_version=1,
+        policy_scope="production",
+        required_sources=1,
+        max_quote_age_seconds=180,
+        max_future_skew_seconds=2,
+        max_deviation_bps="50",
+        approval_status="approved",
+        created_by="test-fixture",
+        created_at=NOW,
+        approved_by="test-reviewer",
+        approved_at=NOW,
+        approval_evidence_refs=("test-only:storage-boundary",),
+    )
+    await BtcQuorumRiskPolicyStore(store.sessions).persist_policy(
+        policy, persisted_by="test-fixture", persisted_at=NOW,
+    )
+    valuation["max_quote_age_seconds"] = 180
+    valuation["max_future_skew_seconds"] = 2
+    valuation["btc_quorum_policy"] = {
+        "policy_id": policy.policy_id,
+        "policy_version": policy.policy_version,
+        "policy_sha256": policy.sha256,
+        "policy_scope": policy.policy_scope,
+        "required_sources": policy.required_sources,
+        "max_quote_age_seconds": policy.max_quote_age_seconds,
+        "max_future_skew_seconds": policy.max_future_skew_seconds,
+        "max_deviation_bps": policy.max_deviation_bps,
+    }
+    evidence = valuation.get("market_evidence")
+    reports = evidence.get("reports") if isinstance(evidence, dict) else None
+    if isinstance(reports, dict):
+        for report in reports.values():
+            if isinstance(report, dict):
+                report["required_sources"] = policy.required_sources
+                report["max_quote_age_seconds"] = policy.max_quote_age_seconds
+                report["max_future_skew_seconds"] = policy.max_future_skew_seconds
+                report["max_allowed_deviation_bps"] = policy.max_deviation_bps
 
 
 async def _seed_paper_position(store, strategy_id, asset, quantity, average_cost):
@@ -207,6 +252,7 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
                 },
             }},
         }
+        await _attach_test_risk_policy(store, valuation)
         with pytest.raises(ValueError, match="transaction boundary"):
             await store.record_paper_portfolio_valuation_snapshot(
                 strategy_id=strategy_id, snapshot_key="a" * 64, valuation=valuation,
@@ -385,6 +431,7 @@ async def test_btc_snapshot_rejects_observation_mutation_inside_snapshot_transac
                 },
             }},
         }
+        await _attach_test_risk_policy(store, valuation)
         with pytest.raises(ValueError, match="source observation changed"):
             await store.record_paper_portfolio_valuation_snapshot(
                 strategy_id=strategy_id, snapshot_key="b" * 64, valuation=valuation,
@@ -429,6 +476,7 @@ async def test_btc_snapshot_rejects_position_accounting_mismatch(
                 "unrealized_pnl_btc": position_pnl, "quorum_evidence": [],
             }],
         }
+        await _attach_test_risk_policy(store, valuation)
         with pytest.raises(ValueError, match=message):
             await store.record_paper_portfolio_valuation_snapshot(
                 strategy_id=strategy_id, snapshot_key="c" * 64, valuation=valuation,
@@ -511,6 +559,7 @@ async def test_btc_snapshot_rejects_position_price_that_differs_from_quorum_medi
                 },
             }},
         }
+        await _attach_test_risk_policy(store, valuation)
         with pytest.raises(ValueError, match="quorum median"):
             await store.record_paper_portfolio_valuation_snapshot(
                 strategy_id=strategy_id, snapshot_key="f" * 64, valuation=valuation,
@@ -657,6 +706,7 @@ async def test_btc_valuation_history_rejects_raw_quote_mutation_after_snapshot()
                 "max_allowed_deviation_bps": "50", "selected_evidence": [selected],
             }}},
         }
+        await _attach_test_risk_policy(store, valuation)
         await store.record_paper_portfolio_valuation_snapshot(
             strategy_id=strategy_id, snapshot_key="btc-history-raw-quote-snapshot",
             valuation=valuation,
