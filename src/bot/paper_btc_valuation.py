@@ -90,6 +90,8 @@ def value_paper_positions_in_btc(
             evidence_sources: set[str] = set()
             evidence_upstreams: set[str] = set()
             evidence_prices: list[Decimal] = []
+            registry_versions: set[int] = set()
+            registry_digests: set[str] = set()
             evidence_valid = True
             for evidence in quorum_evidence:
                 if not isinstance(evidence, Mapping):
