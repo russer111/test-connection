@@ -5,7 +5,7 @@ import pytest
 from bot.market_research_storage import MarketResearchStore
 from bot.storage import MarketStore
 from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
-from bot.canonical_registry_storage import CanonicalRegistryStore
+from bot.canonical_registry_storage import CanonicalRegistryStore, CanonicalSourceVersionPin
 
 
 NOW = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
@@ -90,3 +90,72 @@ async def test_registry_snapshot_and_pin_reject_version_conflicts_and_missing_pi
         source_id="venue-b", source_version=1,
     ) is None
     await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        strategy_id = "btc-pin-transaction-boundary"
+        await store.open_paper_portfolio(
+            strategy_id=strategy_id,
+            initial_cash="0.1",
+            base_currency="BTC",
+            event_key="btc-pin-transaction-boundary-open",
+            created_at=NOW,
+        )
+        research = MarketResearchStore(store.sessions)
+        registry_store = CanonicalRegistryStore(store.sessions)
+        await research.record_source_version(
+            source_id="venue-tx", version=1, provider_id="venue-tx",
+            upstream_ids=["exchange:venue-tx"], instrument_scope=["ETH/BTC"],
+            endpoint="https://venue-tx.example.test/spot", licence_class="review-only",
+            declared_at=NOW,
+        )
+        registry = CanonicalRootRegistry(
+            registry_version=1, canonical_roots=("exchange:venue-tx",),
+            aliases=(), bindings=(SourceVersionRootBinding(
+                source_id="venue-tx", source_version=1, provider_id="venue-tx",
+                declared_root="exchange:venue-tx", canonical_root="exchange:venue-tx",
+            ),),
+        )
+        await registry_store.persist_snapshot(registry, created_by="test", created_at=NOW)
+        pin = await registry_store.pin_source_version(
+            source_id="venue-tx", source_version=1, registry_version=1,
+            registry_sha256=registry.sha256, pinned_by="test", pinned_at=NOW,
+        )
+        async with store.sessions() as session:
+            async with session.begin():
+                row = await session.scalar(select(CanonicalSourceVersionPin).where(
+                    CanonicalSourceVersionPin.source_id == "venue-tx",
+                    CanonicalSourceVersionPin.source_version == 1,
+                ))
+                row.pin_sha256 = "0" * 64
+
+        valuation = {
+            "status": "complete", "base_currency": "BTC",
+            "observed_at": NOW.isoformat(), "cash_balance": "0.1",
+            "market_value": "0.05", "unrealized_pnl": "0.01",
+            "equity": "0.15", "live_execution_enabled": False,
+            "position_count": 1,
+            "market_evidence": {"reports": {"ETH": {
+                "selected_evidence": [{
+                    "source_id": "venue-tx", "source_version": 1,
+                    "canonical_source_version_pin_sha256": pin["pin_sha256"],
+                    "canonical_root_registry_version": 1,
+                    "canonical_root_registry_sha256": registry.sha256,
+                    "declared_upstream_ids": ["exchange:venue-tx"],
+                    "upstream_ids": ["exchange:venue-tx"],
+                }],
+            }}},
+        }
+        with pytest.raises(ValueError, match="transaction boundary"):
+            await store.record_paper_portfolio_valuation_snapshot(
+                strategy_id=strategy_id, snapshot_key="a" * 64, valuation=valuation,
+            )
+        history = await store.get_paper_portfolio_valuation_history(strategy_id)
+        assert history is None or history["snapshot_count"] == 0
+    finally:
+        await store.close()
