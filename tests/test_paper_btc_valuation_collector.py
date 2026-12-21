@@ -5,6 +5,7 @@ import pytest
 
 from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
 from bot.market_research_storage import MarketResearchStore
+from bot.canonical_registry_storage import CanonicalRegistryStore
 from bot.paper_btc_valuation_collector import collect_paper_btc_valuation_snapshot
 from bot.storage import MarketStore, PaperPosition
 
@@ -27,6 +28,30 @@ def _test_registry():
             for source, root in sources
         ),
     )
+
+
+class FakeCanonicalRegistryStore(CanonicalRegistryStore):
+    def __init__(self, registry):
+        self.registry = registry
+
+    async def verify_source_version_pin(self, *, source_id, source_version):
+        bindings = [
+            item for item in self.registry.bindings
+            if item.source_id == source_id and item.source_version == source_version
+        ]
+        if not bindings:
+            return None
+        return {
+            "source_id": source_id,
+            "source_version": source_version,
+            "source_entry_hash": "e" * 64,
+            "registry_version": self.registry.registry_version,
+            "registry_sha256": self.registry.sha256,
+            "declared_roots": sorted({item.declared_root for item in bindings}),
+            "canonical_roots": sorted({item.canonical_root for item in bindings}),
+            "pin_sha256": "f" * 64,
+            "valid": True,
+        }
 
 
 class FakeStore:
@@ -97,6 +122,7 @@ async def test_collector_values_and_persists_btc_ledger_from_independent_quorum(
         research_store=research,
         strategy_id="btc-collector-test",
         canonical_root_registry=_test_registry(),
+        canonical_registry_store=FakeCanonicalRegistryStore(_test_registry()),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
         observed_at=datetime.now(UTC),
     )
@@ -119,6 +145,7 @@ async def test_collector_fails_closed_without_independent_quorum():
         research_store=research,
         strategy_id="btc-collector-test",
         canonical_root_registry=_test_registry(),
+        canonical_registry_store=FakeCanonicalRegistryStore(_test_registry()),
         approved_source_ids={"venue-a", "venue-b"},
         observed_at=datetime.now(UTC),
         required_sources=3,
@@ -216,6 +243,9 @@ async def test_collector_integrates_real_paper_and_research_stores():
                 ))
 
         research = MarketResearchStore(store.sessions)
+        registry = _test_registry()
+        registry_store = CanonicalRegistryStore(store.sessions)
+        await registry_store.persist_snapshot(registry, created_by="test", created_at=NOW)
         for source_id, upstream_id, price in (
             ("venue-a", "exchange:a", "0.02500"),
             ("venue-b", "exchange:b", "0.02502"),
@@ -231,6 +261,11 @@ async def test_collector_integrates_real_paper_and_research_stores():
                 licence_class="public_api",
                 declared_at=NOW - timedelta(days=1),
             )
+            await registry_store.pin_source_version(
+                source_id=source_id, source_version=1,
+                registry_version=registry.registry_version,
+                registry_sha256=registry.sha256, pinned_by="test", pinned_at=NOW,
+            )
             await research.append_spot_observation(
                 source_id=source_id,
                 source_version=1,
@@ -245,7 +280,7 @@ async def test_collector_integrates_real_paper_and_research_stores():
             store=store,
             research_store=research,
             strategy_id=strategy_id,
-            canonical_root_registry=_test_registry(),
+            canonical_root_registry=registry,
             approved_source_ids={"venue-a", "venue-b", "venue-c"},
             observed_at=datetime.now(UTC),
         )
@@ -269,6 +304,7 @@ async def test_collector_can_prepare_complete_btc_valuation_without_persisting()
         research_store=FakeResearchStore(),
         strategy_id="btc-collector-test",
         canonical_root_registry=_test_registry(),
+        canonical_registry_store=FakeCanonicalRegistryStore(_test_registry()),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
         observed_at=datetime.now(UTC),
         persist_snapshot=False,
