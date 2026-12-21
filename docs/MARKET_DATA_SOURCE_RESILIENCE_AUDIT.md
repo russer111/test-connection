@@ -181,3 +181,20 @@ A focused read of the current Binance collector and canonical L2 contract identi
 3. **Snapshot-bridge provenance must be explicit.** A synchronized Binance book is built from a REST snapshot plus one or more buffered WS diff-depth events. A digest of only the latest WS event, or only the resulting metrics, cannot fully identify the evidence used to create the image. Define a bounded, deterministic bridge-evidence identity: snapshot endpoint and snapshot update ID, the accepted bridging update range, latest applied update ID, and hashes/identities of the raw snapshot and relevant WS updates (or an explicitly versioned canonical bridge digest). Do not claim a single raw payload hash represents the entire reconstructed book without defining that bundle.
 
 These are contract-semantics issues, not reasons to loosen current health checks. The current Binance-specific quality gate remains unchanged. The next code change should first add receive-time and bridge-evidence capture with deterministic tests; only then should the collector construct `L2BookObservation`. Persistence integration follows after the evidence identity is unambiguous.
+
+
+
+### Binance L2 evidence checkpoint implementation — 2026-12-21
+
+The receive-time and snapshot-bridge work described above has now been implemented and exercised in the collector/storage path. The earlier "next code change" items are resolved for the current Binance Spot path, with the following explicit boundaries:
+
+- The WS receiver captures local UTC receive time and SHA-256 of the original received frame bytes before JSON decoding. The latest applied frame hash remains distinct from the reconstructed-book evidence digest.
+- The REST snapshot is identified by a versioned SHA-256 over its canonical JSON response object. This is **not** a digest of raw HTTP response bytes; transport-level raw snapshot bytes are not retained.
+- The bridge evidence digest uses a versioned seed from the canonical snapshot-object digest and an ordered chain of applied WS-frame digests. Stale/duplicate frames that do not alter the local book are not included.
+- Each persisted typed L2 record now uses schema version 2 and carries the snapshot digest, prior checkpoint digest, ordered applied-event digests since that checkpoint, snapshot/bridge/latest update IDs, cumulative applied-event count, latest raw-frame digest, and current evidence digest.
+- Storage recomputes each checkpoint segment digest before insert. A non-initial segment must link to the latest persisted L2 evidence digest for that symbol. A new snapshot starts a new evidence chain. The stream caps a single unpersisted segment at 5,000 applied frames and fails the session closed if that bound is exceeded.
+- The typed observation remains embedded in the existing `order_book_samples.payload` JSON record; it is not yet a separate relational L2 evidence table. Sample and typed observation are persisted atomically as one row.
+- The stored digest chain makes the recorded hash sequence reproducible and detects accidental or unauthorized changes to the recorded checkpoint inputs. It does **not** prove that the exchange originated those bytes, nor can a reviewer reconstruct the exact raw snapshot/WS payloads from hashes alone because raw payload retention is not enabled. Treat this as tamper-evident metadata, not a cryptographic source-authenticity proof.
+- The existing Binance-only quality gate is unchanged. No OKX failover/quorum eligibility, execution permission, or live trading is enabled.
+
+Tests cover stream-side checkpoint recomputation, strict typed-record validation, tampered segment rejection, and sequential checkpoint linkage. CI evidence must be tied to the exact final commit before this implementation is marked verified.
