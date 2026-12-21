@@ -191,8 +191,20 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
                 },
             ],
             "market_evidence": {"reports": {
-                "ETH": {"selected_evidence": [eth_evidence]},
-                "SOL": {"selected_evidence": [sol_evidence]},
+                "ETH": {
+                    "status": "eligible", "required_sources": 1,
+                    "independent_source_count": 1, "selected_source_ids": ["venue-tx"],
+                    "median_price_btc": "0.02", "max_deviation_bps": "0",
+                    "max_allowed_deviation_bps": "50",
+                    "selected_evidence": [eth_evidence],
+                },
+                "SOL": {
+                    "status": "eligible", "required_sources": 1,
+                    "independent_source_count": 1, "selected_source_ids": ["venue-tx"],
+                    "median_price_btc": "0.03", "max_deviation_bps": "0",
+                    "max_allowed_deviation_bps": "50",
+                    "selected_evidence": [sol_evidence],
+                },
             }},
         }
         with pytest.raises(ValueError, match="transaction boundary"):
@@ -363,7 +375,14 @@ async def test_btc_snapshot_rejects_observation_mutation_inside_snapshot_transac
                 "unrealized_pnl_btc": "0.01", "quorum_evidence": [selected],
             }],
             "market_evidence": {"reports": {
-                "ETH": {"selected_evidence": [selected]},
+                "ETH": {
+                    "status": "eligible", "required_sources": 1,
+                    "independent_source_count": 1,
+                    "selected_source_ids": ["venue-observation-tx"],
+                    "median_price_btc": "0.02", "max_deviation_bps": "0",
+                    "max_allowed_deviation_bps": "50",
+                    "selected_evidence": [selected],
+                },
             }},
         }
         with pytest.raises(ValueError, match="source observation changed"):
