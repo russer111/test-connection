@@ -13,7 +13,11 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Protocol
 
-from bot.okx_spot_adapter import OKXSpotBTCUSDTAdapter
+from bot.okx_spot_adapter import (
+    OKXProtocolError,
+    OKXSequenceError,
+    OKXSpotBTCUSDTAdapter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -249,7 +253,11 @@ class OKXSpotStreamSupervisor:
             channel = arg.get("channel")
             received_at = datetime.now(UTC)
             if channel == self.adapter.BOOK_CHANNEL:
-                observation = self.adapter.apply_book_message(message, received_at=received_at)
+                try:
+                    observation = self.adapter.apply_book_message(message, received_at=received_at)
+                except (OKXProtocolError, OKXSequenceError):
+                    self._invalidate_health_duration()
+                    raise
                 if observation is not None:
                     last_book_event = loop.time()
                     self.book_healthy = True
@@ -259,7 +267,11 @@ class OKXSpotStreamSupervisor:
                     if self.on_book is not None:
                         await self.on_book(observation)
             elif channel == self.adapter.TRADE_CHANNEL:
-                observation = self.adapter.parse_trade_message(message, received_at=received_at)
+                try:
+                    observation = self.adapter.parse_trade_message(message, received_at=received_at)
+                except OKXProtocolError:
+                    self._invalidate_health_duration()
+                    raise
                 last_trade_event = loop.time()
                 self.trade_healthy = True
                 if self.book_healthy and self._healthy_since is None:
