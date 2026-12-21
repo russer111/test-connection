@@ -83,6 +83,7 @@ class MarketDataQualityReport:
     book_sample_upstream_roots: tuple[str, ...] = ()
     book_sample_payload_sha256: str | None = None
     book_sample_sequence_id: str | None = None
+    book_sample_received_at: datetime | None = None
     book_exchange_event_time: datetime | None = None
     candle_history_status: str = "unknown"
     candle_history_count: int = 0
@@ -184,13 +185,17 @@ class MarketDataQualityReport:
             or not isinstance(self.book_sample_payload_sha256, str)
             or len(self.book_sample_payload_sha256) != 64
             or self.book_sample_sequence_id != str(self.book_sample_update_id)
+            or self.book_sample_received_at is None
         ):
             return False
         sample_age = (self.checked_at.astimezone(UTC) - sample_time.astimezone(UTC)).total_seconds()
         exchange_age = (self.checked_at.astimezone(UTC) - exchange_time.astimezone(UTC)).total_seconds()
+        received_age = (self.checked_at.astimezone(UTC) - self.book_sample_received_at.astimezone(UTC)).total_seconds()
         if sample_age < -1 or sample_age > _SAMPLE_MAX_AGE_SECONDS:
             return False
         if exchange_age < -1 or exchange_age > _SAMPLE_MAX_AGE_SECONDS:
+            return False
+        if received_age < -1 or received_age > _SAMPLE_MAX_AGE_SECONDS:
             return False
         try:
             return (
@@ -210,6 +215,7 @@ class MarketDataQualityReport:
                 and market.metadata.get("source_upstream_roots") == ",".join(self.book_sample_upstream_roots)
                 and market.metadata.get("source_payload_sha256") == self.book_sample_payload_sha256
                 and market.metadata.get("source_sequence_id") == self.book_sample_sequence_id
+                and market.metadata.get("source_received_at") == self.book_sample_received_at.astimezone(UTC).isoformat()
                 and market.metadata.get("source_symbol") == self.book_sample_symbol
                 and market.metadata.get("quote_currency") == "USDT"
                 and market.metadata.get("source_update_id") == str(self.book_sample_update_id)
@@ -276,6 +282,7 @@ class MarketDataQualityReport:
             "book_sample_upstream_roots": list(self.book_sample_upstream_roots),
             "book_sample_payload_sha256": self.book_sample_payload_sha256,
             "book_sample_sequence_id": self.book_sample_sequence_id,
+            "book_sample_received_at": self.book_sample_received_at.astimezone(UTC).isoformat() if self.book_sample_received_at else None,
             "book_exchange_event_time": self.book_exchange_event_time.astimezone(UTC).isoformat() if self.book_exchange_event_time else None,
             "market_observation_fingerprint": self.market_observation_fingerprint,
             "market_observation": ({
@@ -473,6 +480,10 @@ class MarketDataQualityReport:
         )
         payload_sha256 = book_sample.get("payload_sha256")
         sequence_id = book_sample.get("sequence_id")
+        received_at = _timestamp(book_sample.get("received_at"))
+        received_age = _timestamp_age(book_sample.get("received_at"), checked_at)
+        if received_age is None or received_age > _SAMPLE_MAX_AGE_SECONDS:
+            fail("flow_orderbook_receive_timestamp_invalid_or_stale")
         if sample_symbol != normalized:
             fail("flow_orderbook_quote_symbol_mismatch")
         if book_sample.get("quote_currency") != "USDT":
@@ -585,6 +596,7 @@ class MarketDataQualityReport:
             book_sample_upstream_roots=upstream_roots,
             book_sample_payload_sha256=payload_sha256 if isinstance(payload_sha256, str) else None,
             book_sample_sequence_id=sequence_id if isinstance(sequence_id, str) else None,
+            book_sample_received_at=received_at,
             book_exchange_event_time=exchange_event_time,
         )
 
