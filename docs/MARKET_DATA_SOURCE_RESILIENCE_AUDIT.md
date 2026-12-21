@@ -126,3 +126,15 @@ Official protocol references reviewed:
 - OKX public WebSocket books sequencing and checksum deprecation: https://app.okx.com/docs-v5/en/
 - OKX public trades channel aggregation semantics: https://my.okx.com/docs-v5/en/?language=python
 - OKX API change log on checksum deprecation: https://app.okx.com/docs-v5/log_en/
+
+
+### OKX book freshness and invalid-snapshot boundary
+
+The isolated adapter now applies the following conservative rules before publishing an L2 observation:
+
+- Both malformed snapshots and malformed incremental updates for the configured BTC-USDT `books` channel invalidate the in-memory book. A replacement snapshot is authoritative; if it is malformed or crossed, retaining the previously accepted book would hide that the stream's current state is unknown.
+- The adapter enforces event-time freshness against the caller-supplied, timezone-aware receive time. Provisional defaults are a maximum event age of 5 seconds and a maximum future skew of 1 second. They are constructor-configurable so deployment-specific latency and clock behavior can be measured before tuning; they are not claims about OKX guarantees.
+- Stale or excessively future-dated book messages are rejected and invalidate the in-scope book state. Naive receive timestamps remain rejected. The adapter does not silently clamp timestamps or reuse the prior book after a freshness failure.
+- These limits are initial defensive defaults for the isolated parser only. Before any production collector integration, measure observed event-to-receive latency across the intended deployment region, validate host clock synchronization, and set policy from recorded distributions plus a safety margin. Freshness policy must remain fail-closed.
+
+The adapter remains read-only and isolated: no socket lifecycle, collector wiring, source quorum approval, quality-gate substitution, or live execution is enabled.
