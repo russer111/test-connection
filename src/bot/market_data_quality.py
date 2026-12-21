@@ -416,6 +416,36 @@ class MarketDataQualityReport:
 
         source_health = _mapping(flow.get("source_health"))
         trade_source = _mapping(source_health.get("aggregate_trades"))
+        trade_source_id = trade_source.get("source_id")
+        trade_provider = trade_source.get("provider")
+        trade_market_type = trade_source.get("market_type")
+        trade_endpoints_raw = trade_source.get("endpoint_ids")
+        trade_endpoints = (
+            tuple(trade_endpoints_raw)
+            if isinstance(trade_endpoints_raw, list)
+            and all(item in {"binance_spot_ws_aggtrade", "binance_spot_rest_aggtrades"} for item in trade_endpoints_raw)
+            and trade_endpoints_raw
+            else ()
+        )
+        trade_roots = trade_source.get("upstream_roots")
+        trade_payload_hash = trade_source.get("payload_sha256")
+        trade_ingested_at = _timestamp(trade_source.get("ingested_at"))
+        trade_ingested_age = _timestamp_age(trade_source.get("ingested_at"), checked_at)
+        if (
+            trade_source_id != "binance_spot_aggtrade"
+            or trade_provider != "binance"
+            or trade_market_type != "spot"
+            or not trade_endpoints
+            or trade_roots != ["binance.com"]
+            or not isinstance(trade_payload_hash, str)
+            or len(trade_payload_hash) != 64
+            or any(ch not in "0123456789abcdef" for ch in trade_payload_hash)
+            or trade_source.get("provenance_valid") is not True
+            or trade_ingested_at is None
+            or trade_ingested_age is None
+            or trade_ingested_age > _SAMPLE_MAX_AGE_SECONDS
+        ):
+            fail("flow_trade_provenance_missing_invalid_or_untrusted")
         flow_trade_status = str(trade_source.get("status") or "unknown")
         if flow_trade_status != "fresh" or trade_source.get("trade_freshness") != "fresh":
             fail("flow_trade_source_not_fresh")
