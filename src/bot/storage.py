@@ -4397,13 +4397,60 @@ class MarketStore:
         for row in rows:
             if row.base_currency != portfolio.base_currency:
                 raise ValueError("stored valuation currency no longer matches portfolio")
-            # SQLite NUMERIC affinity may round high-precision decimals through
-            # binary float. The canonical decimal strings in the immutable JSON
-            # payload are the accounting source of truth for history calculations.
-            equity = Decimal(row.payload["equity"])
-            cash_balance = Decimal(row.payload["cash_balance"])
-            market_value = Decimal(row.payload["market_value"])
-            unrealized_pnl = Decimal(row.payload["unrealized_pnl"])
+            # History is a read path, not a trust boundary. Recheck the immutable
+            # payload digest and its binding to the indexed columns before using
+            # any value in equity/drawdown calculations.
+            payload = row.payload
+            if (
+                not isinstance(payload, dict)
+                or not isinstance(row.payload_hash, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", row.payload_hash)
+                or self._paper_event_hash(payload) != row.payload_hash
+            ):
+                raise ValueError("stored BTC valuation snapshot payload integrity check failed")
+            row_observed_at = _utc(row.observed_at).isoformat()
+            if (
+                payload.get("strategy_id") != row.strategy_id
+                or payload.get("snapshot_key") != row.snapshot_key
+                or payload.get("base_currency") != row.base_currency
+                or payload.get("observed_at") != row_observed_at
+            ):
+                raise ValueError("stored BTC valuation snapshot identity does not match its database row")
+            valuation_payload = payload.get("valuation")
+            if (
+                not isinstance(valuation_payload, dict)
+                or valuation_payload.get("status") != "complete"
+                or valuation_payload.get("base_currency") != row.base_currency
+                or valuation_payload.get("live_execution_enabled") is not False
+                or valuation_payload.get("observed_at") != row_observed_at
+            ):
+                raise ValueError("stored BTC valuation snapshot detail is incomplete or inconsistent")
+            try:
+                # SQLite NUMERIC affinity may round high-precision decimals
+                # through binary float. Canonical decimal strings in the
+                # integrity-checked JSON payload remain the accounting source.
+                equity = Decimal(payload["equity"])
+                cash_balance = Decimal(payload["cash_balance"])
+                market_value = Decimal(payload["market_value"])
+                unrealized_pnl = Decimal(payload["unrealized_pnl"])
+                detail_values = {
+                    field: Decimal(str(valuation_payload[field]))
+                    for field in ("equity", "cash_balance", "market_value", "unrealized_pnl")
+                }
+            except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+                raise ValueError("stored BTC valuation snapshot contains invalid accounting values") from exc
+            if (
+                any(not value.is_finite() for value in (
+                    equity, cash_balance, market_value, unrealized_pnl, *detail_values.values()
+                ))
+                or equity < 0 or cash_balance < 0 or market_value < 0
+                or equity != cash_balance + market_value
+                or detail_values != {
+                    "equity": equity, "cash_balance": cash_balance,
+                    "market_value": market_value, "unrealized_pnl": unrealized_pnl,
+                }
+            ):
+                raise ValueError("stored BTC valuation snapshot accounting reconciliation failed")
             peak = max(peak, equity)
             drawdown = (peak - equity) / peak * Decimal("100") if peak > 0 else Decimal("0")
             max_drawdown = max(max_drawdown, drawdown)
