@@ -901,6 +901,15 @@ def create_app(
                     )
                 except (TypeError, ValueError):
                     payload_hash_valid = False
+                received_at_raw = provenance.get("received_at")
+                received_at = None
+                if isinstance(received_at_raw, str):
+                    try:
+                        parsed_received_at = datetime.fromisoformat(received_at_raw.replace("Z", "+00:00"))
+                        if parsed_received_at.tzinfo is not None and parsed_received_at.utcoffset() is not None:
+                            received_at = parsed_received_at.astimezone(UTC)
+                    except ValueError:
+                        received_at = None
                 provenance_valid = (
                     provenance.get("schema_version") == 1
                     and provenance.get("source_id") == "binance_spot_l2"
@@ -908,11 +917,13 @@ def create_app(
                     and provenance.get("venue") == "binance"
                     and provenance.get("market_type") == "spot"
                     and provenance.get("instrument") == normalized
+                    and provenance.get("quote_currency") == levels.get("quote_currency")
                     and provenance.get("endpoint_id") == "binance_spot_ws_diff_depth+rest_depth_snapshot"
                     and provenance.get("upstream_roots") == ["binance.com"]
-                    and isinstance(provenance.get("sequence_id"), str)
+                    and provenance.get("sequence_id") == str(latest_book.last_update_id)
                     and provenance.get("observed_at") == latest_book.observed_at.isoformat()
-                    and isinstance(provenance.get("received_at"), str)
+                    and received_at is not None
+                    and -1 <= (now - received_at).total_seconds() <= 30
                     and payload_hash_valid
                 )
                 sample_status = (
