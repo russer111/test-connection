@@ -167,8 +167,16 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
             "equity": "0.15", "live_execution_enabled": False,
             "position_count": 2, "valued_position_count": 2,
             "valued_positions": [
-                {"asset": "ETH", "quorum_evidence": [eth_evidence]},
-                {"asset": "SOL", "quorum_evidence": [sol_evidence]},
+                {
+                    "asset": "ETH", "quantity": "1", "price_btc": "0.02",
+                    "market_value_btc": "0.02", "cost_basis_btc": "0.015",
+                    "unrealized_pnl_btc": "0.005", "quorum_evidence": [eth_evidence],
+                },
+                {
+                    "asset": "SOL", "quantity": "1", "price_btc": "0.03",
+                    "market_value_btc": "0.03", "cost_basis_btc": "0.025",
+                    "unrealized_pnl_btc": "0.005", "quorum_evidence": [sol_evidence],
+                },
             ],
             "market_evidence": {"reports": {
                 "ETH": {"selected_evidence": [eth_evidence]},
@@ -270,7 +278,11 @@ async def test_btc_snapshot_rejects_observation_mutation_inside_snapshot_transac
             "market_value": "0.02", "unrealized_pnl": "0.01",
             "equity": "0.12", "live_execution_enabled": False,
             "position_count": 1, "valued_position_count": 1,
-            "valued_positions": [{"asset": "ETH", "quorum_evidence": [selected]}],
+            "valued_positions": [{
+                "asset": "ETH", "quantity": "1", "price_btc": "0.02",
+                "market_value_btc": "0.02", "cost_basis_btc": "0.01",
+                "unrealized_pnl_btc": "0.01", "quorum_evidence": [selected],
+            }],
             "market_evidence": {"reports": {
                 "ETH": {"selected_evidence": [selected]},
             }},
