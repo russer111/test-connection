@@ -93,13 +93,14 @@ class OKXSpotStreamSupervisor:
         self.trade_channel_acknowledged = False
         self.book_channel_acknowledged = False
         self.reconnect_count = 0
+        self._healthy_since: float | None = None
+        self._last_healthy_duration = 0.0
 
     async def run_forever(self) -> None:
         """Run until cancelled. Cancellation is propagated and prevents reconnect."""
         backoff = self.initial_backoff
         try:
             while True:
-                started = asyncio.get_running_loop().time()
                 self.state = OKXStreamState.CONNECTING
                 try:
                     connector = self.connector
@@ -122,8 +123,7 @@ class OKXSpotStreamSupervisor:
                         "OKX public stream failed; reconnecting attempt=%d error=%s",
                         self.reconnect_count, type(exc).__name__,
                     )
-                    elapsed = asyncio.get_running_loop().time() - started
-                    if elapsed >= self.stable_session_seconds:
+                    if self._last_healthy_duration >= self.stable_session_seconds:
                         backoff = self.initial_backoff
                     jitter = 0.8 + min(1.0, max(0.0, self.random_source())) * 0.4
                     await self.sleep(min(self.max_backoff, min(self.max_backoff, backoff) * jitter))
@@ -134,6 +134,7 @@ class OKXSpotStreamSupervisor:
 
     async def run_session(self, websocket: WebSocketLike) -> None:
         """Run one socket session and invalidate all session state on every exit."""
+        self._last_healthy_duration = 0.0
         try:
             await self._run_session(websocket)
         except asyncio.CancelledError:
@@ -244,6 +245,8 @@ class OKXSpotStreamSupervisor:
                 if observation is not None:
                     last_book_event = loop.time()
                     self.book_healthy = True
+                    if self._healthy_since is None:
+                        self._healthy_since = loop.time()
                     self.state = OKXStreamState.LIVE
                     if self.on_book is not None:
                         await self.on_book(observation)
@@ -268,6 +271,14 @@ class OKXSpotStreamSupervisor:
         return value
 
     def _invalidate_session(self) -> None:
+        if self._healthy_since is not None:
+            try:
+                self._last_healthy_duration = max(
+                    0.0, asyncio.get_running_loop().time() - self._healthy_since
+                )
+            except RuntimeError:
+                self._last_healthy_duration = 0.0
+            self._healthy_since = None
         self.adapter.reset_book_state()
         self.book_healthy = False
         self.book_channel_acknowledged = False
