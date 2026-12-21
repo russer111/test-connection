@@ -279,3 +279,13 @@ The final BTC valuation snapshot guard now independently recomputes each valued 
 - `cash_balance + market_value = equity`.
 
 All recomputation uses Decimal arithmetic at precision 80. The persistence boundary does not trust aggregate totals supplied by the valuation caller. Regression tests cover independently inconsistent per-position market value and P&L, and existing transaction-boundary fixtures now carry complete reconciled position records. This remains a paper-only BTC valuation path; no execution capability is added.
+
+## BTC valuation bound to the persisted paper ledger — 2026-12-21
+
+A BTC-denominated valuation snapshot is now checked against the actual paper portfolio inside the snapshot transaction. The guard locks the portfolio row, requires an active BTC account and exact cash-balance agreement, then compares the submitted position set, quantities, and average-cost basis against persisted `PaperPosition` rows. A caller cannot turn a portfolio with open positions into a cash-only report by submitting zero positions.
+
+The paper-fill path also locks the same `PaperPortfolio` row before it changes cash or positions, so concurrent fills for one strategy serialize with the valuation boundary on databases that support row-level locks. Position average cost is required to remain positive by the fill accounting path; malformed or duplicate ledger positions fail closed.
+
+The position arithmetic reconciliation (quantity × BTC price, cost basis and unrealized P&L, and portfolio totals) is evaluated before the separate canonical-market-evidence completeness check. This keeps independent accounting failures observable in their own tests; it does not relax the subsequent requirement for complete, pinned, transaction-verified source evidence before a position-bearing BTC snapshot is persisted. Cash-only BTC snapshots must explicitly report an empty position list and zero position counts.
+
+Regression coverage includes a cash-only report rejected when the ledger contains an open position, and independent arithmetic mismatch cases. These controls remain paper-only and do not authorize order execution.
