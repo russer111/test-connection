@@ -964,3 +964,49 @@ async def test_btc_observer_atomic_writer_rejects_future_timestamp():
             payload_hash=store._paper_event_hash(payload),
             payload=payload,
         )
+
+@pytest.mark.asyncio
+async def test_btc_observer_read_paths_reject_tampered_indexed_snapshot_values():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-indexed-snapshot-tamper"
+    started_at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="1.25",
+        event_key="btc-observer-indexed-snapshot-opening",
+        base_currency="BTC",
+        created_at=started_at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-indexed-snapshot-run",
+        strategy_id=strategy,
+        config={},
+        started_at=started_at,
+    )
+
+    class EmptyResearchStore:
+        async def get_recent_spot_observations(self, *args, **kwargs):
+            return []
+
+    await record_paper_btc_observation(
+        store,
+        research_store=EmptyResearchStore(),
+        run_id="btc-observer-indexed-snapshot-run",
+        observation_key="btc-indexed-snapshot-cycle",
+        observed_at=datetime.now(UTC),
+        approved_source_ids=set(),
+    )
+    async with store.sessions() as session:
+        snapshot = await session.scalar(select(PaperPortfolioValuationSnapshot))
+        snapshot.equity = Decimal("999")
+        await session.commit()
+
+    with pytest.raises(ValueError, match="accounting integrity"):
+        await get_paper_btc_run_status(
+            store, run_id="btc-observer-indexed-snapshot-run"
+        )
+    with pytest.raises(ValueError, match="accounting reconciliation"):
+        await store.get_paper_portfolio_valuation_history(strategy)
+    await store.close()
