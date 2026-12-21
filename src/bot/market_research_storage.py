@@ -456,6 +456,31 @@ class MarketResearchStore:
             })
         return results
 
+    @staticmethod
+    async def verify_spot_observation_in_session(
+        session: Any, *, event_key: str,
+    ) -> dict[str, Any] | None:
+        """Lock and re-verify one raw spot observation in its caller's transaction."""
+        key = str(event_key or "").strip()
+        if len(key) != 64 or any(char not in "0123456789abcdef" for char in key):
+            return None
+        observation = await session.scalar(
+            select(RawSpotObservation)
+            .where(RawSpotObservation.event_key == key)
+            .with_for_update()
+        )
+        if observation is None or not _spot_observation_integrity_valid(observation):
+            return None
+        return {
+            "event_key": observation.event_key,
+            "source_id": observation.source_id,
+            "source_version": observation.source_version,
+            "instrument": observation.instrument,
+            "event_time": _stored_utc(observation.event_time, "event_time").isoformat(),
+            "price": str(observation.price_exact),
+            "payload_sha256": observation.payload_hash,
+        }
+
     async def record_collection_attempt(
         self, *, source_id: str, source_version: int, status: str,
         request_started_at: datetime, completed_at: datetime,
