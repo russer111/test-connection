@@ -26,7 +26,7 @@ class OKXSequenceError(ConnectionError):
 
 
 class OKXSpotBTCUSDTAdapter:
-    WS_URL = "wss://ws.okx.com:8443/ws/v5/public"
+    WS_URL = "wss://ws.okx.com/ws/v5/public"
     INSTRUMENT = "BTC-USDT"
     BOOK_CHANNEL = "books"
     TRADE_CHANNEL = "trades"
