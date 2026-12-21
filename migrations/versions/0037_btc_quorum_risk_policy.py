@@ -34,6 +34,10 @@ def upgrade() -> None:
         sa.CheckConstraint("policy_version >= 1", name="ck_btc_risk_policy_pin_version"),
         sa.UniqueConstraint("snapshot_key", name="uq_btc_risk_policy_pin_snapshot"),
         sa.ForeignKeyConstraint(
+            ["snapshot_key"], ["paper_portfolio_valuation_snapshots.snapshot_key"],
+            ondelete="RESTRICT", name="fk_btc_risk_policy_pin_valuation",
+        ),
+        sa.ForeignKeyConstraint(
             ["policy_id", "policy_version"],
             ["btc_quorum_risk_policy_snapshots.policy_id",
              "btc_quorum_risk_policy_snapshots.policy_version"],
