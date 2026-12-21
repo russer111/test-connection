@@ -220,6 +220,26 @@ def test_valid_quorum_requires_exact_median_and_recomputed_dispersion():
     assert result["valued_positions"][0]["price_btc"] == "0.0001"
 
 
+def test_quorum_requires_one_consistent_canonical_registry_attestation():
+    missing = _valid_quorum_quote()
+    del missing["quorum_evidence"][0]["canonical_root_registry_sha256"]
+    result = value(
+        quotes=[missing],
+        approved_source_ids={"spot-venue-a", "spot-venue-b", "spot-venue-c"},
+    )
+    assert result["status"] == "unavailable"
+    assert result["equity"] is None
+
+    mixed = _valid_quorum_quote()
+    mixed["quorum_evidence"][1]["canonical_root_registry_sha256"] = "b" * 64
+    result = value(
+        quotes=[mixed],
+        approved_source_ids={"spot-venue-a", "spot-venue-b", "spot-venue-c"},
+    )
+    assert result["status"] == "unavailable"
+    assert result["equity"] is None
+
+
 def test_quorum_cannot_underreport_dispersion():
     quote = _valid_quorum_quote()
     quote["max_deviation_bps"] = "0"
