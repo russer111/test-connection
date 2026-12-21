@@ -5,7 +5,7 @@ OKX's seqId/prevSeqId rules are intentionally implemented independently of Binan
 """
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping
 
@@ -35,10 +35,22 @@ class OKXSpotBTCUSDTAdapter:
     BOOK_ENDPOINT = "/ws/v5/public#books"
     TRADE_ENDPOINT = "/ws/v5/public#trades"
 
-    def __init__(self, *, max_levels: int = 400) -> None:
+    def __init__(
+        self,
+        *,
+        max_levels: int = 400,
+        max_event_age: timedelta = timedelta(seconds=5),
+        max_future_skew: timedelta = timedelta(seconds=1),
+    ) -> None:
         if type(max_levels) is not int or not 1 <= max_levels <= 400:
             raise ValueError("max_levels must be an integer from 1 to 400")
+        if not isinstance(max_event_age, timedelta) or max_event_age <= timedelta(0):
+            raise ValueError("max_event_age must be a positive timedelta")
+        if not isinstance(max_future_skew, timedelta) or max_future_skew < timedelta(0):
+            raise ValueError("max_future_skew must be a non-negative timedelta")
         self.max_levels = max_levels
+        self.max_event_age = max_event_age
+        self.max_future_skew = max_future_skew
         self.sequence_id: int | None = None
         self.bids: dict[Decimal, Decimal] = {}
         self.asks: dict[Decimal, Decimal] = {}
@@ -118,16 +130,17 @@ class OKXSpotBTCUSDTAdapter:
         self._last_payload = None
 
     def apply_book_message(self, message: Any, *, received_at: datetime) -> L2BookObservation | None:
-        """Apply one WS message; invalidate depth after any in-scope update error."""
+        """Apply one WS message; invalidate depth after any in-scope book error."""
         try:
             return self._apply_book_message(message, received_at=received_at)
         except (OKXProtocolError, OKXSequenceError):
-            # A malformed or discontinuous incremental message means the local
-            # book can no longer be proven complete. Do not retain stale depth.
+            # Both snapshots and updates are authoritative messages for this
+            # instrument. If either is malformed, the prior depth is no longer
+            # safe to expose while the stream's state is uncertain.
             if isinstance(message, Mapping):
                 arg = message.get("arg")
                 if (
-                    message.get("action") == "update"
+                    message.get("action") in {"snapshot", "update"}
                     and isinstance(arg, Mapping)
                     and arg.get("channel") == self.BOOK_CHANNEL
                     and arg.get("instId") == self.INSTRUMENT
@@ -151,6 +164,11 @@ class OKXSpotBTCUSDTAdapter:
         else:
             prev_seq_id = self._sequence(raw_prev_seq_id, "prevSeqId")
         event_time = self._timestamp(item.get("ts"))
+        age = received_at.astimezone(UTC) - event_time
+        if age > self.max_event_age:
+            raise OKXProtocolError("OKX book event timestamp is stale")
+        if age < -self.max_future_skew:
+            raise OKXProtocolError("OKX book event timestamp is too far in the future")
 
         if action == "snapshot":
             next_bids = self._parse_levels(item.get("bids"), allow_zero=False)
