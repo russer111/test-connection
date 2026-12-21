@@ -14,7 +14,10 @@ No private channels, API keys, wallet access, order endpoints, or transaction pa
 
 - Public endpoint: `wss://ws.okx.com/ws/v5/public` (default TLS port 443). OKX announced discontinuation of public WebSocket port 8443 for public internet on 2026-10-31; the previous explicit `:8443` URL is obsolete after that date.
 - OKX documents that the connection may be closed when no data is pushed for more than 30 seconds and prescribes the text `ping`/`pong` heartbeat. The lifecycle must therefore implement the application heartbeat, not rely only on WebSocket control frames.
+- For the documented JSON WebSocket V5 heartbeat, the client sends the literal text `ping` after a bounded receive-idle interval and expects the literal text `pong` in response. The documentation does not specify a server-initiated text `ping`; do not invent a response rule for one.
+- WebSocket protocol-level Ping/Pong control frames are distinct from OKX's text heartbeat. The WebSocket library/transport is responsible for protocol-level control-frame handling; the supervisor's application heartbeat tracks only text `ping`/`pong`.
 - Successful subscription acknowledgements include the matching `arg` channel/instrument; failures use an `event=error` response.
+- Primary protocol reference: https://www.okx.com/docs-v5/en/#overview
 
 ## Connection state model
 
@@ -35,8 +38,8 @@ A successful subscription acknowledgement is not proof of market-data health. A 
 
 - Send only `OKXSpotBTCUSDTAdapter.subscription_message()`; do not duplicate instrument/channel constants in the transport.
 - Validate each acknowledgement against the exact requested channel and instrument. A negative acknowledgement, missing acknowledgement, duplicate unexpected acknowledgement, or timeout fails the session closed.
-- Handle OKX text control messages separately from data messages: `event=subscribe`, `event=error`, `event=unsubscribe`, and `ping`/ `pong`.
-- Do not interpret an arbitrary control message as market data.
+- Handle OKX JSON control events separately from data messages: `event=subscribe`, `event=error`, and `event=unsubscribe`. Handle the client-originated text heartbeat `pong` only while a matching text `ping` is outstanding.
+- Do not interpret an arbitrary control message as market data. A server-initiated text `ping` is not part of the documented JSON V5 heartbeat contract and must not be answered based on an assumption.
 - Decode JSON with strict error handling. Malformed frames must be counted and logged without exposing raw secrets (there should be no secrets in this public client).
 - Route `books` messages only to `apply_book_message`; route `trades` messages only to `parse_trade_message`.
 - Capture a timezone-aware receive timestamp immediately after frame receipt and pass that exact timestamp to the adapter.
@@ -74,7 +77,7 @@ Required cases:
 - connect failure and retry/backoff bounds;
 - successful and negative subscription acknowledgements;
 - missing, duplicated, mismatched, and unexpected acknowledgements;
-- control ping/pong handling, receive-idle timeout, and independent book/trade market-data idle deadlines (including proof that pong traffic cannot mask a silent channel);
+- client-originated text ping/pong handling, transport-level control-frame handling by the WebSocket library, receive-idle timeout, and independent book/trade market-data idle deadlines (including proof that pong traffic cannot mask a silent channel);
 - valid snapshot followed by contiguous updates;
 - sequence gap, reset, malformed replacement snapshot, stale event, and future event invalidate the book;
 - after invalidation, no L2 output before a new valid snapshot;
