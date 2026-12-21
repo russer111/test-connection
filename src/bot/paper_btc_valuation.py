@@ -43,6 +43,7 @@ def value_paper_positions_in_btc(
     canonical_root_registry: CanonicalRootRegistry | None = None,
     observed_at: datetime | None = None,
     max_quote_age_seconds: int = 180,
+    max_future_skew_seconds: int = 0,
 ) -> dict[str, Any]:
     """Value each position only from a fresh direct spot ASSET/BTC observation.
 
@@ -60,6 +61,8 @@ def value_paper_positions_in_btc(
     now = now.astimezone(UTC)
     if type(max_quote_age_seconds) is not int or max_quote_age_seconds < 1:
         raise ValueError("max_quote_age_seconds must be a positive integer")
+    if type(max_future_skew_seconds) is not int or max_future_skew_seconds < 0:
+        raise ValueError("max_future_skew_seconds must be a non-negative integer")
     cash = Decimal(str(cash_balance))
     if not cash.is_finite() or cash < 0:
         raise ValueError("cash_balance must be finite and non-negative")
@@ -149,7 +152,7 @@ def value_paper_positions_in_btc(
                     evidence_prices.append(_positive_decimal(evidence.get("price_btc"), "quorum evidence price"))
                     evidence_timestamp = _aware_timestamp(evidence_time)
                     evidence_age = (now - evidence_timestamp).total_seconds()
-                    if evidence_age < 0 or evidence_age > max_quote_age_seconds:
+                    if evidence_age < -max_future_skew_seconds or evidence_age > max_quote_age_seconds:
                         evidence_valid = False
                         break
                 except ValueError:
@@ -220,7 +223,7 @@ def value_paper_positions_in_btc(
             missing.append(asset)
             continue
         age = (now - quoted_at).total_seconds()
-        if age < 0 or age > max_quote_age_seconds:
+        if age < -max_future_skew_seconds or age > max_quote_age_seconds:
             missing.append(asset)
             continue
         quantity = _positive_decimal(position.get("quantity"), "position quantity")
@@ -263,6 +266,7 @@ def value_paper_positions_in_btc(
         "valued_positions": valued, "unvalued_assets": sorted(set(missing)),
         "position_count": len(positions), "valued_position_count": len(valued),
         "max_quote_age_seconds": max_quote_age_seconds,
+        "max_future_skew_seconds": max_future_skew_seconds,
         "live_execution_enabled": False,
         "accounting_note": "BTC-denominated fees are already included in weighted-average cost basis.",
     }
