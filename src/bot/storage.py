@@ -244,9 +244,11 @@ def _validate_persisted_l2_observation(
     if (
         isinstance(observation["applied_event_count"], bool)
         or not isinstance(observation["applied_event_count"], int)
-        or observation["applied_event_count"] < len(event_hashes)
+        or observation["applied_event_count"] < max(1, len(event_hashes))
         or isinstance(observation["snapshot_update_id"], bool)
         or not isinstance(observation["snapshot_update_id"], int)
+        or observation["snapshot_update_id"] < 0
+        or observation["first_update_id"] is None
         or isinstance(observation["latest_update_id"], bool)
         or not isinstance(observation["latest_update_id"], int)
         or observation["latest_update_id"] != last_update_id
