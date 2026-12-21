@@ -162,3 +162,33 @@ async def test_okx_unrelated_market_data_cannot_extend_pong_deadline():
         await supervisor.run_session(socket)
     assert socket.sent[-1] == "ping"
     assert len(captured) == 1
+
+@pytest.mark.asyncio
+async def test_okx_trade_channel_idle_deadline_is_independent_of_book():
+    socket = FakeSocket([
+        _ack("books"), _ack("trades"), _snapshot(),
+    ])
+    supervisor = OKXSpotStreamSupervisor(
+        heartbeat_interval=10.0,
+        book_idle_timeout=1.0,
+        trade_idle_timeout=0.01,
+    )
+    with pytest.raises(OKXStreamError, match="trades channel exceeded"):
+        await supervisor.run_session(socket)
+    assert supervisor.book_healthy is True
+    assert supervisor.adapter.sequence_id == 10
+    assert "ping" not in socket.sent
+
+
+@pytest.mark.asyncio
+async def test_okx_unexpected_pong_without_outstanding_ping_fails_closed():
+    socket = FakeSocket([
+        _ack("books"), _ack("trades"), "pong",
+    ])
+    supervisor = OKXSpotStreamSupervisor(
+        heartbeat_interval=1.0,
+        book_idle_timeout=2.0,
+        trade_idle_timeout=2.0,
+    )
+    with pytest.raises(OKXStreamError, match="Unexpected OKX application heartbeat pong"):
+        await supervisor.run_session(socket)
