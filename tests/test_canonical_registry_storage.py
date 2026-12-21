@@ -173,7 +173,7 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
         eth_evidence = selected_evidence("ETH", "0.02")
         sol_evidence = selected_evidence("SOL", "0.03")
         valuation = {
-            "status": "complete", "base_currency": "BTC",
+            "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
             "observed_at": NOW.isoformat(), "cash_balance": "0.1",
             "market_value": "0.05", "unrealized_pnl": "0.01",
             "equity": "0.15", "live_execution_enabled": False,
@@ -230,7 +230,7 @@ async def test_btc_snapshot_rejects_cash_only_report_when_ledger_has_positions()
         )
         await _seed_paper_position(store, strategy_id, "ETH", "1", "0.01")
         valuation = {
-            "status": "complete", "base_currency": "BTC",
+            "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
             "observed_at": NOW.isoformat(), "cash_balance": "0.1",
             "market_value": "0", "unrealized_pnl": "0", "equity": "0.1",
             "live_execution_enabled": False, "position_count": 0,
@@ -267,7 +267,7 @@ async def test_btc_cash_only_snapshot_rejects_non_cash_values(
             event_key="btc-cash-only-value-mismatch-open", created_at=NOW,
         )
         valuation = {
-            "status": "complete", "base_currency": "BTC",
+            "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
             "observed_at": NOW.isoformat(), "cash_balance": "0.1",
             "market_value": market_value, "unrealized_pnl": unrealized_pnl,
             "equity": str(Decimal("0.1") + Decimal(market_value)),
@@ -364,7 +364,7 @@ async def test_btc_snapshot_rejects_observation_mutation_inside_snapshot_transac
                 row.raw_payload = {"instrument": "ETH/BTC", "price": "0.99"}
 
         valuation = {
-            "status": "complete", "base_currency": "BTC",
+            "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
             "observed_at": NOW.isoformat(), "cash_balance": "0.1",
             "market_value": "0.02", "unrealized_pnl": "0.01",
             "equity": "0.12", "live_execution_enabled": False,
@@ -417,7 +417,7 @@ async def test_btc_snapshot_rejects_position_accounting_mismatch(
         )
         await _seed_paper_position(store, strategy_id, "ETH", "1", "0.01")
         valuation = {
-            "status": "complete", "base_currency": "BTC",
+            "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
             "observed_at": NOW.isoformat(), "cash_balance": "0.1",
             "market_value": portfolio_market_value, "unrealized_pnl": portfolio_pnl,
             "equity": str(Decimal("0.1") + Decimal(portfolio_market_value)),
@@ -488,7 +488,7 @@ async def test_btc_snapshot_rejects_position_price_that_differs_from_quorum_medi
             "payload_sha256": observation["payload_hash"], "price_btc": "0.02",
         }
         valuation = {
-            "status": "complete", "base_currency": "BTC",
+            "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
             "observed_at": NOW.isoformat(), "cash_balance": "0.1",
             # These totals are internally consistent with the tampered 0.021
             # position mark, but the only selected source reports 0.02.
@@ -532,7 +532,7 @@ async def test_btc_valuation_history_rejects_payload_tampering():
             event_key="btc-history-integrity-open", created_at=NOW,
         )
         valuation = {
-            "status": "complete", "base_currency": "BTC",
+            "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
             "observed_at": NOW.isoformat(), "equity": "0.135",
             "cash_balance": "0.135", "market_value": "0",
             "unrealized_pnl": "0", "live_execution_enabled": False,
@@ -567,7 +567,7 @@ async def test_btc_valuation_history_rejects_database_row_identity_mismatch():
             event_key="btc-history-row-identity-open", created_at=NOW,
         )
         valuation = {
-            "status": "complete", "base_currency": "BTC",
+            "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
             "observed_at": NOW.isoformat(), "equity": "0.135",
             "cash_balance": "0.135", "market_value": "0",
             "unrealized_pnl": "0", "live_execution_enabled": False,
@@ -640,7 +640,7 @@ async def test_btc_valuation_history_rejects_raw_quote_mutation_after_snapshot()
             "price_btc": "0.02",
         }
         valuation = {
-            "status": "complete", "base_currency": "BTC",
+            "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
             "observed_at": NOW.isoformat(), "cash_balance": "0.1",
             "market_value": "0.02", "unrealized_pnl": "0.01",
             "equity": "0.12", "live_execution_enabled": False,
