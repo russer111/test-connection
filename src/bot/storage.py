@@ -1344,13 +1344,27 @@ class MarketStore:
                             raise ValueError("Aggregate trade ID replay has conflicting payload")
                         # Prefer the live WS event timestamp/source over the REST
                         # fallback when both transports deliver the same trade.
-                        if existing.source == "binance_spot_aggtrade_rest" and source == "binance_spot_aggtrade":
+                        upgraded_to_websocket = (
+                            existing.source == "binance_spot_aggtrade_rest"
+                            and source == "binance_spot_aggtrade"
+                        )
+                        if upgraded_to_websocket:
                             existing.event_time = event_time
                             existing.source = source
+                        # Backfill provenance only when a legacy row is replayed
+                        # after deployment; do not rewrite already verified lineage
+                        # on every duplicate delivery.
+                        if existing.source_id is None and existing.source in {
+                            "binance_spot_aggtrade", "binance_spot_aggtrade_rest"
+                        }:
                             existing.source_id = "binance_spot_aggtrade"
                             existing.provider = "binance"
                             existing.market_type = "spot"
-                            existing.endpoint_id = "binance_spot_ws_aggtrade"
+                            existing.endpoint_id = (
+                                "binance_spot_ws_aggtrade"
+                                if existing.source == "binance_spot_aggtrade"
+                                else "binance_spot_rest_aggtrades"
+                            )
                             existing.upstream_roots = ["binance.com"]
                             existing.ingested_at = datetime.now(UTC)
                             provenance_identity = {
