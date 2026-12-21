@@ -294,15 +294,15 @@ async def test_order_book_sample_round_trip_and_history():
             "bids": [["100", "2.5"], ["99", "4"]],
             "asks": [["101", "3"], ["102", "5"]],
             "raw_payload_sha256": "a" * 64,
-            "evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
+            "evidence_sha256": "813cc34c2ff6d3eb364fc87fda8b259ff470923ea5b33b418740580a0438a784",
             "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
             "snapshot_payload_sha256": "c" * 64,
             "previous_evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
-            "event_payload_sha256": [],
-            "snapshot_update_id": 987,
+            "event_payload_sha256": ["a" * 64],
+            "snapshot_update_id": 986,
             "first_update_id": None,
             "latest_update_id": 987,
-            "applied_event_count": 0,
+            "applied_event_count": 1,
         },
     }
     await store.save_order_book_sample("BTCUSDT", payload)
@@ -366,13 +366,13 @@ async def test_order_book_storage_rejects_invalid_typed_l2_evidence(mutate):
         "sequence_id": "987", "bids": [["100", "2.5"], ["99", "4"]],
         "asks": [["101", "3"], ["102", "5"]],
         "raw_payload_sha256": "a" * 64,
-        "evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
+        "evidence_sha256": "813cc34c2ff6d3eb364fc87fda8b259ff470923ea5b33b418740580a0438a784",
         "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
         "snapshot_payload_sha256": "c" * 64,
         "previous_evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
-        "event_payload_sha256": [], "snapshot_update_id": 987,
-        "first_update_id": None, "latest_update_id": 987,
-        "applied_event_count": 0,
+        "event_payload_sha256": ["a" * 64], "snapshot_update_id": 986,
+        "first_update_id": 987, "latest_update_id": 987,
+        "applied_event_count": 1,
     }
     mutate(observation)
     with pytest.raises(ValueError):
