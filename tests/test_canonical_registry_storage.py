@@ -295,3 +295,46 @@ async def test_btc_snapshot_rejects_observation_mutation_inside_snapshot_transac
         assert history is None or history["snapshot_count"] == 0
     finally:
         await store.close()
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("position_market_value", "portfolio_market_value", "position_pnl", "portfolio_pnl", "message"),
+    [
+        ("0.03", "0.02", "0.01", "0.01", "market value does not reconcile"),
+        ("0.02", "0.02", "0.02", "0.01", "unrealized P&L does not reconcile"),
+    ],
+)
+async def test_btc_snapshot_rejects_position_accounting_mismatch(
+    position_market_value, portfolio_market_value, position_pnl, portfolio_pnl, message,
+):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        strategy_id = "btc-accounting-boundary"
+        await store.open_paper_portfolio(
+            strategy_id=strategy_id, initial_cash="0.1", base_currency="BTC",
+            event_key="btc-accounting-boundary-open", created_at=NOW,
+        )
+        valuation = {
+            "status": "complete", "base_currency": "BTC",
+            "observed_at": NOW.isoformat(), "cash_balance": "0.1",
+            "market_value": portfolio_market_value, "unrealized_pnl": portfolio_pnl,
+            "equity": str(Decimal("0.1") + Decimal(portfolio_market_value)),
+            "live_execution_enabled": False,
+            "position_count": 1, "valued_position_count": 1,
+            "valued_positions": [{
+                "asset": "ETH", "quantity": "1", "price_btc": "0.02",
+                "market_value_btc": position_market_value, "cost_basis_btc": "0.01",
+                "unrealized_pnl_btc": position_pnl, "quorum_evidence": [],
+            }],
+        }
+        with pytest.raises(ValueError, match=message):
+            await store.record_paper_portfolio_valuation_snapshot(
+                strategy_id=strategy_id, snapshot_key="c" * 64, valuation=valuation,
+            )
+        history = await store.get_paper_portfolio_valuation_history(strategy_id)
+        assert history is None or history["snapshot_count"] == 0
+    finally:
+        await store.close()
