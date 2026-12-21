@@ -245,8 +245,9 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
         metrics["sequence_status"] = "synchronised"
         # Capture provenance at ingestion. The API must never infer a source
         # identity from the configured collector or the requested symbol.
+        evidence_payload = dict(metrics)
         raw_bytes = json.dumps(
-            raw_book, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            evidence_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
             allow_nan=False,
         ).encode("utf-8")
         metrics["evidence_provenance"] = {
