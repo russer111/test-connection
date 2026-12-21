@@ -1,4 +1,6 @@
 import asyncio
+import hashlib
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from decimal import Decimal
@@ -463,17 +465,39 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
     class FakeFlowStore(MarketStore):
         async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
             now = datetime.now(UTC)
+
+            def trade_row(trade_id, price, side, age_seconds):
+                ingested_at = now
+                payload_hash = hashlib.sha256(f"trade:{trade_id}".encode()).hexdigest()
+                identity = {
+                    "source_id": "binance_spot_aggtrade",
+                    "provider": "binance",
+                    "market_type": "spot",
+                    "endpoint_id": "binance_spot_ws_aggtrade",
+                    "upstream_roots": ["binance.com"],
+                    "ingested_at": ingested_at.isoformat(),
+                    "payload_hash": payload_hash,
+                }
+                provenance_hash = hashlib.sha256(json.dumps(
+                    identity, sort_keys=True, separators=(",", ":"),
+                    ensure_ascii=False, allow_nan=False,
+                ).encode()).hexdigest()
+                return SimpleNamespace(
+                    symbol=symbol,
+                    aggregate_trade_id=trade_id, price=Decimal(price), quantity=Decimal("1"),
+                    quote_quantity=Decimal(price), aggressor_side=side,
+                    trade_time=now - timedelta(seconds=age_seconds),
+                    event_time=now - timedelta(seconds=age_seconds),
+                    source="binance_spot_aggtrade",
+                    source_id="binance_spot_aggtrade", provider="binance",
+                    market_type="spot", endpoint_id="binance_spot_ws_aggtrade",
+                    upstream_roots=["binance.com"], ingested_at=ingested_at,
+                    payload_hash=payload_hash, provenance_hash=provenance_hash,
+                )
+
             return [
-                SimpleNamespace(
-                    aggregate_trade_id=501, price=Decimal("100"), quantity=Decimal("1"),
-                    quote_quantity=Decimal("100"), aggressor_side="buy",
-                    trade_time=now - timedelta(seconds=20), event_time=now - timedelta(seconds=20),
-                ),
-                SimpleNamespace(
-                    aggregate_trade_id=502, price=Decimal("101"), quantity=Decimal("1"),
-                    quote_quantity=Decimal("101"), aggressor_side="sell",
-                    trade_time=now - timedelta(seconds=10), event_time=now - timedelta(seconds=10),
-                ),
+                trade_row(501, "100", "buy", 20),
+                trade_row(502, "101", "sell", 10),
             ][:limit]
 
         async def get_service_heartbeat(self, service_name):
@@ -482,20 +506,44 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
         async def get_order_book_samples(self, symbol, hours=24, limit=5000):
             requested_book_history.append((symbol, hours, limit))
             now = datetime.now(UTC)
+            observed_at = now - timedelta(seconds=10)
+            levels = {
+                "spread_bps": 2.0,
+                "depth_imbalance": 0.1,
+                "best_bid": "59999",
+                "best_ask": "60001",
+                "quote_currency": "USDT",
+                "bids": [["59999", "1"]],
+                "asks": [["60001", "1"]],
+                "last_exchange_event_time_ms": int(observed_at.timestamp() * 1000),
+            }
+            payload_hash = hashlib.sha256(json.dumps(
+                levels, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+            ).encode()).hexdigest()
+            provenance = {
+                "schema_version": 1,
+                "source_id": "binance_spot_l2",
+                "provider": "binance",
+                "venue": "binance",
+                "market_type": "spot",
+                "instrument": "BTCUSDT",
+                "quote_currency": "USDT",
+                "endpoint_id": "binance_spot_ws_diff_depth+rest_depth_snapshot",
+                "upstream_roots": ["binance.com"],
+                "observed_at": observed_at.isoformat(),
+                "received_at": now.isoformat(),
+                "sequence_id": "12345",
+                "payload_sha256": payload_hash,
+            }
+            provenance["provenance_sha256"] = hashlib.sha256(json.dumps(
+                provenance, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+            ).encode()).hexdigest()
+            levels["evidence_provenance"] = provenance
             return [SimpleNamespace(
-                observed_at=now - timedelta(seconds=10),
+                observed_at=observed_at,
                 data_status="sequence_synchronised",
                 last_update_id=12345,
-                payload={
-                    "spread_bps": 2.0,
-                    "depth_imbalance": 0.1,
-                    "best_bid": "59999",
-                    "best_ask": "60001",
-                    "quote_currency": "USDT",
-                    "bids": [["59999", "1"]],
-                    "asks": [["60001", "1"]],
-                    "last_exchange_event_time_ms": int((now - timedelta(seconds=10)).timestamp() * 1000),
-                },
+                payload=levels,
             )]
 
     with make_client(store=FakeFlowStore("sqlite+aiosqlite:///:memory:")) as client:
