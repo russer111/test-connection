@@ -83,6 +83,7 @@ async def build_btc_quorum_evidence(
         ]
 
     reports: dict[str, Any] = {}
+    pin_cache: dict[tuple[str, int], dict[str, Any] | None] = {}
     for asset in normalized_assets:
         instrument = f"{asset}/BTC"
         candidate_by_source: dict[str, MarketDataObservation] = {}
@@ -118,9 +119,12 @@ async def build_btc_quorum_evidence(
                         "reason": "canonical_registry_pin_store_unavailable",
                     })
                     continue
-                pin = await registry_store.verify_source_version_pin(
-                    source_id=source_id, source_version=source_version,
-                )
+                pin_key = (source_id, source_version)
+                if pin_key not in pin_cache:
+                    pin_cache[pin_key] = await registry_store.verify_source_version_pin(
+                        source_id=source_id, source_version=source_version,
+                    )
+                pin = pin_cache[pin_key]
                 if pin is None:
                     rejected.append({
                         "source_id": source_id,
