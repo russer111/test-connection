@@ -110,10 +110,10 @@ async def collect_paper_btc_valuation_snapshot(
             "max_deviation_bps": max_deviation_bps,
         }
         policy_values = {
-            "required_sources": policy.required_sources,
-            "max_quote_age_seconds": policy.max_quote_age_seconds,
-            "max_future_skew_seconds": policy.max_future_skew_seconds,
-            "max_deviation_bps": policy.max_deviation_bps,
+            "required_sources": risk_policy.required_sources,
+            "max_quote_age_seconds": risk_policy.max_quote_age_seconds,
+            "max_future_skew_seconds": risk_policy.max_future_skew_seconds,
+            "max_deviation_bps": risk_policy.max_deviation_bps,
         }
         for name, supplied in overrides.items():
             if supplied is not None and str(supplied) != str(policy_values[name]):
