@@ -946,6 +946,7 @@ def create_app(
                     "upstream_roots": provenance.get("upstream_roots") if provenance_valid else None,
                     "payload_sha256": provenance.get("payload_sha256") if provenance_valid else None,
                     "sequence_id": provenance.get("sequence_id") if provenance_valid else None,
+                    "received_at": provenance.get("received_at") if provenance_valid else None,
                     "provenance_valid": provenance_valid,
                     "best_bid": str(best_bid) if best_bid is not None else None,
                     "best_ask": str(best_ask) if best_ask is not None else None,
