@@ -213,6 +213,22 @@ async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(
     assert received[0]["bridge_first_update_id"] == 101
     assert received[0]["bridge_latest_update_id"] == received[0]["lastUpdateId"]
     assert received[0]["bridge_applied_event_count"] >= 2
+    assert len(received[0]["bridge_event_payload_sha256"]) == (
+        received[0]["bridge_applied_event_count"]
+    )
+    import hashlib
+    seed = hashlib.sha256(
+        b"binance-spot-l2-snapshot-v1:"
+        + bytes.fromhex(received[0]["snapshot_payload_sha256"])
+    ).hexdigest()
+    assert received[0]["bridge_previous_evidence_sha256"] == seed
+    recomputed = seed
+    for event_digest in received[0]["bridge_event_payload_sha256"]:
+        recomputed = hashlib.sha256(
+            b"binance-spot-l2-bridge-v1:"
+            + bytes.fromhex(recomputed) + bytes.fromhex(event_digest)
+        ).hexdigest()
+    assert recomputed == received[0]["bridge_evidence_sha256"]
     assert "Order-book WebSocket connected symbol=BTCUSDT" in caplog.text
     assert "Order-book snapshot bridge synchronized symbol=BTCUSDT" in caplog.text
     assert "Order-book sample callback completed symbol=BTCUSDT" in caplog.text
