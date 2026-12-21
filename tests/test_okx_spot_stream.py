@@ -82,6 +82,41 @@ async def test_okx_duplicate_subscription_ack_fails_closed():
 
 
 @pytest.mark.asyncio
+async def test_okx_negative_subscription_ack_fails_closed():
+    socket = FakeSocket([
+        {"event": "error", "code": "60012", "msg": "Invalid request"},
+    ])
+    supervisor = OKXSpotStreamSupervisor()
+    with pytest.raises(OKXStreamError, match="rejected"):
+        await supervisor.run_session(socket)
+    assert supervisor.book_channel_acknowledged is False
+    assert supervisor.trade_channel_acknowledged is False
+    assert supervisor.adapter.sequence_id is None
+
+
+@pytest.mark.asyncio
+async def test_okx_mismatched_subscription_ack_fails_closed():
+    socket = FakeSocket([_ack("books5")])
+    supervisor = OKXSpotStreamSupervisor()
+    with pytest.raises(OKXStreamError, match="Unexpected or duplicate"):
+        await supervisor.run_session(socket)
+    assert supervisor.book_channel_acknowledged is False
+    assert supervisor.trade_channel_acknowledged is False
+    assert supervisor.adapter.sequence_id is None
+
+
+@pytest.mark.asyncio
+async def test_okx_missing_subscription_ack_times_out_fail_closed():
+    socket = FakeSocket([_ack("books")])
+    supervisor = OKXSpotStreamSupervisor(ack_timeout=0.01)
+    with pytest.raises(OKXStreamError, match="Timed out waiting"):
+        await supervisor.run_session(socket)
+    assert supervisor.book_channel_acknowledged is False
+    assert supervisor.trade_channel_acknowledged is False
+    assert supervisor.adapter.sequence_id is None
+
+
+@pytest.mark.asyncio
 async def test_okx_application_heartbeat_uses_text_ping_and_pong():
     socket = FakeSocket([
         _ack("books"), _ack("trades"),
@@ -110,7 +145,6 @@ async def test_okx_stream_invalidation_requires_new_snapshot_after_session_error
     assert supervisor.book_healthy is False
 
 
-
 @pytest.mark.asyncio
 async def test_okx_market_data_idle_deadlines_are_independent_of_heartbeat():
     socket = FakeSocket([_ack("books"), _ack("trades")])
@@ -123,6 +157,7 @@ async def test_okx_market_data_idle_deadlines_are_independent_of_heartbeat():
         await supervisor.run_session(socket)
     assert supervisor.book_healthy is False
     assert supervisor.adapter.sequence_id is None
+
 
 @pytest.mark.asyncio
 async def test_okx_unrelated_market_data_cannot_extend_pong_deadline():
@@ -163,6 +198,7 @@ async def test_okx_unrelated_market_data_cannot_extend_pong_deadline():
         await supervisor.run_session(socket)
     assert socket.sent[-1] == "ping"
     assert len(captured) == 1
+
 
 @pytest.mark.asyncio
 async def test_okx_trade_channel_idle_deadline_is_independent_of_book():
