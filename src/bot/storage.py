@@ -190,7 +190,7 @@ def _validate_persisted_l2_observation(
         "instrument", "market_type", "endpoint", "base_asset", "quote_asset",
         "event_time", "received_at", "sequence_id", "bids", "asks",
         "raw_payload_sha256", "evidence_sha256", "evidence_hash_semantics",
-        "snapshot_payload_sha256", "previous_evidence_sha256",
+        "snapshot_payload_sha256", "normalized_book_sha256", "previous_evidence_sha256",
         "event_payload_sha256", "snapshot_update_id", "first_update_id",
         "latest_update_id", "applied_event_count",
     }
@@ -231,7 +231,7 @@ def _validate_persisted_l2_observation(
         raise ValueError("Typed L2 upstream lineage is invalid")
     for field in (
         "raw_payload_sha256", "evidence_sha256", "snapshot_payload_sha256",
-        "previous_evidence_sha256",
+        "normalized_book_sha256", "previous_evidence_sha256",
     ):
         if not isinstance(observation[field], str) or not _L2_DIGEST_RE.fullmatch(observation[field]):
             raise ValueError(f"Typed L2 {field} is invalid")
@@ -273,8 +273,25 @@ def _validate_persisted_l2_observation(
             b"binance-spot-l2-bridge-v1:"
             + bytes.fromhex(chain) + bytes.fromhex(event_hash)
         ).hexdigest()
-    if chain != observation["evidence_sha256"]:
-        raise ValueError("Typed L2 evidence checkpoint digest does not match event segment")
+    normalized_book = {
+        "symbol": normalized_symbol,
+        "last_update_id": last_update_id,
+        "bids": observation["bids"],
+        "asks": observation["asks"],
+    }
+    normalized_bytes = json.dumps(
+        normalized_book, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
+    ).encode("utf-8")
+    normalized_digest = hashlib.sha256(normalized_bytes).hexdigest()
+    if normalized_digest != observation["normalized_book_sha256"]:
+        raise ValueError("Typed L2 normalized book digest does not match stored levels")
+    checkpoint_digest = hashlib.sha256(
+        b"binance-spot-l2-checkpoint-v1:"
+        + bytes.fromhex(chain) + bytes.fromhex(normalized_digest)
+    ).hexdigest()
+    if checkpoint_digest != observation["evidence_sha256"]:
+        raise ValueError("Typed L2 evidence checkpoint digest does not match event segment and book")
     try:
         event_time = datetime.fromisoformat(observation["event_time"].replace("Z", "+00:00"))
         received_at = datetime.fromisoformat(observation["received_at"].replace("Z", "+00:00"))
