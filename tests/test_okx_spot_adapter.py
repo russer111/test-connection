@@ -387,3 +387,31 @@ def test_okx_trade_parser_rejects_invalid_trade_identity_and_aggregation_range(
     }
     with pytest.raises(OKXProtocolError, match=expected_error):
         adapter.parse_trade_message(message, received_at=now)
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected_error"),
+    [
+        ("tradeId", "1" * 41, "tradeId"),
+        ("count", "1" * 41, "count"),
+    ],
+)
+def test_okx_trade_parser_rejects_unbounded_integer_fields(field, value, expected_error):
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    item = {
+        "instId": "BTC-USDT",
+        "tradeId": "123",
+        "px": "60010",
+        "sz": "0.1",
+        "side": "buy",
+        "count": "1",
+        "source": "0",
+        "ts": ts(now - timedelta(milliseconds=100)),
+    }
+    item[field] = value
+    message = {
+        "arg": {"channel": "trades", "instId": "BTC-USDT"},
+        "data": [item],
+    }
+    with pytest.raises(OKXProtocolError, match=expected_error):
+        adapter.parse_trade_message(message, received_at=now)
