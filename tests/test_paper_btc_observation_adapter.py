@@ -140,10 +140,11 @@ async def test_btc_adapter_fails_closed_when_canonical_registry_is_not_supplied(
     assert result["status"] == "blocked"
     assert report["independent_source_count"] == 0
     assert report["canonical_root_registry"] is None
-    assert all(
+    assert any(
         item["reason"] == "canonical_root_registry_unavailable"
         for item in report["excluded"]
     )
+    assert any(item["reason"] == "source_not_approved" for item in report["excluded"])
     await store.close()
 
 
