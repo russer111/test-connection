@@ -53,18 +53,20 @@ The first provenance implementation is now present on the Draft PR branch:
 
 ### Verified CI follow-up
 
-The complete GitHub Actions run for PR #34, run `50700679878`, completed successfully on exact head `81edd9196793c0a18e4b023d9ebf9a887121dc5e` on 2026-12-21:
+The latest GitHub Actions run for the current Draft PR #34 head, `96cd74f15d2c42acf3c92f988483218331364f02`, completed successfully on 2026-12-21:
 
 - 920 tests passed across SQLite and PostgreSQL; one non-blocking Starlette/httpx deprecation warning was reported.
 - Ruff passed.
 - Shell and portal JavaScript syntax checks passed.
 - Encrypted PostgreSQL backup, isolated restore, and remote-copy verification passed.
 - Docker Compose validation, isolated DEMO Compose validation, isolated DEMO build/smoke test, and full Compose build/smoke test passed.
-- All 18 main workflow steps completed successfully.
+- All 14 primary workflow steps completed successfully.
 
-Run: https://github.com/russer111/test-connection/actions/runs/50700679878
+Run: https://github.com/russer111/test-connection/actions/runs/50701953599
 
-The DEMO smoke test also confirmed that Binance Spot WebSocket streams returned HTTP 451 in that CI environment. Order-book and aggregate-trade streams therefore remained degraded with no samples. The smoke test is a container/health check, not proof that all external data sources are available.
+The preceding run `50700679878` also passed, but it tested the earlier head `81edd9196793c0a18e4b023d9ebf9a887121dc5e`. The current-head run above is the authoritative CI evidence for this draft revision.
+
+The DEMO smoke test previously confirmed that Binance Spot WebSocket streams returned HTTP 451 in that CI environment. Order-book and aggregate-trade streams therefore remained degraded with no samples. The smoke test is a container/health check, not proof that all external data sources are available.
 
 ### Preliminary review of alternate public market-data APIs
 
