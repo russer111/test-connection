@@ -93,43 +93,62 @@ def test_okx_incremental_before_snapshot_is_rejected():
         OKXSpotBTCUSDTAdapter().apply_book_message(update(99, 100), received_at=received())
 
 
-def test_okx_sequence_gap_does_not_mutate_book():
+def test_okx_sequence_gap_discards_book_and_requires_new_snapshot():
     adapter = OKXSpotBTCUSDTAdapter()
     now = received()
     adapter.apply_book_message(snapshot(now), received_at=now)
-    before = dict(adapter.bids), dict(adapter.asks)
     with pytest.raises(OKXSequenceError, match="sequence gap"):
         adapter.apply_book_message(update(99, 101, bids=[["60000", "0"]], now=now), received_at=now)
-    assert adapter.sequence_id == 100
-    assert (adapter.bids, adapter.asks) == before
+    assert adapter.sequence_id is None
+    assert adapter.bids == {}
+    assert adapter.asks == {}
+    with pytest.raises(OKXSequenceError, match="before snapshot"):
+        adapter.apply_book_message(update(100, 101, now=now), received_at=now)
+    assert adapter.apply_book_message(snapshot(now), received_at=now).sequence_id == "100"
 
 
-def test_okx_sequence_reset_requires_new_snapshot():
+def test_okx_sequence_reset_discards_book_and_requires_new_snapshot():
     adapter = OKXSpotBTCUSDTAdapter()
     now = received()
     adapter.apply_book_message(snapshot(now), received_at=now)
     with pytest.raises(OKXSequenceError, match="reset"):
         adapter.apply_book_message(update(101, 100, now=now), received_at=now)
-    assert adapter.sequence_id == 100
+    assert adapter.sequence_id is None
+    assert adapter.bids == {}
+    assert adapter.asks == {}
 
 
-def test_okx_malformed_or_crossed_update_is_atomic():
+def test_okx_malformed_or_crossed_update_discards_untrusted_book():
     adapter = OKXSpotBTCUSDTAdapter()
     now = received()
     adapter.apply_book_message(snapshot(now), received_at=now)
-    before = dict(adapter.bids), dict(adapter.asks)
     with pytest.raises(OKXProtocolError, match="price or quantity"):
         adapter.apply_book_message(
             update(100, 101, bids=[["60000", "-1"]], now=now), received_at=now
         )
-    assert adapter.sequence_id == 100
-    assert (adapter.bids, adapter.asks) == before
+    assert adapter.sequence_id is None
+    assert adapter.bids == {}
+    assert adapter.asks == {}
+
+    adapter.apply_book_message(snapshot(now), received_at=now)
     with pytest.raises(OKXProtocolError, match="crossed"):
         adapter.apply_book_message(
             update(100, 101, bids=[["60002", "1"]], now=now), received_at=now
         )
-    assert adapter.sequence_id == 100
-    assert (adapter.bids, adapter.asks) == before
+    assert adapter.sequence_id is None
+    assert adapter.bids == {}
+    assert adapter.asks == {}
+
+
+def test_okx_explicit_reset_discards_book_state():
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    adapter.apply_book_message(snapshot(now), received_at=now)
+    adapter.reset_book_state()
+    assert adapter.sequence_id is None
+    assert adapter.event_time is None
+    assert adapter.bids == {}
+    assert adapter.asks == {}
 
 
 def test_okx_wrong_instrument_and_invalid_snapshot_sentinel_are_rejected():
