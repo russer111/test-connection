@@ -1054,6 +1054,7 @@ def create_app(
                     "endpoint_id": provenance.get("endpoint_id") if provenance_valid else None,
                     "upstream_roots": provenance.get("upstream_roots") if provenance_valid else None,
                     "payload_sha256": provenance.get("payload_sha256") if provenance_valid else None,
+                    "provenance_sha256": provenance.get("provenance_sha256") if provenance_valid else None,
                     "sequence_id": provenance.get("sequence_id") if provenance_valid else None,
                     "received_at": provenance.get("received_at") if provenance_valid else None,
                     "provenance_valid": provenance_valid,
