@@ -3902,7 +3902,7 @@ class MarketStore:
                     if portfolio is None:
                         raise ValueError("paper portfolio does not exist")
                     if portfolio.status != "ACTIVE" or portfolio.base_currency != "BTC":
-                        raise ValueError("BTC valuation requires an active BTC paper portfolio")
+                        raise ValueError("BTC valuation base currency does not match an active BTC paper portfolio")
                     if Decimal(str(portfolio.cash_balance)) != values["cash_balance"]:
                         raise ValueError("BTC valuation cash balance does not match paper portfolio ledger")
                     persisted_positions = list((await session.scalars(
@@ -3963,11 +3963,7 @@ class MarketStore:
                     from bot.canonical_registry_storage import CanonicalRegistryStore
                     from bot.market_research_storage import MarketResearchStore
 
-                    market_evidence = valuation.get("market_evidence")
-                    reports = market_evidence.get("reports") if isinstance(market_evidence, dict) else None
-                    if not isinstance(reports, dict) or not reports:
-                        raise ValueError("BTC position valuation is missing canonical market evidence")
-                    if (
+                                        if (
                         not isinstance(valued_positions, list)
                         or type(position_count) is not int
                         or position_count != len(valued_positions)
@@ -4017,7 +4013,11 @@ class MarketStore:
                         or recomputed_market_value + values["cash_balance"] != values["equity"]
                     ):
                         raise ValueError("BTC portfolio totals do not reconcile with valued positions")
-                    expected_assets = {
+                    market_evidence = valuation.get("market_evidence")
+                    reports = market_evidence.get("reports") if isinstance(market_evidence, dict) else None
+                    if not isinstance(reports, dict) or not reports:
+                        raise ValueError("BTC position valuation is missing canonical market evidence")
+expected_assets = {
                         str(item.get("asset") or "").strip().upper()
                         for item in valued_positions if isinstance(item, dict)
                     }
