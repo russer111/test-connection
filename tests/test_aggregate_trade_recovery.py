@@ -60,6 +60,14 @@ async def test_gap_recovery_apply_fills_gap_and_audit_becomes_contiguous():
         )
     assert result.status == "applied"
     assert result.inserted_count == 2
+    persisted = await store.get_aggregate_trades("BTCUSDT")
+    recovered = [row for row in persisted if row.aggregate_trade_id in {101, 102}]
+    assert len(recovered) == 2
+    assert all(row.source_id == "binance_spot_aggtrade" for row in recovered)
+    assert all(row.provider == "binance" and row.market_type == "spot" for row in recovered)
+    assert all(row.endpoint_id == "binance_spot_rest_aggtrades" for row in recovered)
+    assert all(row.upstream_roots == ["binance.com"] for row in recovered)
+    assert all(row.ingested_at is not None for row in recovered)
     audit = await audit_aggregate_trade_history(store)
     assert audit.status == "complete"
     assert audit.missing_count == 0
