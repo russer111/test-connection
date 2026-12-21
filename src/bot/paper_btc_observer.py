@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from bot.btc_quorum_policy import BtcQuorumRiskPolicy
 from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
