@@ -268,6 +268,20 @@ async def test_pool_snapshot_query_can_separate_historical_buckets_from_live_sna
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("invalid_sequence", [True, 987.5, " 987 ", "+987", "-1"])
+async def test_order_book_storage_rejects_noncanonical_sequence_id(invalid_sequence):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    with pytest.raises(ValueError, match="sequence ID"):
+        await store.save_order_book_sample("BTCUSDT", {
+            "sampled_at": datetime.now(UTC).isoformat(),
+            "lastUpdateId": invalid_sequence,
+        })
+    assert await store.get_order_book_samples("BTCUSDT", hours=1) == []
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_order_book_sample_round_trip_and_history():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
