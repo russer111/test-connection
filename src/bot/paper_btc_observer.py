@@ -455,6 +455,14 @@ async def get_paper_btc_run_status(
                 name: Decimal(str(valuation_payload[name]))
                 for name in ("equity", "cash_balance", "market_value", "unrealized_pnl")
             }
+            indexed_values = {
+                name: Decimal(str(getattr(snapshot, name))).quantize(Decimal("0.000000000000000001"))
+                for name in ("equity", "cash_balance", "market_value", "unrealized_pnl")
+            }
+            payload_index_values = {
+                name: value.quantize(Decimal("0.000000000000000001"))
+                for name, value in values.items()
+            }
         except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
             raise ValueError("BTC run valuation snapshot contains invalid accounting values") from exc
         if (
@@ -464,6 +472,7 @@ async def get_paper_btc_run_status(
             or values["market_value"] < ZERO
             or values["equity"] != values["cash_balance"] + values["market_value"]
             or detail_values != values
+            or indexed_values != payload_index_values
         ):
             raise ValueError("BTC run valuation snapshot accounting integrity check failed")
         equity = values["equity"]
