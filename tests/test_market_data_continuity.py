@@ -117,7 +117,7 @@ def test_single_id_rejects_aggregation_count_that_would_change_identity_semantic
 def test_trade_ids_over_40_digits_are_rejected():
     flow = tracker()
     with pytest.raises(ValueError, match="40 digits"):
-        flow.observe(observation("1" * 41))
+        flow.observe(observation("1" * 41, payload_hash="a" * 64))
 
 
 @pytest.mark.parametrize("trade_id", ["١", "-1"])
