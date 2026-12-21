@@ -210,3 +210,16 @@ A subsequent audit of the typed L2 persistence boundary and migration history co
 4. **No dedicated L2 relational table is currently required.** The existing JSON payload is the active durable representation, and the typed schema validator rejects unknown/missing fields. Any future table should be introduced only with a migration, dual-read/round-trip tests, backfill policy, and a rollback-safe deployment plan; do not silently change the current JSON contract.
 
 Current disposition: retain the fail-closed Binance-only path; do not enable source quorum or alternate-provider failover based on the legacy domain field. Next work should audit every consumer of `upstream_roots` and define the canonical lineage registry before changing persisted identifiers.
+
+
+### Canonical upstream-root registry audit — 2026-12-21
+
+A read-only audit of all current lineage paths narrows the earlier naming concern and identifies the next safe design boundary:
+
+- The provider-neutral quorum module consumes `SourceLineage.upstream_ids` only. It normalizes case/whitespace and excludes observations with overlapping root strings, but it does not resolve aliases or validate roots against a canonical registry.
+- The BTC valuation evidence path reads immutable `market_source_versions` metadata. The entry hash proves that the stored declaration has not changed relative to its recorded hash; it does not prove that the declared upstream IDs are canonical or factually correct. `record_source_version()` currently accepts any non-empty root strings.
+- The Binance market-flow quality path is a separate legacy contract. Its strict checks require exactly `binance.com` for both trade and order-book provenance, and API serialization preserves that vocabulary. It must not be changed to `exchange:binance` as part of this audit: doing so would alter a working fail-closed contract and its historical interpretation.
+- The Binance typed L2 envelope uses `exchange:binance` to identify the underlying exchange root. This is a separate typed lineage contract, not currently fed directly into the legacy market-flow quality gate.
+- No single canonical root registry or alias-resolution layer is currently enforced across these contracts. Therefore the values `binance.com` and `exchange:binance` must not be assumed equivalent by string comparison, nor should both be counted as separate roots.
+
+**Decision:** do not normalize persisted values in place and do not loosen any current quality check. Before multi-provider quorum or cross-contract lineage aggregation is enabled, introduce a versioned canonical-root registry with reviewed alias mappings, provider/source-version binding, explicit unknown-root rejection, and migration/compatibility tests. Until then, keep the BTC valuation quorum isolated to its own registered source-version lineage and keep the Binance market-flow gate on its existing legacy identifier. No source is added to an approved allowlist by this documentation change.
