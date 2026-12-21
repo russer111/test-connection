@@ -10,6 +10,10 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Iterable
 
+from bot.canonical_source_registry import (
+    CanonicalRootRegistry,
+    UnknownOrUnreviewedRootError,
+)
 from bot.market_data_sources import (
     MarketDataObservation,
     SourceLineage,
@@ -20,6 +24,7 @@ from bot.market_data_sources import (
 async def build_btc_quorum_evidence(
     *,
     research_store: Any,
+    canonical_root_registry: CanonicalRootRegistry | None = None,
     assets: Iterable[str],
     approved_source_ids: set[str] | frozenset[str],
     observed_at: datetime | None = None,
@@ -83,12 +88,21 @@ async def build_btc_quorum_evidence(
             if row.get("lineage_integrity_valid") is not True:
                 rejected.append({"source_id": source_id, "reason": "source_lineage_integrity_failed"})
                 continue
+            if canonical_root_registry is None:
+                rejected.append({"source_id": source_id, "reason": "canonical_root_registry_unavailable"})
+                continue
             try:
+                resolution = canonical_root_registry.resolve(
+                    source_id=source_id,
+                    source_version=int(row["source_version"]),
+                    provider_id=str(row["provider_id"]),
+                    declared_roots=tuple(row["upstream_ids"]),
+                )
                 candidate = MarketDataObservation(
                     source_id=source_id,
                     lineage=SourceLineage(
                         provider_id=str(row["provider_id"]),
-                        upstream_ids=tuple(row["upstream_ids"]),
+                        upstream_ids=resolution.canonical_roots,
                         instrument=instrument,
                         market_type=str(row["market_type"]),
                         endpoint=str(row["endpoint"]),
@@ -114,6 +128,8 @@ async def build_btc_quorum_evidence(
                 if previous_order is None or candidate_order > previous_order:
                     candidate_by_source[source_id] = candidate
                     candidate_rows_by_source[source_id] = row
+            except UnknownOrUnreviewedRootError:
+                rejected.append({"source_id": source_id, "reason": "canonical_root_unresolved"})
             except (KeyError, TypeError, ValueError) as exc:
                 rejected.append({"source_id": source_id, "reason": f"invalid_persisted_evidence:{type(exc).__name__}"})
 
@@ -159,12 +175,21 @@ async def build_btc_quorum_evidence(
                     "event_time": item.event_time.isoformat(),
                     "price_btc": str(item.price),
                     "upstream_ids": list(item.lineage.upstream_ids),
+                    "declared_upstream_ids": list(candidate_rows_by_source[item.source_id]["upstream_ids"]),
+                    "canonical_root_registry_version": canonical_root_registry.registry_version,
+                    "canonical_root_registry_sha256": canonical_root_registry.sha256,
                     "payload_sha256": item.raw_payload_sha256,
                     "revision": item.revision,
                 }
                 for item in selected
             ],
             "observed_at": now.isoformat(),
+            "canonical_root_registry": (
+                {
+                    "version": canonical_root_registry.registry_version,
+                    "sha256": canonical_root_registry.sha256,
+                } if canonical_root_registry is not None else None
+            ),
             "valuation_enabled": False,
         }
     return {
