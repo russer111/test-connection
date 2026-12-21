@@ -963,8 +963,24 @@ def create_app(
                             received_at = parsed_received_at.astimezone(UTC)
                     except ValueError:
                         received_at = None
+                provenance_without_hash = {
+                    key: value for key, value in provenance.items() if key != "provenance_sha256"
+                }
+                try:
+                    canonical_provenance = json.dumps(
+                        provenance_without_hash, sort_keys=True, separators=(",", ":"),
+                        ensure_ascii=False, allow_nan=False,
+                    ).encode("utf-8")
+                    provenance_hash_valid = (
+                        isinstance(provenance.get("provenance_sha256"), str)
+                        and hashlib.sha256(canonical_provenance).hexdigest()
+                        == provenance["provenance_sha256"]
+                    )
+                except (TypeError, ValueError):
+                    provenance_hash_valid = False
                 provenance_valid = (
-                    provenance.get("schema_version") == 1
+                    provenance_hash_valid
+                    and provenance.get("schema_version") == 1
                     and provenance.get("source_id") == "binance_spot_l2"
                     and provenance.get("provider") == "binance"
                     and provenance.get("venue") == "binance"
