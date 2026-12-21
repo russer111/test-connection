@@ -245,7 +245,7 @@ async def test_observer_atomic_writer_rejects_position_valuation_without_policy_
         "status": "COMPLETE",
         "valuation": valuation,
     }
-    with pytest.raises(ValueError, match="approved quorum policy reference"):
+    with pytest.raises(ValueError, match="position-bearing BTC observer snapshots are disabled"):
         await store.record_paper_btc_run_observation_atomic(
             run_id="policy-bypass-run",
             observation_key="policy-bypass-cycle",
