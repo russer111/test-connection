@@ -207,6 +207,13 @@ class AggregateTradeRecord(Base):
     aggressor_side: Mapped[str] = mapped_column(String(4))
     source: Mapped[str] = mapped_column(String(40))
     payload_hash: Mapped[str] = mapped_column(String(64))
+    source_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    market_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    endpoint_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    upstream_roots: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    provenance_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class StablecoinPriceObservation(Base):
