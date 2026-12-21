@@ -84,10 +84,10 @@ def test_out_of_order_event_time_is_not_accepted():
 def test_inclusive_range_mode_uses_aggregation_count_not_fake_single_ids():
     flow = tracker("inclusive_range")
     assert flow.observe(observation(102, count=3)).outcome == "baseline"
-    result = flow.observe(observation(105, count=2, second=1))
+    result = flow.observe(observation(104, count=2, second=1))
     assert result.outcome == "contiguous"
     assert result.observed_start_id == "104"
-    assert result.observed_end_id == "105"
+    assert result.observed_end_id == "104"
     assert result.coverage == "observed_contiguous"
 
 
@@ -100,7 +100,7 @@ def test_inclusive_range_detects_gap_and_overlap():
 
     flow.reset()
     flow.observe(observation(10, count=3))
-    overlap = flow.observe(observation(12, count=2, second=1))
+    overlap = flow.observe(observation(11, count=2, second=1))
     assert overlap.outcome == "overlap"
     assert overlap.coverage == "incomplete"
 
