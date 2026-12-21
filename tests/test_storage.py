@@ -357,7 +357,7 @@ async def test_order_book_storage_rejects_invalid_typed_l2_evidence(mutate):
     await store.initialize()
     now = datetime.now(UTC)
     observation = {
-        "schema_version": 1, "source_id": "binance_spot_l2",
+        "schema_version": 2, "source_id": "binance_spot_l2",
         "provider_id": "binance", "upstream_ids": ["exchange:binance"],
         "instrument": "BTCUSDT", "market_type": "spot",
         "endpoint": "binance_spot_ws_diff_depth+rest_depth_snapshot",
@@ -365,8 +365,14 @@ async def test_order_book_storage_rejects_invalid_typed_l2_evidence(mutate):
         "event_time": now.isoformat(), "received_at": now.isoformat(),
         "sequence_id": "987", "bids": [["100", "2.5"], ["99", "4"]],
         "asks": [["101", "3"], ["102", "5"]],
-        "raw_payload_sha256": "a" * 64, "evidence_sha256": "b" * 64,
-        "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1",
+        "raw_payload_sha256": "a" * 64,
+        "evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
+        "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
+        "snapshot_payload_sha256": "c" * 64,
+        "previous_evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
+        "event_payload_sha256": [], "snapshot_update_id": 987,
+        "first_update_id": None, "latest_update_id": 987,
+        "applied_event_count": 0,
     }
     mutate(observation)
     with pytest.raises(ValueError):
