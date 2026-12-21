@@ -3963,7 +3963,7 @@ class MarketStore:
                     from bot.canonical_registry_storage import CanonicalRegistryStore
                     from bot.market_research_storage import MarketResearchStore
 
-                                        if (
+                    if (
                         not isinstance(valued_positions, list)
                         or type(position_count) is not int
                         or position_count != len(valued_positions)
