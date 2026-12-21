@@ -730,3 +730,54 @@ async def test_okx_silent_trade_channel_does_not_count_prior_healthy_time_for_ba
     assert delays == [0.1, 0.2]
     assert supervisor.book_healthy is False
     assert supervisor.trade_healthy is False
+
+
+@pytest.mark.asyncio
+async def test_okx_stalled_book_callback_times_out_and_reconnects_with_backoff():
+    delays = []
+    attempts = []
+
+    class SocketContext:
+        async def __aenter__(self):
+            return FakeSocket([_ack("books"), _ack("trades"), _snapshot()])
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+    def connector(*args, **kwargs):
+        attempts.append((args, kwargs))
+        return SocketContext()
+
+    async def stalled_callback(_observation):
+        await asyncio.Event().wait()
+
+    async def cancel_after_second_backoff(delay):
+        delays.append(delay)
+        if len(delays) == 2:
+            raise asyncio.CancelledError
+
+    supervisor = OKXSpotStreamSupervisor(
+        connector=connector,
+        on_book=stalled_callback,
+        callback_timeout=0.01,
+        initial_backoff=0.1,
+        max_backoff=1.0,
+        stable_session_seconds=0.01,
+        random_source=lambda: 0.5,
+        sleep=cancel_after_second_backoff,
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await supervisor.run_forever()
+
+    assert len(attempts) == 2
+    assert delays == [0.1, 0.2]
+    assert supervisor.state == OKXStreamState.STOPPED
+    assert supervisor.adapter.sequence_id is None
+    assert supervisor.book_healthy is False
+    assert supervisor.trade_healthy is False
+
+
+@pytest.mark.asyncio
+async def test_okx_callback_timeout_configuration_must_be_positive():
+    with pytest.raises(ValueError, match="Invalid OKX stream timeout"):
+        OKXSpotStreamSupervisor(callback_timeout=0)
