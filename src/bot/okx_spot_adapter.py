@@ -299,8 +299,8 @@ class OKXSpotBTCUSDTAdapter:
             price=price,
             quantity=quantity,
             taker_side=side,
-            order_source=order_source,
             aggregation_count=aggregation_count,
             aggregation_semantics="one_taker_order_message_may_aggregate_multiple_matches",
             raw_payload_sha256=canonical_payload_sha256(item),
+            provider_metadata=(("okx.source", order_source),),
         )
