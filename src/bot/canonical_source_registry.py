@@ -93,8 +93,6 @@ class SourceVersionRootBinding:
             _nonempty(self.alias_id, "alias_id")
         elif self.declared_root != self.canonical_root:
             raise ValueError("non-canonical declared_root requires an explicit alias_id")
-        elif self.declared_root != self.canonical_root:
-            raise ValueError("direct canonical binding must preserve the declared root")
 
 
 @dataclass(frozen=True, slots=True)
