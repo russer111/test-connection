@@ -704,7 +704,7 @@ async def test_orderbook_collector_preserves_ws_receive_time_and_distinct_eviden
     assert provenance["normalized_sample_sha256"] != bridge_digest
     assert provenance["bridge_applied_event_count"] == 1
     observation = payload["l2_observation"]
-    assert observation["schema_version"] == 1
+    assert observation["schema_version"] == 2
     assert observation["source_id"] == "binance_spot_l2"
     assert observation["provider_id"] == "binance"
     assert observation["upstream_ids"] == ["exchange:binance"]
@@ -717,6 +717,6 @@ async def test_orderbook_collector_preserves_ws_receive_time_and_distinct_eviden
     assert observation["evidence_sha256"] == bridge_digest
     assert observation["normalized_book_sha256"] == "f" * 64
     assert observation["evidence_hash_semantics"] == (
-        "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1"
+        "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3"
     )
     assert observation["bids"] == [["100", "2"], ["99", "4"]]
