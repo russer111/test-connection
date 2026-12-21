@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from bot.btc_quorum_policy import BtcQuorumRiskPolicy
 from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
@@ -70,29 +71,51 @@ async def start_paper_btc_run(
     reconciliation = await reconcile_paper_portfolio(store, strategy)
     if reconciliation.get("status") != "RECONCILED":
         raise ValueError("BTC paper run cannot start while accounting is unreconciled")
-    async with store.sessions() as session:
-        async with session.begin():
-            portfolio = await session.get(PaperPortfolio, strategy)
-            if portfolio is None or portfolio.status != "ACTIVE":
-                raise ValueError("an active paper portfolio is required")
-            if portfolio.base_currency != "BTC":
-                raise ValueError("BTC paper observer requires BTC base currency")
+    try:
+        async with store.sessions() as session:
+            async with session.begin():
+                # Lock the existing portfolio row so concurrent starts for the
+                # same strategy serialize on PostgreSQL before checking run_id.
+                portfolio = await session.scalar(
+                    select(PaperPortfolio)
+                    .where(PaperPortfolio.strategy_id == strategy)
+                    .with_for_update()
+                )
+                if portfolio is None or portfolio.status != "ACTIVE":
+                    raise ValueError("an active paper portfolio is required")
+                if portfolio.base_currency != "BTC":
+                    raise ValueError("BTC paper observer requires BTC base currency")
+                existing = await session.get(PaperTradingRun, run_key)
+                if existing is not None:
+                    if existing.strategy_id != strategy or existing.config_hash != config_hash:
+                        raise ValueError("run_id already exists with different identity or config")
+                    return {
+                        "run_id": existing.run_id, "strategy_id": existing.strategy_id,
+                        "status": existing.status, "replayed": True,
+                        "live_execution_enabled": False,
+                    }
+                session.add(PaperTradingRun(
+                    run_id=run_key, strategy_id=strategy, status="RUNNING",
+                    started_at=timestamp, config_hash=config_hash, config=config_payload,
+                    observations_count=0, blocked_count=0,
+                    last_reconciliation_status="RECONCILED",
+                ))
+                await session.flush()
+    except IntegrityError:
+        # A concurrent creator may win the primary-key race on databases where
+        # row locks cannot lock a not-yet-existing run row (notably SQLite).
+        # Re-read only after rollback, and accept solely an exact identity replay.
+        async with store.sessions() as session:
             existing = await session.get(PaperTradingRun, run_key)
-            if existing is not None:
-                if existing.strategy_id != strategy or existing.config_hash != config_hash:
-                    raise ValueError("run_id already exists with different identity or config")
-                return {
-                    "run_id": existing.run_id, "strategy_id": existing.strategy_id,
-                    "status": existing.status, "replayed": True,
-                    "live_execution_enabled": False,
-                }
-            session.add(PaperTradingRun(
-                run_id=run_key, strategy_id=strategy, status="RUNNING",
-                started_at=timestamp, config_hash=config_hash, config=config_payload,
-                observations_count=0, blocked_count=0,
-                last_reconciliation_status="RECONCILED",
-            ))
-            await session.flush()
+            if existing is None:
+                raise
+            if existing.strategy_id != strategy or existing.config_hash != config_hash:
+                raise ValueError("run_id already exists with different identity or config")
+            return {
+                "run_id": existing.run_id, "strategy_id": existing.strategy_id,
+                "status": existing.status, "replayed": True,
+                "live_execution_enabled": False,
+            }
     return {
         "run_id": run_key, "strategy_id": strategy, "status": "RUNNING",
         "replayed": False, "live_execution_enabled": False,
