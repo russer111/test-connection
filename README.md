@@ -20,6 +20,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 8. Research validation: historical replay, event studies, walk-forward tests and live dry-run comparison.
 
 ## Documentation
+- [DEX Scalping Lab — deferred DEX-only spot scalping module and safety blueprint](docs/DEX_SCALPING_LAB_BLUEPRINT.md)
  - [Verified project status audit and next steps (updated 2026-12-19)](docs/PROJECT_STATUS_AUDIT_2026-12-19.md)
 - [Read-only DEMO integration audit (2026-12-19)](docs/DEMO_RUNTIME_INTEGRATION_AUDIT_2026-12-19.md)
 - [Architecture](docs/ARCHITECTURE.md)
