@@ -256,22 +256,30 @@ class OKXSpotBTCUSDTAdapter:
         if side not in {"buy", "sell"}:
             raise OKXProtocolError("OKX trade side must be buy or sell")
         trade_id = item.get("tradeId")
-        if not isinstance(trade_id, str) or not trade_id:
-            raise OKXProtocolError("OKX tradeId must be a non-empty string")
+        if (
+            not isinstance(trade_id, str)
+            or not trade_id
+            or not trade_id.isascii()
+            or not trade_id.isdigit()
+        ):
+            raise OKXProtocolError("OKX tradeId must be a non-negative decimal integer string")
+        trade_id_value = int(trade_id)
         order_source = item.get("source")
         if not isinstance(order_source, str) or order_source not in {"0", "1"}:
             raise OKXProtocolError("OKX trade source must be '0' (normal) or '1' (enhanced liquidity)")
         raw_count = item.get("count")
-        if raw_count is None:
-            aggregation_count = 1
-        elif isinstance(raw_count, str) and raw_count.isdigit():
-            aggregation_count = int(raw_count)
-        elif type(raw_count) is int:
-            aggregation_count = raw_count
-        else:
-            raise OKXProtocolError("OKX trade count must be a positive integer")
+        if (
+            not isinstance(raw_count, str)
+            or not raw_count
+            or not raw_count.isascii()
+            or not raw_count.isdigit()
+        ):
+            raise OKXProtocolError("OKX trade count must be a positive decimal integer string")
+        aggregation_count = int(raw_count)
         if aggregation_count < 1:
-            raise OKXProtocolError("OKX trade count must be a positive integer")
+            raise OKXProtocolError("OKX trade count must be a positive decimal integer string")
+        if aggregation_count > trade_id_value + 1:
+            raise OKXProtocolError("OKX trade aggregation range cannot start below trade ID zero")
         event_time = self._timestamp(item.get("ts"))
         self._validate_event_freshness(event_time, received_at)
         lineage = SourceLineage(
