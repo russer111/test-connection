@@ -333,6 +333,52 @@ async def test_order_book_sample_round_trip_and_history():
 
 
 @pytest.mark.asyncio
+async def test_order_book_storage_links_consecutive_l2_evidence_checkpoints():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    now = datetime.now(UTC)
+    first_digest = "813cc34c2ff6d3eb364fc87fda8b259ff470923ea5b33b418740580a0438a784"
+    second_digest = "3a872b653ed278cbc0fd318be6e9f3158a346db06c1c1515abd69cabe148dddc"
+    seed = "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c"
+    first = {
+        "sampled_at": now.isoformat(), "lastUpdateId": 987,
+        "l2_observation": {
+            "schema_version": 2, "source_id": "binance_spot_l2",
+            "provider_id": "binance", "upstream_ids": ["exchange:binance"],
+            "instrument": "BTCUSDT", "market_type": "spot",
+            "endpoint": "binance_spot_ws_diff_depth+rest_depth_snapshot",
+            "base_asset": "BTC", "quote_asset": "USDT",
+            "event_time": now.isoformat(), "received_at": now.isoformat(),
+            "sequence_id": "987", "bids": [["100", "2"], ["99", "4"]],
+            "asks": [["101", "3"], ["102", "5"]],
+            "raw_payload_sha256": "a" * 64, "evidence_sha256": first_digest,
+            "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
+            "snapshot_payload_sha256": "c" * 64, "previous_evidence_sha256": seed,
+            "event_payload_sha256": ["a" * 64], "snapshot_update_id": 986,
+            "first_update_id": 987, "latest_update_id": 987, "applied_event_count": 1,
+        },
+    }
+    await store.save_order_book_sample("BTCUSDT", first)
+    second_time = now + timedelta(seconds=1)
+    second = {
+        "sampled_at": second_time.isoformat(), "lastUpdateId": 988,
+        "l2_observation": {
+            **first["l2_observation"],
+            "event_time": second_time.isoformat(), "received_at": second_time.isoformat(),
+            "sequence_id": "988", "raw_payload_sha256": "d" * 64,
+            "evidence_sha256": second_digest, "previous_evidence_sha256": first_digest,
+            "event_payload_sha256": ["d" * 64], "latest_update_id": 988,
+            "applied_event_count": 2,
+        },
+    }
+    await store.save_order_book_sample("BTCUSDT", second)
+    history = await store.get_order_book_samples("BTCUSDT", hours=1)
+    assert len(history) == 2
+    assert history[1].payload["l2_observation"]["previous_evidence_sha256"] == first_digest
+    await store.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "mutate",
     [
