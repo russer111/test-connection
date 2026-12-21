@@ -152,7 +152,11 @@ class MarketDataQualityReport:
                 or len(self.book_sample_provenance_sha256) != 64
                 or any(ch not in "0123456789abcdef" for ch in self.book_sample_provenance_sha256)
                 or self.book_sample_sequence_id != str(self.book_sample_update_id)
-                or self.book_sample_received_at is None
+                or not isinstance(self.book_sample_received_at, datetime)
+                or self.book_sample_received_at.tzinfo is None
+                or self.book_sample_received_at.utcoffset() is None
+                or (self.checked_at - self.book_sample_received_at).total_seconds() < -1
+                or (self.checked_at - self.book_sample_received_at).total_seconds() > _SAMPLE_MAX_AGE_SECONDS
                 or self.trade_source_id != "binance_spot_aggtrade"
                 or self.trade_provider != "binance"
                 or self.trade_market_type != "spot"
@@ -162,7 +166,11 @@ class MarketDataQualityReport:
                 or not isinstance(self.trade_payload_sha256, str)
                 or len(self.trade_payload_sha256) != 64
                 or any(ch not in "0123456789abcdef" for ch in self.trade_payload_sha256)
-                or self.trade_ingested_at is None
+                or not isinstance(self.trade_ingested_at, datetime)
+                or self.trade_ingested_at.tzinfo is None
+                or self.trade_ingested_at.utcoffset() is None
+                or (self.checked_at - self.trade_ingested_at).total_seconds() < -1
+                or (self.checked_at - self.trade_ingested_at).total_seconds() > _SAMPLE_MAX_AGE_SECONDS
             ):
                 raise ValueError("healthy market-data evidence is incomplete or outside freshness limits")
         elif not self.reasons:
