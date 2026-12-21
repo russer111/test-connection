@@ -412,6 +412,38 @@ async def test_okx_reconnect_jitter_never_exceeds_max_backoff():
     assert delays == [1.0, 1.0]
 
 
+
+@pytest.mark.asyncio
+async def test_okx_stale_healthy_duration_does_not_reset_backoff_on_connect_failure():
+    delays = []
+    attempts = []
+
+    def connector(*args, **kwargs):
+        attempts.append((args, kwargs))
+        raise OSError("simulated connection failure")
+
+    async def cancel_after_second_backoff(delay):
+        delays.append(delay)
+        if len(delays) == 2:
+            raise asyncio.CancelledError
+
+    supervisor = OKXSpotStreamSupervisor(
+        connector=connector,
+        initial_backoff=0.1,
+        max_backoff=1.0,
+        stable_session_seconds=0.01,
+        random_source=lambda: 0.5,
+        sleep=cancel_after_second_backoff,
+    )
+    # Simulate the health-duration marker left by a previously healthy session.
+    supervisor._last_healthy_duration = 0.01
+
+    with pytest.raises(asyncio.CancelledError):
+        await supervisor.run_forever()
+
+    assert len(attempts) == 2
+    assert delays == [0.1, 0.2]
+
 @pytest.mark.asyncio
 async def test_okx_unhealthy_session_duration_does_not_reset_reconnect_backoff():
     delays = []
