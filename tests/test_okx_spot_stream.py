@@ -413,6 +413,46 @@ async def test_okx_reconnect_jitter_never_exceeds_max_backoff():
 
 
 
+
+@pytest.mark.asyncio
+async def test_okx_book_only_session_does_not_count_as_stable_healthy_session():
+    delays = []
+    attempts = []
+
+    class SocketContext:
+        async def __aenter__(self):
+            return FakeSocket([_ack("books"), _ack("trades"), _snapshot()])
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+    def connector(*args, **kwargs):
+        attempts.append((args, kwargs))
+        return SocketContext()
+
+    async def cancel_after_second_backoff(delay):
+        delays.append(delay)
+        if len(delays) == 2:
+            raise asyncio.CancelledError
+
+    supervisor = OKXSpotStreamSupervisor(
+        connector=connector,
+        initial_backoff=0.1,
+        max_backoff=1.0,
+        stable_session_seconds=0.01,
+        book_idle_timeout=1.0,
+        trade_idle_timeout=0.03,
+        random_source=lambda: 0.5,
+        sleep=cancel_after_second_backoff,
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await supervisor.run_forever()
+
+    assert len(attempts) == 2
+    assert delays == [0.1, 0.2]
+    assert supervisor.book_healthy is False
+    assert supervisor.trade_healthy is False
+
 @pytest.mark.asyncio
 async def test_okx_stale_healthy_duration_does_not_reset_backoff_on_connect_failure():
     delays = []
