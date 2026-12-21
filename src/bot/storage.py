@@ -3923,10 +3923,19 @@ class MarketStore:
                     ):
                         raise ValueError("BTC position valuation assets do not match market evidence")
                     expected_pins: dict[tuple[str, int], dict[str, Any]] = {}
-                    for report in reports.values():
+                    positions_by_asset = {
+                        str(item.get("asset") or "").strip().upper(): item
+                        for item in valued_positions if isinstance(item, dict)
+                    }
+                    for asset, report in reports.items():
                         selected = report.get("selected_evidence") if isinstance(report, dict) else None
-                        if not isinstance(selected, list) or not selected:
-                            raise ValueError("BTC position valuation has incomplete selected source evidence")
+                        position = positions_by_asset.get(asset)
+                        if (
+                            not isinstance(selected, list) or not selected
+                            or position is None
+                            or position.get("quorum_evidence") != selected
+                        ):
+                            raise ValueError("BTC position and selected source evidence do not match")
                         for item in selected:
                             if not isinstance(item, dict):
                                 raise ValueError("BTC source evidence is malformed")
@@ -3935,10 +3944,19 @@ class MarketStore:
                             if not isinstance(source_id, str) or not source_id or type(source_version) is not int or source_version < 1:
                                 raise ValueError("BTC source evidence identity is invalid")
                             pin_key = (source_id, source_version)
+                            pin_fields = {
+                                name: item.get(name) for name in (
+                                    "canonical_source_version_pin_sha256",
+                                    "canonical_root_registry_version",
+                                    "canonical_root_registry_sha256",
+                                    "declared_upstream_ids",
+                                    "upstream_ids",
+                                )
+                            }
                             prior = expected_pins.get(pin_key)
-                            if prior is not None and prior != item:
+                            if prior is not None and prior != pin_fields:
                                 raise ValueError("BTC source pin evidence conflicts across assets")
-                            expected_pins[pin_key] = item
+                            expected_pins[pin_key] = pin_fields
                     if not expected_pins:
                         raise ValueError("BTC position valuation contains no pinned source evidence")
                     for (source_id, source_version), expected in expected_pins.items():
