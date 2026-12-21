@@ -292,3 +292,7 @@ def test_okx_trade_parser_rejects_inner_instrument_mismatch():
     }
     with pytest.raises(OKXProtocolError, match="instrument mismatch"):
         adapter.parse_trade_message(message, received_at=now)
+
+def test_okx_public_websocket_uses_current_default_tls_port():
+    assert OKXSpotBTCUSDTAdapter.WS_URL == "wss://ws.okx.com/ws/v5/public"
+    assert ":8443" not in OKXSpotBTCUSDTAdapter.WS_URL
