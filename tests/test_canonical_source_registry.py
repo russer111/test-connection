@@ -176,6 +176,15 @@ def test_registry_rejects_duplicate_alias_keys_and_invalid_targets():
         CanonicalRootRegistry(1, ("exchange:binance",), (alias, duplicate), ())
     with pytest.raises(ValueError, match="not a registered canonical root"):
         CanonicalRootRegistry(1, ("exchange:other",), (alias,), ())
+    shadow = CanonicalRootAlias(
+        alias_id="alias-shadow", provider_id="p", declared_root="exchange:coinbase",
+        canonical_root="exchange:binance", status="approved", reviewer="r",
+        reviewed_at=REVIEWED_AT, evidence_refs=("review:shadow",),
+    )
+    with pytest.raises(ValueError, match="cannot shadow a canonical root"):
+        CanonicalRootRegistry(
+            1, ("exchange:binance", "exchange:coinbase"), (shadow,), ()
+        )
 
 
 def test_registry_digest_is_deterministic_and_changes_with_reviewed_content():
