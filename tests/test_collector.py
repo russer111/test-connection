@@ -662,7 +662,7 @@ async def test_orderbook_collector_preserves_ws_receive_time_and_distinct_eviden
                 "symbol": symbol,
                 "sampled_at": sampled_at,
                 "lastUpdateId": 101,
-                "event_time_ms": 1_798_000_000_000,
+                "event_time_ms": 1_797_854_400_000,
                 "sequence_status": "synchronised",
                 "bids": [["100", "2"], ["99", "4"]],
                 "asks": [["101", "3"], ["102", "5"]],
@@ -700,3 +700,19 @@ async def test_orderbook_collector_preserves_ws_receive_time_and_distinct_eviden
     assert provenance["latest_update_payload_sha256"] == latest_event_digest
     assert provenance["normalized_sample_sha256"] != bridge_digest
     assert provenance["bridge_applied_event_count"] == 1
+    observation = payload["l2_observation"]
+    assert observation["schema_version"] == 1
+    assert observation["source_id"] == "binance_spot_l2"
+    assert observation["provider_id"] == "binance"
+    assert observation["upstream_ids"] == ["exchange:binance"]
+    assert observation["instrument"] == "BTCUSDT"
+    assert observation["base_asset"] == "BTC"
+    assert observation["quote_asset"] == "USDT"
+    assert observation["received_at"] == received_at
+    assert observation["sequence_id"] == "101"
+    assert observation["raw_payload_sha256"] == latest_event_digest
+    assert observation["evidence_sha256"] == bridge_digest
+    assert observation["evidence_hash_semantics"] == (
+        "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1"
+    )
+    assert observation["bids"] == [["100", "2"], ["99", "4"]]
