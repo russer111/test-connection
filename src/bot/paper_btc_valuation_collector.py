@@ -120,6 +120,7 @@ async def collect_paper_btc_valuation_snapshot(
         positions=positions,
         quotes=quotes,
         approved_source_ids=approved_source_ids,
+        canonical_root_registry=canonical_root_registry,
         observed_at=now,
         max_quote_age_seconds=max_quote_age_seconds,
     )
