@@ -20,19 +20,22 @@ from bot.canonical_source_registry import (
 def registry_payload(registry: CanonicalRootRegistry) -> dict[str, Any]:
     return {
         "registry_version": registry.registry_version,
-        "canonical_roots": list(registry.canonical_roots),
+        "canonical_roots": sorted(registry.canonical_roots),
         "aliases": [{
             "alias_id": a.alias_id, "provider_id": a.provider_id,
             "declared_root": a.declared_root, "canonical_root": a.canonical_root,
             "status": a.status, "reviewer": a.reviewer,
             "reviewed_at": a.reviewed_at.isoformat() if a.reviewed_at else None,
             "evidence_refs": list(a.evidence_refs),
-        } for a in registry.aliases],
+        } for a in sorted(registry.aliases, key=lambda item: item.alias_id)],
         "bindings": [{
             "source_id": b.source_id, "source_version": b.source_version,
             "provider_id": b.provider_id, "declared_root": b.declared_root,
             "canonical_root": b.canonical_root, "alias_id": b.alias_id,
-        } for b in registry.bindings],
+        } for b in sorted(
+            registry.bindings,
+            key=lambda item: (item.source_id, item.source_version, item.declared_root),
+        )],
     }
 
 
