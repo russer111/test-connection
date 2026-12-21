@@ -88,6 +88,7 @@ class L2BookObservation:
     raw_payload_sha256: str
     evidence_sha256: str | None = None
     evidence_hash_semantics: str | None = None
+    normalized_book_sha256: str | None = None
     persisted_at: datetime | None = None
 
     def __post_init__(self) -> None:
@@ -114,6 +115,8 @@ class L2BookObservation:
         _digest(self.raw_payload_sha256, "raw_payload_sha256")
         if self.evidence_sha256 is not None:
             _digest(self.evidence_sha256, "evidence_sha256")
+        if self.normalized_book_sha256 is not None:
+            _digest(self.normalized_book_sha256, "normalized_book_sha256")
         if (self.evidence_sha256 is None) != (self.evidence_hash_semantics is None):
             raise ValueError("evidence hash and semantics must be provided together")
         if self.evidence_hash_semantics is not None and not self.evidence_hash_semantics.strip():
