@@ -673,6 +673,7 @@ async def test_orderbook_collector_preserves_ws_receive_time_and_distinct_eviden
                 "bridge_evidence_sha256": bridge_digest,
                 "bridge_previous_evidence_sha256": "b" * 64,
                 "bridge_event_payload_sha256": [latest_event_digest],
+                "normalized_book_sha256": "f" * 64,
                 "bridge_snapshot_update_id": 100,
                 "bridge_first_update_id": 101,
                 "bridge_latest_update_id": 101,
@@ -714,6 +715,7 @@ async def test_orderbook_collector_preserves_ws_receive_time_and_distinct_eviden
     assert observation["sequence_id"] == "101"
     assert observation["raw_payload_sha256"] == latest_event_digest
     assert observation["evidence_sha256"] == bridge_digest
+    assert observation["normalized_book_sha256"] == "f" * 64
     assert observation["evidence_hash_semantics"] == (
         "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1"
     )
