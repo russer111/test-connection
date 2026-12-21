@@ -10,6 +10,7 @@ import random
 import re
 import time
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 from bot.news import NewsAggregator, load_news_sources
 from bot.notifications import TelegramNotifier
@@ -17,6 +18,8 @@ from bot.providers.binance import BinanceMarketDataClient, analyze_kline_continu
 from bot.orderbook_stream import BinanceOrderBookStream
 from bot.trade_flow import (AggregateTrade, BinanceAggregateTradeStream, TradeFlowWindow, TradeStreamError, normalize_rest_aggregate_trade)
 from bot.market_liquidity import analyze_order_book
+from bot.market_data_evidence import L2BookObservation
+from bot.market_data_sources import SourceLineage
 from bot.providers.defillama import DefiLlamaStablecoinClient
 from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
@@ -268,6 +271,60 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             digest = raw_book.get(field)
             if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
                 raise ValueError(f"Missing or invalid Binance L2 {field}")
+        event_time_ms = raw_book.get("event_time_ms")
+        if isinstance(event_time_ms, bool) or not isinstance(event_time_ms, int) or event_time_ms <= 0:
+            raise ValueError("Missing or invalid Binance L2 exchange event timestamp")
+        event_time = datetime.fromtimestamp(event_time_ms / 1000, tz=UTC)
+        normalized_symbol = symbol.upper()
+        quote_asset = next(
+            (quote for quote in ("USDT", "USDC", "FDUSD", "BTC", "ETH", "BNB", "TRY", "EUR")
+             if normalized_symbol.endswith(quote) and len(normalized_symbol) > len(quote)),
+            None,
+        )
+        if quote_asset is None:
+            raise ValueError("Cannot determine Binance Spot quote asset for L2 observation")
+        base_asset = normalized_symbol[:-len(quote_asset)]
+        lineage = SourceLineage(
+            provider_id="binance",
+            upstream_ids=("exchange:binance",),
+            instrument=normalized_symbol,
+            market_type="spot",
+            endpoint="binance_spot_ws_diff_depth+rest_depth_snapshot",
+        )
+        typed_observation = L2BookObservation(
+            source_id="binance_spot_l2",
+            lineage=lineage,
+            instrument=normalized_symbol,
+            base_asset=base_asset,
+            quote_asset=quote_asset,
+            event_time=event_time,
+            received_at=receive_timestamp,
+            sequence_id=str(int(raw_book["lastUpdateId"])),
+            bids=tuple((Decimal(str(price)), Decimal(str(quantity))) for price, quantity in raw_book["bids"]),
+            asks=tuple((Decimal(str(price)), Decimal(str(quantity))) for price, quantity in raw_book["asks"]),
+            raw_payload_sha256=str(raw_book["latest_update_payload_sha256"]),
+            evidence_sha256=bridge_digest,
+            evidence_hash_semantics="binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1",
+        )
+        typed_observation_payload = {
+            "schema_version": 1,
+            "source_id": typed_observation.source_id,
+            "provider_id": typed_observation.lineage.provider_id,
+            "upstream_ids": list(typed_observation.lineage.upstream_ids),
+            "instrument": typed_observation.instrument,
+            "market_type": typed_observation.lineage.market_type,
+            "endpoint": typed_observation.lineage.endpoint,
+            "base_asset": typed_observation.base_asset,
+            "quote_asset": typed_observation.quote_asset,
+            "event_time": typed_observation.event_time.isoformat(),
+            "received_at": typed_observation.received_at.isoformat(),
+            "sequence_id": typed_observation.sequence_id,
+            "bids": [[str(price), str(quantity)] for price, quantity in typed_observation.bids],
+            "asks": [[str(price), str(quantity)] for price, quantity in typed_observation.asks],
+            "raw_payload_sha256": typed_observation.raw_payload_sha256,
+            "evidence_sha256": typed_observation.evidence_sha256,
+            "evidence_hash_semantics": typed_observation.evidence_hash_semantics,
+        }
         provenance = {
             "schema_version": 2,
             "source_id": "binance_spot_l2",
@@ -300,6 +357,7 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
         ).encode("utf-8")
         provenance["provenance_sha256"] = hashlib.sha256(provenance_bytes).hexdigest()
         metrics["evidence_provenance"] = provenance
+        metrics["l2_observation"] = typed_observation_payload
         await store.save_order_book_sample(symbol, metrics)
         await store.update_service_heartbeat(service_name, "healthy", mark_success=True)
         if time.monotonic() - last_prune >= 3600:
