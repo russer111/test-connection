@@ -199,8 +199,10 @@ class OKXSpotStreamSupervisor:
             book_idle_remaining = self.book_idle_timeout - (now - last_book_event)
             trade_idle_remaining = self.trade_idle_timeout - (now - last_trade_event)
             if book_idle_remaining <= 0:
+                self._invalidate_health_duration()
                 raise OKXStreamError("OKX books channel exceeded its market-data idle deadline")
             if trade_idle_remaining <= 0:
+                self._invalidate_health_duration()
                 raise OKXStreamError("OKX trades channel exceeded its market-data idle deadline")
             idle_remaining = min(book_idle_remaining, trade_idle_remaining)
             if awaiting_pong:
@@ -218,8 +220,10 @@ class OKXSpotStreamSupervisor:
             except TimeoutError:
                 timed_out_at = loop.time()
                 if timed_out_at - last_book_event >= self.book_idle_timeout:
+                    self._invalidate_health_duration()
                     raise OKXStreamError("OKX books channel exceeded its market-data idle deadline")
                 if timed_out_at - last_trade_event >= self.trade_idle_timeout:
+                    self._invalidate_health_duration()
                     raise OKXStreamError("OKX trades channel exceeded its market-data idle deadline")
                 if awaiting_pong:
                     raise OKXStreamError("OKX application heartbeat pong timed out")
@@ -276,6 +280,11 @@ class OKXSpotStreamSupervisor:
         if not isinstance(value, dict):
             raise OKXStreamError("OKX WebSocket frame must contain a JSON object")
         return value
+
+    def _invalidate_health_duration(self) -> None:
+        """A channel liveness breach disqualifies this session from resetting backoff."""
+        self._healthy_since = None
+        self._last_healthy_duration = 0.0
 
     def _invalidate_session(self) -> None:
         if self._healthy_since is not None:
