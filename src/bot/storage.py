@@ -4554,9 +4554,26 @@ class MarketStore:
                 if not isinstance(valued_positions, list):
                     raise ValueError("stored BTC valuation positions are malformed")
                 if valued_positions:
-                    max_quote_age_seconds = valuation_payload.get("max_quote_age_seconds")
-                    if type(max_quote_age_seconds) is not int or max_quote_age_seconds < 1:
-                        raise ValueError("stored BTC valuation max_quote_age_seconds is invalid")
+                    from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+                    policy_ref = valuation_payload.get("btc_quorum_policy")
+                    expected_policy_fields = {
+                        "policy_id", "policy_version", "policy_sha256", "policy_scope",
+                        "required_sources", "max_quote_age_seconds",
+                        "max_future_skew_seconds", "max_deviation_bps",
+                    }
+                    if (
+                        not isinstance(policy_ref, dict)
+                        or set(policy_ref) != expected_policy_fields
+                        or policy_ref.get("policy_scope") != "production"
+                        or type(policy_ref.get("policy_version")) is not int
+                        or type(policy_ref.get("required_sources")) is not int
+                        or type(policy_ref.get("max_quote_age_seconds")) is not int
+                        or type(policy_ref.get("max_future_skew_seconds")) is not int
+                        or valuation_payload.get("max_quote_age_seconds") != policy_ref.get("max_quote_age_seconds")
+                        or valuation_payload.get("max_future_skew_seconds") != policy_ref.get("max_future_skew_seconds")
+                    ):
+                        raise ValueError("stored BTC valuation risk policy attestation is missing or malformed")
+                    max_quote_age_seconds = policy_ref["max_quote_age_seconds"]
                     snapshot_observed_at = _utc(row.observed_at)
                     from bot.canonical_registry_storage import CanonicalRegistryStore
                     from bot.market_research_storage import MarketResearchStore
@@ -4576,6 +4593,10 @@ class MarketStore:
                             not isinstance(selected, list) or not selected
                             or position is None or position.get("quorum_evidence") != selected
                             or report.get("status") != "eligible"
+                            or report.get("required_sources") != policy_ref["required_sources"]
+                            or report.get("max_quote_age_seconds") != policy_ref["max_quote_age_seconds"]
+                            or report.get("max_future_skew_seconds") != policy_ref["max_future_skew_seconds"]
+                            or report.get("max_allowed_deviation_bps") != policy_ref["max_deviation_bps"]
                         ):
                             raise ValueError("stored BTC valuation selected evidence is inconsistent")
                         source_ids = [item.get("source_id") for item in selected if isinstance(item, dict)]
@@ -4683,6 +4704,15 @@ class MarketStore:
                         raise ValueError("stored BTC valuation contains no source evidence")
                     async with self.sessions() as evidence_session:
                         async with evidence_session.begin():
+                            policy_pin = await BtcQuorumRiskPolicyStore.verify_policy_pin_in_session(
+                                evidence_session,
+                                snapshot_key=row.snapshot_key,
+                                expected_policy_id=policy_ref["policy_id"],
+                                expected_policy_version=policy_ref["policy_version"],
+                                expected_policy_sha256=policy_ref["policy_sha256"],
+                            )
+                            if policy_pin is None:
+                                raise ValueError("stored BTC valuation risk policy pin no longer verifies")
                             for (source_id, source_version), expected in expected_pins.items():
                                 pin = await CanonicalRegistryStore.verify_source_version_pin_in_session(
                                     evidence_session, source_id=source_id, source_version=source_version,
