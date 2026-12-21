@@ -143,3 +143,30 @@ The adapter remains read-only and isolated: no socket lifecycle, collector wirin
 ### OKX trade-event freshness
 
 The same configurable event-time policy now applies to the isolated OKX trade parser as to its L2 book parser. Stale or excessively future-dated trade messages are rejected before an aggregate-trade observation is emitted. This prevents delayed trade-flow evidence from being treated as current merely because it was received recently. The policy defaults remain provisional (5-second maximum age, 1-second future skew) and must be calibrated from measured regional latency and verified host clock synchronization before any collector integration.
+
+
+## Follow-up implementation audit — 2026-12-21
+
+This follow-up supersedes the earlier "Next engineering step" where the provider-neutral evidence contracts and isolated OKX parser are described as future work. They are now present on the Draft PR branch, but the end-to-end integration gap remains.
+
+### Verified current state
+
+- `market_data_evidence.py` contains frozen/slotted `L2BookObservation` and `AggregateTradeObservation` envelopes. L2 levels are normalized and stored as immutable `Decimal` pairs; the existing evidence tests explicitly verify normalization of string and integer inputs. The earlier concern that normalized values might not be retained is therefore resolved in the current code.
+- `AggregateTradeObservation` preserves provider-specific metadata as immutable key/value pairs without imposing OKX fields on other providers. The OKX parser strictly validates its native `source`, `tradeId`, and `count` fields and preserves the aggregation semantics rather than fabricating individual fills.
+- `okx_spot_adapter.py` is a protocol parser/state machine only. It emits provider-neutral observations after enforcing OKX-native sequence and freshness rules. It does not own a WebSocket connection, reconnect loop, subscription acknowledgements, collector lifecycle, or persistence.
+- `orderbook_stream.py` remains a separate Binance Spot implementation. It bridges a REST snapshot to buffered WebSocket diff-depth updates using Binance update IDs, validates strict decimal-string wire values, applies updates atomically, and discards the session on sequence or protocol errors. Its sequence model must not be reused for OKX.
+- `collector.py` currently persists Binance order-book samples through the existing metrics/provenance JSON path. It does not yet convert the stream output into the canonical `L2BookObservation` contract or persist a provider-neutral typed observation.
+- `market_data_quality.py` still deliberately requires the Binance BTCUSDT identity and Binance-specific endpoint/upstream provenance when binding a healthy book quote. An OKX observation cannot satisfy this contract today. This is a conservative limitation, not a failover feature.
+- The persisted `order_book_samples` table has a JSON payload and sequence/sample columns, but provider-neutral typed L2 evidence is not yet a first-class persisted record with its own immutable source identity and lifecycle.
+- The provider-neutral contract and isolated OKX parser are not evidence that OKX is independently operated from all other data services. The `okx.com` upstream root is recorded metadata and still requires a separate independence review before it can count toward a quorum.
+
+### Integration boundary and next work
+
+1. Keep the existing Binance health gate unchanged and fail-closed while designing a versioned persistence path for canonical L2 observations. Do not silently backfill legacy samples with inferred source identity.
+2. Add explicit adapter-to-contract conversion tests for Binance and OKX, preserving native event time, receive time, sequence identity, instrument and quote asset, endpoint lineage, and raw-payload hash.
+3. Give OKX its own bounded WebSocket session owner: subscription acknowledgement validation, heartbeat/liveness deadlines, cancellation cleanup, reconnect backoff, and a mandatory fresh WS snapshot after every reconnect or invalidation. Do not use REST snapshots to repair WS sequence continuity without documented proof.
+4. Persist the canonical observation and its provenance atomically with the corresponding sample. API and quality serializers must read stored identity rather than infer it from collector configuration or a symbol.
+5. Only after persistence and lifecycle tests pass, design a multi-source quality policy that distinguishes (a) valuation/reference-price corroboration from (b) executable L2 liquidity and trade-flow qualification. Independent-source selection must use reviewed upstream roots and compatible quote currencies.
+6. Add failure/recovery tests for provider switch, stale/future timestamps, sequence gap, malformed snapshot, disconnect/reconnect, shared-upstream exclusion, unknown lineage, and quote-currency mismatch. No alternate provider is eligible until those tests and regional connectivity evidence are reviewed.
+
+No production failover, approved-source registration, execution authorization, or live trading is enabled by this follow-up.
