@@ -338,8 +338,8 @@ async def test_order_book_storage_links_consecutive_l2_evidence_checkpoints():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     now = datetime.now(UTC)
-    first_digest = "813cc34c2ff6d3eb364fc87fda8b259ff470923ea5b33b418740580a0438a784"
-    second_digest = "3a872b653ed278cbc0fd318be6e9f3158a346db06c1c1515abd69cabe148dddc"
+    first_digest = "d55f62247ac3f6884f02c71a90d3209412ecd82dee84e6de85157f1736bf36ca"
+    second_digest = "d195595fcb3a9f71f5837c94a42182bef1a2a3bf4086ee84a31ad85666b1ba4d"
     seed = "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c"
     first = {
         "sampled_at": now.isoformat(), "lastUpdateId": 987,
@@ -354,7 +354,9 @@ async def test_order_book_storage_links_consecutive_l2_evidence_checkpoints():
             "asks": [["101", "3"], ["102", "5"]],
             "raw_payload_sha256": "a" * 64, "evidence_sha256": first_digest,
             "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
-            "snapshot_payload_sha256": "c" * 64, "previous_evidence_sha256": seed,
+            "snapshot_payload_sha256": "c" * 64,
+            "normalized_book_sha256": "15c9314dbcaaf1af60aab695eda80c55a875a944b2cf8929eeee64c66354f6d1",
+            "previous_evidence_sha256": seed,
             "event_payload_sha256": ["a" * 64], "snapshot_update_id": 986,
             "first_update_id": 987, "latest_update_id": 987, "applied_event_count": 1,
         },
@@ -366,7 +368,7 @@ async def test_order_book_storage_links_consecutive_l2_evidence_checkpoints():
         "l2_observation": {
             **first["l2_observation"],
             "event_time": second_time.isoformat(), "received_at": second_time.isoformat(),
-            "normalized_book_sha256": "c667baa902467b3dd8180f42316ac5e18810ba63413d64a860f56660f8b4eb19",
+            "normalized_book_sha256": "411d87bfcf6e0dedaf8ddf778030c6caf6f7a788f9a96a154e1e7b623f65a1c3",
             "sequence_id": "988", "raw_payload_sha256": "d" * 64,
             "evidence_sha256": second_digest, "previous_evidence_sha256": first_digest,
             "event_payload_sha256": ["d" * 64], "latest_update_id": 988,
