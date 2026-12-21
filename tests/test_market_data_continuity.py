@@ -90,7 +90,7 @@ def test_inclusive_range_mode_uses_aggregation_count_not_fake_single_ids():
     assert flow.observe(observation(102, count=3)).outcome == "baseline"
     result = flow.observe(observation(104, count=2, second=1))
     assert result.outcome == "contiguous"
-    assert result.observed_start_id == "104"
+    assert result.observed_start_id == "103"
     assert result.observed_end_id == "104"
     assert result.coverage == "observed_contiguous"
 
