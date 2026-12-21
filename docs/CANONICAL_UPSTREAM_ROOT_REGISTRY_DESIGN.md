@@ -1,6 +1,6 @@
 # Canonical upstream-root registry — design boundary
 
-Status: isolated foundation only; no source is approved by this document.
+Status: registry resolution is wired into the read-only BTC quorum and valuation collector. No production source mapping is approved by this document.
 
 ## Why this exists
 
@@ -40,24 +40,53 @@ which removes alias cycles and makes resolution deterministic.
   `binance.com` contract. This work does not rewrite or loosen those checks.
 - No production alias mappings are approved by the test fixtures. Test-only example
   mappings must never be copied into runtime configuration.
-- The registry is not yet wired into `MarketResearchStore`, persisted source-version
-  metadata, or quorum selection. Until that integration is separately implemented
-  and tested, the existing BTC valuation path must not be described as protected by
-  this registry and no new provider may gain quorum eligibility from it.
+- The registry is supplied explicitly to the BTC observation adapter and paper
+  valuation collector. If it is absent, source observations are excluded and a
+  position-bearing BTC valuation cannot be persisted.
+- The adapter resolves each source-version declaration before constructing
+  `MarketDataObservation`; only canonical roots enter quorum comparison.
+- Selected quorum evidence records both the raw declared roots and canonical roots,
+  plus the exact registry version and digest. The valuation layer rejects missing,
+  malformed, or mixed registry attestations and verifies that the quote's aggregate
+  roots equal the union of constituent canonical roots.
+- Registry snapshots are not yet stored in a dedicated database table or pinned
+  directly onto `market_source_versions`. The valuation evidence snapshot records
+  the registry version/digest used. A dedicated immutable registry persistence and
+  source-version pinning layer remains a separate future hardening step.
 
 ## Next gated integration steps
 
-1. Decide how registry snapshots are versioned and loaded from reviewed project data.
-2. Persist the registry version and digest alongside each source-version declaration,
-   without changing historical rows in place.
+1. Define a reviewed, immutable runtime registry configuration and its controlled
+   loading/rollback procedure; do not generate mappings automatically from observed data.
+2. Persist registry snapshots or immutable registry references and pin the version/digest
+   used for each source-version declaration, without rewriting historical rows.
 3. Recompute and verify the binding on read; a mismatched registry digest or binding
    must exclude the observation.
-4. Pass only resolved canonical roots to quorum evaluation. Never union raw aliases
-   with canonical IDs.
-5. Add migration, rollback, old-row compatibility, alias-conflict, tamper, and
-   SQLite/PostgreSQL tests before enabling the integration.
-6. Keep approved-source allowlists separate from lineage canonicalization. A correct
+4. Add migration, rollback, old-row compatibility, alias-conflict, tamper, and
+   SQLite/PostgreSQL tests before enabling any production registry configuration.
+5. Keep approved-source allowlists separate from lineage canonicalization. A correct
    alias mapping does not automatically approve a source for use.
 
 No collector, source quality gate, paper valuation output, execution permission, or
 live-trading behavior is changed by this isolated foundation.
+
+
+## BTC quorum integration — 2026-12-21
+
+- `build_btc_quorum_evidence` now requires an explicitly supplied registry to resolve
+  each persisted source-version's declared upstream roots. Without one, all affected
+  observations are excluded as `canonical_root_registry_unavailable`.
+- Unknown, pending, rejected, mismatched provider/source/version declarations are
+  excluded as `canonical_root_unresolved`; no pass-through to raw IDs exists.
+- Only canonical root IDs are supplied to `assess_independent_quorum`. Original
+  declarations remain separately attached to the evidence for audit.
+- Every selected constituent carries the same registry version and SHA-256 digest.
+  BTC valuation validates that all constituents share one attestation, that their
+  roots are namespaced canonical IDs, that there is no overlap, and that the
+  aggregate quote root set exactly matches the constituent union.
+- The paper valuation collector accepts an optional registry, but a position-bearing
+  valuation with no registry is blocked before persistence. Cash-only BTC portfolios
+  remain valuatable without market-source evidence.
+- The implementation does not add a production registry file or approve any real
+  source. Test fixtures use synthetic roots only. Registry snapshot persistence and
+  immutable source-version pinning remain outstanding.
