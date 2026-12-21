@@ -997,6 +997,7 @@ class MarketStore:
             "paper_portfolios", "paper_positions", "paper_ledger_events", "paper_equity_snapshots",
             "paper_portfolio_valuation_snapshots",
             "aggregate_trade_records", "market_source_versions", "raw_spot_observations",
+            "canonical_root_registry_snapshots", "canonical_source_version_pins",
             "market_anomaly_events", "market_anomaly_reviews", "research_evidence_records",
         }
         missing = required - tables
