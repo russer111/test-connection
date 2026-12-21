@@ -113,6 +113,7 @@ async def test_btc_valuation_snapshots_are_currency_checked_idempotent_and_appen
         "observed_at": NOW.isoformat(), "equity": "0.135",
         "cash_balance": "0.135", "market_value": "0",
         "unrealized_pnl": "0", "live_execution_enabled": False,
+        "position_count": 0, "valued_position_count": 0, "valued_positions": [],
     }
     saved = await store.record_paper_portfolio_valuation_snapshot(
         strategy_id="btc-valuation-storage-test", snapshot_key="btc-snapshot-1",
@@ -154,6 +155,7 @@ async def test_btc_snapshot_cannot_be_written_to_usd_portfolio():
         "observed_at": NOW.isoformat(), "equity": "0.135",
         "cash_balance": "0.135", "market_value": "0",
         "unrealized_pnl": "0", "live_execution_enabled": False,
+        "position_count": 0, "valued_position_count": 0, "valued_positions": [],
     }
     with pytest.raises(ValueError, match="does not match"):
         await store.record_paper_portfolio_valuation_snapshot(
@@ -364,6 +366,9 @@ async def test_btc_valuation_history_drawdown_uses_lifetime_peak_outside_request
             "market_value": "0",
             "unrealized_pnl": "0",
             "live_execution_enabled": False,
+            "position_count": 0,
+            "valued_position_count": 0,
+            "valued_positions": [],
         }
         await store.record_paper_portfolio_valuation_snapshot(
             strategy_id=strategy_id,
