@@ -301,3 +301,23 @@ list and still produce a self-consistent cash-plus-market-value total. Regressio
 tests cover fabricated market value, fabricated unrealized P&L, and inconsistent
 position counts. The check is performed in the same transaction that locks and
 reads the BTC paper portfolio ledger.
+
+
+## BTC quorum-median persistence boundary — 2026-12-21
+
+The BTC valuation calculation already derives the median from selected source
+prices and checks the reported dispersion against the configured basis-point
+limit. The persistence boundary now independently repeats that calculation
+from the exact `selected_evidence` attached to each valued position.
+It requires a consistent eligible report, unique selected source identities,
+matching source counts, a valid required-source threshold, and finite positive
+source prices. It recomputes the median and maximum absolute deviation in basis
+points, checks both against the report and its allowed limit, and requires the
+position's `price_btc` to equal that median exactly.
+
+This closes a distinct accounting bypass: previously a caller could retain
+authentic selected quote evidence but substitute another position mark, then
+recompute market value, unrealized P&L, and portfolio equity so the accounting
+still balanced. A regression test exercises that internally consistent but
+evidence-inconsistent snapshot; persistence must reject it without writing a
+history row. This remains paper-only and does not enable execution.
