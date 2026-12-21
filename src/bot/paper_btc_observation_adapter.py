@@ -210,6 +210,8 @@ async def build_btc_quorum_evidence(
                 else "price_dispersion_exceeds_limit"
             ),
             "required_sources": required_sources,
+            "max_quote_age_seconds": max_quote_age_seconds,
+            "max_future_skew_seconds": max_future_skew_seconds,
             "independent_source_count": assessment.independent_source_count,
             "selected_source_ids": list(assessment.selected_source_ids),
             "excluded": [
@@ -256,6 +258,10 @@ async def build_btc_quorum_evidence(
         "status": "complete" if all(item["status"] == "eligible" for item in reports.values()) else "blocked",
         "base_currency": "BTC",
         "reports": reports,
+        "required_sources": required_sources,
+        "max_quote_age_seconds": max_quote_age_seconds,
+        "max_future_skew_seconds": max_future_skew_seconds,
+        "max_deviation_bps": format(deviation_limit, "f"),
         "live_execution_enabled": False,
         "valuation_snapshot_created": False,
     }
