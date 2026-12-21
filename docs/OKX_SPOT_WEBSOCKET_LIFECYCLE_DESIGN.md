@@ -49,7 +49,7 @@ A successful subscription acknowledgement is not proof of market-data health. A 
 - Follow OKX's documented application heartbeat: when no response message has arrived for a bounded interval below 30 seconds, send the literal text frame `ping` and require the literal text frame `pong` within a bounded deadline. Treat a missing pong as a failed session.
 - Do not assume RFC/WebSocket control-frame ping/pong is a substitute for OKX's text heartbeat. A library may additionally use control frames, but OKX text heartbeat remains mandatory.
 - Enforce an application receive-idle deadline. Text pong traffic alone must not count as market-data activity.
-- Track last received frame, last valid book event, and last valid trade event separately.
+- Track last received frame, last valid book event, and last valid trade event separately. Enforce independent configurable idle deadlines for `books` and `trades`; successful text `pong` frames and unrelated channel traffic must not refresh either market-data deadline. A channel idle deadline breach fails the session closed and forces a clean reconnect/resnapshot.
 - On disconnect, receive timeout, failed heartbeat, failed subscription acknowledgement, malformed control protocol, or unrecoverable transport error: invalidate the local book, mark channel health degraded, close the socket, and return to `DISCONNECTED`.
 - Reconnect with capped exponential backoff and bounded random jitter. Reset backoff only after a stable, healthy session interval—not immediately after TCP/WebSocket connect.
 - Cancellation and shutdown must interrupt backoff and socket receive promptly. Do not swallow `asyncio.CancelledError`.
@@ -74,7 +74,7 @@ Required cases:
 - connect failure and retry/backoff bounds;
 - successful and negative subscription acknowledgements;
 - missing, duplicated, mismatched, and unexpected acknowledgements;
-- control ping/pong handling and receive-idle timeout;
+- control ping/pong handling, receive-idle timeout, and independent book/trade market-data idle deadlines (including proof that pong traffic cannot mask a silent channel);
 - valid snapshot followed by contiguous updates;
 - sequence gap, reset, malformed replacement snapshot, stale event, and future event invalidate the book;
 - after invalidation, no L2 output before a new valid snapshot;
