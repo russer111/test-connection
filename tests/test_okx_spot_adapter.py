@@ -350,3 +350,6 @@ def test_okx_trade_parser_rejects_missing_or_unknown_order_source():
     message["data"][0]["source"] = "2"
     with pytest.raises(OKXProtocolError, match="source"):
         adapter.parse_trade_message(message, received_at=now)
+    message["data"][0]["source"] = ["0"]
+    with pytest.raises(OKXProtocolError, match="source"):
+        adapter.parse_trade_message(message, received_at=now)
