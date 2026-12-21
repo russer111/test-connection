@@ -696,7 +696,7 @@ async def test_orderbook_collector_preserves_ws_receive_time_and_distinct_eviden
     assert provenance["snapshot_received_at"] == snapshot_received_at
     assert provenance["payload_sha256"] == bridge_digest
     assert provenance["payload_hash_semantics"] == (
-        "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2"
+        "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3"
     )
     assert provenance["snapshot_payload_sha256"] == snapshot_digest
     assert provenance["snapshot_payload_hash_semantics"] == "canonical_json_response_object_v1"
