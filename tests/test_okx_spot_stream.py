@@ -178,7 +178,7 @@ async def test_okx_unrelated_market_data_cannot_extend_pong_deadline():
             "data": [{
                 "instId": "BTC-USDT", "tradeId": str(trade_id),
                 "px": "60000", "sz": "0.01", "side": "buy",
-                "source": "0", "ts": _ts(),
+                "source": "0", "count": "1", "ts": _ts(),
             }],
         }
 
