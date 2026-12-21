@@ -65,11 +65,13 @@ class OKXSpotStreamSupervisor:
         initial_backoff: float = 1.0,
         max_backoff: float = 30.0,
         stable_session_seconds: float = 60.0,
+        book_idle_timeout: float = 60.0,
+        trade_idle_timeout: float = 60.0,
         random_source: Callable[[], float] = random.random,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         limits = (ack_timeout, heartbeat_interval, pong_timeout, initial_backoff,
-                  max_backoff, stable_session_seconds)
+                  max_backoff, stable_session_seconds, book_idle_timeout, trade_idle_timeout)
         if any(value <= 0 for value in limits) or max_backoff < initial_backoff:
             raise ValueError("Invalid OKX stream timeout or backoff configuration")
         self.adapter = adapter or OKXSpotBTCUSDTAdapter()
@@ -82,6 +84,8 @@ class OKXSpotStreamSupervisor:
         self.initial_backoff = initial_backoff
         self.max_backoff = max_backoff
         self.stable_session_seconds = stable_session_seconds
+        self.book_idle_timeout = book_idle_timeout
+        self.trade_idle_timeout = trade_idle_timeout
         self.random_source = random_source
         self.sleep = sleep
         self.state = OKXStreamState.DISCONNECTED
@@ -160,12 +164,24 @@ class OKXSpotStreamSupervisor:
         self.book_channel_acknowledged = True
         self.trade_channel_acknowledged = True
         self.state = OKXStreamState.AWAITING_BOOK_SNAPSHOT
-        last_frame = asyncio.get_running_loop().time()
+        loop = asyncio.get_running_loop()
+        last_frame = loop.time()
+        last_book_event = last_frame
+        last_trade_event = last_frame
         awaiting_pong = False
         while True:
-            timeout = self.pong_timeout if awaiting_pong else max(
-                0.001, self.heartbeat_interval - (asyncio.get_running_loop().time() - last_frame)
+            now = loop.time()
+            book_idle_remaining = self.book_idle_timeout - (now - last_book_event)
+            trade_idle_remaining = self.trade_idle_timeout - (now - last_trade_event)
+            if book_idle_remaining <= 0:
+                raise OKXStreamError("OKX books channel exceeded its market-data idle deadline")
+            if trade_idle_remaining <= 0:
+                raise OKXStreamError("OKX trades channel exceeded its market-data idle deadline")
+            idle_remaining = min(book_idle_remaining, trade_idle_remaining)
+            heartbeat_remaining = self.pong_timeout if awaiting_pong else max(
+                0.001, self.heartbeat_interval - (now - last_frame)
             )
+            timeout = min(heartbeat_remaining, idle_remaining)
             try:
                 raw = await asyncio.wait_for(websocket.recv(), timeout=timeout)
             except TimeoutError:
@@ -191,12 +207,14 @@ class OKXSpotStreamSupervisor:
             if channel == self.adapter.BOOK_CHANNEL:
                 observation = self.adapter.apply_book_message(message, received_at=received_at)
                 if observation is not None:
+                    last_book_event = loop.time()
                     self.book_healthy = True
                     self.state = OKXStreamState.LIVE
                     if self.on_book is not None:
                         await self.on_book(observation)
             elif channel == self.adapter.TRADE_CHANNEL:
                 observation = self.adapter.parse_trade_message(message, received_at=received_at)
+                last_trade_event = loop.time()
                 if self.on_trade is not None:
                     await self.on_trade(observation)
             else:
