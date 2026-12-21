@@ -3,12 +3,30 @@ from decimal import Decimal
 
 import pytest
 
+from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
 from bot.market_research_storage import MarketResearchStore
 from bot.paper_btc_valuation_collector import collect_paper_btc_valuation_snapshot
 from bot.storage import MarketStore, PaperPosition
 
 
 NOW = datetime.now(UTC)
+
+
+def _test_registry():
+    sources = (
+        ("venue-a", "exchange:a"),
+        ("venue-b", "exchange:b"),
+        ("venue-c", "exchange:c"),
+    )
+    return CanonicalRootRegistry(
+        registry_version=1,
+        canonical_roots=tuple(root for _, root in sources),
+        aliases=(),
+        bindings=tuple(
+            SourceVersionRootBinding(source, 1, source, root, root)
+            for source, root in sources
+        ),
+    )
 
 
 class FakeStore:
@@ -78,6 +96,7 @@ async def test_collector_values_and_persists_btc_ledger_from_independent_quorum(
         store=store,
         research_store=research,
         strategy_id="btc-collector-test",
+        canonical_root_registry=_test_registry(),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
         observed_at=datetime.now(UTC),
     )
@@ -181,9 +200,9 @@ async def test_collector_integrates_real_paper_and_research_stores():
 
         research = MarketResearchStore(store.sessions)
         for source_id, upstream_id, price in (
-            ("venue-a", "exchange-a", "0.02500"),
-            ("venue-b", "exchange-b", "0.02502"),
-            ("venue-c", "exchange-c", "0.02499"),
+            ("venue-a", "exchange:a", "0.02500"),
+            ("venue-b", "exchange:b", "0.02502"),
+            ("venue-c", "exchange:c", "0.02499"),
         ):
             await research.record_source_version(
                 source_id=source_id,
@@ -209,6 +228,7 @@ async def test_collector_integrates_real_paper_and_research_stores():
             store=store,
             research_store=research,
             strategy_id=strategy_id,
+            canonical_root_registry=_test_registry(),
             approved_source_ids={"venue-a", "venue-b", "venue-c"},
             observed_at=datetime.now(UTC),
         )
@@ -231,6 +251,7 @@ async def test_collector_can_prepare_complete_btc_valuation_without_persisting()
         store=store,
         research_store=FakeResearchStore(),
         strategy_id="btc-collector-test",
+        canonical_root_registry=_test_registry(),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
         observed_at=datetime.now(UTC),
         persist_snapshot=False,
