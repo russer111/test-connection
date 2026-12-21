@@ -250,7 +250,7 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             evidence_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
             allow_nan=False,
         ).encode("utf-8")
-        metrics["evidence_provenance"] = {
+        provenance = {
             "schema_version": 1,
             "source_id": "binance_spot_l2",
             "provider": "binance",
@@ -265,6 +265,12 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             "sequence_id": str(int(raw_book["lastUpdateId"])),
             "payload_sha256": hashlib.sha256(raw_bytes).hexdigest(),
         }
+        provenance_bytes = json.dumps(
+            provenance, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+        provenance["provenance_sha256"] = hashlib.sha256(provenance_bytes).hexdigest()
+        metrics["evidence_provenance"] = provenance
         await store.save_order_book_sample(symbol, metrics)
         await store.update_service_heartbeat(service_name, "healthy", mark_success=True)
         if time.monotonic() - last_prune >= 3600:
