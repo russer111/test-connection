@@ -4412,7 +4412,20 @@ class MarketStore:
                 "required_sources", "max_quote_age_seconds",
                 "max_future_skew_seconds", "max_deviation_bps",
             }
+            or not isinstance(risk_policy_ref.get("policy_id"), str)
+            or not risk_policy_ref["policy_id"]
+            or type(risk_policy_ref.get("policy_version")) is not int
+            or risk_policy_ref["policy_version"] < 1
+            or not isinstance(risk_policy_ref.get("policy_sha256"), str)
+            or re.fullmatch(r"[0-9a-f]{64}", risk_policy_ref["policy_sha256"]) is None
             or risk_policy_ref.get("policy_scope") != "production"
+            or type(risk_policy_ref.get("required_sources")) is not int
+            or risk_policy_ref["required_sources"] < 1
+            or type(risk_policy_ref.get("max_quote_age_seconds")) is not int
+            or risk_policy_ref["max_quote_age_seconds"] < 1
+            or type(risk_policy_ref.get("max_future_skew_seconds")) is not int
+            or risk_policy_ref["max_future_skew_seconds"] < 0
+            or not isinstance(risk_policy_ref.get("max_deviation_bps"), str)
         ):
             raise ValueError("complete BTC observer valuation lacks an approved quorum policy reference")
 
@@ -4461,10 +4474,10 @@ class MarketStore:
                         )
                         if (
                             policy is None
-                            or policy.required_sources != risk_policy_ref.get("required_sources")
-                            or policy.max_quote_age_seconds != risk_policy_ref.get("max_quote_age_seconds")
-                            or policy.max_future_skew_seconds != risk_policy_ref.get("max_future_skew_seconds")
-                            or policy.max_deviation_bps != risk_policy_ref.get("max_deviation_bps")
+                            or policy.required_sources != risk_policy_ref["required_sources"]
+                            or policy.max_quote_age_seconds != risk_policy_ref["max_quote_age_seconds"]
+                            or policy.max_future_skew_seconds != risk_policy_ref["max_future_skew_seconds"]
+                            or policy.max_deviation_bps != risk_policy_ref["max_deviation_bps"]
                             or valuation.get("max_quote_age_seconds") != policy.max_quote_age_seconds
                             or valuation.get("max_future_skew_seconds") != policy.max_future_skew_seconds
                         ):
