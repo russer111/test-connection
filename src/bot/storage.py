@@ -1347,7 +1347,11 @@ class MarketStore:
                         if existing.source == "binance_spot_aggtrade_rest" and source == "binance_spot_aggtrade":
                             existing.event_time = event_time
                             existing.source = source
+                            existing.source_id = "binance_spot_aggtrade"
+                            existing.provider = "binance"
+                            existing.market_type = "spot"
                             existing.endpoint_id = "binance_spot_ws_aggtrade"
+                            existing.upstream_roots = ["binance.com"]
                             existing.ingested_at = datetime.now(UTC)
                         continue
                     if quote_quantity != price * quantity:
@@ -1461,6 +1465,8 @@ class MarketStore:
             for row in rows:
                 row.trade_time = _utc(row.trade_time)
                 row.event_time = _utc(row.event_time)
+                if row.ingested_at is not None:
+                    row.ingested_at = _utc(row.ingested_at)
             return rows
 
     async def get_service_heartbeat(self, service_name: str) -> ServiceHeartbeat | None:
