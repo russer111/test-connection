@@ -101,13 +101,13 @@ No strategy is approved as profitable. The following are hypotheses to evaluate,
 2. **Liquidity-imbalance / microstructure:** observe concentrated-liquidity changes, pool reserve shifts, aggressive swap flow and short-lived dislocations; reject signals based on one source or one anomalous block.
 3. **Mean reversion after temporary dislocation:** only for established, liquid pairs with independent reference prices and enough depth to exit.
 4. **Cross-pool / cross-aggregator price divergence:** compare routes across approved pools and aggregators, but count an opportunity only if both legs are executable, inventory is available and all network/transaction costs are included.
-5. **BTC accumulation-compatible conversion:** evaluate whether a DEX opportunity can improve BTC-denominated holdings without adding disproportionate chain, bridge or token risk. THORChain conversion remains a separate route model.
+5. **Quote-asset inventory and rotation:** evaluate whether moving inventory among approved pairs improves expected net results after conversion costs, quote-asset exposure, liquidity and exit risk. Any cross-chain movement remains a separate, human-reviewed operation.
 
 Avoid strategies whose expected edge depends on front-running, sandwiching, exploiting users, manipulating pools, wash trading, toxic MEV or unverified private order flow. No strategy should assume that a quoted price will still exist when a transaction lands.
 
 ## 7. Net edge and trade economics
 
-The decision metric is expected **net result in BTC** (and native asset units where appropriate), not gross percentage return or USD headline P&L.
+The decision metric is conservative **net result in the pair's quote asset** (for example USDC or USDT), with native-asset and per-chain accounting. USD/BTC equivalents are portfolio-level reporting views for risk aggregation only; they are not trade-conversion targets.
 
 At minimum, the model must include:
 - input and output token amounts at conservative executable prices;
@@ -118,7 +118,7 @@ At minimum, the model must include:
 - failed/reverted transaction costs and retry risk;
 - token transfer taxes or restrictions (preferably reject such assets);
 - MEV/sandwich exposure and route-specific execution quality;
-- conversion cost back to BTC or the project's BTC accounting unit;
+- any conversion between quote assets that is actually required by the proposed route; do not assume or require conversion back to BTC;
 - inventory, portfolio concentration and exit liquidity;
 - uncertainty margin and a minimum expected edge threshold.
 
@@ -154,7 +154,7 @@ DEX Scalping Lab should have these pages/panels:
 - **Market Scanner:** ranked candidates with spread, flow, volatility, depth imbalance, price impact and source agreement.
 - **Route Comparator:** direct pool vs aggregator routes; input/output, fees, gas, price impact, expected net result and quote timestamp.
 - **Strategy Research:** hypotheses, parameters, dataset version, replay results, walk-forward tests and failure cases.
-- **Paper Desk:** simulated positions, fills, fees, BTC-denominated equity, drawdown, exposure and rejection reasons.
+- **Paper Desk:** simulated positions, fills, fees and equity in each pair's quote asset, per-chain inventory and drawdown, plus separate USD/BTC-equivalent portfolio reporting and rejection reasons.
 - **Risk Cockpit:** per-chain/protocol/token exposure, stale-data flags, circuit breakers, pause state and audit history.
 - **Execution Review (future, disabled):** decoded transaction plan, contract/program allowlist checks, simulation, exact approvals, min received and human approval. This page must not be built as an active signer before a separate security decision.
 
@@ -167,7 +167,7 @@ Every signal should show why it appeared, what evidence supports it, what invali
 3. **Deterministic replay:** reproduce candidate signals and route economics from immutable point-in-time observations.
 4. **Adversarial tests:** stale quotes, sudden pool withdrawals, malicious token metadata, fee-on-transfer behavior, RPC disagreement, reorg, congestion, failed simulation, sandwich movement and price impact shocks.
 5. **Paper forward test:** run without signing or broadcasting; compare quotes with public realized swaps and conservative latency assumptions.
-6. **Statistical acceptance:** adequate sample size and observation window, out-of-sample and walk-forward performance, BTC-denominated net return, max drawdown, tail loss, turnover, exposure, failed-trade rate and cost attribution.
+6. **Statistical acceptance:** adequate sample size and observation window, out-of-sample and walk-forward performance, net return and drawdown in each quote asset, tail loss, turnover, exposure, failed-trade rate and cost attribution. Also report consolidated USD/BTC-equivalent portfolio risk without treating those reporting conversions as trades.
 7. **Independent security review:** threat model, contract/program allowlist, wallet permissions, transaction decoder, signer isolation, supply-chain and incident runbook.
 8. **Separate user decision:** no progression to any live wallet signing or broadcasting without a new, explicit, narrowly scoped approval.
 
