@@ -1,9 +1,6 @@
 name: GitLab source backup (BTC feature branch)
 
 on:
-  push:
-    branches:
-      - feature/btc-paper-valuation-history
   workflow_dispatch:
 
 permissions:
