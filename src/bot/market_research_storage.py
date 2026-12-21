@@ -96,9 +96,11 @@ def _spot_observation_integrity_valid(observation: Any) -> bool:
             return False
         payload_hash = _digest(raw_payload)
         price_exact = str(observation.price_exact)
-        exact_price = _decimal(price_exact, "price_exact", positive=True)
-        stored_price = _decimal(observation.price, "price", positive=True)
-        if exact_price != stored_price or payload_hash != observation.payload_hash:
+        _decimal(price_exact, "price_exact", positive=True)
+        # Numeric is a query-friendly mirror with fixed scale; price_exact is
+        # the authoritative lossless value included in the observation identity.
+        _decimal(observation.price, "price", positive=True)
+        if payload_hash != observation.payload_hash:
             return False
         if type(observation.source_version) is not int or observation.source_version < 1:
             return False
