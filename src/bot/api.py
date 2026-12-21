@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import json
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -882,12 +883,43 @@ def create_app(
                 sample_time = latest_book.observed_at
                 sample_time = sample_time.replace(tzinfo=UTC) if sample_time.tzinfo is None else sample_time.astimezone(UTC)
                 sample_age = (now - sample_time).total_seconds()
+                levels = latest_book.payload if isinstance(latest_book.payload, dict) else {}
+                provenance = levels.get("evidence_provenance")
+                provenance = provenance if isinstance(provenance, dict) else {}
+                payload_without_provenance = {
+                    key: value for key, value in levels.items() if key != "evidence_provenance"
+                }
+                try:
+                    canonical_payload = json.dumps(
+                        payload_without_provenance, sort_keys=True, separators=(",", ":"),
+                        ensure_ascii=False, allow_nan=False,
+                    ).encode("utf-8")
+                    payload_hash_valid = (
+                        isinstance(provenance.get("payload_sha256"), str)
+                        and len(provenance["payload_sha256"]) == 64
+                        and hashlib.sha256(canonical_payload).hexdigest() == provenance["payload_sha256"]
+                    )
+                except (TypeError, ValueError):
+                    payload_hash_valid = False
+                provenance_valid = (
+                    provenance.get("schema_version") == 1
+                    and provenance.get("source_id") == "binance_spot_l2"
+                    and provenance.get("provider") == "binance"
+                    and provenance.get("venue") == "binance"
+                    and provenance.get("market_type") == "spot"
+                    and provenance.get("instrument") == normalized
+                    and provenance.get("endpoint_id") == "binance_spot_ws_diff_depth+rest_depth_snapshot"
+                    and provenance.get("upstream_roots") == ["binance.com"]
+                    and isinstance(provenance.get("sequence_id"), str)
+                    and provenance.get("observed_at") == latest_book.observed_at.isoformat()
+                    and isinstance(provenance.get("received_at"), str)
+                    and payload_hash_valid
+                )
                 sample_status = (
                     "stale" if sample_age < -1 or sample_age > 30
-                    else "healthy" if latest_book.data_status == "sequence_synchronised"
+                    else "healthy" if latest_book.data_status == "sequence_synchronised" and provenance_valid
                     else "degraded"
                 )
-                levels = latest_book.payload if isinstance(latest_book.payload, dict) else {}
                 # Persisted order-book samples store normalized top-of-book fields,
                 # not the raw bid/ask level arrays.
                 best_bid = levels.get("best_bid")
@@ -905,8 +937,16 @@ def create_app(
                     "age_seconds": round(max(0, sample_age), 3),
                     "last_observed_at": sample_time.isoformat(),
                     "symbol": normalized,
-                    "venue": "binance",
-                    "source": "binance_spot_diff_depth",
+                    "venue": provenance.get("venue") if provenance_valid else None,
+                    "provider": provenance.get("provider") if provenance_valid else None,
+                    "source_id": provenance.get("source_id") if provenance_valid else None,
+                    "source": "binance_spot_diff_depth" if provenance_valid else None,
+                    "market_type": provenance.get("market_type") if provenance_valid else None,
+                    "endpoint_id": provenance.get("endpoint_id") if provenance_valid else None,
+                    "upstream_roots": provenance.get("upstream_roots") if provenance_valid else None,
+                    "payload_sha256": provenance.get("payload_sha256") if provenance_valid else None,
+                    "sequence_id": provenance.get("sequence_id") if provenance_valid else None,
+                    "provenance_valid": provenance_valid,
                     "best_bid": str(best_bid) if best_bid is not None else None,
                     "best_ask": str(best_ask) if best_ask is not None else None,
                     "quote_currency": quote_currency,
