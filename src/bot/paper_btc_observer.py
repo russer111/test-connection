@@ -219,7 +219,7 @@ async def record_paper_btc_observation(
         return replay
     if run_status != "RUNNING":
         raise ValueError("BTC paper run does not exist or is not active")
-        reconciliation = await reconcile_paper_portfolio(store, strategy)
+    reconciliation = await reconcile_paper_portfolio(store, strategy)
     reasons: list[str] = []
     prepared: dict[str, Any] | None = None
     if reconciliation.get("status") != "RECONCILED":
