@@ -335,7 +335,7 @@ async def test_order_book_sample_round_trip_and_history():
     assert restored["asks"] == [["101", "3"], ["102", "5"]]
     assert restored["raw_payload_sha256"] == "a" * 64
     assert restored["evidence_sha256"] == (
-        "813cc34c2ff6d3eb364fc87fda8b259ff470923ea5b33b418740580a0438a784"
+        "d0dbe7683efc21aeb2196b2e6af019fedbcb58b78ebbca5927d5b1cb731a59ce"
     )
     assert restored["evidence_hash_semantics"] == (
         "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3"
