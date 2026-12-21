@@ -3887,6 +3887,50 @@ class MarketStore:
         payload_hash = self._paper_event_hash(payload)
         async with self.sessions() as session:
             async with session.begin():
+                if currency == "BTC" and valuation.get("position_count", 0) > 0:
+                    # Final guard: pin verification and snapshot insertion share this
+                    # transaction. FOR UPDATE locks the pin/source/registry rows on
+                    # databases that support row locks, closing the collector-level
+                    # check-to-write window.
+                    from bot.canonical_registry_storage import CanonicalRegistryStore
+
+                    market_evidence = valuation.get("market_evidence")
+                    reports = market_evidence.get("reports") if isinstance(market_evidence, dict) else None
+                    if not isinstance(reports, dict) or not reports:
+                        raise ValueError("BTC position valuation is missing canonical market evidence")
+                    expected_pins: dict[tuple[str, int], dict[str, Any]] = {}
+                    for report in reports.values():
+                        selected = report.get("selected_evidence") if isinstance(report, dict) else None
+                        if not isinstance(selected, list) or not selected:
+                            raise ValueError("BTC position valuation has incomplete selected source evidence")
+                        for item in selected:
+                            if not isinstance(item, dict):
+                                raise ValueError("BTC source evidence is malformed")
+                            source_id = item.get("source_id")
+                            source_version = item.get("source_version")
+                            if not isinstance(source_id, str) or not source_id or type(source_version) is not int or source_version < 1:
+                                raise ValueError("BTC source evidence identity is invalid")
+                            pin_key = (source_id, source_version)
+                            prior = expected_pins.get(pin_key)
+                            if prior is not None and prior != item:
+                                raise ValueError("BTC source pin evidence conflicts across assets")
+                            expected_pins[pin_key] = item
+                    if not expected_pins:
+                        raise ValueError("BTC position valuation contains no pinned source evidence")
+                    for (source_id, source_version), expected in expected_pins.items():
+                        pin = await CanonicalRegistryStore.verify_source_version_pin_in_session(
+                            session, source_id=source_id, source_version=source_version,
+                        )
+                        if (
+                            pin is None
+                            or pin.get("pin_sha256") != expected.get("canonical_source_version_pin_sha256")
+                            or pin.get("registry_version") != expected.get("canonical_root_registry_version")
+                            or pin.get("registry_sha256") != expected.get("canonical_root_registry_sha256")
+                            or pin.get("declared_roots") != expected.get("declared_upstream_ids")
+                            or pin.get("canonical_roots") != expected.get("upstream_ids")
+                        ):
+                            raise ValueError("BTC source pin changed or failed verification at snapshot transaction boundary")
+
                 portfolio = await session.get(PaperPortfolio, strategy)
                 if portfolio is None:
                     raise ValueError("paper portfolio does not exist")
