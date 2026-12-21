@@ -460,12 +460,39 @@ class MarketDataQualityReport:
         sample_symbol = str(book_sample.get("symbol") or "").upper()
         sample_venue = str(book_sample.get("venue") or "").lower()
         sample_source = str(book_sample.get("source") or "")
+        source_id = book_sample.get("source_id")
+        source_provider = book_sample.get("provider")
+        market_type = book_sample.get("market_type")
+        endpoint_id = book_sample.get("endpoint_id")
+        upstream_roots_raw = book_sample.get("upstream_roots")
+        upstream_roots = (
+            tuple(upstream_roots_raw)
+            if isinstance(upstream_roots_raw, list)
+            and all(isinstance(item, str) and item for item in upstream_roots_raw)
+            else ()
+        )
+        payload_sha256 = book_sample.get("payload_sha256")
+        sequence_id = book_sample.get("sequence_id")
         if sample_symbol != normalized:
             fail("flow_orderbook_quote_symbol_mismatch")
         if book_sample.get("quote_currency") != "USDT":
             fail("flow_orderbook_quote_currency_mismatch")
-        if sample_venue != "binance" or sample_source != "binance_spot_diff_depth":
-            fail("flow_orderbook_quote_source_untrusted")
+        if (
+            sample_venue != "binance"
+            or sample_source != "binance_spot_diff_depth"
+            or source_id != "binance_spot_l2"
+            or source_provider != "binance"
+            or market_type != "spot"
+            or endpoint_id != "binance_spot_ws_diff_depth+rest_depth_snapshot"
+            or upstream_roots != ("binance.com",)
+            or not isinstance(payload_sha256, str)
+            or len(payload_sha256) != 64
+            or any(ch not in "0123456789abcdef" for ch in payload_sha256)
+            or not isinstance(sequence_id, str)
+            or sequence_id != str(book_sample_update_id if "book_sample_update_id" in locals() else book_sample.get("last_update_id"))
+            or book_sample.get("provenance_valid") is not True
+        ):
+            fail("flow_orderbook_provenance_missing_invalid_or_untrusted")
 
         def quote_decimal(value: Any) -> str | None:
             try:
@@ -551,6 +578,13 @@ class MarketDataQualityReport:
             book_sample_symbol=sample_symbol,
             book_sample_venue=sample_venue,
             book_sample_source=sample_source,
+            book_sample_source_id=source_id if isinstance(source_id, str) else None,
+            book_sample_provider=source_provider if isinstance(source_provider, str) else None,
+            book_sample_market_type=market_type if isinstance(market_type, str) else None,
+            book_sample_endpoint_id=endpoint_id if isinstance(endpoint_id, str) else None,
+            book_sample_upstream_roots=upstream_roots,
+            book_sample_payload_sha256=payload_sha256 if isinstance(payload_sha256, str) else None,
+            book_sample_sequence_id=sequence_id if isinstance(sequence_id, str) else None,
             book_exchange_event_time=exchange_event_time,
         )
 
