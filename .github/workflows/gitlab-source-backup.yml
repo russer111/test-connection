@@ -2,7 +2,7 @@ name: Daily GitLab source backup
 
 on:
   schedule:
-    - cron: "30 3 * * *"
+    - cron: "0 16 * * *"
   workflow_dispatch:
 
 permissions:
