@@ -459,12 +459,13 @@ async def test_btc_observer_atomic_replay_rejects_tampered_stored_observation():
         async def get_recent_spot_observations(self, *args, **kwargs):
             return []
 
+    cycle_time = datetime.now(UTC)
     await record_paper_btc_observation(
         store,
         research_store=EmptyResearchStore(),
         run_id="btc-observer-replay-run",
         observation_key="btc-replay-cycle",
-        observed_at=datetime.now(UTC),
+        observed_at=cycle_time,
         approved_source_ids=set(),
     )
     async with store.sessions() as session:
@@ -472,7 +473,6 @@ async def test_btc_observer_atomic_replay_rejects_tampered_stored_observation():
         original_payload = dict(observation.payload)
         original_hash = observation.payload_hash
         original_key = observation.observation_key
-        original_time = observation.observed_at
         original_valuation = dict(original_payload["valuation"])
         original_snapshot_key = observation.btc_valuation_snapshot_key
         forged_payload = dict(observation.payload)
@@ -485,7 +485,7 @@ async def test_btc_observer_atomic_replay_rejects_tampered_stored_observation():
             run_id="btc-observer-replay-run",
             observation_key=original_key,
             strategy_id=strategy,
-            observed_at=original_time,
+            observed_at=cycle_time,
             status="COMPLETE",
             reconciliation_status="RECONCILED",
             payload_hash=original_hash,
