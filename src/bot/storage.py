@@ -190,10 +190,13 @@ def _validate_persisted_l2_observation(
         "instrument", "market_type", "endpoint", "base_asset", "quote_asset",
         "event_time", "received_at", "sequence_id", "bids", "asks",
         "raw_payload_sha256", "evidence_sha256", "evidence_hash_semantics",
+        "snapshot_payload_sha256", "previous_evidence_sha256",
+        "event_payload_sha256", "snapshot_update_id", "first_update_id",
+        "latest_update_id", "applied_event_count",
     }
     if not isinstance(observation, dict) or set(observation) != required:
         raise ValueError("Typed L2 observation has an invalid schema")
-    if observation["schema_version"] != 1:
+    if observation["schema_version"] != 2:
         raise ValueError("Unsupported typed L2 observation schema")
     normalized_symbol = symbol.strip().upper()
     if (
@@ -226,9 +229,49 @@ def _validate_persisted_l2_observation(
         not isinstance(root, str) or not root.strip() for root in roots
     ) or len(set(roots)) != len(roots):
         raise ValueError("Typed L2 upstream lineage is invalid")
-    for field in ("raw_payload_sha256", "evidence_sha256"):
+    for field in (
+        "raw_payload_sha256", "evidence_sha256", "snapshot_payload_sha256",
+        "previous_evidence_sha256",
+    ):
         if not isinstance(observation[field], str) or not _L2_DIGEST_RE.fullmatch(observation[field]):
             raise ValueError(f"Typed L2 {field} is invalid")
+    event_hashes = observation["event_payload_sha256"]
+    if (
+        not isinstance(event_hashes, list) or len(event_hashes) > 5000
+        or any(not isinstance(item, str) or not _L2_DIGEST_RE.fullmatch(item) for item in event_hashes)
+    ):
+        raise ValueError("Typed L2 event evidence list is invalid")
+    if (
+        isinstance(observation["applied_event_count"], bool)
+        or not isinstance(observation["applied_event_count"], int)
+        or observation["applied_event_count"] < len(event_hashes)
+        or isinstance(observation["snapshot_update_id"], bool)
+        or not isinstance(observation["snapshot_update_id"], int)
+        or isinstance(observation["latest_update_id"], bool)
+        or not isinstance(observation["latest_update_id"], int)
+        or observation["latest_update_id"] != last_update_id
+        or observation["latest_update_id"] < observation["snapshot_update_id"]
+        or observation["first_update_id"] is not None
+           and (isinstance(observation["first_update_id"], bool)
+                or not isinstance(observation["first_update_id"], int))
+        or (len(event_hashes) == 0) != (observation["first_update_id"] is None)
+    ):
+        raise ValueError("Typed L2 bridge sequence metadata is invalid")
+    if event_hashes and observation["raw_payload_sha256"] != event_hashes[-1]:
+        raise ValueError("Typed L2 latest raw event hash does not match bridge segment")
+    seed = hashlib.sha256(
+        b"binance-spot-l2-snapshot-v1:" + bytes.fromhex(observation["snapshot_payload_sha256"])
+    ).hexdigest()
+    chain = observation["previous_evidence_sha256"]
+    if chain == seed:
+        pass
+    for event_hash in event_hashes:
+        chain = hashlib.sha256(
+            b"binance-spot-l2-bridge-v1:"
+            + bytes.fromhex(chain) + bytes.fromhex(event_hash)
+        ).hexdigest()
+    if chain != observation["evidence_sha256"]:
+        raise ValueError("Typed L2 evidence checkpoint digest does not match event segment")
     try:
         event_time = datetime.fromisoformat(observation["event_time"].replace("Z", "+00:00"))
         received_at = datetime.fromisoformat(observation["received_at"].replace("Z", "+00:00"))
