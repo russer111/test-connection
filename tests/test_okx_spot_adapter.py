@@ -231,6 +231,27 @@ def test_okx_trade_parser_preserves_taker_order_aggregation_semantics():
     assert trade.quantity == Decimal("0.25")
 
 
+def test_okx_trade_parser_rejects_stale_and_future_events():
+    adapter = OKXSpotBTCUSDTAdapter(
+        max_event_age=timedelta(seconds=2),
+        max_future_skew=timedelta(milliseconds=500),
+    )
+    now = received()
+    message = {
+        "arg": {"channel": "trades", "instId": "BTC-USDT"},
+        "data": [{
+            "instId": "BTC-USDT", "tradeId": "124", "px": "60010",
+            "sz": "0.1", "side": "buy", "count": "1",
+            "ts": ts(now - timedelta(seconds=3)),
+        }],
+    }
+    with pytest.raises(OKXProtocolError, match="stale"):
+        adapter.parse_trade_message(message, received_at=now)
+    message["data"][0]["ts"] = ts(now + timedelta(seconds=2))
+    with pytest.raises(OKXProtocolError, match="future"):
+        adapter.parse_trade_message(message, received_at=now)
+
+
 def test_okx_trade_parser_rejects_bad_count_and_unknown_side():
     adapter = OKXSpotBTCUSDTAdapter()
     now = received()
