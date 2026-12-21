@@ -255,7 +255,7 @@ async def test_btc_adapter_rejects_bad_asset_and_invalid_deviation_limit():
             research_store=research, assets=["ETH/BTC"],
             approved_source_ids=set(), observed_at=datetime.now(UTC),
         )
-    with pytest.raises(ValueError, match="positive finite"):
+    with pytest.raises(ValueError, match="positive, finite"):
         await build_btc_quorum_evidence(
             research_store=research, assets=["ETH"],
             approved_source_ids=set(), observed_at=datetime.now(UTC), max_deviation_bps="NaN",
