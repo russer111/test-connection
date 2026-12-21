@@ -222,33 +222,40 @@ class CanonicalRegistryStore:
         return {"source_id": source_id, "source_version": source_version,
                 "pin_sha256": pin_hash, "replayed": False}
 
-    async def verify_source_version_pin(self, *, source_id: str, source_version: int) -> dict[str, Any] | None:
-        async with self.sessions() as session:
+    @staticmethod
+    async def verify_source_version_pin_in_session(
+        session: Any, *, source_id: str, source_version: int,
+    ) -> dict[str, Any] | None:
+        """Verify and lock one pin using the caller's active database transaction."""
+        if not isinstance(source_id, str) or not source_id:
+            return None
+        if type(source_version) is not int or source_version < 1:
+            return None
+        try:
             row = await session.scalar(select(CanonicalSourceVersionPin).where(
                 CanonicalSourceVersionPin.source_id == source_id,
                 CanonicalSourceVersionPin.source_version == source_version,
-            ))
+            ).with_for_update())
             if row is None:
                 return None
             source = await session.scalar(select(MarketSourceVersion).where(
                 MarketSourceVersion.source_id == source_id,
                 MarketSourceVersion.version == source_version,
-            ))
-            snapshot = await session.get(CanonicalRootRegistrySnapshot, row.registry_version)
+            ).with_for_update())
+            snapshot = await session.scalar(select(CanonicalRootRegistrySnapshot).where(
+                CanonicalRootRegistrySnapshot.registry_version == row.registry_version,
+            ).with_for_update())
             if source is None or snapshot is None:
                 return None
             if _digest(_source_version_payload(source)) != source.entry_hash or source.entry_hash != row.source_entry_hash:
                 return None
             if snapshot.registry_sha256 != row.registry_sha256:
                 return None
-            try:
-                registry = registry_from_payload(snapshot.snapshot_payload)
-                resolution = registry.resolve(
-                    source_id=source.source_id, source_version=source.version,
-                    provider_id=source.provider_id, declared_roots=tuple(source.upstream_ids),
-                )
-            except (TypeError, ValueError):
-                return None
+            registry = registry_from_payload(snapshot.snapshot_payload)
+            resolution = registry.resolve(
+                source_id=source.source_id, source_version=source.version,
+                provider_id=source.provider_id, declared_roots=tuple(source.upstream_ids),
+            )
             data = _pin_payload(
                 source_id=source_id, source_version=source_version,
                 source_entry_hash=source.entry_hash,
@@ -262,3 +269,13 @@ class CanonicalRegistryStore:
                 or _digest(data) != row.pin_sha256):
                 return None
             return {**data, "pin_sha256": row.pin_sha256, "valid": True}
+        except Exception:
+            # Corrupt persisted JSON, malformed lineage or digest failures never
+            # escape as usable evidence. The transaction owner decides to abort.
+            return None
+
+    async def verify_source_version_pin(self, *, source_id: str, source_version: int) -> dict[str, Any] | None:
+        async with self.sessions() as session:
+            return await self.verify_source_version_pin_in_session(
+                session, source_id=source_id, source_version=source_version,
+            )
