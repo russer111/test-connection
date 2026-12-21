@@ -217,3 +217,45 @@ async def test_btc_observer_distinguishes_live_cycle_from_blocked_valuation(monk
     assert status["valuation_health"]["last_valuation_observed_at"] is None
     assert status["latest_equity_btc"] is None
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_observer_atomic_writer_rejects_position_valuation_without_policy_pin():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    observed_at = datetime.now(UTC)
+    valuation = {
+        "status": "complete",
+        "base_currency": "BTC",
+        "observed_at": observed_at.isoformat(),
+        "cash_balance": "0.1",
+        "market_value": "0.02",
+        "unrealized_pnl": "0.01",
+        "equity": "0.12",
+        "live_execution_enabled": False,
+        "position_count": 1,
+        "valued_position_count": 1,
+        "valued_positions": [{"asset": "ETH"}],
+    }
+    payload = {
+        "run_id": "policy-bypass-run",
+        "observation_key": "policy-bypass-cycle",
+        "strategy_id": "policy-bypass-strategy",
+        "observed_at": observed_at.isoformat(),
+        "status": "COMPLETE",
+        "valuation": valuation,
+    }
+    with pytest.raises(ValueError, match="approved quorum policy reference"):
+        await store.record_paper_btc_run_observation_atomic(
+            run_id="policy-bypass-run",
+            observation_key="policy-bypass-cycle",
+            strategy_id="policy-bypass-strategy",
+            observed_at=observed_at,
+            status="COMPLETE",
+            reconciliation_status="RECONCILED",
+            payload_hash=store._paper_event_hash(payload),
+            payload=payload,
+            snapshot_key="a" * 64,
+            valuation=valuation,
+        )
+    await store.close()
