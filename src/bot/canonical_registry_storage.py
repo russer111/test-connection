@@ -1,8 +1,6 @@
 """"Append-only persistence for canonical lineage registry snapshots and source pins."""
 from __future__ import annotations
 
-import hashlib
-import json
 from datetime import UTC, datetime
 from typing import Any
 
@@ -13,7 +11,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from bot.storage import Base
-from bot.market_research_storage import MarketSourceVersion, _digest, _source_version_payload, _stored_utc
+from bot.market_research_storage import MarketSourceVersion, _digest, _source_version_payload
 from bot.canonical_source_registry import (
     CanonicalRootAlias, CanonicalRootRegistry, SourceVersionRootBinding,
 )
