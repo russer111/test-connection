@@ -253,8 +253,9 @@ def _validate_persisted_l2_observation(
         or observation["latest_update_id"] < observation["snapshot_update_id"]
         or observation["first_update_id"] is not None
            and (isinstance(observation["first_update_id"], bool)
-                or not isinstance(observation["first_update_id"], int))
-        or (len(event_hashes) == 0) != (observation["first_update_id"] is None)
+                or not isinstance(observation["first_update_id"], int)
+                or observation["first_update_id"] <= observation["snapshot_update_id"]
+                or observation["first_update_id"] > observation["latest_update_id"])
     ):
         raise ValueError("Typed L2 bridge sequence metadata is invalid")
     if event_hashes and observation["raw_payload_sha256"] != event_hashes[-1]:
@@ -1366,7 +1367,27 @@ class MarketStore:
                 if last_update_id < 0:
                     raise ValueError("Order-book sample has an invalid update sequence ID")
                 if "l2_observation" in payload:
-                    _validate_persisted_l2_observation(symbol, last_update_id, payload["l2_observation"])
+                    observation = payload["l2_observation"]
+                    _validate_persisted_l2_observation(symbol, last_update_id, observation)
+                    seed = hashlib.sha256(
+                        b"binance-spot-l2-snapshot-v1:"
+                        + bytes.fromhex(observation["snapshot_payload_sha256"])
+                    ).hexdigest()
+                    previous_digest = observation["previous_evidence_sha256"]
+                    if previous_digest != seed:
+                        previous_row = await session.scalar(
+                            select(OrderBookSample)
+                            .where(OrderBookSample.symbol == symbol.upper())
+                            .order_by(OrderBookSample.observed_at.desc(), OrderBookSample.id.desc())
+                            .limit(1)
+                        )
+                        previous_observation = (
+                            previous_row.payload.get("l2_observation", {})
+                            if previous_row is not None and isinstance(previous_row.payload, dict)
+                            else {}
+                        )
+                        if previous_observation.get("evidence_sha256") != previous_digest:
+                            raise ValueError("Typed L2 evidence checkpoint does not link to prior history")
                 session.add(OrderBookSample(
                     symbol=symbol.upper(),
                     observed_at=observed_at,
