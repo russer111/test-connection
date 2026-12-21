@@ -198,3 +198,15 @@ The receive-time and snapshot-bridge work described above has now been implement
 - The existing Binance-only quality gate is unchanged. No OKX failover/quorum eligibility, execution permission, or live trading is enabled.
 
 Tests cover stream-side checkpoint recomputation, strict typed-record validation, tampered segment rejection, and sequential checkpoint linkage. CI evidence must be tied to the exact final commit before this implementation is marked verified.
+
+
+### Storage and lineage follow-up — 2026-12-21
+
+A subsequent audit of the typed L2 persistence boundary and migration history confirms:
+
+1. **Atomic persistence exists, but it is JSON-backed.** The typed observation is validated and written in the same `order_book_samples` row as its derived sample. The current schema already has a JSON payload column (migration `0007_orderbook_samples`); a separate relational evidence table would require a deliberate schema/API migration and is not necessary merely to preserve the current typed record. Keep the existing atomic path until query, retention, indexing, and cross-provider requirements justify a normalized table.
+2. **Checkpoint continuity is enforced at insert.** The first checkpoint in a session is seeded from that session's snapshot digest. Subsequent checkpoint segments must name the prior persisted evidence digest for the same symbol. The storage layer recomputes the segment chain and normalized-book digest before accepting the record. A reconnect/new snapshot intentionally starts a new evidence chain; it must not be mistaken for continuity across sessions.
+3. **Lineage vocabulary needs a canonical boundary.** The typed `SourceLineage` uses the stable root ID `exchange:binance`, while the legacy `evidence_provenance.upstream_roots` field currently stores `binance.com`. These values can describe the same upstream but are not interchangeable identifiers. Do not compare or union these fields directly in quorum logic. Before any multi-provider quorum consumes both formats, introduce an explicit, versioned normalization/mapping to canonical root IDs and test that aliases cannot create false independent votes. Preserve the legacy field for historical compatibility until its consumers and migration path are audited.
+4. **No dedicated L2 relational table is currently required.** The existing JSON payload is the active durable representation, and the typed schema validator rejects unknown/missing fields. Any future table should be introduced only with a migration, dual-read/round-trip tests, backfill policy, and a rollback-safe deployment plan; do not silently change the current JSON contract.
+
+Current disposition: retain the fail-closed Binance-only path; do not enable source quorum or alternate-provider failover based on the legacy domain field. Next work should audit every consumer of `upstream_roots` and define the canonical lineage registry before changing persisted identifiers.
