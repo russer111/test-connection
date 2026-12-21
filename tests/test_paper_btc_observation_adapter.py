@@ -8,7 +8,7 @@ from bot.canonical_source_registry import (
     CanonicalRootRegistry,
     SourceVersionRootBinding,
 )
-from bot.market_research_storage import MarketResearchStore, MarketSourceVersion
+from bot.market_research_storage import MarketResearchStore, MarketSourceVersion, RawSpotObservation
 from bot.canonical_registry_storage import CanonicalRegistryStore
 from bot.paper_btc_observation_adapter import build_btc_quorum_evidence
 from bot.storage import MarketStore
@@ -387,6 +387,59 @@ async def test_btc_adapter_rejects_registry_mapping_without_persisted_source_pin
     assert report["independent_source_count"] == 0
     assert any(
         item["reason"] == "canonical_source_version_pin_missing_or_invalid"
+        for item in report["excluded"]
+    )
+    await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_btc_adapter_rejects_tampered_raw_spot_payload():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    now = datetime.now(UTC)
+    await research.record_source_version(
+        source_id="venue-observation-tamper", version=1,
+        provider_id="venue-observation-tamper",
+        upstream_ids=["exchange:observation-tamper"],
+        instrument_scope=["ETH/BTC"],
+        endpoint="https://venue-observation-tamper.example.test/spot",
+        licence_class="public-review-only", declared_at=now,
+    )
+    await research.append_spot_observation(
+        source_id="venue-observation-tamper", source_version=1,
+        instrument="ETH/BTC", event_time=now - timedelta(seconds=1),
+        received_at=now, price="0.025",
+        raw_payload={"price": "0.025"}, trade_id="tamper-payload-1",
+    )
+    registry = _registry_for_sources((
+        ("venue-observation-tamper", 1, "venue-observation-tamper",
+         ("exchange:observation-tamper",)),
+    ))
+    await _persist_registry_and_pins(store, registry, ("venue-observation-tamper",))
+    async with store.sessions() as session:
+        async with session.begin():
+            row = await session.scalar(select(RawSpotObservation).where(
+                RawSpotObservation.source_id == "venue-observation-tamper"
+            ))
+            row.raw_payload = {"price": "0.999"}
+
+    rows = await research.get_recent_spot_observations(
+        ["ETH/BTC"], since=now - timedelta(seconds=10), limit=10,
+    )
+    assert len(rows) == 1
+    assert rows[0]["observation_integrity_valid"] is False
+    result = await build_btc_quorum_evidence(
+        research_store=research, canonical_root_registry=registry,
+        assets=["ETH"], approved_source_ids={"venue-observation-tamper"},
+        observed_at=now, required_sources=1, max_quote_age_seconds=30,
+    )
+    report = result["reports"]["ETH"]
+    assert report["status"] == "blocked"
+    assert report["independent_source_count"] == 0
+    assert any(
+        item["reason"] == "observation_integrity_failed"
         for item in report["excluded"]
     )
     await store.close()
