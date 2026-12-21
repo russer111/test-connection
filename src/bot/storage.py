@@ -1354,7 +1354,7 @@ class MarketStore:
                         # Backfill provenance only when a legacy row is replayed
                         # after deployment; do not rewrite already verified lineage
                         # on every duplicate delivery.
-                        if existing.source_id is None and existing.source in {
+                        if (existing.source_id is None or upgraded_to_websocket) and existing.source in {
                             "binance_spot_aggtrade", "binance_spot_aggtrade_rest"
                         }:
                             existing.source_id = "binance_spot_aggtrade"
