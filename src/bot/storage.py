@@ -4436,9 +4436,62 @@ class MarketStore:
                     }
                 if run.status != "RUNNING":
                     raise ValueError("BTC paper run is not active")
-                portfolio = await session.get(PaperPortfolio, strategy)
+                # Serialize cash-only observer snapshots against paper fills. A
+                # pre-transaction reconciliation is not sufficient: a fill could
+                # otherwise land between reconciliation and this commit.
+                portfolio = await session.scalar(
+                    select(PaperPortfolio)
+                    .where(PaperPortfolio.strategy_id == strategy)
+                    .with_for_update()
+                )
                 if portfolio is None or portfolio.status != "ACTIVE" or portfolio.base_currency != "BTC":
                     raise ValueError("an active BTC-denominated paper portfolio is required")
+                if snapshot_payload is not None:
+                    # This observer writer intentionally supports only the narrow,
+                    # auditable cash-only case: the opening deposit and no fills.
+                    # Position-bearing cycles remain disabled until their full
+                    # ledger/quorum/source-pin verification is implemented here.
+                    ledger_events = list((await session.scalars(
+                        select(PaperLedgerEvent)
+                        .where(PaperLedgerEvent.strategy_id == strategy)
+                        .order_by(PaperLedgerEvent.id.asc())
+                    )).all())
+                    if len(ledger_events) != 1:
+                        raise ValueError(
+                            "cash-only BTC observer snapshots require an opening-deposit-only ledger"
+                        )
+                    opening = ledger_events[0]
+                    opening_cash = Decimal(str(portfolio.initial_cash))
+                    expected_opening_payload = {
+                        "event_type": "INITIAL_DEPOSIT",
+                        "strategy_id": strategy,
+                        "base_currency": "BTC",
+                        "initial_cash": self._paper_decimal_string(opening_cash),
+                    }
+                    if (
+                        opening.event_type != "INITIAL_DEPOSIT"
+                        or opening.asset != "BTC"
+                        or opening.side != "DEPOSIT"
+                        or Decimal(str(opening.quantity)) != opening_cash
+                        or Decimal(str(opening.price)) != Decimal("1")
+                        or Decimal(str(opening.fee)) != Decimal("0")
+                        or Decimal(str(opening.cash_delta)) != opening_cash
+                        or Decimal(str(opening.realized_pnl)) != Decimal("0")
+                        or opening.payload != expected_opening_payload
+                        or opening.payload_hash != self._paper_event_hash(expected_opening_payload)
+                        or Decimal(str(portfolio.cash_balance)) != opening_cash
+                        or snapshot_values["cash_balance"] != opening_cash
+                        or snapshot_values["market_value"] != 0
+                        or snapshot_values["unrealized_pnl"] != 0
+                        or valuation.get("valued_positions") != []
+                        or type(valuation.get("position_count")) is not int
+                        or valuation.get("position_count") != 0
+                        or type(valuation.get("valued_position_count")) is not int
+                        or valuation.get("valued_position_count") != 0
+                    ):
+                        raise ValueError(
+                            "cash-only BTC observer valuation does not match the opening ledger"
+                        )
                 if timestamp < _utc(run.started_at):
                     raise ValueError("observation timestamp precedes run start")
                 if run.last_observed_at is not None and timestamp <= _utc(run.last_observed_at):
