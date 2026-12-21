@@ -139,6 +139,26 @@ class MarketDataQualityReport:
                 or self.trade_heartbeat_age_seconds > _HEARTBEAT_MAX_AGE_SECONDS
                 or self.book_sample_age_seconds > _SAMPLE_MAX_AGE_SECONDS
                 or self.book_heartbeat_age_seconds > _HEARTBEAT_MAX_AGE_SECONDS
+                or self.book_sample_source_id != "binance_spot_l2"
+                or self.book_sample_provider != "binance"
+                or self.book_sample_market_type != "spot"
+                or self.book_sample_endpoint_id != "binance_spot_ws_diff_depth+rest_depth_snapshot"
+                or self.book_sample_upstream_roots != ("binance.com",)
+                or not isinstance(self.book_sample_payload_sha256, str)
+                or len(self.book_sample_payload_sha256) != 64
+                or any(ch not in "0123456789abcdef" for ch in self.book_sample_payload_sha256)
+                or self.book_sample_sequence_id != str(self.book_sample_update_id)
+                or self.book_sample_received_at is None
+                or self.trade_source_id != "binance_spot_aggtrade"
+                or self.trade_provider != "binance"
+                or self.trade_market_type != "spot"
+                or not self.trade_endpoint_ids
+                or any(item not in {"binance_spot_ws_aggtrade", "binance_spot_rest_aggtrades"} for item in self.trade_endpoint_ids)
+                or self.trade_upstream_roots != ("binance.com",)
+                or not isinstance(self.trade_payload_sha256, str)
+                or len(self.trade_payload_sha256) != 64
+                or any(ch not in "0123456789abcdef" for ch in self.trade_payload_sha256)
+                or self.trade_ingested_at is None
             ):
                 raise ValueError("healthy market-data evidence is incomplete or outside freshness limits")
         elif not self.reasons:
