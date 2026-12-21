@@ -4,6 +4,8 @@ from decimal import Decimal
 import pytest
 
 from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
+from bot.btc_quorum_policy import BtcQuorumRiskPolicy
+from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
 from bot.market_research_storage import MarketResearchStore
 from bot.canonical_registry_storage import CanonicalRegistryStore
 from bot.paper_btc_valuation_collector import collect_paper_btc_valuation_snapshot
@@ -12,6 +14,39 @@ from bot.storage import MarketStore, PaperPosition
 
 NOW = datetime.now(UTC)
 
+
+
+def _test_risk_policy():
+    return BtcQuorumRiskPolicy(
+        policy_id="btc.quorum.test-fixture",
+        policy_version=1,
+        policy_scope="production",
+        required_sources=3,
+        max_quote_age_seconds=180,
+        max_future_skew_seconds=2,
+        max_deviation_bps="50",
+        approval_status="approved",
+        created_by="test-fixture",
+        created_at=NOW,
+        approved_by="test-reviewer",
+        approved_at=NOW,
+        approval_evidence_refs=("test:fixture-only",),
+    )
+
+
+class FakeBtcRiskPolicyStore(BtcQuorumRiskPolicyStore):
+    def __init__(self, policy):
+        self.policy = policy
+
+    async def verify_policy(self, *, policy_id, policy_version, policy_sha256, require_production=True):
+        if (
+            self.policy.policy_id != policy_id
+            or self.policy.policy_version != policy_version
+            or self.policy.sha256 != policy_sha256
+            or require_production and not self.policy.approved_for_production
+        ):
+            return None
+        return self.policy
 
 def _test_registry():
     sources = (
@@ -125,6 +160,8 @@ async def test_collector_values_and_persists_btc_ledger_from_independent_quorum(
         strategy_id="btc-collector-test",
         canonical_root_registry=_test_registry(),
         canonical_registry_store=FakeCanonicalRegistryStore(_test_registry()),
+        risk_policy=_test_risk_policy(),
+        risk_policy_store=FakeBtcRiskPolicyStore(_test_risk_policy()),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
         observed_at=datetime.now(UTC),
     )
@@ -148,9 +185,10 @@ async def test_collector_fails_closed_without_independent_quorum():
         strategy_id="btc-collector-test",
         canonical_root_registry=_test_registry(),
         canonical_registry_store=FakeCanonicalRegistryStore(_test_registry()),
+        risk_policy=_test_risk_policy(),
+        risk_policy_store=FakeBtcRiskPolicyStore(_test_risk_policy()),
         approved_source_ids={"venue-a", "venue-b"},
         observed_at=datetime.now(UTC),
-        required_sources=3,
     )
     assert result["persisted"] is False
     assert result["reason"] == "btc_quote_quorum_incomplete"
@@ -164,6 +202,8 @@ async def test_collector_does_not_persist_position_valuation_without_canonical_r
         store=store,
         research_store=FakeResearchStore(),
         strategy_id="btc-collector-test",
+        risk_policy=_test_risk_policy(),
+        risk_policy_store=FakeBtcRiskPolicyStore(_test_risk_policy()),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
         observed_at=datetime.now(UTC),
     )
@@ -248,6 +288,9 @@ async def test_collector_integrates_real_paper_and_research_stores():
         registry = _test_registry()
         registry_store = CanonicalRegistryStore(store.sessions)
         await registry_store.persist_snapshot(registry, created_by="test", created_at=NOW)
+        risk_policy = _test_risk_policy()
+        risk_policy_store = BtcQuorumRiskPolicyStore(store.sessions)
+        await risk_policy_store.persist_policy(risk_policy, persisted_by="test", persisted_at=NOW)
         for source_id, upstream_id, price in (
             ("venue-a", "exchange:a", "0.02500"),
             ("venue-b", "exchange:b", "0.02502"),
@@ -283,6 +326,8 @@ async def test_collector_integrates_real_paper_and_research_stores():
             research_store=research,
             strategy_id=strategy_id,
             canonical_root_registry=registry,
+            risk_policy=risk_policy,
+            risk_policy_store=risk_policy_store,
             approved_source_ids={"venue-a", "venue-b", "venue-c"},
             observed_at=datetime.now(UTC),
         )
@@ -307,6 +352,8 @@ async def test_collector_can_prepare_complete_btc_valuation_without_persisting()
         strategy_id="btc-collector-test",
         canonical_root_registry=_test_registry(),
         canonical_registry_store=FakeCanonicalRegistryStore(_test_registry()),
+        risk_policy=_test_risk_policy(),
+        risk_policy_store=FakeBtcRiskPolicyStore(_test_risk_policy()),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
         observed_at=datetime.now(UTC),
         persist_snapshot=False,
@@ -343,6 +390,8 @@ async def test_collector_rechecks_pin_before_persisting_snapshot():
         strategy_id="btc-collector-test",
         canonical_root_registry=_test_registry(),
         canonical_registry_store=pin_store,
+        risk_policy=_test_risk_policy(),
+        risk_policy_store=FakeBtcRiskPolicyStore(_test_risk_policy()),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
         observed_at=datetime.now(UTC),
     )
@@ -353,15 +402,34 @@ async def test_collector_rechecks_pin_before_persisting_snapshot():
 
 
 @pytest.mark.asyncio
-async def test_collector_rejects_quorum_dispersion_policy_above_10000_bps():
-    with pytest.raises(ValueError, match="at most 10000 bps"):
-        await collect_paper_btc_valuation_snapshot(
-            store=FakeStore(),
-            research_store=FakeResearchStore(),
-            strategy_id="btc-collector-test",
-            canonical_root_registry=_test_registry(),
-            canonical_registry_store=FakeCanonicalRegistryStore(_test_registry()),
-            approved_source_ids={"venue-a", "venue-b", "venue-c"},
-            observed_at=datetime.now(UTC),
-            max_deviation_bps="10000.0001",
-        )
+async def test_collector_rejects_caller_override_of_approved_dispersion_policy():
+    policy = _test_risk_policy()
+    result = await collect_paper_btc_valuation_snapshot(
+        store=FakeStore(),
+        research_store=FakeResearchStore(),
+        strategy_id="btc-collector-test",
+        canonical_root_registry=_test_registry(),
+        canonical_registry_store=FakeCanonicalRegistryStore(_test_registry()),
+        risk_policy=policy,
+        risk_policy_store=FakeBtcRiskPolicyStore(policy),
+        approved_source_ids={"venue-a", "venue-b", "venue-c"},
+        observed_at=datetime.now(UTC),
+        max_deviation_bps="10000.0001",
+    )
+    assert result["persisted"] is False
+    assert result["reason"] == "btc_quorum_risk_policy_override_mismatch"
+
+
+@pytest.mark.asyncio
+async def test_collector_blocks_position_valuation_without_approved_policy():
+    result = await collect_paper_btc_valuation_snapshot(
+        store=FakeStore(),
+        research_store=FakeResearchStore(),
+        strategy_id="btc-collector-test",
+        canonical_root_registry=_test_registry(),
+        canonical_registry_store=FakeCanonicalRegistryStore(_test_registry()),
+        approved_source_ids={"venue-a", "venue-b", "venue-c"},
+        observed_at=datetime.now(UTC),
+    )
+    assert result["persisted"] is False
+    assert result["reason"] == "btc_quorum_risk_policy_unavailable"
