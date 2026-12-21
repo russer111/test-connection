@@ -480,6 +480,8 @@ class MarketDataQualityReport:
         )
         payload_sha256 = book_sample.get("payload_sha256")
         sequence_id = book_sample.get("sequence_id")
+        raw_update_id = book_sample.get("last_update_id")
+        book_sample_update_id = raw_update_id if type(raw_update_id) is int and raw_update_id >= 0 else None
         received_at = _timestamp(book_sample.get("received_at"))
         received_age = _timestamp_age(book_sample.get("received_at"), checked_at)
         if received_age is None or received_age > _SAMPLE_MAX_AGE_SECONDS:
@@ -500,7 +502,8 @@ class MarketDataQualityReport:
             or len(payload_sha256) != 64
             or any(ch not in "0123456789abcdef" for ch in payload_sha256)
             or not isinstance(sequence_id, str)
-            or sequence_id != str(book_sample_update_id if "book_sample_update_id" in locals() else book_sample.get("last_update_id"))
+            or book_sample_update_id is None
+            or sequence_id != str(book_sample_update_id)
             or book_sample.get("provenance_valid") is not True
         ):
             fail("flow_orderbook_provenance_missing_invalid_or_untrusted")
@@ -514,8 +517,6 @@ class MarketDataQualityReport:
 
         book_best_bid = quote_decimal(book_sample.get("best_bid"))
         book_best_ask = quote_decimal(book_sample.get("best_ask"))
-        raw_update_id = book_sample.get("last_update_id")
-        book_sample_update_id = raw_update_id if type(raw_update_id) is int and raw_update_id >= 0 else None
         if book_sample_update_id is None:
             fail("flow_orderbook_update_identity_missing_or_invalid")
         if book_best_bid is None or book_best_ask is None or Decimal(book_best_bid) >= Decimal(book_best_ask):
