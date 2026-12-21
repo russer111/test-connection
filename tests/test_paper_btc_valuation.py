@@ -67,6 +67,26 @@ def test_btc_quote_freshness_rejects_invalid_policy_and_naive_timestamps():
         _validate_btc_quote_event_time(NOW.replace(tzinfo=None), NOW, 180)
 
 
+
+def test_btc_quote_future_skew_is_explicit_and_bounded():
+    _validate_btc_quote_event_time(
+        NOW + timedelta(seconds=2), NOW, 180, max_future_skew_seconds=2,
+    )
+    with pytest.raises(ValueError, match="freshness window"):
+        _validate_btc_quote_event_time(
+            NOW + timedelta(seconds=3), NOW, 180, max_future_skew_seconds=2,
+        )
+
+
+def test_btc_valuation_applies_future_skew_to_quote_and_constituents():
+    within = {**QUOTE, "event_time": (NOW + timedelta(seconds=1)).isoformat()}
+    result = value(quotes=[within], max_future_skew_seconds=2)
+    assert result["status"] == "complete"
+    beyond = {**QUOTE, "event_time": (NOW + timedelta(seconds=3)).isoformat()}
+    result = value(quotes=[beyond], max_future_skew_seconds=2)
+    assert result["status"] == "unavailable"
+
+
 def test_btc_equity_uses_direct_asset_btc_quote_and_decimal_accounting():
     result = value()
     assert result["status"] == "complete"
