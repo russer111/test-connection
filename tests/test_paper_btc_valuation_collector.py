@@ -118,6 +118,7 @@ async def test_collector_fails_closed_without_independent_quorum():
         store=store,
         research_store=research,
         strategy_id="btc-collector-test",
+        canonical_root_registry=_test_registry(),
         approved_source_ids={"venue-a", "venue-b"},
         observed_at=datetime.now(UTC),
         required_sources=3,
