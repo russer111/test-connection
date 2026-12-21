@@ -129,7 +129,6 @@ def test_trade_ids_must_be_ascii_decimal(trade_id):
         price=item.price,
         quantity=item.quantity,
         taker_side=item.taker_side,
-        order_source=item.order_source,
         aggregation_count=item.aggregation_count,
         aggregation_semantics=item.aggregation_semantics,
         raw_payload_sha256=item.raw_payload_sha256,
