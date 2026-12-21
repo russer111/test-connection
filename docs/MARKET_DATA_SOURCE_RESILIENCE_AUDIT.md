@@ -41,6 +41,24 @@ When the required order-book or aggregate-trade evidence is absent or unhealthy,
 7. On provider failure, timeout, stale heartbeat, sequence gap, crossed book, or lineage conflict: record the collection attempt and reason, mark the relevant evidence degraded, and block dependent signals. Never silently reuse stale samples or downgrade to a weaker evidence class.
 8. Add deterministic tests for provider switch, provider outage, shared-upstream exclusion, unknown lineage, sequence gaps, timestamp skew, quote-currency mismatch, and recovery after a clean resubscription.
 
+## Implementation status (2026-12-21)
+
+The first provenance implementation is now present on the Draft PR branch:
+
+- Binance Spot L2 samples receive a persisted provenance object at collection time. It records source ID, provider, venue, market type, instrument, quote currency, endpoint contract, upstream root, observation/receive timestamps, sequence ID, normalized-sample hash, and a separate provenance-metadata hash.
+- The API reads provenance from the stored sample. It verifies both hashes, the stored sequence ID, instrument/quote identity, endpoint contract, observation timestamp, and receive-time freshness before reporting the sample healthy. It no longer assigns a healthy Binance identity solely from the requested symbol.
+- Aggregate-trade records now have nullable provenance columns. New known Binance WS/REST rows record source ID, provider, spot market type, endpoint contract, upstream root, ingestion timestamp, and a provenance hash bound to the existing normalized trade payload hash. A REST-to-WS replay upgrade refreshes the provenance identity.
+- Alembic revisions 0034_trade_source_provenance and 0035_trade_provenance_hash add the aggregate-trade fields. Existing rows are intentionally left NULL rather than backfilled with inferred lineage.
+- The quality gate requires fresh, verified L2 and aggregate-trade provenance. Historical rows without provenance remain available for analytics but cannot satisfy the execution-quality gate. The quality report retains the checked provenance fields and binds the L2 quote to the provenance hashes.
+
+Important limits and next checks:
+
+- The only registered microstructure provider is still Binance Spot. No second provider has been integrated or counted as independent.
+- binance.com is the declared upstream root for the reviewed Binance WS/REST paths; WS and REST transports are not independent sources.
+- The new code and migrations have been committed to the Draft PR branch, but no CI run has yet been observed for the latest implementation commits. Do not treat this implementation as validated until the full GitHub CI, migration upgrade/downgrade checks, PostgreSQL tests, and smoke tests pass.
+- Next: verify migration ordering and idempotent trade provenance on PostgreSQL; add tests for metadata tampering, legacy-row exclusion, mixed REST/WS windows, stale ingestion timestamps, and 451/reconnect recovery. Then review the actual API-to-risk call path to ensure the new report is the only accepted execution-quality evidence.
+- This remains read-only/Paper Trading work. It does not enable live execution or authorize transaction signing/sending.
+
 ## Implementation boundary
 
 - No live execution, exchange-account access, signing, or transaction submission.
