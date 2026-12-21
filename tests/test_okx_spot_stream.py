@@ -1,0 +1,106 @@
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from bot.okx_spot_adapter import OKXSpotBTCUSDTAdapter
+from bot.okx_spot_stream import OKXSpotStreamSupervisor, OKXStreamError, OKXStreamState
+
+
+def _ts():
+    return str(int((datetime.now(UTC) - timedelta(milliseconds=50)).timestamp() * 1000))
+
+
+def _snapshot():
+    return {
+        "arg": {"channel": "books", "instId": "BTC-USDT"},
+        "action": "snapshot",
+        "data": [{
+            "ts": _ts(), "seqId": 10, "prevSeqId": -1,
+            "bids": [["60000", "1"]], "asks": [["60001", "1"]],
+        }],
+    }
+
+
+def _ack(channel):
+    return {"event": "subscribe", "arg": {"channel": channel, "instId": "BTC-USDT"}}
+
+
+class FakeSocket:
+    def __init__(self, frames):
+        self.frames = asyncio.Queue()
+        for frame in frames:
+            self.frames.put_nowait(frame)
+        self.sent = []
+        self.closed = False
+
+    async def send(self, data):
+        self.sent.append(data)
+
+    async def recv(self):
+        item = await self.frames.get()
+        if isinstance(item, Exception):
+            raise item
+        return item if isinstance(item, str) else json.dumps(item)
+
+    async def close(self):
+        self.closed = True
+
+
+@pytest.mark.asyncio
+async def test_okx_session_requires_both_acks_and_fresh_snapshot_before_live():
+    captured = []
+    socket = FakeSocket([
+        _ack("books"), _ack("trades"), _snapshot(),
+        RuntimeError("test session end"),
+    ])
+    supervisor = OKXSpotStreamSupervisor(on_book=captured.append)
+    with pytest.raises(RuntimeError, match="test session end"):
+        await supervisor.run_session(socket)
+    assert len(captured) == 1
+    assert captured[0].sequence_id == "10"
+    assert supervisor.book_healthy is True
+    assert supervisor.book_channel_acknowledged is True
+    assert supervisor.trade_channel_acknowledged is True
+    assert supervisor.state == OKXStreamState.LIVE
+    assert json.loads(socket.sent[0]) == OKXSpotBTCUSDTAdapter.subscription_message()
+
+
+@pytest.mark.asyncio
+async def test_okx_duplicate_subscription_ack_fails_closed():
+    socket = FakeSocket([_ack("books"), _ack("books")])
+    supervisor = OKXSpotStreamSupervisor()
+    with pytest.raises(OKXStreamError, match="duplicate"):
+        await supervisor.run_session(socket)
+    assert supervisor.adapter.sequence_id is None
+    assert supervisor.book_healthy is False
+
+
+@pytest.mark.asyncio
+async def test_okx_application_heartbeat_uses_text_ping_and_pong():
+    socket = FakeSocket([
+        _ack("books"), _ack("trades"),
+        TimeoutError("simulate idle"), "pong",
+        {"event": "error", "code": "60000", "msg": "stop test"},
+    ])
+    supervisor = OKXSpotStreamSupervisor(heartbeat_interval=0.01, pong_timeout=0.1)
+    with pytest.raises(OKXStreamError, match="protocol error"):
+        await supervisor.run_session(socket)
+    assert "ping" in socket.sent
+
+
+@pytest.mark.asyncio
+async def test_okx_stream_invalidation_requires_new_snapshot_after_session_error():
+    adapter = OKXSpotBTCUSDTAdapter()
+    supervisor = OKXSpotStreamSupervisor(adapter)
+    now = datetime.now(UTC)
+    adapter.apply_book_message({
+        **_snapshot(),
+        "data": [{**_snapshot()["data"][0], "ts": str(int(now.timestamp() * 1000))}],
+    }, received_at=now)
+    supervisor.book_healthy = True
+    supervisor._invalidate_session()
+    assert adapter.sequence_id is None
+    assert adapter.bids == {}
+    assert supervisor.book_healthy is False
