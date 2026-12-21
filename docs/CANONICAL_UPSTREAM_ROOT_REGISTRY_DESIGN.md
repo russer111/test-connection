@@ -255,3 +255,14 @@ This is still an application-level integrity control, not protection against
 a privileged database operator who can alter schema, disable constraints, or
 rewrite the database outside the application. No production lineage mapping
 is approved by this change.
+
+
+## Raw BTC quote observation integrity — 2026-12-21
+
+The BTC valuation evidence chain now verifies the persisted spot observation itself, not only its source-version lineage and canonical source pin.
+
+- On retrieval, the research store recomputes the raw JSON payload SHA-256 and the deterministic observation event key from source ID/version, normalized instrument, spot market type, UTC event time, sequence/trade identity, revision, exact lossless price text, and payload digest.
+- The stored base/quote asset fields must agree with the instrument. The query-friendly fixed-scale numeric price is checked for positive finiteness; price_exact remains authoritative so database numeric scale cannot silently round the evidence used for valuation.
+- BTC quorum excludes observations whose raw payload digest or event identity does not verify. Selected evidence carries the event key, instrument, event time, exact price, and raw payload digest.
+- Immediately before a BTC valuation snapshot is inserted, the storage layer locks and re-verifies every selected observation in the same transaction as the snapshot write. It compares source identity, instrument, event time, exact price, and payload digest against the valuation evidence. Any mismatch aborts the transaction.
+- Regression tests cover tampering before quorum selection and after selection but before snapshot persistence. These checks detect inconsistent or partial out-of-band mutation; they do not claim protection against an administrator who can rewrite the database and all associated hashes coherently.
