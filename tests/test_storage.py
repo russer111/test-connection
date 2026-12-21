@@ -420,6 +420,7 @@ async def test_order_book_storage_rejects_invalid_typed_l2_evidence(mutate):
         "evidence_sha256": "d0dbe7683efc21aeb2196b2e6af019fedbcb58b78ebbca5927d5b1cb731a59ce",
         "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
         "snapshot_payload_sha256": "c" * 64,
+        "normalized_book_sha256": "ecbb3c342a362977b7487bc511139eb67a38a62b4ef995e4cf68f6bd69e0a57b",
         "previous_evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
         "event_payload_sha256": ["a" * 64], "snapshot_update_id": 986,
         "first_update_id": 987, "latest_update_id": 987,
