@@ -34,6 +34,7 @@ class OKXSpotBTCUSDTAdapter:
     TRADE_SOURCE_ID = "okx_spot_trades"
     BOOK_ENDPOINT = "/ws/v5/public#books"
     TRADE_ENDPOINT = "/ws/v5/public#trades"
+    MAX_TRADE_ID_DIGITS = 40
 
     def __init__(
         self,
@@ -261,8 +262,9 @@ class OKXSpotBTCUSDTAdapter:
             or not trade_id
             or not trade_id.isascii()
             or not trade_id.isdigit()
+            or len(trade_id) > self.MAX_TRADE_ID_DIGITS
         ):
-            raise OKXProtocolError("OKX tradeId must be a non-negative decimal integer string")
+            raise OKXProtocolError("OKX tradeId must be a non-negative decimal integer string of at most 40 digits")
         trade_id_value = int(trade_id)
         order_source = item.get("source")
         if not isinstance(order_source, str) or order_source not in {"0", "1"}:
@@ -273,8 +275,9 @@ class OKXSpotBTCUSDTAdapter:
             or not raw_count
             or not raw_count.isascii()
             or not raw_count.isdigit()
+            or len(raw_count) > self.MAX_TRADE_ID_DIGITS
         ):
-            raise OKXProtocolError("OKX trade count must be a positive decimal integer string")
+            raise OKXProtocolError("OKX trade count must be a positive decimal integer string of at most 40 digits")
         aggregation_count = int(raw_count)
         if aggregation_count < 1:
             raise OKXProtocolError("OKX trade count must be a positive decimal integer string")
