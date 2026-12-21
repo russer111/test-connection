@@ -111,3 +111,23 @@ Required tests include:
 5. Update project status and CI evidence. Keep PR #34 Draft and unmerged until explicitly instructed otherwise.
 
 No numerical threshold is selected here. The implementation must fail closed until an explicitly reviewed production policy is supplied and persisted.
+
+
+## 8. Implementation status — 2026-12-22
+
+Implemented on `feature/btc-paper-valuation-history`:
+- frozen policy value object with strict integer/decimal/time validation, canonical JSON, and deterministic SHA-256;
+- append-only policy snapshot table and immutable valuation-pin table (migration `0037_btc_quorum_risk_policy`);
+- exact-version policy persistence/replay checks and transactional pin verification;
+- collector requires a persisted, production-scoped approved policy for position-bearing valuations; caller-supplied threshold overrides must match the policy exactly;
+- adapter, valuation, persistence, and history replay carry and recheck required-source count, quote age, future skew, and dispersion bounds;
+- direct BTC snapshot persistence inserts the valuation and policy pin in one transaction; history replay verifies the same historical policy pin;
+- cash-only BTC valuations remain available without inventing a market-policy pin.
+
+Safety limitations retained deliberately:
+- No production policy or numerical threshold has been approved or persisted. Existing 50 bps / 180 seconds / 3-source values remain development/test defaults only.
+- Approval actor and evidence references are stored as auditable declarations; this code does not yet authenticate the reviewer's identity cryptographically or enforce a separate portal approval role. Production policy creation must remain an operator-controlled action until that approval workflow is implemented.
+- Position-bearing writes through the separate BTC observer-cycle atomic writer remain disabled. That path does not yet share the full ledger, quorum, source-pin, and raw-observation transaction-boundary validator used by direct snapshot persistence. Cash-only observer cycles remain supported.
+- Existing legacy position-bearing BTC snapshots without policy pins are retained for audit but do not pass the new policy-attested history verification.
+
+CI must pass on the final implementation commit before this status is treated as verified. PR #34 remains Draft and unmerged.
