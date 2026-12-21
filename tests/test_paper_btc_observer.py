@@ -377,6 +377,7 @@ async def test_btc_observer_status_rejects_tampered_snapshot_payload():
         forged_payload = dict(snapshot.payload)
         forged_payload["equity"] = "999"
         snapshot.payload = forged_payload
+        await session.commit()
 
     with pytest.raises(ValueError, match="valuation snapshot payload integrity"):
         await get_paper_btc_run_status(
@@ -423,6 +424,7 @@ async def test_btc_observer_status_rejects_tampered_observation_payload():
         forged_payload = dict(observation.payload)
         forged_payload["valuation"] = {"equity": "12345"}
         observation.payload = forged_payload
+        await session.commit()
 
     with pytest.raises(ValueError, match="observation payload integrity"):
         await get_paper_btc_run_status(
