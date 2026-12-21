@@ -173,6 +173,7 @@ def test_okx_trade_parser_rejects_bad_count_and_unknown_side():
     message = {
         "arg": {"channel": "trades", "instId": "BTC-USDT"},
         "data": [{
+            "instId": "BTC-USDT",
             "tradeId": "123", "px": "60010", "sz": "0.1",
             "side": "buy", "count": "0", "ts": ts(now - timedelta(milliseconds=100)),
         }],
