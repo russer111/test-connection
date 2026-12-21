@@ -393,7 +393,8 @@ def _utc(value: datetime) -> datetime:
 
 
 def _validate_btc_quote_event_time(
-    event_time: datetime, observed_at: datetime, max_quote_age_seconds: int
+    event_time: datetime, observed_at: datetime, max_quote_age_seconds: int,
+    max_future_skew_seconds: int = 0,
 ) -> None:
     if (
         not isinstance(event_time, datetime)
@@ -404,10 +405,15 @@ def _validate_btc_quote_event_time(
         or observed_at.utcoffset() is None
         or type(max_quote_age_seconds) is not int
         or max_quote_age_seconds < 1
+        or type(max_future_skew_seconds) is not int
+        or max_future_skew_seconds < 0
     ):
         raise ValueError("BTC quote freshness policy or timestamps are invalid")
     age = _utc(observed_at) - _utc(event_time)
-    if age < timedelta(0) or age > timedelta(seconds=max_quote_age_seconds):
+    if (
+        age < -timedelta(seconds=max_future_skew_seconds)
+        or age > timedelta(seconds=max_quote_age_seconds)
+    ):
         raise ValueError("BTC quote event time is outside the configured freshness window")
 
 
@@ -4225,6 +4231,7 @@ class MarketStore:
                                 event_time = _utc(event_time)
                                 _validate_btc_quote_event_time(
                                     event_time, observed_at, max_quote_age_seconds,
+                                    risk_policy.max_future_skew_seconds,
                                 )
                                 event_time_iso = event_time.isoformat()
                                 observation_price = Decimal(price_btc)
@@ -4674,6 +4681,7 @@ class MarketStore:
                                 event_time = _utc(datetime.fromisoformat(event_time_raw.replace("Z", "+00:00")))
                                 _validate_btc_quote_event_time(
                                     event_time, snapshot_observed_at, max_quote_age_seconds,
+                                    policy_ref["max_future_skew_seconds"],
                                 )
                                 price = Decimal(str(item["price_btc"]))
                             except (TypeError, ValueError, InvalidOperation) as exc:
