@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select
 
 from bot.market_research_storage import MarketResearchStore
 from bot.storage import MarketStore
