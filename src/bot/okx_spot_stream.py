@@ -71,11 +71,13 @@ class OKXSpotStreamSupervisor:
         stable_session_seconds: float = 60.0,
         book_idle_timeout: float = 60.0,
         trade_idle_timeout: float = 60.0,
+        callback_timeout: float = 5.0,
         random_source: Callable[[], float] = random.random,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         limits = (ack_timeout, heartbeat_interval, pong_timeout, initial_backoff,
-                  max_backoff, stable_session_seconds, book_idle_timeout, trade_idle_timeout)
+                  max_backoff, stable_session_seconds, book_idle_timeout, trade_idle_timeout,
+                  callback_timeout)
         if any(value <= 0 for value in limits) or max_backoff < initial_backoff:
             raise ValueError("Invalid OKX stream timeout or backoff configuration")
         self.adapter = adapter or OKXSpotBTCUSDTAdapter()
@@ -90,6 +92,7 @@ class OKXSpotStreamSupervisor:
         self.stable_session_seconds = stable_session_seconds
         self.book_idle_timeout = book_idle_timeout
         self.trade_idle_timeout = trade_idle_timeout
+        self.callback_timeout = callback_timeout
         self.random_source = random_source
         self.sleep = sleep
         self.state = OKXStreamState.DISCONNECTED
@@ -272,7 +275,7 @@ class OKXSpotStreamSupervisor:
                         self._healthy_since = loop.time()
                     self.state = OKXStreamState.LIVE
                     if self.on_book is not None:
-                        await self.on_book(observation)
+                        await self._dispatch_callback(self.on_book, observation, "books")
             elif channel == self.adapter.TRADE_CHANNEL:
                 try:
                     observation = self.adapter.parse_trade_message(message, received_at=received_at)
@@ -284,9 +287,23 @@ class OKXSpotStreamSupervisor:
                 if self.book_healthy and self._healthy_since is None:
                     self._healthy_since = loop.time()
                 if self.on_trade is not None:
-                    await self.on_trade(observation)
+                    await self._dispatch_callback(self.on_trade, observation, "trades")
             else:
                 raise OKXStreamError("Unexpected OKX market-data channel")
+
+    async def _dispatch_callback(
+        self,
+        callback: Callable[[Any], Awaitable[None]],
+        observation: Any,
+        channel: str,
+    ) -> None:
+        """Bound downstream processing so a stalled consumer cannot freeze socket liveness."""
+        try:
+            await asyncio.wait_for(callback(observation), timeout=self.callback_timeout)
+        except TimeoutError as exc:
+            raise OKXStreamError(
+                f"OKX {channel} callback exceeded its processing deadline"
+            ) from exc
 
     @staticmethod
     def _decode(raw: str | bytes) -> dict[str, Any]:
