@@ -4058,6 +4058,60 @@ class MarketStore:
                             or position.get("quorum_evidence") != selected
                         ):
                             raise ValueError("BTC position and selected source evidence do not match")
+
+                        # Recompute the quorum price at the persistence boundary.
+                        # A caller must not be able to keep valid source evidence
+                        # while changing the mark price and balancing the totals.
+                        source_ids = [
+                            item.get("source_id") for item in selected
+                            if isinstance(item, dict)
+                        ]
+                        if (
+                            len(source_ids) != len(selected)
+                            or any(not isinstance(item, str) or not item for item in source_ids)
+                            or len(set(source_ids)) != len(source_ids)
+                            or report.get("status") != "eligible"
+                            or report.get("selected_source_ids") != source_ids
+                            or type(report.get("independent_source_count")) is not int
+                            or report["independent_source_count"] < len(selected)
+                            or type(report.get("required_sources")) is not int
+                            or report["required_sources"] < 1
+                            or len(selected) < report["required_sources"]
+                        ):
+                            raise ValueError("BTC quorum report source counts or identities are inconsistent")
+                        try:
+                            selected_prices = sorted(
+                                Decimal(str(item["price_btc"])) for item in selected
+                            )
+                            if any(not price.is_finite() or price <= 0 for price in selected_prices):
+                                raise ValueError("selected source price must be positive and finite")
+                            middle = len(selected_prices) // 2
+                            median_price = (
+                                selected_prices[middle] if len(selected_prices) % 2
+                                else (selected_prices[middle - 1] + selected_prices[middle]) / Decimal("2")
+                            )
+                            reported_median = Decimal(str(report["median_price_btc"]))
+                            reported_deviation = Decimal(str(report["max_deviation_bps"]))
+                            allowed_deviation = Decimal(str(report["max_allowed_deviation_bps"]))
+                            calculated_deviation = max(
+                                abs(price - median_price) / median_price * Decimal("10000")
+                                for price in selected_prices
+                            )
+                            position_price = Decimal(str(position["price_btc"]))
+                        except (KeyError, TypeError, ValueError, InvalidOperation, ZeroDivisionError) as exc:
+                            raise ValueError("BTC quorum price evidence is invalid") from exc
+                        if (
+                            not reported_median.is_finite() or reported_median <= 0
+                            or not reported_deviation.is_finite() or reported_deviation < 0
+                            or not allowed_deviation.is_finite() or allowed_deviation <= 0
+                            or reported_median != median_price
+                            or reported_deviation != calculated_deviation
+                            or calculated_deviation > allowed_deviation
+                            or position_price != median_price
+                        ):
+                            raise ValueError(
+                                "BTC position price does not match the independently evidenced quorum median"
+                            )
                         for item in selected:
                             if not isinstance(item, dict):
                                 raise ValueError("BTC source evidence is malformed")
