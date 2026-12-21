@@ -161,7 +161,7 @@ class MarketDataQualityReport:
                 or self.trade_provider != "binance"
                 or self.trade_market_type != "spot"
                 or not self.trade_endpoint_ids
-                or any(item not in {"binance_spot_ws_aggtrade", "binance_spot_rest_aggtrades"} for item in self.trade_endpoint_ids)
+                or any(not isinstance(item, str) or item not in {"binance_spot_ws_aggtrade", "binance_spot_rest_aggtrades"} for item in self.trade_endpoint_ids)
                 or self.trade_upstream_roots != ("binance.com",)
                 or not isinstance(self.trade_payload_sha256, str)
                 or len(self.trade_payload_sha256) != 64
@@ -473,7 +473,7 @@ class MarketDataQualityReport:
         trade_endpoints = (
             tuple(trade_endpoints_raw)
             if isinstance(trade_endpoints_raw, list)
-            and all(item in {"binance_spot_ws_aggtrade", "binance_spot_rest_aggtrades"} for item in trade_endpoints_raw)
+            and all(isinstance(item, str) and item in {"binance_spot_ws_aggtrade", "binance_spot_rest_aggtrades"} for item in trade_endpoints_raw)
             and trade_endpoints_raw
             else ()
         )
