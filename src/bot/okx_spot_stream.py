@@ -133,6 +133,19 @@ class OKXSpotStreamSupervisor:
             self.state = OKXStreamState.STOPPED
 
     async def run_session(self, websocket: WebSocketLike) -> None:
+        """Run one socket session and invalidate all session state on every exit."""
+        try:
+            await self._run_session(websocket)
+        except asyncio.CancelledError:
+            self._invalidate_session()
+            self.state = OKXStreamState.STOPPING
+            raise
+        except BaseException:
+            self._invalidate_session()
+            self.state = OKXStreamState.DEGRADED
+            raise
+
+    async def _run_session(self, websocket: WebSocketLike) -> None:
         """Run one socket session; any protocol fault exits for a clean reconnect."""
         self._invalidate_session()
         self.state = OKXStreamState.SUBSCRIBING
