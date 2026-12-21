@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
@@ -9,7 +10,7 @@ from bot.btc_quorum_policy_storage import (
     BtcQuorumRiskPolicySnapshot,
     BtcQuorumRiskPolicyStore,
 )
-from bot.storage import MarketStore
+from bot.storage import MarketStore, PaperPortfolioValuationSnapshot
 
 
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
@@ -75,6 +76,13 @@ async def test_only_approved_production_policy_can_be_pinned_to_valuation():
 
         async with store.sessions() as session:
             async with session.begin():
+                session.add(PaperPortfolioValuationSnapshot(
+                    snapshot_key="approved-snapshot", strategy_id="policy-test",
+                    base_currency="BTC", observed_at=NOW, equity=Decimal("1"),
+                    cash_balance=Decimal("1"), market_value=Decimal("0"),
+                    unrealized_pnl=Decimal("0"), payload_hash="a" * 64, payload={},
+                ))
+                await session.flush()
                 assert await policy_store.pin_policy_in_session(
                     session, snapshot_key="pending-snapshot",
                     policy_id=pending.policy_id, policy_version=pending.policy_version,
@@ -115,6 +123,13 @@ async def test_policy_pin_rejects_tampered_pin_and_wrong_digest():
         await policy_store.persist_policy(policy, persisted_by="operator", persisted_at=NOW)
         async with store.sessions() as session:
             async with session.begin():
+                session.add(PaperPortfolioValuationSnapshot(
+                    snapshot_key="tamper-snapshot", strategy_id="policy-test",
+                    base_currency="BTC", observed_at=NOW, equity=Decimal("1"),
+                    cash_balance=Decimal("1"), market_value=Decimal("0"),
+                    unrealized_pnl=Decimal("0"), payload_hash="b" * 64, payload={},
+                ))
+                await session.flush()
                 pin = await policy_store.pin_policy_in_session(
                     session, snapshot_key="tamper-snapshot",
                     policy_id=policy.policy_id, policy_version=policy.policy_version,
