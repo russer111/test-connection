@@ -10,6 +10,12 @@ The protocol adapter remains a deterministic parser/state machine. It must not o
 
 No private channels, API keys, wallet access, order endpoints, or transaction paths are in scope.
 
+## Endpoint and protocol facts verified against current OKX documentation
+
+- Public endpoint: `wss://ws.okx.com/ws/v5/public` (default TLS port 443). OKX announced discontinuation of public WebSocket port 8443 for public internet on 2026-10-31; the previous explicit `:8443` URL is obsolete after that date.
+- OKX documents that the connection may be closed when no data is pushed for more than 30 seconds and prescribes the text `ping`/`pong` heartbeat. The lifecycle must therefore implement the application heartbeat, not rely only on WebSocket control frames.
+- Successful subscription acknowledgements include the matching `arg` channel/instrument; failures use an `event=error` response.
+
 ## Connection state model
 
 The lifecycle supervisor should expose explicit states and monotonic transitions:
@@ -40,8 +46,9 @@ A successful subscription acknowledgement is not proof of market-data health. A 
 
 ## Liveness, timeout, and reconnect
 
-- Use the WebSocket library's protocol-level ping/pong support with bounded ping interval, ping timeout, and close timeout.
-- Also enforce an application receive-idle deadline. Transport pong traffic alone must not count as market-data activity.
+- Follow OKX's documented application heartbeat: when no response message has arrived for a bounded interval below 30 seconds, send the literal text frame `ping` and require the literal text frame `pong` within a bounded deadline. Treat a missing pong as a failed session.
+- Do not assume RFC/WebSocket control-frame ping/pong is a substitute for OKX's text heartbeat. A library may additionally use control frames, but OKX text heartbeat remains mandatory.
+- Enforce an application receive-idle deadline. Text pong traffic alone must not count as market-data activity.
 - Track last received frame, last valid book event, and last valid trade event separately.
 - On disconnect, receive timeout, failed heartbeat, failed subscription acknowledgement, malformed control protocol, or unrecoverable transport error: invalidate the local book, mark channel health degraded, close the socket, and return to `DISCONNECTED`.
 - Reconnect with capped exponential backoff and bounded random jitter. Reset backoff only after a stable, healthy session interval—not immediately after TCP/WebSocket connect.
