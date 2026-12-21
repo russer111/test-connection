@@ -4451,6 +4451,137 @@ class MarketStore:
                 }
             ):
                 raise ValueError("stored valuation snapshot accounting reconciliation failed")
+            if row.base_currency == "BTC":
+                market_evidence = valuation_payload.get("market_evidence")
+                reports = market_evidence.get("reports") if isinstance(market_evidence, dict) else None
+                if not isinstance(reports, dict):
+                    raise ValueError("stored BTC valuation source evidence is missing")
+                valued_positions = valuation_payload.get("valued_positions")
+                if not isinstance(valued_positions, list):
+                    raise ValueError("stored BTC valuation positions are malformed")
+                if valued_positions:
+                    from bot.canonical_registry_storage import CanonicalRegistryStore
+                    from bot.market_research_storage import MarketResearchStore
+
+                    positions_by_asset = {
+                        str(item.get("asset") or "").strip().upper(): item
+                        for item in valued_positions if isinstance(item, dict)
+                    }
+                    if len(positions_by_asset) != len(valued_positions) or set(positions_by_asset) != set(reports):
+                        raise ValueError("stored BTC valuation evidence assets do not match positions")
+                    expected_pins: dict[tuple[str, int], dict[str, Any]] = {}
+                    expected_observations: dict[str, dict[str, Any]] = {}
+                    for asset, report in reports.items():
+                        selected = report.get("selected_evidence") if isinstance(report, dict) else None
+                        position = positions_by_asset.get(asset)
+                        if (
+                            not isinstance(selected, list) or not selected
+                            or position is None or position.get("quorum_evidence") != selected
+                            or report.get("status") != "eligible"
+                        ):
+                            raise ValueError("stored BTC valuation selected evidence is inconsistent")
+                        source_ids = [item.get("source_id") for item in selected if isinstance(item, dict)]
+                        if (
+                            len(source_ids) != len(selected)
+                            or any(not isinstance(item, str) or not item for item in source_ids)
+                            or len(set(source_ids)) != len(source_ids)
+                            or set(report.get("selected_source_ids", [])) != set(source_ids)
+                            or type(report.get("required_sources")) is not int
+                            or report["required_sources"] < 1
+                            or len(selected) < report["required_sources"]
+                            or report.get("independent_source_count") != len(selected)
+                        ):
+                            raise ValueError("stored BTC valuation quorum source identity is invalid")
+                        try:
+                            prices = sorted(Decimal(str(item["price_btc"])) for item in selected)
+                            if any(not value.is_finite() or value <= 0 for value in prices):
+                                raise ValueError("invalid selected quote price")
+                            middle = len(prices) // 2
+                            median = prices[middle] if len(prices) % 2 else (
+                                prices[middle - 1] + prices[middle]
+                            ) / Decimal("2")
+                            deviation = max(abs(value - median) / median * Decimal("10000") for value in prices)
+                            reported_median = Decimal(str(report["median_price_btc"]))
+                            reported_deviation = Decimal(str(report["max_deviation_bps"]))
+                            allowed_deviation = Decimal(str(report["max_allowed_deviation_bps"]))
+                            position_price = Decimal(str(position["price_btc"]))
+                        except (KeyError, TypeError, ValueError, InvalidOperation, ZeroDivisionError) as exc:
+                            raise ValueError("stored BTC valuation quorum prices are invalid") from exc
+                        if (
+                            reported_median != median or position_price != median
+                            or reported_deviation != deviation
+                            or not allowed_deviation.is_finite() or allowed_deviation <= 0
+                            or deviation > allowed_deviation
+                        ):
+                            raise ValueError("stored BTC valuation quorum median or dispersion changed")
+                        for item in selected:
+                            source_id = item.get("source_id")
+                            source_version = item.get("source_version")
+                            event_key = item.get("event_key")
+                            event_time_raw = item.get("event_time")
+                            instrument = item.get("instrument")
+                            payload_hash = item.get("payload_sha256")
+                            if (
+                                not isinstance(source_id, str) or not source_id
+                                or type(source_version) is not int or source_version < 1
+                                or not isinstance(event_key, str) or not re.fullmatch(r"[0-9a-f]{64}", event_key)
+                                or instrument != f"{asset}/BTC"
+                                or not isinstance(payload_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", payload_hash)
+                                or not isinstance(event_time_raw, str)
+                            ):
+                                raise ValueError("stored BTC valuation source observation identity is invalid")
+                            try:
+                                event_time = _utc(datetime.fromisoformat(event_time_raw.replace("Z", "+00:00")))
+                                price = Decimal(str(item["price_btc"]))
+                            except (TypeError, ValueError, InvalidOperation) as exc:
+                                raise ValueError("stored BTC valuation source observation values are invalid") from exc
+                            if event_time > _utc(row.observed_at) or not price.is_finite() or price <= 0:
+                                raise ValueError("stored BTC valuation source observation timestamp or price is invalid")
+                            pin_key = (source_id, source_version)
+                            pin_fields = {
+                                name: item.get(name) for name in (
+                                    "canonical_source_version_pin_sha256",
+                                    "canonical_root_registry_version",
+                                    "canonical_root_registry_sha256",
+                                    "declared_upstream_ids", "upstream_ids",
+                                )
+                            }
+                            if pin_key in expected_pins and expected_pins[pin_key] != pin_fields:
+                                raise ValueError("stored BTC valuation source pin evidence conflicts")
+                            expected_pins[pin_key] = pin_fields
+                            observation_fields = {
+                                "source_id": source_id, "source_version": source_version,
+                                "instrument": instrument, "event_time": event_time.isoformat(),
+                                "price": format(price, "f"), "payload_sha256": payload_hash,
+                            }
+                            if event_key in expected_observations and expected_observations[event_key] != observation_fields:
+                                raise ValueError("stored BTC valuation observation evidence conflicts")
+                            expected_observations[event_key] = observation_fields
+                    if not expected_pins or not expected_observations:
+                        raise ValueError("stored BTC valuation contains no source evidence")
+                    async with self.sessions() as evidence_session:
+                        async with evidence_session.begin():
+                            for (source_id, source_version), expected in expected_pins.items():
+                                pin = await CanonicalRegistryStore.verify_source_version_pin_in_session(
+                                    evidence_session, source_id=source_id, source_version=source_version,
+                                )
+                                if (
+                                    pin is None
+                                    or pin.get("pin_sha256") != expected.get("canonical_source_version_pin_sha256")
+                                    or pin.get("registry_version") != expected.get("canonical_root_registry_version")
+                                    or pin.get("registry_sha256") != expected.get("canonical_root_registry_sha256")
+                                    or pin.get("declared_roots") != expected.get("declared_upstream_ids")
+                                    or pin.get("canonical_roots") != expected.get("upstream_ids")
+                                ):
+                                    raise ValueError("stored BTC valuation source pin no longer verifies")
+                            for event_key, expected in expected_observations.items():
+                                observation = await MarketResearchStore.verify_spot_observation_in_session(
+                                    evidence_session, event_key=event_key,
+                                )
+                                if observation is None or any(
+                                    observation.get(field) != value for field, value in expected.items()
+                                ):
+                                    raise ValueError("stored BTC valuation raw source observation no longer verifies")
             peak = max(peak, equity)
             drawdown = (peak - equity) / peak * Decimal("100") if peak > 0 else Decimal("0")
             max_drawdown = max(max_drawdown, drawdown)
