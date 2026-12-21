@@ -140,6 +140,51 @@ def test_okx_malformed_or_crossed_update_discards_untrusted_book():
     assert adapter.asks == {}
 
 
+def test_okx_malformed_replacement_snapshot_discards_previous_book():
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    adapter.apply_book_message(snapshot(now), received_at=now)
+    bad_snapshot = snapshot(now)
+    bad_snapshot["data"][0]["asks"] = [["59999", "1"]]
+    with pytest.raises(OKXProtocolError, match="crossed"):
+        adapter.apply_book_message(bad_snapshot, received_at=now)
+    assert adapter.sequence_id is None
+    assert adapter.bids == {}
+    assert adapter.asks == {}
+
+
+def test_okx_book_rejects_stale_and_future_event_timestamps_and_clears_state():
+    adapter = OKXSpotBTCUSDTAdapter(
+        max_event_age=timedelta(seconds=2),
+        max_future_skew=timedelta(milliseconds=500),
+    )
+    now = received()
+    adapter.apply_book_message(snapshot(now), received_at=now)
+
+    stale = snapshot(now)
+    stale["data"][0]["ts"] = ts(now - timedelta(seconds=3))
+    with pytest.raises(OKXProtocolError, match="stale"):
+        adapter.apply_book_message(stale, received_at=now)
+    assert adapter.sequence_id is None
+    assert adapter.bids == {}
+    assert adapter.asks == {}
+
+    future = snapshot(now)
+    future["data"][0]["ts"] = ts(now + timedelta(seconds=2))
+    with pytest.raises(OKXProtocolError, match="future"):
+        adapter.apply_book_message(future, received_at=now)
+    assert adapter.sequence_id is None
+    assert adapter.bids == {}
+    assert adapter.asks == {}
+
+
+def test_okx_book_freshness_policy_validates_configuration():
+    with pytest.raises(ValueError, match="max_event_age"):
+        OKXSpotBTCUSDTAdapter(max_event_age=timedelta(0))
+    with pytest.raises(ValueError, match="max_future_skew"):
+        OKXSpotBTCUSDTAdapter(max_future_skew=timedelta(seconds=-1))
+
+
 def test_okx_explicit_reset_discards_book_state():
     adapter = OKXSpotBTCUSDTAdapter()
     now = received()
