@@ -151,3 +151,44 @@ async def test_policy_pin_rejects_tampered_pin_and_wrong_digest():
             ) is None
     finally:
         await store.close()
+
+
+@pytest.mark.asyncio
+async def test_policy_pin_rejects_tampered_persisted_policy_snapshot():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        policy_store = BtcQuorumRiskPolicyStore(store.sessions)
+        policy = _policy()
+        await policy_store.persist_policy(policy, persisted_by="operator", persisted_at=NOW)
+        async with store.sessions() as session:
+            async with session.begin():
+                session.add(PaperPortfolioValuationSnapshot(
+                    snapshot_key="policy-snapshot-tamper", strategy_id="policy-test",
+                    base_currency="BTC", observed_at=NOW, equity=Decimal("1"),
+                    cash_balance=Decimal("1"), market_value=Decimal("0"),
+                    unrealized_pnl=Decimal("0"), payload_hash="c" * 64, payload={},
+                ))
+                await session.flush()
+                pin = await policy_store.pin_policy_in_session(
+                    session, snapshot_key="policy-snapshot-tamper",
+                    policy_id=policy.policy_id, policy_version=policy.policy_version,
+                    policy_sha256=policy.sha256, pinned_at=NOW,
+                )
+                assert pin is not None
+        async with store.sessions() as session:
+            async with session.begin():
+                row = await session.scalar(select(BtcQuorumRiskPolicySnapshot).where(
+                    BtcQuorumRiskPolicySnapshot.policy_id == policy.policy_id,
+                    BtcQuorumRiskPolicySnapshot.policy_version == policy.policy_version,
+                ))
+                row.policy_payload = {**row.policy_payload, "max_quote_age_seconds": 181}
+        async with store.sessions() as session:
+            assert await policy_store.verify_policy_pin_in_session(
+                session, snapshot_key="policy-snapshot-tamper",
+                expected_policy_id=policy.policy_id,
+                expected_policy_version=policy.policy_version,
+                expected_policy_sha256=policy.sha256,
+            ) is None
+    finally:
+        await store.close()
