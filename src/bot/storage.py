@@ -3914,6 +3914,49 @@ class MarketStore:
                         or valuation.get("valued_position_count") != len(valued_positions)
                     ):
                         raise ValueError("BTC position valuation position metadata is inconsistent")
+                    if (
+                        type(valuation.get("valued_position_count")) is not int
+                        or valuation["valued_position_count"] != len(valued_positions)
+                    ):
+                        raise ValueError("BTC valuation valued_position_count is inconsistent")
+                    # Recompute the position ledger independently at the persistence
+                    # boundary; do not trust aggregate totals supplied by the caller.
+                    recomputed_market_value = Decimal("0")
+                    recomputed_unrealized_pnl = Decimal("0")
+                    recomputed_assets: set[str] = set()
+                    with localcontext() as accounting_context:
+                        accounting_context.prec = 80
+                        for item in valued_positions:
+                            if not isinstance(item, dict):
+                                raise ValueError("BTC valued position is malformed")
+                            asset = str(item.get("asset") or "").strip().upper()
+                            if not asset or asset in recomputed_assets:
+                                raise ValueError("BTC valued position assets are empty or duplicated")
+                            recomputed_assets.add(asset)
+                            try:
+                                quantity = Decimal(str(item["quantity"]))
+                                price = Decimal(str(item["price_btc"]))
+                                market_value_item = Decimal(str(item["market_value_btc"]))
+                                cost_basis = Decimal(str(item["cost_basis_btc"]))
+                                pnl_item = Decimal(str(item["unrealized_pnl_btc"]))
+                            except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+                                raise ValueError("BTC valued position accounting fields are invalid") from exc
+                            if any(not amount.is_finite() for amount in (
+                                quantity, price, market_value_item, cost_basis, pnl_item
+                            )) or min(quantity, price, market_value_item, cost_basis) <= 0:
+                                raise ValueError("BTC valued position amounts must be finite and positive")
+                            if quantity * price != market_value_item:
+                                raise ValueError("BTC valued position market value does not reconcile")
+                            if market_value_item - cost_basis != pnl_item:
+                                raise ValueError("BTC valued position unrealized P&L does not reconcile")
+                            recomputed_market_value += market_value_item
+                            recomputed_unrealized_pnl += pnl_item
+                    if (
+                        recomputed_market_value != values["market_value"]
+                        or recomputed_unrealized_pnl != values["unrealized_pnl"]
+                        or recomputed_market_value + values["cash_balance"] != values["equity"]
+                    ):
+                        raise ValueError("BTC portfolio totals do not reconcile with valued positions")
                     expected_assets = {
                         str(item.get("asset") or "").strip().upper()
                         for item in valued_positions if isinstance(item, dict)
