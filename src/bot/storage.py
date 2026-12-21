@@ -3901,6 +3901,7 @@ class MarketStore:
                     # databases that support row locks, closing the collector-level
                     # check-to-write window.
                     from bot.canonical_registry_storage import CanonicalRegistryStore
+                    from bot.market_research_storage import MarketResearchStore
 
                     market_evidence = valuation.get("market_evidence")
                     reports = market_evidence.get("reports") if isinstance(market_evidence, dict) else None
@@ -3924,6 +3925,7 @@ class MarketStore:
                     ):
                         raise ValueError("BTC position valuation assets do not match market evidence")
                     expected_pins: dict[tuple[str, int], dict[str, Any]] = {}
+                    expected_observations: dict[str, dict[str, Any]] = {}
                     positions_by_asset = {
                         str(item.get("asset") or "").strip().upper(): item
                         for item in valued_positions if isinstance(item, dict)
@@ -3958,8 +3960,46 @@ class MarketStore:
                             if prior is not None and prior != pin_fields:
                                 raise ValueError("BTC source pin evidence conflicts across assets")
                             expected_pins[pin_key] = pin_fields
-                    if not expected_pins:
-                        raise ValueError("BTC position valuation contains no pinned source evidence")
+
+                            event_key = item.get("event_key")
+                            instrument = item.get("instrument")
+                            payload_sha256 = item.get("payload_sha256")
+                            event_time_raw = item.get("event_time")
+                            price_btc = item.get("price_btc")
+                            if (
+                                not isinstance(event_key, str)
+                                or not re.fullmatch(r"[0-9a-f]{64}", event_key)
+                                or instrument != f"{asset}/BTC"
+                                or not isinstance(payload_sha256, str)
+                                or not re.fullmatch(r"[0-9a-f]{64}", payload_sha256)
+                                or not isinstance(event_time_raw, str)
+                                or not isinstance(price_btc, str)
+                            ):
+                                raise ValueError("BTC source observation evidence identity is invalid")
+                            try:
+                                event_time = datetime.fromisoformat(event_time_raw.replace("Z", "+00:00"))
+                                if event_time.tzinfo is None or event_time.utcoffset() is None:
+                                    raise ValueError("event_time must be timezone-aware")
+                                event_time_iso = _utc(event_time).isoformat()
+                                observation_price = Decimal(price_btc)
+                                if not observation_price.is_finite() or observation_price <= 0:
+                                    raise ValueError("price_btc must be positive and finite")
+                            except (TypeError, ValueError, InvalidOperation) as exc:
+                                raise ValueError("BTC source observation evidence values are invalid") from exc
+                            observation_fields = {
+                                "source_id": source_id,
+                                "source_version": source_version,
+                                "instrument": instrument,
+                                "event_time": event_time_iso,
+                                "price": format(observation_price, "f"),
+                                "payload_sha256": payload_sha256,
+                            }
+                            prior_observation = expected_observations.get(event_key)
+                            if prior_observation is not None and prior_observation != observation_fields:
+                                raise ValueError("BTC source observation conflicts across assets")
+                            expected_observations[event_key] = observation_fields
+                    if not expected_pins or not expected_observations:
+                        raise ValueError("BTC position valuation contains no pinned source observations")
                     for (source_id, source_version), expected in expected_pins.items():
                         pin = await CanonicalRegistryStore.verify_source_version_pin_in_session(
                             session, source_id=source_id, source_version=source_version,
@@ -3973,6 +4013,17 @@ class MarketStore:
                             or pin.get("canonical_roots") != expected.get("upstream_ids")
                         ):
                             raise ValueError("BTC source pin changed or failed verification at snapshot transaction boundary")
+                    for event_key, expected in expected_observations.items():
+                        observation = await MarketResearchStore.verify_spot_observation_in_session(
+                            session, event_key=event_key,
+                        )
+                        if observation is None or any(
+                            observation.get(field) != value
+                            for field, value in expected.items()
+                        ):
+                            raise ValueError(
+                                "BTC source observation changed or failed verification at snapshot transaction boundary"
+                            )
 
                 portfolio = await session.get(PaperPortfolio, strategy)
                 if portfolio is None:
