@@ -392,6 +392,25 @@ def _utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
+def _validate_btc_quote_event_time(
+    event_time: datetime, observed_at: datetime, max_quote_age_seconds: int
+) -> None:
+    if (
+        not isinstance(event_time, datetime)
+        or event_time.tzinfo is None
+        or event_time.utcoffset() is None
+        or not isinstance(observed_at, datetime)
+        or observed_at.tzinfo is None
+        or observed_at.utcoffset() is None
+        or type(max_quote_age_seconds) is not int
+        or max_quote_age_seconds < 1
+    ):
+        raise ValueError("BTC quote freshness policy or timestamps are invalid")
+    age = _utc(observed_at) - _utc(event_time)
+    if age < timedelta(0) or age > timedelta(seconds=max_quote_age_seconds):
+        raise ValueError("BTC quote event time is outside the configured freshness window")
+
+
 def _hyperliquid_snapshot_json_value(value: Any) -> Any:
     """Convert provider dataclasses to strict, loss-aware JSON primitives."""
     if value is None or isinstance(value, (str, bool, int)):
@@ -3972,6 +3991,9 @@ class MarketStore:
                             "cash-only BTC valuation must have zero positions, market value, and unrealized P&L"
                         )
                 if currency == "BTC" and has_positions:
+                    max_quote_age_seconds = valuation.get("max_quote_age_seconds")
+                    if type(max_quote_age_seconds) is not int or max_quote_age_seconds < 1:
+                        raise ValueError("BTC valuation max_quote_age_seconds is invalid")
                     # Final guard: pin verification and snapshot insertion share this
                     # transaction. FOR UPDATE locks the pin/source/registry rows on
                     # databases that support row locks, closing the collector-level
@@ -4156,7 +4178,11 @@ class MarketStore:
                                 event_time = datetime.fromisoformat(event_time_raw.replace("Z", "+00:00"))
                                 if event_time.tzinfo is None or event_time.utcoffset() is None:
                                     raise ValueError("event_time must be timezone-aware")
-                                event_time_iso = _utc(event_time).isoformat()
+                                event_time = _utc(event_time)
+                                _validate_btc_quote_event_time(
+                                    event_time, observed_at, max_quote_age_seconds,
+                                )
+                                event_time_iso = event_time.isoformat()
                                 observation_price = Decimal(price_btc)
                                 if not observation_price.is_finite() or observation_price <= 0:
                                     raise ValueError("price_btc must be positive and finite")
@@ -4461,6 +4487,10 @@ class MarketStore:
                 if not isinstance(valued_positions, list):
                     raise ValueError("stored BTC valuation positions are malformed")
                 if valued_positions:
+                    max_quote_age_seconds = valuation_payload.get("max_quote_age_seconds")
+                    if type(max_quote_age_seconds) is not int or max_quote_age_seconds < 1:
+                        raise ValueError("stored BTC valuation max_quote_age_seconds is invalid")
+                    snapshot_observed_at = _utc(row.observed_at)
                     from bot.canonical_registry_storage import CanonicalRegistryStore
                     from bot.market_research_storage import MarketResearchStore
 
@@ -4554,6 +4584,9 @@ class MarketStore:
                                 raise ValueError("stored BTC valuation source observation identity is invalid")
                             try:
                                 event_time = _utc(datetime.fromisoformat(event_time_raw.replace("Z", "+00:00")))
+                                _validate_btc_quote_event_time(
+                                    event_time, snapshot_observed_at, max_quote_age_seconds,
+                                )
                                 price = Decimal(str(item["price_btc"]))
                             except (TypeError, ValueError, InvalidOperation) as exc:
                                 raise ValueError("stored BTC valuation source observation values are invalid") from exc
