@@ -437,3 +437,45 @@ def test_orderbook_stream_accepts_bounded_integer_snapshot_limit(snapshot_limit)
 
     stream = BinanceOrderBookStream(FakeSnapshotClient(), snapshot_limit=snapshot_limit)
     assert stream.snapshot_limit == snapshot_limit
+
+
+@pytest.mark.parametrize(
+    "level",
+    [
+        [100, "2"],
+        ["1e2", "2"],
+        ["+100", "2"],
+        ["١٠٠", "2"],
+        ["100", "NaN"],
+        ["100", "Infinity"],
+    ],
+)
+def test_local_book_rejects_noncanonical_or_non_string_snapshot_decimals(level):
+    snapshot = make_snapshot()
+    snapshot["bids"] = [level]
+    with pytest.raises(ValueError, match="decimal string"):
+        LocalOrderBook(snapshot)
+
+
+@pytest.mark.parametrize("level", [["100", "1", "extra"], ["100"]])
+def test_local_book_rejects_snapshot_levels_with_wrong_arity(level):
+    snapshot = make_snapshot()
+    snapshot["bids"] = [level]
+    with pytest.raises(ValueError, match="Malformed order-book snapshot level"):
+        LocalOrderBook(snapshot)
+
+
+def test_local_book_rejects_non_string_diff_decimal_atomically():
+    book = LocalOrderBook(make_snapshot())
+    original_bids = dict(book.bids)
+    original_asks = dict(book.asks)
+    with pytest.raises(ValueError, match="decimal string"):
+        book.apply_event({
+            "U": 101,
+            "u": 101,
+            "b": [["100", "3"]],
+            "a": [[101, "4"]],
+        })
+    assert book.bids == original_bids
+    assert book.asks == original_asks
+    assert book.last_update_id == 100
