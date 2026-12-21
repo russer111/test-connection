@@ -117,13 +117,16 @@ class OKXSpotBTCUSDTAdapter:
         if action not in {"snapshot", "update"}:
             raise OKXProtocolError("OKX books action must be snapshot or update")
         seq_id = self._sequence(item.get("seqId"), "seqId")
-        prev_seq_id = self._sequence(item.get("prevSeqId"), "prevSeqId")
+        raw_prev_seq_id = item.get("prevSeqId")
+        if action == "snapshot":
+            if type(raw_prev_seq_id) is not int or raw_prev_seq_id != -1:
+                raise OKXProtocolError("OKX snapshot prevSeqId must be -1")
+            prev_seq_id = -1
+        else:
+            prev_seq_id = self._sequence(raw_prev_seq_id, "prevSeqId")
         event_time = self._timestamp(item.get("ts"))
 
         if action == "snapshot":
-            if prev_seq_id != 0 and prev_seq_id != -1:
-                # OKX snapshot examples use -1; some public payloads may normalize it.
-                raise OKXProtocolError("unexpected OKX snapshot prevSeqId")
             next_bids = self._parse_levels(item.get("bids"), allow_zero=False)
             next_asks = self._parse_levels(item.get("asks"), allow_zero=False)
         else:
