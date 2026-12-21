@@ -35,16 +35,8 @@ def _canonical_decimal(value: str) -> str:
         raise ValueError("max_deviation_bps is invalid") from exc
     if not number.is_finite() or number <= 0 or number > Decimal("10000"):
         raise ValueError("max_deviation_bps must be positive and at most 10000 bps")
-    normalized = format(number.normalize(), "f")
+    normalized = format(number, "f")
     return normalized if "." not in normalized else normalized.rstrip("0").rstrip(".")
-
-
-def _canonical_time(value: datetime | None, field: str, *, required: bool) -> str | None:
-    if value is None:
-        if required:
-            raise ValueError(f"{field} is required")
-        return None
-    return _aware_utc(value, field).isoformat()
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,7 +60,7 @@ class BtcQuorumRiskPolicy:
             raise ValueError("policy_id must be a stable namespaced identifier")
         if type(self.policy_version) is not int or self.policy_version < 1:
             raise ValueError("policy_version must be a positive integer")
-        if self.policy_scope not in {"production", "test"}:
+        if not isinstance(self.policy_scope, str) or self.policy_scope not in {"production", "test"}:
             raise ValueError("policy_scope must be production or test")
         if type(self.required_sources) is not int or self.required_sources < 1:
             raise ValueError("required_sources must be a positive integer")
@@ -77,10 +69,15 @@ class BtcQuorumRiskPolicy:
         if type(self.max_future_skew_seconds) is not int or self.max_future_skew_seconds < 0:
             raise ValueError("max_future_skew_seconds must be a non-negative integer")
         object.__setattr__(self, "max_deviation_bps", _canonical_decimal(self.max_deviation_bps))
-        if self.approval_status not in {"approved", "pending", "rejected"}:
+        if not isinstance(self.approval_status, str) or self.approval_status not in {
+            "approved", "pending", "rejected"
+        }:
             raise ValueError("approval_status is invalid")
-        if not isinstance(self.created_by, str) or not self.created_by.strip():
-            raise ValueError("created_by is required")
+        if (
+            not isinstance(self.created_by, str) or not self.created_by.strip()
+            or len(self.created_by.strip()) > 120
+        ):
+            raise ValueError("created_by must contain 1 to 120 characters")
         object.__setattr__(self, "created_by", self.created_by.strip())
         object.__setattr__(self, "created_at", _aware_utc(self.created_at, "created_at"))
         if not isinstance(self.approval_evidence_refs, tuple) or any(
@@ -88,12 +85,18 @@ class BtcQuorumRiskPolicy:
         ):
             raise ValueError("approval_evidence_refs must be a tuple of non-empty strings")
         refs = tuple(ref.strip() for ref in self.approval_evidence_refs)
-        if len(set(refs)) != len(refs):
-            raise ValueError("approval_evidence_refs must be unique")
+        if (
+            len(refs) > 50 or any(len(ref) > 500 for ref in refs)
+            or len(set(refs)) != len(refs)
+        ):
+            raise ValueError("approval_evidence_refs must be unique and bounded")
         object.__setattr__(self, "approval_evidence_refs", refs)
         if self.approval_status == "approved":
-            if not isinstance(self.approved_by, str) or not self.approved_by.strip():
-                raise ValueError("approved policy requires approved_by")
+            if (
+                not isinstance(self.approved_by, str) or not self.approved_by.strip()
+                or len(self.approved_by.strip()) > 120
+            ):
+                raise ValueError("approved policy requires approved_by with at most 120 characters")
             object.__setattr__(self, "approved_by", self.approved_by.strip())
             object.__setattr__(self, "approved_at", _aware_utc(self.approved_at, "approved_at"))
             if not refs:
