@@ -188,7 +188,10 @@ def _valid_quorum_quote():
         {
             "source_id": f"spot-venue-{letter}",
             "source_version": 1,
-            "upstream_ids": [f"upstream-{letter}"],
+            "upstream_ids": [f"exchange:{letter}"],
+            "declared_upstream_ids": [f"exchange:{letter}"],
+            "canonical_root_registry_version": 1,
+            "canonical_root_registry_sha256": "a" * 64,
             "event_time": (NOW - timedelta(seconds=10)).isoformat(),
             "price_btc": str(price),
         }
@@ -200,7 +203,7 @@ def _valid_quorum_quote():
         "event_time": (NOW - timedelta(seconds=10)).isoformat(),
         "source_id": "spot-venue-a",
         "source_version": 1,
-        "upstream_ids": ["upstream-a", "upstream-b", "upstream-c"],
+        "upstream_ids": ["exchange:a", "exchange:b", "exchange:c"],
         "quorum_evidence": evidence,
         "required_sources": 3,
         "max_deviation_bps": str(deviation),
