@@ -431,3 +431,66 @@ async def test_btc_observer_status_rejects_tampered_observation_payload():
             store, run_id="btc-observer-status-observation-run"
         )
     await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_atomic_replay_rejects_tampered_stored_observation():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-replay-integrity"
+    at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="0.9",
+        event_key="btc-observer-replay-opening",
+        base_currency="BTC",
+        created_at=at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-replay-run",
+        strategy_id=strategy,
+        config={},
+        started_at=at,
+    )
+
+    class EmptyResearchStore:
+        async def get_recent_spot_observations(self, *args, **kwargs):
+            return []
+
+    await record_paper_btc_observation(
+        store,
+        research_store=EmptyResearchStore(),
+        run_id="btc-observer-replay-run",
+        observation_key="btc-replay-cycle",
+        observed_at=datetime.now(UTC),
+        approved_source_ids=set(),
+    )
+    async with store.sessions() as session:
+        observation = await session.scalar(select(PaperRunObservation))
+        original_payload = dict(observation.payload)
+        original_hash = observation.payload_hash
+        original_key = observation.observation_key
+        original_time = observation.observed_at
+        original_valuation = dict(original_payload["valuation"])
+        original_snapshot_key = observation.btc_valuation_snapshot_key
+        forged_payload = dict(observation.payload)
+        forged_payload["status"] = "BLOCKED"
+        observation.payload = forged_payload
+        await session.commit()
+
+    with pytest.raises(ValueError, match="stored BTC observation replay integrity"):
+        await store.record_paper_btc_run_observation_atomic(
+            run_id="btc-observer-replay-run",
+            observation_key=original_key,
+            strategy_id=strategy,
+            observed_at=original_time,
+            status="COMPLETE",
+            reconciliation_status="RECONCILED",
+            payload_hash=original_hash,
+            payload=original_payload,
+            snapshot_key=original_snapshot_key,
+            valuation=original_valuation,
+        )
+    await store.close()

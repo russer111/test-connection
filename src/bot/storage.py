@@ -4427,8 +4427,42 @@ class MarketStore:
                     PaperRunObservation.observation_key == key,
                 ))
                 if duplicate is not None:
-                    if duplicate.payload_hash != payload_hash:
-                        raise ValueError("observation key already exists with different content")
+                    # Idempotent replay is still a trust boundary: do not let a
+                    # matching stored digest field bypass verification of the
+                    # persisted payload or its linked valuation snapshot.
+                    if (
+                        duplicate.payload_hash != payload_hash
+                        or not isinstance(duplicate.payload, dict)
+                        or self._paper_event_hash(duplicate.payload) != duplicate.payload_hash
+                        or duplicate.strategy_id != strategy
+                        or _utc(duplicate.observed_at) != timestamp
+                        or duplicate.status != status
+                        or duplicate.reconciliation_status != reconciliation_status
+                        or duplicate.payload != payload
+                    ):
+                        raise ValueError("stored BTC observation replay integrity check failed")
+                    if snapshot_payload is None:
+                        if duplicate.btc_valuation_snapshot_key is not None:
+                            raise ValueError("stored BTC blocked observation unexpectedly references a valuation")
+                    else:
+                        if duplicate.btc_valuation_snapshot_key != snapshot_key:
+                            raise ValueError("stored BTC observation valuation reference changed")
+                        linked_snapshot = await session.scalar(
+                            select(PaperPortfolioValuationSnapshot).where(
+                                PaperPortfolioValuationSnapshot.snapshot_key == snapshot_key
+                            )
+                        )
+                        if (
+                            linked_snapshot is None
+                            or linked_snapshot.strategy_id != strategy
+                            or linked_snapshot.base_currency != "BTC"
+                            or _utc(linked_snapshot.observed_at) != timestamp
+                            or linked_snapshot.payload != snapshot_payload
+                            or linked_snapshot.payload_hash != snapshot_hash
+                            or not isinstance(linked_snapshot.payload, dict)
+                            or self._paper_event_hash(linked_snapshot.payload) != linked_snapshot.payload_hash
+                        ):
+                            raise ValueError("stored BTC observation valuation replay integrity check failed")
                     return {
                         "run_id": run_key, "observation_key": key,
                         "status": duplicate.status, "replayed": True,
