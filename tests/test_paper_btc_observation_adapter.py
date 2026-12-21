@@ -3,7 +3,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import update
 
-from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
+from bot.canonical_source_registry import (
+    CanonicalRootAlias,
+    CanonicalRootRegistry,
+    SourceVersionRootBinding,
+)
 from bot.market_research_storage import MarketResearchStore, MarketSourceVersion
 from bot.paper_btc_observation_adapter import build_btc_quorum_evidence
 from bot.storage import MarketStore
@@ -117,6 +121,73 @@ async def test_btc_adapter_blocks_unapproved_or_insufficient_sources_and_high_di
     assert dispersed["status"] == "blocked"
     assert dispersed["reports"]["ETH"]["reason"] == "price_dispersion_exceeds_limit"
     assert dispersed["reports"]["ETH"]["median_price_btc"] is None
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_adapter_does_not_count_alias_and_canonical_spelling_as_independent():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    now = datetime.now(UTC)
+    for source_id, provider_id, root in (
+        ("binance-domain-feed", "binance-spot-adapter", "binance.com"),
+        ("binance-typed-feed", "binance-l2-adapter", "exchange:binance"),
+    ):
+        await research.record_source_version(
+            source_id=source_id, version=1, provider_id=provider_id,
+            upstream_ids=[root], instrument_scope=["ETH/BTC"],
+            endpoint=f"https://{source_id}.example.test/spot",
+            licence_class="public-review-only", declared_at=now,
+        )
+        await research.append_spot_observation(
+            source_id=source_id, source_version=1, instrument="ETH/BTC",
+            event_time=now - timedelta(seconds=1), received_at=now,
+            price="0.025", raw_payload={"price": "0.025"},
+        )
+
+    alias = CanonicalRootAlias(
+        alias_id="binance-domain-v1",
+        provider_id="binance-spot-adapter",
+        declared_root="binance.com",
+        canonical_root="exchange:binance",
+        status="approved",
+        reviewer="lineage-review",
+        reviewed_at=now,
+        evidence_refs=("review:binance-domain-root",),
+    )
+    registry = CanonicalRootRegistry(
+        registry_version=2,
+        canonical_roots=("exchange:binance",),
+        aliases=(alias,),
+        bindings=(
+            SourceVersionRootBinding(
+                "binance-domain-feed", 1, "binance-spot-adapter",
+                "binance.com", "exchange:binance", "binance-domain-v1",
+            ),
+            SourceVersionRootBinding(
+                "binance-typed-feed", 1, "binance-l2-adapter",
+                "exchange:binance", "exchange:binance",
+            ),
+        ),
+    )
+    result = await build_btc_quorum_evidence(
+        research_store=research,
+        canonical_root_registry=registry,
+        assets=["ETH"],
+        approved_source_ids={"binance-domain-feed", "binance-typed-feed"},
+        observed_at=now,
+        required_sources=2,
+        max_quote_age_seconds=30,
+    )
+    report = result["reports"]["ETH"]
+    assert report["status"] == "blocked"
+    assert report["independent_source_count"] == 1
+    assert any(item["reason"] == "upstream_overlap" for item in report["excluded"])
+    assert report["selected_evidence"][0]["upstream_ids"] == ["exchange:binance"]
+    assert report["selected_evidence"][0]["declared_upstream_ids"] in (
+        ["binance.com"], ["exchange:binance"]
+    )
     await store.close()
 
 
