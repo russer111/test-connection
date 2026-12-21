@@ -658,3 +658,101 @@ async def test_btc_observer_status_checks_history_older_than_presentation_limit(
             recent_observation_limit=1,
         )
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_writer_rejects_reused_snapshot_key_with_tampered_payload():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-snapshot-key-reuse-integrity"
+    at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="1.1",
+        event_key="btc-observer-snapshot-key-reuse-opening",
+        base_currency="BTC",
+        created_at=at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-snapshot-key-reuse-run",
+        strategy_id=strategy,
+        config={},
+        started_at=at,
+    )
+
+    class EmptyResearchStore:
+        async def get_recent_spot_observations(self, *args, **kwargs):
+            return []
+
+    first_time = datetime.now(UTC)
+    await record_paper_btc_observation(
+        store,
+        research_store=EmptyResearchStore(),
+        run_id="btc-observer-snapshot-key-reuse-run",
+        observation_key="btc-snapshot-key-reuse-first",
+        observed_at=first_time,
+        approved_source_ids=set(),
+    )
+    second_time = first_time + timedelta(seconds=1)
+    async with store.sessions() as session:
+        first = await session.scalar(
+            select(PaperRunObservation).where(
+                PaperRunObservation.observation_key == "btc-snapshot-key-reuse-first"
+            )
+        )
+        snapshot = await session.scalar(
+            select(PaperPortfolioValuationSnapshot).where(
+                PaperPortfolioValuationSnapshot.snapshot_key
+                == first.btc_valuation_snapshot_key
+            )
+        )
+        snapshot_key = snapshot.snapshot_key
+        valuation = dict(first.payload["valuation"])
+        valuation["observed_at"] = second_time.isoformat()
+        expected_snapshot_payload = {
+            "strategy_id": strategy,
+            "snapshot_key": snapshot_key,
+            "base_currency": "BTC",
+            "observed_at": second_time.isoformat(),
+            "equity": valuation["equity"],
+            "cash_balance": valuation["cash_balance"],
+            "market_value": valuation["market_value"],
+            "unrealized_pnl": valuation["unrealized_pnl"],
+            "valuation": valuation,
+        }
+        # Simulate coordinated tampering: the digest column is changed to the
+        # digest expected by the incoming cycle, but the persisted payload and
+        # indexed valuation columns are left untouched.
+        snapshot.payload_hash = store._paper_event_hash(expected_snapshot_payload)
+        await session.commit()
+
+    payload = {
+        "run_id": "btc-observer-snapshot-key-reuse-run",
+        "observation_key": "btc-snapshot-key-reuse-second",
+        "strategy_id": strategy,
+        "observed_at": second_time.isoformat(),
+        "status": "COMPLETE",
+        "valuation": valuation,
+    }
+    with pytest.raises(ValueError, match="different or invalid content"):
+        await store.record_paper_btc_run_observation_atomic(
+            run_id=payload["run_id"],
+            observation_key=payload["observation_key"],
+            strategy_id=strategy,
+            observed_at=second_time,
+            status="COMPLETE",
+            reconciliation_status="RECONCILED",
+            payload_hash=store._paper_event_hash(payload),
+            payload=payload,
+            snapshot_key=snapshot_key,
+            valuation=valuation,
+        )
+    async with store.sessions() as session:
+        second = await session.scalar(
+            select(PaperRunObservation).where(
+                PaperRunObservation.observation_key == "btc-snapshot-key-reuse-second"
+            )
+        )
+        assert second is None
+    await store.close()
