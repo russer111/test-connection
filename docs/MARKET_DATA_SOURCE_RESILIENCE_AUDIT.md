@@ -20,11 +20,11 @@ This is not a reason to weaken the gate or to relabel an alternate feed as Binan
 
 ### 2. A provider-neutral lineage envelope already exists, but is not wired into execution quality
 
-`market_data_sources.py` already defines immutable `SourceLineage` and `MarketDataObservation` contracts, including upstream roots, instrument/market/endpoint identity, event and receive timestamps, raw-payload hash, and sequence/trade identifiers. `assess_independent_quorum` rejects unknown lineage and overlapping upstream roots.
+`market_data_sources.py` defines immutable `SourceLineage` and `MarketDataObservation` contracts for persisted spot-price observations. `MarketDataObservation` is price-centric: one positive price plus lineage, event/receive/persist times, raw-payload hash, and optional sequence/trade IDs. `assess_independent_quorum` rejects unknown lineage and overlapping upstream roots.
 
-`paper_btc_observation_adapter.py` uses persisted source-version lineage for direct `ASSET/BTC` valuation quorum. This is appropriate for conservative BTC mark-to-market valuation. It does not establish executable liquidity, synchronized order-book continuity, or trade-flow coverage.
+`paper_btc_observation_adapter.py` uses persisted source-version lineage for direct `ASSET/BTC` valuation quorum. This is appropriate for conservative BTC mark-to-market valuation. It does not establish executable liquidity, synchronized order-book continuity, or trade-flow coverage. In particular, the existing price observation must not be stretched to represent an L2 book or an aggregate-trade window.
 
-The gap is therefore not the absence of a generic envelope: it is that `MarketDataQualityReport` still parses Binance-specific status keys and hard-codes Binance identity when binding the quality-checked book quote. The existing generic envelope and its lineage rules are not yet the source-of-truth contract for the execution-quality gate.
+The execution-quality gap has two parts. `MarketDataQualityReport` still parses Binance-specific status keys and hard-codes Binance identity when binding the quality-checked book quote. Separately, `api.py` currently labels the latest stored order-book sample as Binance when constructing flow-health output, while the persisted sample itself does not carry a complete immutable provider/endpoint/upstream provenance record. Thus the current source identity is partly inferred at the API boundary rather than proven by the stored observation. The generic price envelope is not yet a suitable source-of-truth contract for this evidence class.
 
 ### 3. Current failure behavior is conservative
 
@@ -32,13 +32,14 @@ When the required order-book or aggregate-trade evidence is absent or unhealthy,
 
 ## Required design before implementing failover
 
-1. Introduce a provider-neutral, explicit source identity contract for each evidence stream (candles, aggregate trades, L2 order book). Do not infer provider identity from a symbol or a display label.
-2. Keep source-specific adapters responsible for protocol details, sequence bridging, reconnects, and native timestamps. Normalize only after validating those source-specific invariants.
-3. Bind a quality report to the exact selected observations and their immutable provenance: venue/provider, instrument and quote asset, endpoint/method/version, event and receive timestamps, sequence/update identity, and payload hash.
-4. Evaluate independent-source diversity using registered upstream roots. Two vendor names backed by the same exchange/API must not count as independent. Unknown lineage must not increase quorum.
-5. Define explicit policies for each evidence type. A spot quote quorum may support valuation; an executable-liquidity gate additionally requires a fresh, synchronized L2 book and sufficiently complete trade flow. Do not mix the two.
-6. On provider failure, timeout, stale heartbeat, sequence gap, crossed book, or lineage conflict: record the collection attempt and reason, mark the relevant evidence degraded, and block dependent signals. Never silently reuse stale samples or downgrade to a weaker evidence class.
-7. Add deterministic tests for provider switch, provider outage, shared-upstream exclusion, unknown lineage, sequence gaps, timestamp skew, quote-currency mismatch, and recovery after a clean resubscription.
+1. Add a distinct immutable evidence contract for L2 book samples and aggregate-trade windows. It must carry provider/source ID, `SourceLineage`, instrument, market type, quote asset where applicable, endpoint/method/version, event and receive times, sequence/trade identity, and canonical raw-payload hash. Keep the existing price-only `MarketDataObservation` contract for valuation quotes.
+2. Persist this identity with each observation at collection time. API serializers must read the stored identity; they must not manufacture provider identity from the configured collector or symbol. Legacy rows without provenance remain readable for history but are ineligible for a healthy execution-quality report.
+3. Keep source-specific adapters responsible for protocol details, sequence bridging, reconnects, and native timestamps. Normalize only after validating those source-specific invariants.
+4. Bind a quality report to the exact selected observations and their immutable provenance. Validate source ID, provider, upstream roots, instrument, quote asset, endpoint/method/version, event and receive timestamps, sequence/update identity, and payload hash together.
+5. Evaluate independent-source diversity using reviewed upstream roots. Two vendor names backed by the same exchange/API must not count as independent. Unknown lineage must not increase quorum.
+6. Define explicit policies for each evidence type. A spot quote quorum may support valuation; an executable-liquidity gate additionally requires a fresh, synchronized L2 book and sufficiently complete trade flow. Do not mix the two.
+7. On provider failure, timeout, stale heartbeat, sequence gap, crossed book, or lineage conflict: record the collection attempt and reason, mark the relevant evidence degraded, and block dependent signals. Never silently reuse stale samples or downgrade to a weaker evidence class.
+8. Add deterministic tests for provider switch, provider outage, shared-upstream exclusion, unknown lineage, sequence gaps, timestamp skew, quote-currency mismatch, and recovery after a clean resubscription.
 
 ## Implementation boundary
 
@@ -50,4 +51,4 @@ When the required order-book or aggregate-trade evidence is absent or unhealthy,
 
 ## Next engineering step
 
-Wire the existing `SourceLineage` / `MarketDataObservation` envelope into the execution-quality evidence path rather than creating a parallel abstraction. Keep source-specific Binance validation in its adapter, then validate the normalized observation and exact provenance at the quality gate. Preserve Binance's current strict validation as the first adapter. Add a second adapter only after its provenance and endpoint behavior have been reviewed. The BTC valuation quorum remains separate from executable-liquidity qualification.
+Do not directly wire the existing price-only `MarketDataObservation` into the L2/trade-flow gate. First introduce a separate immutable L2/trade-flow evidence contract that reuses `SourceLineage` but models the evidence actually being checked. Then persist provenance at the Binance collection boundary, propagate it through API responses, and make the quality gate validate the stored identity rather than an API-inferred label. Keep Binance's current strict protocol validation as the first adapter. Add a second adapter only after its provenance and endpoint behavior have been reviewed. The BTC valuation quorum remains separate from executable-liquidity qualification.
