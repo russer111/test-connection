@@ -1,0 +1,88 @@
+# OKX Spot WebSocket Lifecycle Design
+
+**Status:** design baseline; implementation not yet enabled  
+**Scope:** public, read-only OKX Spot BTC-USDT market data only  
+**Related adapter:** `src/bot/okx_spot_adapter.py`
+
+## Safety boundary
+
+The protocol adapter remains a deterministic parser/state machine. It must not open sockets, manage credentials, submit orders, sign transactions, or authorize execution. A future lifecycle component may own a public WebSocket connection and pass decoded messages to the adapter, but it must remain read-only and must not be wired into trading or valuation decisions until source-quality review and explicit integration tests are complete.
+
+No private channels, API keys, wallet access, order endpoints, or transaction paths are in scope.
+
+## Connection state model
+
+The lifecycle supervisor should expose explicit states and monotonic transitions:
+
+1. `DISCONNECTED` — no active socket; no data may be emitted as live.
+2. `CONNECTING` — opening the configured public endpoint.
+3. `SUBSCRIBING` — sending the exact adapter subscription for `books` and `trades`.
+4. `AWAITING_ACK` — waiting for successful acknowledgement of each requested channel/instrument pair.
+5. `AWAITING_BOOK_SNAPSHOT` — subscriptions acknowledged, but the order book is not yet usable.
+6. `LIVE` — a valid fresh book snapshot has been accepted; individual channel health remains separately tracked.
+7. `DEGRADED` — socket is open but a channel is unhealthy, stale, silent, or awaiting recovery.
+8. `STOPPING` / `STOPPED` — shutdown requested; no reconnect is permitted.
+
+A successful subscription acknowledgement is not proof of market-data health. A connection is not book-live until the adapter accepts a fresh snapshot. Trade-channel health must be tracked separately from book-channel health.
+
+## Subscription and message handling
+
+- Send only `OKXSpotBTCUSDTAdapter.subscription_message()`; do not duplicate instrument/channel constants in the transport.
+- Validate each acknowledgement against the exact requested channel and instrument. A negative acknowledgement, missing acknowledgement, duplicate unexpected acknowledgement, or timeout fails the session closed.
+- Handle OKX text control messages separately from data messages: `event=subscribe`, `event=error`, `event=unsubscribe`, and `ping`/ `pong`.
+- Do not interpret an arbitrary control message as market data.
+- Decode JSON with strict error handling. Malformed frames must be counted and logged without exposing raw secrets (there should be no secrets in this public client).
+- Route `books` messages only to `apply_book_message`; route `trades` messages only to `parse_trade_message`.
+- Capture a timezone-aware receive timestamp immediately after frame receipt and pass that exact timestamp to the adapter.
+- An invalid book message or sequence discontinuity invalidates the adapter book. Do not emit further L2 observations until a new valid WebSocket snapshot is accepted.
+- Do not use REST order-book snapshots to bridge or repair OKX WebSocket sequence continuity. No such bridge is established by this design.
+- Trade events may be independently parsed, but a healthy trade channel must never imply a healthy book channel (or vice versa).
+
+## Liveness, timeout, and reconnect
+
+- Use the WebSocket library's protocol-level ping/pong support with bounded ping interval, ping timeout, and close timeout.
+- Also enforce an application receive-idle deadline. Transport pong traffic alone must not count as market-data activity.
+- Track last received frame, last valid book event, and last valid trade event separately.
+- On disconnect, receive timeout, failed heartbeat, failed subscription acknowledgement, malformed control protocol, or unrecoverable transport error: invalidate the local book, mark channel health degraded, close the socket, and return to `DISCONNECTED`.
+- Reconnect with capped exponential backoff and bounded random jitter. Reset backoff only after a stable, healthy session interval—not immediately after TCP/WebSocket connect.
+- Cancellation and shutdown must interrupt backoff and socket receive promptly. Do not swallow `asyncio.CancelledError`.
+- Ensure only one supervisor owns a given instrument/channel connection. No duplicate concurrent sessions for BTC-USDT.
+- Queueing, if introduced, must be bounded. Queue overflow is data loss: mark the affected channel degraded and restart/resynchronize rather than silently dropping events.
+
+## Evidence and health semantics
+
+- A book observation is eligible for downstream consideration only after a fresh snapshot and uninterrupted `seqId/prevSeqId` continuity.
+- A trade observation is eligible only after its own parser and event-freshness checks.
+- Record connection/session ID, state transitions, channel acknowledgement status, reconnect count, close/error category, last valid event times, and dropped/invalid frame counters.
+- Never mark a source healthy based solely on socket-open state, subscription acknowledgement, ping/pong, or historical REST data.
+- Preserve provider lineage and raw payload hashes produced by the adapter. Transport metadata must not overwrite provider identity.
+- Existing quality gates remain fail-closed. No quorum, freshness, or source-independence threshold may be relaxed to make the new source appear healthy.
+
+## Test plan before implementation is accepted
+
+Use a fake WebSocket connector and injected clock/random source. CI must not depend on live OKX connectivity.
+
+Required cases:
+
+- connect failure and retry/backoff bounds;
+- successful and negative subscription acknowledgements;
+- missing, duplicated, mismatched, and unexpected acknowledgements;
+- control ping/pong handling and receive-idle timeout;
+- valid snapshot followed by contiguous updates;
+- sequence gap, reset, malformed replacement snapshot, stale event, and future event invalidate the book;
+- after invalidation, no L2 output before a new valid snapshot;
+- trade parsing and trade-channel health remain independent of book health;
+- malformed JSON/frame and queue overflow degrade the session;
+- remote close and abrupt network loss reconnect safely;
+- cancellation during connect, receive, and backoff stops promptly without reconnect;
+- repeated start/stop is idempotent and does not leak tasks or sockets.
+
+## Rollout gates
+
+1. Keep this transport unconnected to production collectors and strategy/risk paths while implementing and testing it.
+2. Pass deterministic unit tests and the complete repository CI on the exact branch HEAD.
+3. Review OKX's current official protocol documentation for acknowledgement, heartbeat, and channel semantics before freezing transport behavior.
+4. Run an isolated read-only soak test with persisted session diagnostics and no trading integration.
+5. Audit data lineage, freshness, sequence continuity, reconnect behavior, and source independence before any downstream enablement.
+
+Until all gates are met, the OKX adapter remains isolated and contributes no production signal or valuation evidence.
