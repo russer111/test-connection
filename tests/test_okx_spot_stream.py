@@ -532,3 +532,74 @@ async def test_okx_unhealthy_session_duration_does_not_reset_reconnect_backoff()
     assert len(attempts) == 2
     assert delays == [0.1, 0.2]
     assert supervisor.state == OKXStreamState.STOPPED
+
+
+@pytest.mark.asyncio
+async def test_okx_silent_trade_channel_does_not_count_prior_healthy_time_for_backoff():
+    delays = []
+    attempts = []
+
+    def trade():
+        return {
+            "arg": {"channel": "trades", "instId": "BTC-USDT"},
+            "data": [{
+                "instId": "BTC-USDT", "tradeId": "1",
+                "px": "60000", "sz": "0.01", "side": "buy",
+                "count": "1", "ts": _ts(),
+            }],
+        }
+
+    class BookKeepaliveSocket(FakeSocket):
+        def __init__(self):
+            super().__init__([_ack("books"), _ack("trades"), _snapshot(), trade()])
+            self.sequence = 10
+
+        async def recv(self):
+            if not self.frames.empty():
+                return await super().recv()
+            await asyncio.sleep(0.005)
+            previous = self.sequence
+            self.sequence += 1
+            return json.dumps({
+                "arg": {"channel": "books", "instId": "BTC-USDT"},
+                "action": "update",
+                "data": [{
+                    "ts": _ts(), "seqId": self.sequence, "prevSeqId": previous,
+                    "bids": [], "asks": [],
+                }],
+            })
+
+    class SocketContext:
+        async def __aenter__(self):
+            return BookKeepaliveSocket()
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+    def connector(*args, **kwargs):
+        attempts.append((args, kwargs))
+        return SocketContext()
+
+    async def cancel_after_second_backoff(delay):
+        delays.append(delay)
+        if len(delays) == 2:
+            raise asyncio.CancelledError
+
+    supervisor = OKXSpotStreamSupervisor(
+        connector=connector,
+        initial_backoff=0.1,
+        max_backoff=1.0,
+        stable_session_seconds=0.01,
+        book_idle_timeout=1.0,
+        trade_idle_timeout=0.04,
+        heartbeat_interval=1.0,
+        random_source=lambda: 0.5,
+        sleep=cancel_after_second_backoff,
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await supervisor.run_forever()
+
+    assert len(attempts) == 2
+    assert delays == [0.1, 0.2]
+    assert supervisor.book_healthy is False
+    assert supervisor.trade_healthy is False
