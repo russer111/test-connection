@@ -4017,7 +4017,7 @@ class MarketStore:
                     reports = market_evidence.get("reports") if isinstance(market_evidence, dict) else None
                     if not isinstance(reports, dict) or not reports:
                         raise ValueError("BTC position valuation is missing canonical market evidence")
-expected_assets = {
+                    expected_assets = {
                         str(item.get("asset") or "").strip().upper()
                         for item in valued_positions if isinstance(item, dict)
                     }
