@@ -122,3 +122,43 @@ async def test_okx_market_data_idle_deadlines_are_independent_of_heartbeat():
         await supervisor.run_session(socket)
     assert supervisor.book_healthy is False
     assert supervisor.adapter.sequence_id is None
+
+@pytest.mark.asyncio
+async def test_okx_unrelated_market_data_cannot_extend_pong_deadline():
+    class DelayedSocket(FakeSocket):
+        def __init__(self, frames):
+            super().__init__(frames)
+            self.received = 0
+
+        async def recv(self):
+            if self.received >= 2:
+                await asyncio.sleep(0.04)
+            self.received += 1
+            return await super().recv()
+
+    def trade(trade_id):
+        return {
+            "arg": {"channel": "trades", "instId": "BTC-USDT"},
+            "data": [{
+                "instId": "BTC-USDT", "tradeId": str(trade_id),
+                "px": "60000", "sz": "0.01", "side": "buy",
+                "ts": _ts(),
+            }],
+        }
+
+    captured = []
+    async def on_trade(observation):
+        captured.append(observation)
+
+    socket = DelayedSocket([_ack("books"), _ack("trades"), trade(1), trade(2)])
+    supervisor = OKXSpotStreamSupervisor(
+        on_trade=on_trade,
+        heartbeat_interval=0.01,
+        pong_timeout=0.055,
+        book_idle_timeout=1.0,
+        trade_idle_timeout=1.0,
+    )
+    with pytest.raises(OKXStreamError, match="pong timed out"):
+        await supervisor.run_session(socket)
+    assert socket.sent[-1] == "ping"
+    assert len(captured) == 1
