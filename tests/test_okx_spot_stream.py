@@ -781,3 +781,63 @@ async def test_okx_stalled_book_callback_times_out_and_reconnects_with_backoff()
 async def test_okx_callback_timeout_configuration_must_be_positive():
     with pytest.raises(ValueError, match="Invalid OKX stream timeout"):
         OKXSpotStreamSupervisor(callback_timeout=0)
+
+
+@pytest.mark.asyncio
+async def test_okx_callback_failure_after_healthy_period_does_not_reset_backoff():
+    delays = []
+    attempts = []
+
+    def trade():
+        return {
+            "arg": {"channel": "trades", "instId": "BTC-USDT"},
+            "data": [{
+                "instId": "BTC-USDT", "tradeId": "1",
+                "px": "60000", "sz": "0.01", "side": "buy",
+                "count": "1", "ts": _ts(),
+            }],
+        }
+
+    class SocketContext:
+        async def __aenter__(self):
+            return FakeSocket([
+                _ack("books"), _ack("trades"), _snapshot(), trade(),
+            ])
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+    def connector(*args, **kwargs):
+        attempts.append((args, kwargs))
+        return SocketContext()
+
+    async def failing_trade_callback(_observation):
+        await asyncio.sleep(0.03)
+        raise RuntimeError("downstream persistence unavailable")
+
+    async def cancel_after_second_backoff(delay):
+        delays.append(delay)
+        if len(delays) == 2:
+            raise asyncio.CancelledError
+
+    supervisor = OKXSpotStreamSupervisor(
+        connector=connector,
+        on_trade=failing_trade_callback,
+        callback_timeout=1.0,
+        initial_backoff=0.1,
+        max_backoff=1.0,
+        stable_session_seconds=0.01,
+        book_idle_timeout=1.0,
+        trade_idle_timeout=1.0,
+        heartbeat_interval=1.0,
+        random_source=lambda: 0.5,
+        sleep=cancel_after_second_backoff,
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await supervisor.run_forever()
+
+    assert len(attempts) == 2
+    assert delays == [0.1, 0.2]
+    assert supervisor.state == OKXStreamState.STOPPED
+    assert supervisor.book_healthy is False
+    assert supervisor.trade_healthy is False
