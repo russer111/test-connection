@@ -70,11 +70,13 @@ async def test_registry_snapshot_and_pin_reject_version_conflicts_and_missing_pi
         ),),
     )
     await registry_store.persist_snapshot(registry, created_by="operator", created_at=NOW)
+    # A different but internally valid snapshot must still be rejected for the
+    # already-persisted registry version.
     changed = CanonicalRootRegistry(
         registry_version=1, canonical_roots=("exchange:other",),
         aliases=(), bindings=(SourceVersionRootBinding(
-            source_id="venue-b", source_version=1, provider_id="venue-b",
-            declared_root="exchange:venue-b", canonical_root="exchange:other",
+            source_id="other-source", source_version=1, provider_id="other-provider",
+            declared_root="exchange:other", canonical_root="exchange:other",
         ),),
     )
     with pytest.raises(ValueError, match="different content"):
