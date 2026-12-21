@@ -2205,8 +2205,6 @@ def test_system_status_handles_unavailable_storage_for_auxiliary_collectors(monk
 
 
 def test_api_lifespan_wires_opt_in_btc_paper_valuation_scheduler(monkeypatch):
-    from bot.api import run_paper_btc_valuation_scheduler
-
     captured = []
 
     async def fake_scheduler(**kwargs):
