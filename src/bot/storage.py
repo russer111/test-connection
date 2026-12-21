@@ -1347,6 +1347,8 @@ class MarketStore:
                         if existing.source == "binance_spot_aggtrade_rest" and source == "binance_spot_aggtrade":
                             existing.event_time = event_time
                             existing.source = source
+                            existing.endpoint_id = "binance_spot_ws_aggtrade"
+                            existing.ingested_at = datetime.now(UTC)
                         continue
                     if quote_quantity != price * quantity:
                         raise ValueError("Invalid normalized aggregate trade")
@@ -1361,6 +1363,28 @@ class MarketStore:
                         quantity=quantity,
                         quote_quantity=quote_quantity,
                         payload_hash=digest,
+                        source_id=(
+                            "binance_spot_aggtrade"
+                            if source in {"binance_spot_aggtrade", "binance_spot_aggtrade_rest"}
+                            else None
+                        ),
+                        provider="binance" if source in {
+                            "binance_spot_aggtrade", "binance_spot_aggtrade_rest"
+                        } else None,
+                        market_type="spot" if source in {
+                            "binance_spot_aggtrade", "binance_spot_aggtrade_rest"
+                        } else None,
+                        endpoint_id=(
+                            "binance_spot_ws_aggtrade"
+                            if source == "binance_spot_aggtrade"
+                            else "binance_spot_rest_aggtrades"
+                            if source == "binance_spot_aggtrade_rest"
+                            else None
+                        ),
+                        upstream_roots=["binance.com"] if source in {
+                            "binance_spot_aggtrade", "binance_spot_aggtrade_rest"
+                        } else None,
+                        ingested_at=datetime.now(UTC),
                     ))
                     saved += 1
         return saved
