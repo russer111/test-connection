@@ -412,6 +412,18 @@ class BinanceOrderBookStream:
                     if now - last_sample >= sample_interval_seconds:
                         payload = book.as_payload(last_event_time)
                         payload["symbol"] = symbol.upper()
+                        normalized_book_sha256 = _canonical_payload_sha256({
+                            "symbol": symbol.upper(),
+                            "last_update_id": book.last_update_id,
+                            "bids": payload["bids"],
+                            "asks": payload["asks"],
+                        })
+                        segment_evidence_sha256 = evidence_chain_sha256
+                        sample_checkpoint_sha256 = hashlib.sha256(
+                            b"binance-spot-l2-checkpoint-v1:"
+                            + bytes.fromhex(segment_evidence_sha256)
+                            + bytes.fromhex(normalized_book_sha256)
+                        ).hexdigest()
                         payload["sampled_at"] = datetime.now(UTC).isoformat()
                         payload["snapshot_received_at"] = snapshot_received_at.isoformat()
                         payload["snapshot_payload_sha256"] = snapshot_payload_sha256
@@ -419,16 +431,18 @@ class BinanceOrderBookStream:
                             last_event_received_at.isoformat() if last_event_received_at else None
                         )
                         payload["latest_update_payload_sha256"] = latest_update_payload_sha256
-                        payload["bridge_evidence_sha256"] = evidence_chain_sha256
+                        payload["bridge_evidence_sha256"] = sample_checkpoint_sha256
                         payload["bridge_previous_evidence_sha256"] = evidence_checkpoint_sha256
                         payload["bridge_event_payload_sha256"] = list(sample_event_payload_sha256)
+                        payload["normalized_book_sha256"] = normalized_book_sha256
                         payload["bridge_snapshot_update_id"] = snapshot_update_id
                         payload["bridge_first_update_id"] = bridge_first_update_id
                         payload["bridge_latest_update_id"] = book.last_update_id
                         payload["bridge_applied_event_count"] = bridge_applied_event_count
                         await on_sample(payload)
                         # Advance the checkpoint only after durable callback success.
-                        evidence_checkpoint_sha256 = evidence_chain_sha256
+                        evidence_chain_sha256 = sample_checkpoint_sha256
+                        evidence_checkpoint_sha256 = sample_checkpoint_sha256
                         sample_event_payload_sha256.clear()
                         persisted_samples += 1
                         if persisted_samples == 1 or persisted_samples % 10 == 0:
