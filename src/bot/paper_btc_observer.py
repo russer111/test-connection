@@ -122,6 +122,65 @@ async def start_paper_btc_run(
     }
 
 
+async def _replay_persisted_btc_observation(
+    store: MarketStore,
+    *,
+    run_id: str,
+    observation_key: str,
+    expected_observed_at: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Verify and return an existing cycle without refetching market evidence."""
+    async with store.sessions() as session:
+        existing = await session.scalar(
+            select(PaperRunObservation).where(
+                PaperRunObservation.run_id == run_id,
+                PaperRunObservation.observation_key == observation_key,
+            )
+        )
+        if existing is None:
+            return None
+        row = {
+            "strategy_id": existing.strategy_id,
+            "observed_at": existing.observed_at,
+            "status": existing.status,
+            "reconciliation_status": existing.reconciliation_status,
+            "payload_hash": existing.payload_hash,
+            "payload": existing.payload,
+            "snapshot_key": existing.btc_valuation_snapshot_key,
+        }
+    if (
+        expected_observed_at is not None
+        and _utc(row["observed_at"]) != expected_observed_at
+    ):
+        raise ValueError("observation_key already exists with a different timestamp")
+    persisted_payload = row["payload"]
+    valuation = (
+        persisted_payload.get("valuation")
+        if isinstance(persisted_payload, dict) else None
+    )
+    replay = await store.record_paper_btc_run_observation_atomic(
+        run_id=run_id,
+        observation_key=observation_key,
+        strategy_id=row["strategy_id"],
+        observed_at=row["observed_at"],
+        status=row["status"],
+        reconciliation_status=row["reconciliation_status"],
+        payload_hash=row["payload_hash"],
+        payload=persisted_payload,
+        snapshot_key=row["snapshot_key"],
+        valuation=valuation,
+    )
+    return {
+        **replay,
+        "block_reasons": (
+            persisted_payload.get("block_reasons", [])
+            if isinstance(persisted_payload, dict) else []
+        ),
+        "equity_btc": valuation.get("equity") if isinstance(valuation, dict) else None,
+        "live_execution_enabled": False,
+    }
+
+
 async def record_paper_btc_observation(
     store: MarketStore,
     *,
@@ -145,10 +204,22 @@ async def record_paper_btc_observation(
     cycle_time = _input_utc(observed_at)
     async with store.sessions() as session:
         run = await session.get(PaperTradingRun, run_key)
-        if run is None or run.status != "RUNNING":
-            raise ValueError("BTC paper run does not exist or is not active")
+        if run is None:
+            raise ValueError("BTC paper run does not exist")
         strategy = run.strategy_id
-    reconciliation = await reconcile_paper_portfolio(store, strategy)
+        run_status = run.status
+    # Idempotency keys identify a specific observation instant. A retry of an
+    # already committed cycle must verify the stored payload and linked snapshot
+    # before doing any network work; it must not depend on fresh market quotes.
+    replay = await _replay_persisted_btc_observation(
+        store, run_id=run_key, observation_key=key,
+        expected_observed_at=cycle_time,
+    )
+    if replay is not None:
+        return replay
+    if run_status != "RUNNING":
+        raise ValueError("BTC paper run does not exist or is not active")
+        reconciliation = await reconcile_paper_portfolio(store, strategy)
     reasons: list[str] = []
     prepared: dict[str, Any] | None = None
     if reconciliation.get("status") != "RECONCILED":
@@ -200,20 +271,33 @@ async def record_paper_btc_observation(
         "live_execution_enabled": False,
     }
     payload_hash = _canonical_hash(payload)
-    result = await store.record_paper_btc_run_observation_atomic(
-        run_id=run_key,
-        observation_key=key,
-        strategy_id=strategy,
-        observed_at=cycle_time,
-        status="COMPLETE" if complete else "BLOCKED",
-        reconciliation_status=(
-            "RECONCILED" if reconciliation.get("status") == "RECONCILED" else "BLOCKED"
-        ),
-        payload_hash=payload_hash,
-        payload=payload,
-        snapshot_key=snapshot_key,
-        valuation=valuation,
-    )
+    try:
+        result = await store.record_paper_btc_run_observation_atomic(
+            run_id=run_key,
+            observation_key=key,
+            strategy_id=strategy,
+            observed_at=cycle_time,
+            status="COMPLETE" if complete else "BLOCKED",
+            reconciliation_status=(
+                "RECONCILED" if reconciliation.get("status") == "RECONCILED" else "BLOCKED"
+            ),
+            payload_hash=payload_hash,
+            payload=payload,
+            snapshot_key=snapshot_key,
+            valuation=valuation,
+        )
+    except ValueError as exc:
+        # Two workers may both pass the preflight before either commits. If the
+        # other worker wins the same key/timestamp, return its verified result.
+        if str(exc) != "stored BTC observation replay integrity check failed":
+            raise
+        replay = await _replay_persisted_btc_observation(
+            store, run_id=run_key, observation_key=key,
+            expected_observed_at=cycle_time,
+        )
+        if replay is None:
+            raise
+        return replay
     return {
         **result,
         "block_reasons": reasons,
