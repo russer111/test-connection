@@ -5,9 +5,9 @@ and inferred ticker conversions are deliberately not supported here.
 """
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation, localcontext
-import re
 from typing import Any, Mapping, Sequence
 
 
@@ -153,8 +153,10 @@ def value_paper_positions_in_btc(
                     evidence_valid and isinstance(required, int) and not isinstance(required, bool)
                     and required >= 1 and len(evidence_sources) >= required
                     and len(registry_versions) == 1 and len(registry_digests) == 1
+                    and type(source_version) is int and source_version >= 1
                     and isinstance(upstream_ids, list)
-                    and sorted(set(upstream_ids)) == sorted(evidence_upstreams)
+                    and len(set(upstream_ids)) == len(upstream_ids)
+                    and sorted(upstream_ids) == sorted(evidence_upstreams)
                     and source_id in evidence_sources
                     and source_version == next(
                         item.get("source_version") for item in quorum_evidence
