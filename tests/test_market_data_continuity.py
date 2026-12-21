@@ -46,15 +46,19 @@ def tracker(mode="single_id"):
 
 def test_single_id_mode_proves_consecutive_ids_and_marks_gap_sticky():
     flow = tracker()
-    assert flow.observe(observation(100)).outcome == "baseline"
+    baseline = flow.observe(observation(100))
+    assert baseline.outcome == "baseline"
+    assert baseline.continuity_proven is False
     contiguous = flow.observe(observation(101, second=1))
     assert contiguous.outcome == "contiguous"
     assert contiguous.coverage == "observed_contiguous"
+    assert contiguous.continuity_proven is True
 
     gap = flow.observe(observation(104, second=2))
     assert gap.outcome == "gap"
     assert gap.expected_start_id == "102"
     assert gap.coverage == "incomplete"
+    assert gap.continuity_proven is False
 
     later = flow.observe(observation(105, second=3))
     assert later.outcome == "contiguous"
