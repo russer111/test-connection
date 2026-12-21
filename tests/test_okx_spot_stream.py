@@ -224,3 +224,77 @@ async def test_okx_session_cancellation_invalidates_state_and_does_not_swallow_c
     assert supervisor.trade_channel_acknowledged is False
     assert supervisor.adapter.sequence_id is None
     assert supervisor.state == OKXStreamState.STOPPING
+
+
+@pytest.mark.asyncio
+async def test_okx_run_forever_cancels_during_backoff_without_another_connect():
+    attempts = []
+    delays = []
+
+    def connector(*args, **kwargs):
+        attempts.append((args, kwargs))
+        raise OSError("simulated connect failure")
+
+    async def stop_during_backoff(delay):
+        delays.append(delay)
+        raise asyncio.CancelledError
+
+    supervisor = OKXSpotStreamSupervisor(
+        connector=connector,
+        initial_backoff=0.5,
+        max_backoff=2.0,
+        random_source=lambda: 0.5,
+        sleep=stop_during_backoff,
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await supervisor.run_forever()
+
+    assert len(attempts) == 1
+    assert delays == [0.5]
+    assert supervisor.reconnect_count == 1
+    assert supervisor.state == OKXStreamState.STOPPED
+    assert supervisor.adapter.sequence_id is None
+
+
+@pytest.mark.asyncio
+async def test_okx_run_forever_closes_socket_before_backoff_and_reconnect():
+    socket = FakeSocket([
+        _ack("books"), _ack("trades"), RuntimeError("simulated remote failure"),
+    ])
+    delays = []
+
+    class SocketContext:
+        async def __aenter__(self):
+            return socket
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            await socket.close()
+            return False
+
+    attempts = []
+
+    def connector(*args, **kwargs):
+        attempts.append((args, kwargs))
+        return SocketContext()
+
+    async def stop_during_backoff(delay):
+        delays.append(delay)
+        raise asyncio.CancelledError
+
+    supervisor = OKXSpotStreamSupervisor(
+        connector=connector,
+        initial_backoff=0.25,
+        max_backoff=1.0,
+        random_source=lambda: 0.5,
+        sleep=stop_during_backoff,
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await supervisor.run_forever()
+
+    assert len(attempts) == 1
+    assert socket.closed is True
+    assert delays == [0.25]
+    assert supervisor.reconnect_count == 1
+    assert supervisor.state == OKXStreamState.STOPPED
+    assert supervisor.book_healthy is False
+    assert supervisor.adapter.sequence_id is None
