@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
-from bot.storage import MarketStore
+from bot.storage import MarketStore, _validate_btc_quote_event_time
 from bot.paper_btc_valuation import value_paper_positions_in_btc
 
 
@@ -40,6 +40,31 @@ def value(**overrides):
     }
     args.update(overrides)
     return value_paper_positions_in_btc(**args)
+
+
+@pytest.mark.parametrize(
+    ("event_offset", "max_age", "valid"),
+    [
+        (timedelta(seconds=-180), 180, True),
+        (timedelta(seconds=-181), 180, False),
+        (timedelta(seconds=0), 180, True),
+        (timedelta(seconds=1), 180, False),
+    ],
+)
+def test_btc_quote_freshness_is_relative_to_snapshot_time(event_offset, max_age, valid):
+    event_time = NOW + event_offset
+    if valid:
+        _validate_btc_quote_event_time(event_time, NOW, max_age)
+    else:
+        with pytest.raises(ValueError, match="freshness window"):
+            _validate_btc_quote_event_time(event_time, NOW, max_age)
+
+
+def test_btc_quote_freshness_rejects_invalid_policy_and_naive_timestamps():
+    with pytest.raises(ValueError, match="policy or timestamps"):
+        _validate_btc_quote_event_time(NOW, NOW, 0)
+    with pytest.raises(ValueError, match="policy or timestamps"):
+        _validate_btc_quote_event_time(NOW.replace(tzinfo=None), NOW, 180)
 
 
 def test_btc_equity_uses_direct_asset_btc_quote_and_decimal_accounting():
