@@ -178,7 +178,7 @@ class NotificationOutbox(Base):
 
 
 _L2_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
-_L2_DECIMAL_RE = re.compile(r"^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$")
+_L2_DECIMAL_RE = re.compile(r"^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
 
 
 def _validate_persisted_l2_observation(
