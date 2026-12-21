@@ -4514,7 +4514,27 @@ class MarketStore:
                             or deviation > allowed_deviation
                         ):
                             raise ValueError("stored BTC valuation quorum median or dispersion changed")
+                        seen_roots: set[str] = set()
+                        registry_identity: tuple[int, str] | None = None
                         for item in selected:
+                            roots = item.get("upstream_ids")
+                            registry_version = item.get("canonical_root_registry_version")
+                            registry_digest = item.get("canonical_root_registry_sha256")
+                            if (
+                                not isinstance(roots, list) or not roots
+                                or any(not isinstance(root, str) or not root for root in roots)
+                                or len(set(roots)) != len(roots)
+                                or not seen_roots.isdisjoint(roots)
+                                or type(registry_version) is not int or registry_version < 1
+                                or not isinstance(registry_digest, str)
+                                or re.fullmatch(r"[0-9a-f]{64}", registry_digest) is None
+                            ):
+                                raise ValueError("stored BTC valuation source independence evidence is invalid")
+                            current_registry = (registry_version, registry_digest)
+                            if registry_identity is not None and registry_identity != current_registry:
+                                raise ValueError("stored BTC valuation mixes canonical registry snapshots")
+                            registry_identity = current_registry
+                            seen_roots.update(roots)
                             source_id = item.get("source_id")
                             source_version = item.get("source_version")
                             event_key = item.get("event_key")
