@@ -309,7 +309,7 @@ async def test_order_book_sample_round_trip_and_history():
             "asks": [["101", "3"], ["102", "5"]],
             "raw_payload_sha256": "a" * 64,
             "evidence_sha256": "d0dbe7683efc21aeb2196b2e6af019fedbcb58b78ebbca5927d5b1cb731a59ce",
-            "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
+            "evidence_hash_semantics": "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3",
             "snapshot_payload_sha256": "c" * 64,
             "normalized_book_sha256": "ecbb3c342a362977b7487bc511139eb67a38a62b4ef995e4cf68f6bd69e0a57b",
             "previous_evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
@@ -338,7 +338,7 @@ async def test_order_book_sample_round_trip_and_history():
         "813cc34c2ff6d3eb364fc87fda8b259ff470923ea5b33b418740580a0438a784"
     )
     assert restored["evidence_hash_semantics"] == (
-        "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2"
+        "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3"
     )
     assert len(history) == 1
     assert history[0].payload["l2_observation"] == restored
@@ -367,7 +367,7 @@ async def test_order_book_storage_links_consecutive_l2_evidence_checkpoints():
             "sequence_id": "987", "bids": [["100", "2"], ["99", "4"]],
             "asks": [["101", "3"], ["102", "5"]],
             "raw_payload_sha256": "a" * 64, "evidence_sha256": first_digest,
-            "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
+            "evidence_hash_semantics": "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3",
             "snapshot_payload_sha256": "c" * 64,
             "normalized_book_sha256": "15c9314dbcaaf1af60aab695eda80c55a875a944b2cf8929eeee64c66354f6d1",
             "previous_evidence_sha256": seed,
@@ -432,7 +432,7 @@ async def test_order_book_storage_rejects_invalid_typed_l2_evidence(mutate):
         "asks": [["101", "3"], ["102", "5"]],
         "raw_payload_sha256": "a" * 64,
         "evidence_sha256": "d0dbe7683efc21aeb2196b2e6af019fedbcb58b78ebbca5927d5b1cb731a59ce",
-        "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
+        "evidence_hash_semantics": "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3",
         "snapshot_payload_sha256": "c" * 64,
         "normalized_book_sha256": "ecbb3c342a362977b7487bc511139eb67a38a62b4ef995e4cf68f6bd69e0a57b",
         "previous_evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
