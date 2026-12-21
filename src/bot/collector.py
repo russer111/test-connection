@@ -307,7 +307,7 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             evidence_hash_semantics="binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1",
         )
         typed_observation_payload = {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_id": typed_observation.source_id,
             "provider_id": typed_observation.lineage.provider_id,
             "upstream_ids": list(typed_observation.lineage.upstream_ids),
@@ -323,7 +323,14 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             "asks": [[str(price), str(quantity)] for price, quantity in typed_observation.asks],
             "raw_payload_sha256": typed_observation.raw_payload_sha256,
             "evidence_sha256": typed_observation.evidence_sha256,
-            "evidence_hash_semantics": typed_observation.evidence_hash_semantics,
+            "evidence_hash_semantics": "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2",
+            "snapshot_payload_sha256": raw_book["snapshot_payload_sha256"],
+            "previous_evidence_sha256": raw_book["bridge_previous_evidence_sha256"],
+            "event_payload_sha256": list(raw_book["bridge_event_payload_sha256"]),
+            "snapshot_update_id": raw_book["bridge_snapshot_update_id"],
+            "first_update_id": raw_book["bridge_first_update_id"],
+            "latest_update_id": raw_book["bridge_latest_update_id"],
+            "applied_event_count": raw_book["bridge_applied_event_count"],
         }
         provenance = {
             "schema_version": 2,
