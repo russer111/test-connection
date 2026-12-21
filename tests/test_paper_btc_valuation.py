@@ -256,6 +256,29 @@ def test_quorum_requires_one_consistent_canonical_registry_attestation():
     assert result["equity"] is None
 
 
+def test_quorum_is_rejected_when_supplied_registry_does_not_match_attestation():
+    alternate = CanonicalRootRegistry(
+        registry_version=1,
+        canonical_roots=("exchange:other-a", "exchange:other-b", "exchange:other-c"),
+        aliases=(),
+        bindings=tuple(
+            SourceVersionRootBinding(
+                source, 1, source, f"exchange:other-{letter}", f"exchange:other-{letter}"
+            )
+            for source, letter in (
+                ("spot-venue-a", "a"), ("spot-venue-b", "b"), ("spot-venue-c", "c")
+            )
+        ),
+    )
+    result = value(
+        quotes=[_valid_quorum_quote()],
+        canonical_root_registry=alternate,
+        approved_source_ids={"spot-venue-a", "spot-venue-b", "spot-venue-c"},
+    )
+    assert result["status"] == "unavailable"
+    assert result["equity"] is None
+
+
 def test_quorum_cannot_underreport_dispersion():
     quote = _valid_quorum_quote()
     quote["max_deviation_bps"] = "0"
