@@ -315,6 +315,8 @@ class BinanceOrderBookStream:
                 evidence_chain_sha256 = hashlib.sha256(
                     b"binance-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_payload_sha256)
                 ).hexdigest()
+                evidence_checkpoint_sha256 = evidence_chain_sha256
+                sample_event_payload_sha256: list[str] = []
                 book = LocalOrderBook(snapshot)
                 snapshot_update_id = book.last_update_id
                 logger.info(
@@ -342,6 +344,7 @@ class BinanceOrderBookStream:
                         evidence_chain_sha256 = _advance_evidence_chain(
                             evidence_chain_sha256, received.raw_payload_sha256
                         )
+                        sample_event_payload_sha256.append(received.raw_payload_sha256)
                         latest_update_payload_sha256 = received.raw_payload_sha256
                         last_event_received_at = received.received_at
                         bridge_first_update_id = first_id
@@ -392,6 +395,7 @@ class BinanceOrderBookStream:
                                 evidence_chain_sha256 = _advance_evidence_chain(
                                     evidence_chain_sha256, received.raw_payload_sha256
                                 )
+                                sample_event_payload_sha256.append(received.raw_payload_sha256)
                                 bridge_applied_event_count += 1
                                 last_message_monotonic = time.monotonic()
                     # Sampling must continue even when the stream only replays
@@ -409,11 +413,16 @@ class BinanceOrderBookStream:
                         )
                         payload["latest_update_payload_sha256"] = latest_update_payload_sha256
                         payload["bridge_evidence_sha256"] = evidence_chain_sha256
+                        payload["bridge_previous_evidence_sha256"] = evidence_checkpoint_sha256
+                        payload["bridge_event_payload_sha256"] = list(sample_event_payload_sha256)
                         payload["bridge_snapshot_update_id"] = snapshot_update_id
                         payload["bridge_first_update_id"] = bridge_first_update_id
                         payload["bridge_latest_update_id"] = book.last_update_id
                         payload["bridge_applied_event_count"] = bridge_applied_event_count
                         await on_sample(payload)
+                        # Advance the checkpoint only after durable callback success.
+                        evidence_checkpoint_sha256 = evidence_chain_sha256
+                        sample_event_payload_sha256.clear()
                         persisted_samples += 1
                         if persisted_samples == 1 or persisted_samples % 10 == 0:
                             logger.info(
