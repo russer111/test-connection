@@ -857,6 +857,59 @@ def create_app(
             elif result["trade_coverage"] == "incomplete" and trade_status == "fresh":
                 trade_status = "degraded"
 
+            # Provenance is derived only from persisted per-trade metadata.
+            # Legacy rows without it remain usable for historical analytics,
+            # but cannot qualify as execution-quality evidence.
+            trade_provenance_rows = []
+            trade_provenance_valid = bool(rows)
+            allowed_trade_endpoints = {
+                "binance_spot_ws_aggtrade", "binance_spot_rest_aggtrades"
+            }
+            for trade_row in rows:
+                ingested = getattr(trade_row, "ingested_at", None)
+                ingested = (
+                    ingested.replace(tzinfo=UTC)
+                    if isinstance(ingested, datetime) and ingested.tzinfo is None
+                    else ingested.astimezone(UTC) if isinstance(ingested, datetime) else None
+                )
+                endpoint = getattr(trade_row, "endpoint_id", None)
+                roots = getattr(trade_row, "upstream_roots", None)
+                valid_row = (
+                    getattr(trade_row, "source_id", None) == "binance_spot_aggtrade"
+                    and getattr(trade_row, "provider", None) == "binance"
+                    and getattr(trade_row, "market_type", None) == "spot"
+                    and endpoint in allowed_trade_endpoints
+                    and roots == ["binance.com"]
+                    and isinstance(getattr(trade_row, "payload_hash", None), str)
+                    and len(trade_row.payload_hash) == 64
+                    and ingested is not None
+                )
+                trade_provenance_valid = trade_provenance_valid and valid_row
+                trade_provenance_rows.append((trade_row, ingested, endpoint))
+            latest_trade_ingested_at = (
+                max((item[1] for item in trade_provenance_rows if item[1] is not None), default=None)
+            )
+            if (
+                latest_trade_ingested_at is None
+                or (now - latest_trade_ingested_at).total_seconds() < -1
+                or (now - latest_trade_ingested_at).total_seconds() > 30
+            ):
+                trade_provenance_valid = False
+            trade_window_hash = None
+            if trade_provenance_valid:
+                trade_window_payload = [
+                    {
+                        "symbol": row.symbol,
+                        "aggregate_trade_id": row.aggregate_trade_id,
+                        "payload_hash": row.payload_hash,
+                        "endpoint_id": endpoint,
+                    }
+                    for row, _, endpoint in trade_provenance_rows
+                ]
+                trade_window_hash = hashlib.sha256(json.dumps(
+                    trade_window_payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+                ).encode("utf-8")).hexdigest()
+
             def heartbeat_health(record: Any) -> dict[str, Any]:
                 if record is None or record.last_heartbeat_at is None:
                     return {"status": "unknown", "age_seconds": None, "future_dated": False}
@@ -979,6 +1032,14 @@ def create_app(
                     "trade_age_seconds": trade_health["age_seconds"],
                     "last_trade_time": trade_health["last_trade_time"],
                     "coverage": result["trade_coverage"],
+                    "source_id": "binance_spot_aggtrade" if trade_provenance_valid else None,
+                    "provider": "binance" if trade_provenance_valid else None,
+                    "market_type": "spot" if trade_provenance_valid else None,
+                    "endpoint_ids": sorted({item[2] for item in trade_provenance_rows}) if trade_provenance_valid else None,
+                    "upstream_roots": ["binance.com"] if trade_provenance_valid else None,
+                    "payload_sha256": trade_window_hash,
+                    "ingested_at": latest_trade_ingested_at.isoformat() if trade_provenance_valid else None,
+                    "provenance_valid": trade_provenance_valid,
                     "gap_count": result["trade_id_gap_count"],
                     "duplicate_trade_id_count": result["duplicate_trade_id_count"],
                     "trades_truncated": result["trades_truncated"],
