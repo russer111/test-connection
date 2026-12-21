@@ -4353,6 +4353,8 @@ class MarketStore:
         if observed_at.tzinfo is None or observed_at.utcoffset() is None:
             raise ValueError("BTC observation timestamp must be timezone-aware")
         timestamp = _utc(observed_at)
+        if timestamp > datetime.now(UTC):
+            raise ValueError("BTC observation timestamp cannot be in the future")
         if (
             payload.get("run_id") != run_key
             or payload.get("observation_key") != key
