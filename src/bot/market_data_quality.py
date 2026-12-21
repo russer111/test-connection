@@ -76,6 +76,13 @@ class MarketDataQualityReport:
     book_sample_symbol: str | None = None
     book_sample_venue: str | None = None
     book_sample_source: str | None = None
+    book_sample_source_id: str | None = None
+    book_sample_provider: str | None = None
+    book_sample_market_type: str | None = None
+    book_sample_endpoint_id: str | None = None
+    book_sample_upstream_roots: tuple[str, ...] = ()
+    book_sample_payload_sha256: str | None = None
+    book_sample_sequence_id: str | None = None
     book_exchange_event_time: datetime | None = None
     candle_history_status: str = "unknown"
     candle_history_count: int = 0
@@ -169,6 +176,14 @@ class MarketDataQualityReport:
             or self.book_sample_symbol != "BTCUSDT"
             or self.book_sample_venue != "binance"
             or self.book_sample_source != "binance_spot_diff_depth"
+            or self.book_sample_source_id != "binance_spot_l2"
+            or self.book_sample_provider != "binance"
+            or self.book_sample_market_type != "spot"
+            or self.book_sample_endpoint_id != "binance_spot_ws_diff_depth+rest_depth_snapshot"
+            or self.book_sample_upstream_roots != ("binance.com",)
+            or not isinstance(self.book_sample_payload_sha256, str)
+            or len(self.book_sample_payload_sha256) != 64
+            or self.book_sample_sequence_id != str(self.book_sample_update_id)
         ):
             return False
         sample_age = (self.checked_at.astimezone(UTC) - sample_time.astimezone(UTC)).total_seconds()
@@ -188,6 +203,13 @@ class MarketDataQualityReport:
                 and market.bid == Decimal(self.book_best_bid)
                 and market.ask == Decimal(self.book_best_ask)
                 and market.metadata.get("source") == self.book_sample_source
+                and market.metadata.get("source_id") == self.book_sample_source_id
+                and market.metadata.get("source_provider") == self.book_sample_provider
+                and market.metadata.get("source_market_type") == self.book_sample_market_type
+                and market.metadata.get("source_endpoint_id") == self.book_sample_endpoint_id
+                and market.metadata.get("source_upstream_roots") == ",".join(self.book_sample_upstream_roots)
+                and market.metadata.get("source_payload_sha256") == self.book_sample_payload_sha256
+                and market.metadata.get("source_sequence_id") == self.book_sample_sequence_id
                 and market.metadata.get("source_symbol") == self.book_sample_symbol
                 and market.metadata.get("quote_currency") == "USDT"
                 and market.metadata.get("source_update_id") == str(self.book_sample_update_id)
@@ -247,6 +269,13 @@ class MarketDataQualityReport:
             "book_sample_symbol": self.book_sample_symbol,
             "book_sample_venue": self.book_sample_venue,
             "book_sample_source": self.book_sample_source,
+            "book_sample_source_id": self.book_sample_source_id,
+            "book_sample_provider": self.book_sample_provider,
+            "book_sample_market_type": self.book_sample_market_type,
+            "book_sample_endpoint_id": self.book_sample_endpoint_id,
+            "book_sample_upstream_roots": list(self.book_sample_upstream_roots),
+            "book_sample_payload_sha256": self.book_sample_payload_sha256,
+            "book_sample_sequence_id": self.book_sample_sequence_id,
             "book_exchange_event_time": self.book_exchange_event_time.astimezone(UTC).isoformat() if self.book_exchange_event_time else None,
             "market_observation_fingerprint": self.market_observation_fingerprint,
             "market_observation": ({
