@@ -4548,8 +4548,19 @@ class MarketStore:
                         existing_snapshot.payload_hash != snapshot_hash
                         or existing_snapshot.strategy_id != strategy
                         or existing_snapshot.base_currency != "BTC"
+                        or _utc(existing_snapshot.observed_at) != timestamp
+                        or existing_snapshot.payload != snapshot_payload
+                        or not isinstance(existing_snapshot.payload, dict)
+                        or self._paper_event_hash(existing_snapshot.payload)
+                        != existing_snapshot.payload_hash
+                        or Decimal(str(existing_snapshot.equity)) != snapshot_values["equity"]
+                        or Decimal(str(existing_snapshot.cash_balance)) != snapshot_values["cash_balance"]
+                        or Decimal(str(existing_snapshot.market_value)) != snapshot_values["market_value"]
+                        or Decimal(str(existing_snapshot.unrealized_pnl)) != snapshot_values["unrealized_pnl"]
                     ):
-                        raise ValueError("BTC valuation snapshot key already exists with different content")
+                        raise ValueError(
+                            "BTC valuation snapshot key already exists with different or invalid content"
+                        )
                 session.add(PaperRunObservation(
                     run_id=run_key, observation_key=key, strategy_id=strategy,
                     observed_at=timestamp, status=status,
