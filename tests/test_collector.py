@@ -8,6 +8,7 @@ from bot.collector import (
     parse_orderbook_symbols,
     parse_trade_flow_symbols,
     run_aggregate_trade_symbol,
+    run_order_book_symbol,
 )
 from bot.trade_flow import normalize_aggregate_trade
 
@@ -630,3 +631,72 @@ async def test_collect_once_does_not_mark_empty_candle_batch_healthy():
     assert result["source_status"]["bitcoin"] == "error"
     assert result["btc_candles"] == 0
     assert any("ValueError: Binance returned no klines" in error for error in result["errors"])
+
+
+@pytest.mark.asyncio
+async def test_orderbook_collector_preserves_ws_receive_time_and_distinct_evidence_hashes():
+    received_at = datetime(2026, 12, 21, 12, 0, 1, tzinfo=UTC).isoformat()
+    snapshot_received_at = datetime(2026, 12, 21, 12, 0, 0, tzinfo=UTC).isoformat()
+    sampled_at = datetime(2026, 12, 21, 12, 0, 2, tzinfo=UTC).isoformat()
+    bridge_digest = "a" * 64
+    snapshot_digest = "b" * 64
+    latest_event_digest = "c" * 64
+
+    class FakeStore:
+        def __init__(self):
+            self.samples = []
+            self.heartbeats = []
+
+        async def save_order_book_sample(self, symbol, payload):
+            self.samples.append((symbol, payload))
+
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            self.heartbeats.append((service_name, status, kwargs))
+
+        async def prune_order_book_samples(self, retention_days):
+            return 0
+
+    class OneSampleThenCancel:
+        async def run_once(self, symbol, on_sample, *, sample_interval_seconds):
+            await on_sample({
+                "symbol": symbol,
+                "sampled_at": sampled_at,
+                "lastUpdateId": 101,
+                "event_time_ms": 1_798_000_000_000,
+                "sequence_status": "synchronised",
+                "bids": [["100", "2"], ["99", "4"]],
+                "asks": [["101", "3"], ["102", "5"]],
+                "snapshot_received_at": snapshot_received_at,
+                "snapshot_payload_sha256": snapshot_digest,
+                "latest_update_received_at": received_at,
+                "latest_update_payload_sha256": latest_event_digest,
+                "bridge_evidence_sha256": bridge_digest,
+                "bridge_snapshot_update_id": 100,
+                "bridge_first_update_id": 101,
+                "bridge_latest_update_id": 101,
+                "bridge_applied_event_count": 1,
+            })
+            raise asyncio.CancelledError
+
+    store = FakeStore()
+    with pytest.raises(asyncio.CancelledError):
+        await run_order_book_symbol(
+            "BTCUSDT", OneSampleThenCancel(), store, sample_interval_seconds=0.01
+        )
+
+    assert len(store.samples) == 1
+    symbol, payload = store.samples[0]
+    provenance = payload["evidence_provenance"]
+    assert symbol == "BTCUSDT"
+    assert provenance["schema_version"] == 2
+    assert provenance["received_at"] == received_at
+    assert provenance["snapshot_received_at"] == snapshot_received_at
+    assert provenance["payload_sha256"] == bridge_digest
+    assert provenance["payload_hash_semantics"] == (
+        "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v1"
+    )
+    assert provenance["snapshot_payload_sha256"] == snapshot_digest
+    assert provenance["snapshot_payload_hash_semantics"] == "canonical_json_response_object_v1"
+    assert provenance["latest_update_payload_sha256"] == latest_event_digest
+    assert provenance["normalized_sample_sha256"] != bridge_digest
+    assert provenance["bridge_applied_event_count"] == 1
