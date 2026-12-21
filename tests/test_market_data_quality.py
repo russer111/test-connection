@@ -340,10 +340,8 @@ def test_market_data_report_rejects_market_observation_quote_or_identity_mismatc
     assert wrong_report_symbol.is_bound_to(market) is False
     with pytest.raises(ValueError, match="does not match"):
         wrong_report_symbol.bind_market_observation(market)
-    wrong_report_update_id = replace(bound, book_sample_update_id=12346)
-    assert wrong_report_update_id.is_bound_to(market) is False
-    with pytest.raises(ValueError, match="does not match"):
-        wrong_report_update_id.bind_market_observation(market)
+    with pytest.raises(ValueError, match="healthy market-data evidence is incomplete"):
+        replace(bound, book_sample_update_id=12346)
 
 
 def test_market_data_report_blocks_missing_or_untrusted_l2_quote_identity():
