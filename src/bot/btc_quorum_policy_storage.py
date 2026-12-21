@@ -41,6 +41,10 @@ class BtcQuorumRiskPolicyPin(Base):
     __tablename__ = "btc_quorum_risk_policy_pins"
     __table_args__ = (
         ForeignKeyConstraint(
+            ["snapshot_key"], ["paper_portfolio_valuation_snapshots.snapshot_key"],
+            ondelete="RESTRICT", name="fk_btc_risk_policy_pin_valuation",
+        ),
+        ForeignKeyConstraint(
             ["policy_id", "policy_version"],
             ["btc_quorum_risk_policy_snapshots.policy_id",
              "btc_quorum_risk_policy_snapshots.policy_version"],
@@ -172,7 +176,14 @@ class BtcQuorumRiskPolicyStore:
             BtcQuorumRiskPolicyPin.snapshot_key == snapshot_key,
         ).with_for_update())
         if existing is not None:
-            if existing.pin_sha256 != digest or existing.pin_payload != data:
+            if (
+                existing.snapshot_key != snapshot_key
+                or existing.policy_id != policy_id
+                or existing.policy_version != policy_version
+                or existing.policy_sha256 != policy_sha256
+                or existing.pin_sha256 != digest
+                or existing.pin_payload != data
+            ):
                 return None
             return {"pin_sha256": digest, **data}
         now = pinned_at or datetime.now(UTC)
@@ -198,7 +209,14 @@ class BtcQuorumRiskPolicyStore:
             snapshot_key=snapshot_key, policy_id=expected_policy_id,
             policy_version=expected_policy_version, policy_sha256=expected_policy_sha256,
         )
-        if row.pin_payload != expected or row.pin_sha256 != _digest(expected):
+        if (
+            row.snapshot_key != snapshot_key
+            or row.policy_id != expected_policy_id
+            or row.policy_version != expected_policy_version
+            or row.policy_sha256 != expected_policy_sha256
+            or row.pin_payload != expected
+            or row.pin_sha256 != _digest(expected)
+        ):
             return None
         policy = await BtcQuorumRiskPolicyStore.verify_policy_in_session(
             session, policy_id=expected_policy_id,
