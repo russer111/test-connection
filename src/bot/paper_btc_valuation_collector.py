@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from bot.canonical_source_registry import CanonicalRootRegistry
+from bot.canonical_registry_storage import CanonicalRegistryStore
 from bot.paper_btc_observation_adapter import build_btc_quorum_evidence
 from bot.paper_btc_valuation import value_paper_positions_in_btc
 
@@ -17,6 +18,7 @@ async def collect_paper_btc_valuation_snapshot(
     research_store: Any,
     strategy_id: str,
     canonical_root_registry: CanonicalRootRegistry | None = None,
+    canonical_registry_store: CanonicalRegistryStore | None = None,
     approved_source_ids: set[str] | frozenset[str],
     observed_at: datetime | None = None,
     required_sources: int = 3,
@@ -58,6 +60,7 @@ async def collect_paper_btc_valuation_snapshot(
         await build_btc_quorum_evidence(
             research_store=research_store,
             canonical_root_registry=canonical_root_registry,
+            canonical_registry_store=canonical_registry_store,
             assets=assets,
             approved_source_ids=approved_source_ids,
             observed_at=now,
