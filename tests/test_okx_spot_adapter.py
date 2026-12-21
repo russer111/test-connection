@@ -178,6 +178,12 @@ def test_okx_book_rejects_stale_and_future_event_timestamps_and_clears_state():
     assert adapter.asks == {}
 
 
+@pytest.mark.parametrize("timestamp", ["1" * 14, "١٧٠٠٠٠٠٠٠٠٠٠٠"])
+def test_okx_timestamp_rejects_unbounded_or_non_ascii_values(timestamp):
+    with pytest.raises(OKXProtocolError, match="ASCII integer millisecond"):
+        OKXSpotBTCUSDTAdapter._timestamp(timestamp)
+
+
 def test_okx_book_freshness_policy_validates_configuration():
     with pytest.raises(ValueError, match="max_event_age"):
         OKXSpotBTCUSDTAdapter(max_event_age=timedelta(0))
