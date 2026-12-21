@@ -220,11 +220,13 @@ def test_okx_trade_parser_preserves_taker_order_aggregation_semantics():
             "sz": "0.25",
             "side": "buy",
             "count": "3",
+            "source": "1",
             "ts": ts(now - timedelta(milliseconds=100)),
         }],
     }
     trade = adapter.parse_trade_message(message, received_at=now)
     assert trade.source_id == "okx_spot_trades"
+    assert trade.order_source == "1"
     assert trade.aggregation_count == 3
     assert trade.aggregation_semantics == "one_taker_order_message_may_aggregate_multiple_matches"
     assert trade.taker_side == "buy"
@@ -241,7 +243,7 @@ def test_okx_trade_parser_rejects_stale_and_future_events():
         "arg": {"channel": "trades", "instId": "BTC-USDT"},
         "data": [{
             "instId": "BTC-USDT", "tradeId": "124", "px": "60010",
-            "sz": "0.1", "side": "buy", "count": "1",
+            "sz": "0.1", "side": "buy", "count": "1", "source": "0",
             "ts": ts(now - timedelta(seconds=3)),
         }],
     }
@@ -260,7 +262,7 @@ def test_okx_trade_parser_rejects_bad_count_and_unknown_side():
         "data": [{
             "instId": "BTC-USDT",
             "tradeId": "123", "px": "60010", "sz": "0.1",
-            "side": "buy", "count": "0", "ts": ts(now - timedelta(milliseconds=100)),
+            "side": "buy", "count": "0", "source": "0", "ts": ts(now - timedelta(milliseconds=100)),
         }],
     }
     with pytest.raises(OKXProtocolError, match="count"):
@@ -286,7 +288,7 @@ def test_okx_trade_parser_rejects_inner_instrument_mismatch():
         "arg": {"channel": "trades", "instId": "BTC-USDT"},
         "data": [{
             "instId": "BTC-USD", "tradeId": "123", "px": "60010",
-            "sz": "0.1", "side": "buy", "count": "1",
+            "sz": "0.1", "side": "buy", "count": "1", "source": "0",
             "ts": ts(now - timedelta(milliseconds=100)),
         }],
     }
@@ -330,3 +332,21 @@ def test_okx_invalid_second_side_does_not_partially_commit_update():
     assert adapter.event_time is None
     assert adapter.bids == {}
     assert adapter.asks == {}
+
+
+def test_okx_trade_parser_rejects_missing_or_unknown_order_source():
+    adapter = OKXSpotBTCUSDTAdapter()
+    now = received()
+    message = {
+        "arg": {"channel": "trades", "instId": "BTC-USDT"},
+        "data": [{
+            "instId": "BTC-USDT", "tradeId": "125", "px": "60010",
+            "sz": "0.1", "side": "buy", "count": "1",
+            "ts": ts(now - timedelta(milliseconds=100)),
+        }],
+    }
+    with pytest.raises(OKXProtocolError, match="source"):
+        adapter.parse_trade_message(message, received_at=now)
+    message["data"][0]["source"] = "2"
+    with pytest.raises(OKXProtocolError, match="source"):
+        adapter.parse_trade_message(message, received_at=now)
