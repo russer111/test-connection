@@ -35,6 +35,10 @@ async def build_btc_quorum_evidence(
     per_asset_limit: int = 500,
 ) -> dict[str, Any]:
     """Return one fail-closed lineage/quorum report per requested asset."""
+    if canonical_root_registry is not None and not isinstance(
+        canonical_root_registry, CanonicalRootRegistry
+    ):
+        raise ValueError("canonical_root_registry must be a CanonicalRootRegistry")
     now = observed_at or datetime.now(UTC)
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("observed_at must be timezone-aware")
@@ -92,9 +96,12 @@ async def build_btc_quorum_evidence(
                 rejected.append({"source_id": source_id, "reason": "canonical_root_registry_unavailable"})
                 continue
             try:
+                source_version = row["source_version"]
+                if type(source_version) is not int or source_version < 1:
+                    raise ValueError("persisted source_version must be a positive integer")
                 resolution = canonical_root_registry.resolve(
                     source_id=source_id,
-                    source_version=int(row["source_version"]),
+                    source_version=source_version,
                     provider_id=str(row["provider_id"]),
                     declared_roots=tuple(row["upstream_ids"]),
                 )
