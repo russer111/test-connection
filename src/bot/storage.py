@@ -4071,9 +4071,11 @@ class MarketStore:
                             or any(not isinstance(item, str) or not item for item in source_ids)
                             or len(set(source_ids)) != len(source_ids)
                             or report.get("status") != "eligible"
-                            or report.get("selected_source_ids") != source_ids
+                            or not isinstance(report.get("selected_source_ids"), list)
+                            or len(report["selected_source_ids"]) != len(source_ids)
+                            or set(report["selected_source_ids"]) != set(source_ids)
                             or type(report.get("independent_source_count")) is not int
-                            or report["independent_source_count"] < len(selected)
+                            or report["independent_source_count"] != len(selected)
                             or type(report.get("required_sources")) is not int
                             or report["required_sources"] < 1
                             or len(selected) < report["required_sources"]
