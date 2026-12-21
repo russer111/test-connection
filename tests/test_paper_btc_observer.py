@@ -803,3 +803,104 @@ async def test_btc_observer_status_starts_explicit_sqlite_read_snapshot():
     assert status["observations_count"] == 0
     assert statements == ["BEGIN"]
     await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_replays_existing_cycle_without_refetching_market_data():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-replay-before-fetch"
+    started_at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="1",
+        event_key="btc-observer-replay-before-fetch-opening",
+        base_currency="BTC",
+        created_at=started_at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-replay-before-fetch-run",
+        strategy_id=strategy,
+        config={},
+        started_at=started_at,
+    )
+
+    class EmptyResearchStore:
+        async def get_recent_spot_observations(self, *args, **kwargs):
+            return []
+
+    cycle_time = datetime.now(UTC)
+    first = await record_paper_btc_observation(
+        store,
+        research_store=EmptyResearchStore(),
+        run_id="btc-observer-replay-before-fetch-run",
+        observation_key="btc-replay-before-fetch-cycle",
+        observed_at=cycle_time,
+        approved_source_ids=set(),
+    )
+    assert first["replayed"] is False
+
+    class UnavailableResearchStore:
+        async def get_recent_spot_observations(self, *args, **kwargs):
+            raise AssertionError("a persisted retry must not fetch market data")
+
+    replay = await record_paper_btc_observation(
+        store,
+        research_store=UnavailableResearchStore(),
+        run_id="btc-observer-replay-before-fetch-run",
+        observation_key="btc-replay-before-fetch-cycle",
+        observed_at=cycle_time,
+        approved_source_ids=set(),
+    )
+    assert replay["replayed"] is True
+    assert replay["payload_hash"] == first["payload_hash"]
+    assert replay["status"] == first["status"]
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_replay_rejects_same_key_with_different_timestamp():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-replay-timestamp"
+    started_at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="1",
+        event_key="btc-observer-replay-timestamp-opening",
+        base_currency="BTC",
+        created_at=started_at,
+    )
+    await start_paper_btc_run(
+        store,
+        run_id="btc-observer-replay-timestamp-run",
+        strategy_id=strategy,
+        config={},
+        started_at=started_at,
+    )
+
+    class EmptyResearchStore:
+        async def get_recent_spot_observations(self, *args, **kwargs):
+            return []
+
+    cycle_time = datetime.now(UTC)
+    await record_paper_btc_observation(
+        store,
+        research_store=EmptyResearchStore(),
+        run_id="btc-observer-replay-timestamp-run",
+        observation_key="btc-replay-timestamp-cycle",
+        observed_at=cycle_time,
+        approved_source_ids=set(),
+    )
+    with pytest.raises(ValueError, match="different timestamp"):
+        await record_paper_btc_observation(
+            store,
+            research_store=EmptyResearchStore(),
+            run_id="btc-observer-replay-timestamp-run",
+            observation_key="btc-replay-timestamp-cycle",
+            observed_at=cycle_time + timedelta(seconds=1),
+            approved_source_ids=set(),
+        )
+    await store.close()
