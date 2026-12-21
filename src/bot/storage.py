@@ -4649,6 +4649,17 @@ class MarketStore:
                     field: Decimal(str(valuation_payload[field]))
                     for field in ("equity", "cash_balance", "market_value", "unrealized_pnl")
                 }
+                indexed_values = {
+                    field: Decimal(str(getattr(row, field))).quantize(Decimal("0.000000000000000001"))
+                    for field in ("equity", "cash_balance", "market_value", "unrealized_pnl")
+                }
+                payload_index_values = {
+                    field: value.quantize(Decimal("0.000000000000000001"))
+                    for field, value in {
+                        "equity": equity, "cash_balance": cash_balance,
+                        "market_value": market_value, "unrealized_pnl": unrealized_pnl,
+                    }.items()
+                }
             except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
                 raise ValueError("stored valuation snapshot contains invalid accounting values") from exc
             if (
@@ -4661,6 +4672,7 @@ class MarketStore:
                     "equity": equity, "cash_balance": cash_balance,
                     "market_value": market_value, "unrealized_pnl": unrealized_pnl,
                 }
+                or indexed_values != payload_index_values
             ):
                 raise ValueError("stored valuation snapshot accounting reconciliation failed")
             if row.base_currency == "BTC":
