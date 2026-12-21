@@ -35,6 +35,9 @@ def _parse_exchange_decimal(value: Any, field: str) -> Decimal:
     return parsed
 
 
+_MAX_EVIDENCE_EVENTS_PER_SAMPLE = 5000
+
+
 class OrderBookSequenceError(RuntimeError):
     """Raised when a diff-depth update cannot be applied without a sequence gap."""
 
@@ -341,6 +344,8 @@ class BinanceOrderBookStream:
                     if first_id <= book.last_update_id + 1 <= final_id:
                         last_event_time = self._validate_event_time(event)
                         book.apply_event(event)
+                        if len(sample_event_payload_sha256) >= _MAX_EVIDENCE_EVENTS_PER_SAMPLE:
+                            raise RuntimeError("L2 evidence checkpoint segment exceeded its event bound")
                         evidence_chain_sha256 = _advance_evidence_chain(
                             evidence_chain_sha256, received.raw_payload_sha256
                         )
@@ -392,6 +397,8 @@ class BinanceOrderBookStream:
                                 last_event_time = event_time
                                 last_event_received_at = received.received_at
                                 latest_update_payload_sha256 = received.raw_payload_sha256
+                                if len(sample_event_payload_sha256) >= _MAX_EVIDENCE_EVENTS_PER_SAMPLE:
+                                    raise RuntimeError("L2 evidence checkpoint segment exceeded its event bound")
                                 evidence_chain_sha256 = _advance_evidence_chain(
                                     evidence_chain_sha256, received.raw_payload_sha256
                                 )
