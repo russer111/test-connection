@@ -176,8 +176,9 @@ async def test_okx_trade_channel_idle_deadline_is_independent_of_book():
     )
     with pytest.raises(OKXStreamError, match="trades channel exceeded"):
         await supervisor.run_session(socket)
-    assert supervisor.book_healthy is True
-    assert supervisor.adapter.sequence_id == 10
+    # The session fails closed, so its accepted snapshot is invalidated on exit.
+    assert supervisor.book_healthy is False
+    assert supervisor.adapter.sequence_id is None
     assert "ping" not in socket.sent
 
 
@@ -197,15 +198,24 @@ async def test_okx_unexpected_pong_without_outstanding_ping_fails_closed():
 
 @pytest.mark.asyncio
 async def test_okx_session_cancellation_invalidates_state_and_does_not_swallow_cancel():
-    socket = FakeSocket([_ack("books"), _ack("trades"), _snapshot()])
+    class BlockingAfterSnapshotSocket(FakeSocket):
+        def __init__(self):
+            super().__init__([_ack("books"), _ack("trades"), _snapshot()])
+            self.waiting_for_market_data = asyncio.Event()
+
+        async def recv(self):
+            if self.frames.empty():
+                self.waiting_for_market_data.set()
+            return await super().recv()
+
+    socket = BlockingAfterSnapshotSocket()
     supervisor = OKXSpotStreamSupervisor(
         book_idle_timeout=10.0,
         trade_idle_timeout=10.0,
         heartbeat_interval=10.0,
     )
     task = asyncio.create_task(supervisor.run_session(socket))
-    await asyncio.sleep(0)
-    await asyncio.sleep(0)
+    await asyncio.wait_for(socket.waiting_for_market_data.wait(), timeout=1.0)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
