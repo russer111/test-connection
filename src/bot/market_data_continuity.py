@@ -29,7 +29,7 @@ class TradeContinuityResult:
 
     @property
     def continuity_proven(self) -> bool:
-        return self.outcome in {"baseline", "contiguous"} and self.coverage != "incomplete"
+        return self.outcome == "contiguous" and self.coverage == "observed_contiguous"
 
 
 class ProviderTradeContinuityTracker:
