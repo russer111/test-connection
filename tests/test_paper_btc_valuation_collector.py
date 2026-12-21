@@ -105,6 +105,8 @@ class FakeResearchStore:
                 "price": price,
                 "upstream_ids": [upstream],
                 "lineage_integrity_valid": True,
+                "observation_integrity_valid": True,
+                "event_key": f"{index + 1:064x}",
                 "instrument_scope": ["ETH/BTC"],
                 "endpoint": f"https://{source_id}.example.test/spot",
                 "payload_hash": f"{index + 1:064x}",
