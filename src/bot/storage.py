@@ -3890,10 +3890,70 @@ class MarketStore:
             async with session.begin():
                 valued_positions = valuation.get("valued_positions")
                 position_count = valuation.get("position_count")
+                persisted_positions = None
+                if currency == "BTC":
+                    # The submitted valuation must describe the actual paper ledger,
+                    # not merely a self-consistent caller-supplied position list.
+                    portfolio = await session.scalar(
+                        select(PaperPortfolio).where(
+                            PaperPortfolio.strategy_id == strategy,
+                        ).with_for_update()
+                    )
+                    if portfolio is None:
+                        raise ValueError("paper portfolio does not exist")
+                    if portfolio.status != "ACTIVE" or portfolio.base_currency != "BTC":
+                        raise ValueError("BTC valuation requires an active BTC paper portfolio")
+                    if Decimal(str(portfolio.cash_balance)) != values["cash_balance"]:
+                        raise ValueError("BTC valuation cash balance does not match paper portfolio ledger")
+                    persisted_positions = list((await session.scalars(
+                        select(PaperPosition).where(
+                            PaperPosition.strategy_id == strategy,
+                        ).order_by(PaperPosition.asset)
+                    )).all())
+                    ledger_by_asset = {}
+                    for ledger_position in persisted_positions:
+                        asset = str(ledger_position.asset or "").strip().upper()
+                        quantity = Decimal(str(ledger_position.quantity))
+                        average_cost = Decimal(str(ledger_position.average_cost))
+                        if (
+                            not asset or asset in ledger_by_asset
+                            or not quantity.is_finite() or quantity <= 0
+                            or not average_cost.is_finite() or average_cost <= 0
+                        ):
+                            raise ValueError("BTC paper portfolio ledger contains an invalid position")
+                        ledger_by_asset[asset] = (quantity, quantity * average_cost)
+                    if not isinstance(valued_positions, list):
+                        raise ValueError("BTC valuation positions must be a list")
+                    submitted_by_asset = {
+                        str(item.get("asset") or "").strip().upper(): item
+                        for item in valued_positions if isinstance(item, dict)
+                    }
+                    if (
+                        len(submitted_by_asset) != len(valued_positions)
+                        or set(submitted_by_asset) != set(ledger_by_asset)
+                    ):
+                        raise ValueError("BTC valuation positions do not match paper portfolio ledger")
+                    for asset, (ledger_quantity, ledger_cost_basis) in ledger_by_asset.items():
+                        item = submitted_by_asset[asset]
+                        try:
+                            submitted_quantity = Decimal(str(item["quantity"]))
+                            submitted_cost_basis = Decimal(str(item["cost_basis_btc"]))
+                        except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+                            raise ValueError("BTC valuation position does not match paper portfolio ledger") from exc
+                        if (
+                            not submitted_quantity.is_finite()
+                            or not submitted_cost_basis.is_finite()
+                            or submitted_quantity != ledger_quantity
+                            or submitted_cost_basis != ledger_cost_basis
+                        ):
+                            raise ValueError("BTC valuation position does not match paper portfolio ledger")
                 has_positions = (
-                    type(position_count) is int and position_count > 0
-                    or isinstance(valued_positions, list) and bool(valued_positions)
-                    or values["market_value"] > 0
+                    bool(persisted_positions) if currency == "BTC"
+                    else (
+                        type(position_count) is int and position_count > 0
+                        or isinstance(valued_positions, list) and bool(valued_positions)
+                        or values["market_value"] > 0
+                    )
                 )
                 if currency == "BTC" and has_positions:
                     # Final guard: pin verification and snapshot insertion share this
