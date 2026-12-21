@@ -169,6 +169,7 @@ class OKXSpotStreamSupervisor:
         last_book_event = last_frame
         last_trade_event = last_frame
         awaiting_pong = False
+        pong_deadline: float | None = None
         while True:
             now = loop.time()
             book_idle_remaining = self.book_idle_timeout - (now - last_book_event)
@@ -178,9 +179,15 @@ class OKXSpotStreamSupervisor:
             if trade_idle_remaining <= 0:
                 raise OKXStreamError("OKX trades channel exceeded its market-data idle deadline")
             idle_remaining = min(book_idle_remaining, trade_idle_remaining)
-            heartbeat_remaining = self.pong_timeout if awaiting_pong else max(
-                0.001, self.heartbeat_interval - (now - last_frame)
-            )
+            if awaiting_pong:
+                assert pong_deadline is not None
+                heartbeat_remaining = pong_deadline - now
+                if heartbeat_remaining <= 0:
+                    raise OKXStreamError("OKX application heartbeat pong timed out")
+            else:
+                heartbeat_remaining = max(
+                    0.001, self.heartbeat_interval - (now - last_frame)
+                )
             timeout = min(heartbeat_remaining, idle_remaining)
             try:
                 raw = await asyncio.wait_for(websocket.recv(), timeout=timeout)
@@ -189,10 +196,14 @@ class OKXSpotStreamSupervisor:
                     raise OKXStreamError("OKX application heartbeat pong timed out")
                 await websocket.send("ping")
                 awaiting_pong = True
+                pong_deadline = loop.time() + self.pong_timeout
                 continue
-            last_frame = asyncio.get_running_loop().time()
+            last_frame = loop.time()
             if isinstance(raw, str) and raw.strip().lower() == "pong":
+                if not awaiting_pong:
+                    raise OKXStreamError("Unexpected OKX application heartbeat pong")
                 awaiting_pong = False
+                pong_deadline = None
                 continue
             message = self._decode(raw)
             if message.get("event") == "error":
