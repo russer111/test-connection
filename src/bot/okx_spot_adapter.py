@@ -194,6 +194,8 @@ class OKXSpotBTCUSDTAdapter:
         if received_at.tzinfo is None or received_at.utcoffset() is None:
             raise OKXProtocolError("received_at must be timezone-aware")
         item = self._validate_envelope(message, self.TRADE_CHANNEL)
+        if item.get("instId") != self.INSTRUMENT:
+            raise OKXProtocolError("trade data instrument mismatch")
         try:
             price = Decimal(str(item.get("px")))
             quantity = Decimal(str(item.get("sz")))
