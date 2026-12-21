@@ -148,7 +148,7 @@ class AggregateTradeObservation:
         object.__setattr__(self, "quantity", quantity)
         if self.taker_side not in {"buy", "sell"}:
             raise ValueError("taker_side must be buy or sell")
-        if self.order_source not in {"0", "1"}:
+        if not isinstance(self.order_source, str) or self.order_source not in {"0", "1"}:
             raise ValueError("order_source must be a documented OKX source code")
         if type(self.aggregation_count) is not int or self.aggregation_count < 1:
             raise ValueError("aggregation_count must be a positive integer")
