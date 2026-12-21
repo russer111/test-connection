@@ -258,6 +258,9 @@ class OKXSpotBTCUSDTAdapter:
         trade_id = item.get("tradeId")
         if not isinstance(trade_id, str) or not trade_id:
             raise OKXProtocolError("OKX tradeId must be a non-empty string")
+        order_source = item.get("source")
+        if order_source not in {"0", "1"}:
+            raise OKXProtocolError("OKX trade source must be '0' (normal) or '1' (enhanced liquidity)")
         raw_count = item.get("count")
         if raw_count is None:
             aggregation_count = 1
@@ -288,6 +291,7 @@ class OKXSpotBTCUSDTAdapter:
             price=price,
             quantity=quantity,
             taker_side=side,
+            order_source=order_source,
             aggregation_count=aggregation_count,
             aggregation_semantics="one_taker_order_message_may_aggregate_multiple_matches",
             raw_payload_sha256=canonical_payload_sha256(item),
