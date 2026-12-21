@@ -79,6 +79,48 @@ def _source_version_payload(source: Any) -> dict[str, Any]:
     }
 
 
+def _spot_observation_integrity_valid(observation: Any) -> bool:
+    """Verify raw payload digest and deterministic observation identity."""
+    try:
+        instrument = str(observation.instrument).strip().upper()
+        parts = instrument.split("/")
+        if (
+            len(parts) != 2 or not all(parts)
+            or observation.market_type != "spot"
+            or observation.base_asset != parts[0]
+            or observation.quote_asset != parts[1]
+        ):
+            return False
+        raw_payload = _json_copy(observation.raw_payload)
+        if not isinstance(raw_payload, (dict, list)):
+            return False
+        payload_hash = _digest(raw_payload)
+        price_exact = str(observation.price_exact)
+        exact_price = _decimal(price_exact, "price_exact", positive=True)
+        stored_price = _decimal(observation.price, "price", positive=True)
+        if exact_price != stored_price or payload_hash != observation.payload_hash:
+            return False
+        if type(observation.source_version) is not int or observation.source_version < 1:
+            return False
+        if type(observation.revision) is not int or observation.revision < 0:
+            return False
+        identity = {
+            "source_id": observation.source_id,
+            "source_version": observation.source_version,
+            "instrument": instrument,
+            "market_type": "spot",
+            "event_time": _stored_utc(observation.event_time, "event_time").isoformat(),
+            "sequence_id": observation.sequence_id,
+            "trade_id": observation.trade_id,
+            "revision": observation.revision,
+            "price_exact": price_exact,
+            "payload_hash": payload_hash,
+        }
+        return _digest(identity) == observation.event_key
+    except (AttributeError, TypeError, ValueError, ArithmeticError):
+        return False
+
+
 class MarketSourceVersion(Base):
     """Immutable version of a source's declared lineage and access conditions."""
     __tablename__ = "market_source_versions"
@@ -384,6 +426,7 @@ class MarketResearchStore:
             # original provider declaration was truthful. It does detect
             # later edits to lineage metadata before it can affect quorum.
             lineage_integrity_valid = _digest(_source_version_payload(source)) == source.entry_hash
+            observation_integrity_valid = _spot_observation_integrity_valid(observation)
             results.append({
                 "id": observation.id,
                 "event_key": observation.event_key,
@@ -391,6 +434,7 @@ class MarketResearchStore:
                 "source_version": observation.source_version,
                 "provider_id": source.provider_id,
                 "lineage_integrity_valid": lineage_integrity_valid,
+                "observation_integrity_valid": observation_integrity_valid,
                 "source_entry_hash": source.entry_hash,
                 "instrument": observation.instrument,
                 "market_type": observation.market_type,
