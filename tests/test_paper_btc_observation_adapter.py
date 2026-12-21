@@ -14,6 +14,9 @@ from bot.paper_btc_observation_adapter import build_btc_quorum_evidence
 from bot.storage import MarketStore
 
 
+NOW = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
+
+
 
 
 def _registry_for_sources(sources):
@@ -346,6 +349,44 @@ async def test_btc_adapter_rejects_source_lineage_metadata_changed_after_hashing
     assert report["independent_source_count"] == 0
     assert any(
         item["reason"] == "source_lineage_integrity_failed"
+        for item in report["excluded"]
+    )
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_adapter_rejects_registry_mapping_without_persisted_source_pin():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    research = MarketResearchStore(store.sessions)
+    now = datetime.now(UTC)
+    await research.record_source_version(
+        source_id="venue-unpinned", version=1, provider_id="venue-unpinned",
+        upstream_ids=["exchange:unpinned"], instrument_scope=["ETH/BTC"],
+        endpoint="https://venue-unpinned.example.test/spot",
+        licence_class="public-review-only", declared_at=now,
+    )
+    await research.append_spot_observation(
+        source_id="venue-unpinned", source_version=1, instrument="ETH/BTC",
+        event_time=now - timedelta(seconds=1), received_at=now,
+        price="0.025", raw_payload={"price": "0.025"},
+    )
+    registry = _registry_for_sources((
+        ("venue-unpinned", 1, "venue-unpinned", ("exchange:unpinned",)),
+    ))
+    registry_store = CanonicalRegistryStore(store.sessions)
+    await registry_store.persist_snapshot(registry, created_by="test", created_at=now)
+
+    result = await build_btc_quorum_evidence(
+        research_store=research, canonical_root_registry=registry,
+        assets=["ETH"], approved_source_ids={"venue-unpinned"},
+        observed_at=now, required_sources=1, max_quote_age_seconds=30,
+    )
+    report = result["reports"]["ETH"]
+    assert report["status"] == "blocked"
+    assert report["independent_source_count"] == 0
+    assert any(
+        item["reason"] == "canonical_source_version_pin_missing_or_invalid"
         for item in report["excluded"]
     )
     await store.close()
