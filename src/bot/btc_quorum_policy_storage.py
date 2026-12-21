@@ -128,6 +128,16 @@ class BtcQuorumRiskPolicyStore:
             "policy_sha256": policy.sha256, "replayed": False,
         }
 
+    async def verify_policy(
+        self, *, policy_id: str, policy_version: int, policy_sha256: str,
+        require_production: bool = True,
+    ) -> BtcQuorumRiskPolicy | None:
+        async with self.sessions() as session:
+            return await self.verify_policy_in_session(
+                session, policy_id=policy_id, policy_version=policy_version,
+                policy_sha256=policy_sha256, require_production=require_production,
+            )
+
     @staticmethod
     async def verify_policy_in_session(
         session: Any, *, policy_id: str, policy_version: int, policy_sha256: str,
