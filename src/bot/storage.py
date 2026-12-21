@@ -177,6 +177,78 @@ class NotificationOutbox(Base):
     last_error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 
+_L2_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+_L2_DECIMAL_RE = re.compile(r"^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$")
+
+
+def _validate_persisted_l2_observation(
+    symbol: str, last_update_id: int, observation: Any
+) -> None:
+    """Fail closed on malformed typed L2 evidence before it enters JSON history."""
+    required = {
+        "schema_version", "source_id", "provider_id", "upstream_ids",
+        "instrument", "market_type", "endpoint", "base_asset", "quote_asset",
+        "event_time", "received_at", "sequence_id", "bids", "asks",
+        "raw_payload_sha256", "evidence_sha256", "evidence_hash_semantics",
+    }
+    if not isinstance(observation, dict) or set(observation) != required:
+        raise ValueError("Typed L2 observation has an invalid schema")
+    if observation["schema_version"] != 1:
+        raise ValueError("Unsupported typed L2 observation schema")
+    normalized_symbol = symbol.strip().upper()
+    if (
+        observation["instrument"] != normalized_symbol
+        or observation["market_type"] != "spot"
+        or not all(isinstance(observation.get(key), str) and observation[key].strip()
+                   for key in ("source_id", "provider_id", "instrument", "endpoint",
+                               "base_asset", "quote_asset", "sequence_id",
+                               "evidence_hash_semantics"))
+    ):
+        raise ValueError("Typed L2 observation identity is inconsistent")
+    if observation["sequence_id"] != str(last_update_id):
+        raise ValueError("Typed L2 sequence does not match stored sample")
+    roots = observation["upstream_ids"]
+    if not isinstance(roots, list) or not roots or any(
+        not isinstance(root, str) or not root.strip() for root in roots
+    ) or len(set(roots)) != len(roots):
+        raise ValueError("Typed L2 upstream lineage is invalid")
+    for field in ("raw_payload_sha256", "evidence_sha256"):
+        if not isinstance(observation[field], str) or not _L2_DIGEST_RE.fullmatch(observation[field]):
+            raise ValueError(f"Typed L2 {field} is invalid")
+    try:
+        event_time = datetime.fromisoformat(observation["event_time"].replace("Z", "+00:00"))
+        received_at = datetime.fromisoformat(observation["received_at"].replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise ValueError("Typed L2 timestamps are invalid") from exc
+    if (
+        event_time.tzinfo is None or event_time.utcoffset() is None
+        or received_at.tzinfo is None or received_at.utcoffset() is None
+        or received_at < event_time
+    ):
+        raise ValueError("Typed L2 timestamps must be aware and ordered")
+
+    def validate_side(levels: Any, *, bids: bool) -> None:
+        if not isinstance(levels, list) or not levels:
+            raise ValueError("Typed L2 book side must be a non-empty list")
+        previous: Decimal | None = None
+        for level in levels:
+            if not isinstance(level, list) or len(level) != 2:
+                raise ValueError("Typed L2 level must contain price and quantity")
+            if any(not isinstance(value, str) or not _L2_DECIMAL_RE.fullmatch(value) for value in level):
+                raise ValueError("Typed L2 levels must use canonical decimal strings")
+            price, quantity = (Decimal(value) for value in level)
+            if not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity <= 0:
+                raise ValueError("Typed L2 levels must be positive finite decimals")
+            if previous is not None and ((bids and price >= previous) or (not bids and price <= previous)):
+                raise ValueError("Typed L2 levels are not strictly price sorted")
+            previous = price
+
+    validate_side(observation["bids"], bids=True)
+    validate_side(observation["asks"], bids=False)
+    if Decimal(observation["bids"][0][0]) >= Decimal(observation["asks"][0][0]):
+        raise ValueError("Typed L2 book is crossed")
+
+
 class OrderBookSample(Base):
     __tablename__ = "order_book_samples"
     __table_args__ = (UniqueConstraint("symbol", "observed_at", name="uq_order_book_samples_symbol_observed_at"),)
@@ -1231,10 +1303,17 @@ class MarketStore:
                     last_update_id = payload.get("last_update_id")
                 if last_update_id is None:
                     raise ValueError("Order-book sample is missing its update sequence ID")
+                if isinstance(last_update_id, bool):
+                    raise ValueError("Order-book sample has an invalid update sequence ID")
+                last_update_id = int(last_update_id)
+                if last_update_id < 0:
+                    raise ValueError("Order-book sample has an invalid update sequence ID")
+                if "l2_observation" in payload:
+                    _validate_persisted_l2_observation(symbol, last_update_id, payload["l2_observation"])
                 session.add(OrderBookSample(
                     symbol=symbol.upper(),
                     observed_at=observed_at,
-                    last_update_id=int(last_update_id),
+                    last_update_id=last_update_id,
                     data_status=str(payload.get("data_status", "sequence_synchronised")),
                     payload=payload,
                 ))
