@@ -57,8 +57,8 @@ async def build_btc_quorum_evidence(
         deviation_limit = Decimal(str(max_deviation_bps))
     except Exception as exc:
         raise ValueError("max_deviation_bps must be a positive finite decimal") from exc
-    if not deviation_limit.is_finite() or deviation_limit <= 0:
-        raise ValueError("max_deviation_bps must be a positive finite decimal")
+    if not deviation_limit.is_finite() or deviation_limit <= 0 or deviation_limit > Decimal("10000"):
+        raise ValueError("max_deviation_bps must be positive, finite, and at most 10000 bps")
     registry_store = canonical_registry_store
     if registry_store is None and hasattr(research_store, "sessions"):
         registry_store = CanonicalRegistryStore(research_store.sessions)
