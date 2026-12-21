@@ -58,7 +58,7 @@ def healthy_market_data_report(market):
         book_sample_payload_sha256="a" * 64,
         book_sample_provenance_sha256="c" * 64,
         book_sample_sequence_id="12345",
-        book_sample_received_at=now,
+        book_sample_received_at=datetime.fromisoformat(market.metadata["source_received_at"]),
         book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
         trade_source_id="binance_spot_aggtrade",
         trade_provider="binance",
