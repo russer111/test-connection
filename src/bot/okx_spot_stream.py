@@ -158,7 +158,13 @@ class OKXSpotStreamSupervisor:
             remaining = deadline - asyncio.get_running_loop().time()
             if remaining <= 0:
                 raise OKXStreamError("Timed out waiting for OKX subscription acknowledgements")
-            message = self._decode(await asyncio.wait_for(websocket.recv(), timeout=remaining))
+            try:
+                raw = await asyncio.wait_for(websocket.recv(), timeout=remaining)
+            except TimeoutError as exc:
+                raise OKXStreamError(
+                    "Timed out waiting for OKX subscription acknowledgements"
+                ) from exc
+            message = self._decode(raw)
             if message.get("event") == "error":
                 raise OKXStreamError("OKX rejected a public market-data subscription")
             if message.get("event") == "subscribe":
