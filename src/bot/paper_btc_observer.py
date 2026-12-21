@@ -213,16 +213,27 @@ async def get_paper_btc_run_status(
     ):
         raise ValueError("recent_observation_limit must be between 1 and 200")
     async with store.sessions() as session:
+        # The run row, observation ledger, and linked snapshots must come from
+        # one database snapshot. Under READ COMMITTED, a writer committing
+        # between these SELECTs could otherwise make the counters and ledger
+        # appear inconsistent even though the atomic writer committed correctly.
+        dialect = store.engine.dialect.name
+        if dialect == "postgresql":
+            await session.connection(
+                execution_options={"isolation_level": "REPEATABLE READ"}
+            )
+        elif dialect == "sqlite":
+            connection = await session.connection()
+            # SQLite's legacy transaction mode does not BEGIN for SELECT.
+            # Explicit BEGIN pins a stable read snapshot for the full audit.
+            await connection.exec_driver_sql("BEGIN")
+        else:
+            raise RuntimeError(
+                f"BTC observer status snapshot is unsupported for {dialect!r}"
+            )
         run = await session.get(PaperTradingRun, str(run_id or "").strip())
         if run is None:
             return None
-        complete_count = await session.scalar(
-            select(func.count()).select_from(PaperRunObservation).where(
-                PaperRunObservation.run_id == run.run_id,
-                PaperRunObservation.status == "COMPLETE",
-                PaperRunObservation.btc_valuation_snapshot_key.is_not(None),
-            )
-        )
         # Validate the complete run ledger, not just the presentation window.
         # Otherwise a tampered older cycle could remain hidden behind the limit.
         rows = list((await session.scalars(
@@ -243,6 +254,10 @@ async def get_paper_btc_run_status(
             .order_by(PaperPortfolioValuationSnapshot.observed_at.asc(),
                       PaperPortfolioValuationSnapshot.id.asc())
         )).all())
+        complete_count = sum(
+            row.status == "COMPLETE" and row.btc_valuation_snapshot_key is not None
+            for row in rows
+        )
     recent_rows = rows[-recent_observation_limit:]
     snapshots_by_key = {snapshot.snapshot_key: snapshot for snapshot in snapshots}
     # Status is a public read path: never derive equity or drawdown from
