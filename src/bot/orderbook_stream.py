@@ -57,7 +57,7 @@ def _canonical_payload_sha256(payload: object) -> str:
 def _advance_evidence_chain(previous_digest: str, event_digest: str) -> str:
     """Extend a bounded-memory digest over the snapshot and applied WS events."""
     return hashlib.sha256(
-        b"binance-spot-l2-bridge-v1\\0"
+        b"binance-spot-l2-bridge-v1:"
         + bytes.fromhex(previous_digest)
         + bytes.fromhex(event_digest)
     ).hexdigest()
@@ -313,7 +313,7 @@ class BinanceOrderBookStream:
                 snapshot_received_at = datetime.now(UTC)
                 snapshot_payload_sha256 = _canonical_payload_sha256(snapshot)
                 evidence_chain_sha256 = hashlib.sha256(
-                    b"binance-spot-l2-snapshot-v1\\0" + bytes.fromhex(snapshot_payload_sha256)
+                    b"binance-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_payload_sha256)
                 ).hexdigest()
                 book = LocalOrderBook(snapshot)
                 snapshot_update_id = book.last_update_id
