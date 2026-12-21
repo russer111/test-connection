@@ -1,6 +1,9 @@
 name: Daily GitLab source backup
 
 on:
+  push:
+    branches:
+      - main
   schedule:
     - cron: "30 3 * * *"
   workflow_dispatch:
@@ -17,13 +20,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      SOURCE_REF: foundation/modular-bot
+      SOURCE_REFS: "foundation/modular-bot feature/btc-paper-valuation-history"
       GITLAB_URL: https://gitlab.com/russer111/thorchain-source-backup.git
       GITLAB_BACKUP_USERNAME: ${{ secrets.GITLAB_BACKUP_USERNAME }}
       GITLAB_BACKUP_TOKEN: ${{ secrets.GITLAB_BACKUP_TOKEN }}
     steps:
-      - name: Check out source branch with full Git history
-        uses: actions/checkout@v4
+      - name: Check out source with full Git history and tags
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: foundation/modular-bot
           fetch-depth: 0
@@ -46,21 +49,19 @@ jobs:
           git config --global user.email "actions@users.noreply.github.com"
           git remote add gitlab "$GITLAB_URL"
 
-      - name: Push full source branch and tags to private GitLab
+      - name: Push selected source branches and tags to private GitLab
         shell: bash
         run: |
           set -euo pipefail
-          git push gitlab "HEAD:refs/heads/$SOURCE_REF"
+          for source_ref in $SOURCE_REFS; do
+            git fetch origin "$source_ref"
+            expected="$(git rev-parse FETCH_HEAD)"
+            git push gitlab "FETCH_HEAD:refs/heads/$source_ref"
+            actual="$(git ls-remote gitlab "refs/heads/$source_ref" | awk 'NR==1 {print $1}')"
+            if [[ -z "$actual" || "$actual" != "$expected" ]]; then
+              echo "::error::GitLab verification failed for $source_ref: expected $expected, got ${actual:-missing}"
+              exit 1
+            fi
+            echo "GitLab backup verified for $source_ref: $actual"
+          done
           git push gitlab --tags
-
-      - name: Verify remote commit matches source
-        shell: bash
-        run: |
-          set -euo pipefail
-          expected="$(git rev-parse HEAD)"
-          actual="$(git ls-remote gitlab "refs/heads/$SOURCE_REF" | awk 'NR==1 {print $1}')"
-          if [[ -z "$actual" || "$actual" != "$expected" ]]; then
-            echo "::error::GitLab verification failed: expected $expected, got ${actual:-missing}"
-            exit 1
-          fi
-          echo "GitLab backup verified: $actual"
