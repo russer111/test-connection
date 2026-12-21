@@ -300,7 +300,7 @@ async def test_order_book_sample_round_trip_and_history():
             "previous_evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
             "event_payload_sha256": ["a" * 64],
             "snapshot_update_id": 986,
-            "first_update_id": None,
+            "first_update_id": 987,
             "latest_update_id": 987,
             "applied_event_count": 1,
         },
@@ -320,7 +320,7 @@ async def test_order_book_sample_round_trip_and_history():
     assert restored["asks"] == [["101", "3"], ["102", "5"]]
     assert restored["raw_payload_sha256"] == "a" * 64
     assert restored["evidence_sha256"] == (
-        "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c"
+        "813cc34c2ff6d3eb364fc87fda8b259ff470923ea5b33b418740580a0438a784"
     )
     assert restored["evidence_hash_semantics"] == (
         "binance_spot_l2_snapshot_plus_applied_ws_event_chain_v2"
