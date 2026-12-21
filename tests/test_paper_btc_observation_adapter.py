@@ -97,7 +97,7 @@ async def test_btc_adapter_blocks_unapproved_or_insufficient_sources_and_high_di
     await _seed_sources(research, now)
 
     insufficient = await build_btc_quorum_evidence(
-        research_store=research, assets=["ETH"],
+        research_store=research, canonical_root_registry=_seed_registry(), assets=["ETH"],
         approved_source_ids={"venue-a", "venue-b"},
         observed_at=now, required_sources=3, max_quote_age_seconds=30,
     )
