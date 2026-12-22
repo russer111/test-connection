@@ -1,6 +1,6 @@
 # BTC OIDC — Secure JWKS Transport Design
 
-Status: isolated HTTPS transport is bound to the JWKS cache through a dedicated factory. Both component-level tests and a real local-TLS end-to-end test cover transport → strict parser → cache, key rotation, and fail-closed stale-key behavior. CI run 2089 passed on exact commit `ef27562711b726638fe6ff0f58a6ea92896ae6eb`. It is not connected to any OIDC login flow and is not enabled in production.
+Status: isolated HTTPS transport is bound to the JWKS cache through a dedicated factory. Component-level and real local-TLS end-to-end tests cover transport → strict parser → cache, key rotation, DNS deadlines, DNS answer changes, concurrent unknown-`kid` refresh, and fail-closed stale-key behavior. CI run 2094 passed on exact commit `38fe36fa0b42e77946174326b9d84eb39f1f3320`. It is not connected to any OIDC login flow and is not enabled in production.
 
 ## 1. Objective and boundary
 
@@ -169,7 +169,7 @@ Added `tests/test_btc_security_jwks_integration.py` coverage verifies:
 
 The transport is also covered by `tests/test_btc_security_jwks_end_to_end.py`, which starts a local TLS server and exercises the real `BtcOidcJwksCache.from_https(...)` factory, real HTTPS transport, strict parser, and cache together. The test verifies initial key retrieval, unknown-`kid` refresh to a rotated key, and fail-closed behavior after the refreshed endpoint returns an error once the cache entry has expired. The test uses a test-only loopback connector override and test CA; production resolver and policy code are not weakened. No public identity provider is contacted.
 
-CI run 2089 (`https://github.com/russer111/test-connection/actions/runs/51110608085`) passed on exact commit `ef27562711b726638fe6ff0f58a6ea92896ae6eb`. All 29 workflow steps completed successfully, including SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation, and DEMO/full-stack smoke tests. The new commits still require their own CI run.
+CI run 2089 (`https://github.com/russer111/test-connection/actions/runs/51110608085`) passed on exact commit `ef27562711b726638fe6ff0f58a6ea92896ae6eb`. The subsequent DNS-deadline and concurrency-hardening changes were validated by CI run 2094 (`https://github.com/russer111/test-connection/actions/runs/51114089101`) on exact commit `38fe36fa0b42e77946174326b9d84eb39f1f3320`. The complete workflow passed, including SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation, and DEMO/full-stack smoke tests.
 
 ### 12. DNS deadline and concurrent refresh hardening
 
@@ -180,6 +180,6 @@ New deterministic tests cover:
 - changed DNS answers on consecutive resolver calls, with each answer set independently validated;
 - concurrent unknown-kid lookups sharing one serialized refresh rather than producing a burst of outbound requests.
 
-The cache concurrency test is an in-memory deterministic test; the local-TLS end-to-end test continues to cover the real transport/cache path. CI for these latest changes is pending and no pass is claimed yet.
+The cache concurrency test is an in-memory deterministic test; the local-TLS end-to-end test continues to cover the real transport/cache path. CI run 2094 passed on exact commit `38fe36fa0b42e77946174326b9d84eb39f1f3320`; all workflow stages completed successfully.
 
 Production restrictions remain unchanged: no provider configuration, discovery, token exchange, OIDC callback, login/session middleware, admin routes, or live authentication are enabled.
