@@ -215,6 +215,7 @@ class BtcPolicyApprovalRegistry:
             event_at = _stored_utc(event.event_at, "event_at")
             if previous_at is not None and event_at < previous_at:
                 raise ValueError("reviewer key lifecycle events are out of order")
+            expected_payload = dict(event.event_payload)
             if index == 0:
                 if (
                     event.event_type != "registered"
@@ -230,7 +231,6 @@ class BtcPolicyApprovalRegistry:
                 if event.event_type not in cls._TRANSITIONS or status not in cls._TRANSITIONS[event.event_type]:
                     raise ValueError("reviewer key lifecycle transition is invalid")
                 status = cls._STATUS[event.event_type]
-            expected_payload = dict(event.event_payload)
             if expected_payload.get("previous_event_sha256") != previous_digest:
                 raise ValueError("reviewer key lifecycle hash chain is invalid")
             base = {
