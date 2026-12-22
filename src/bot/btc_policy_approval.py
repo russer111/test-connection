@@ -193,7 +193,12 @@ def verify_signed_policy_approval(
         raise ValueError("reviewer key is not active")
     if "btc_policy_reviewer" not in reviewer_key.roles:
         raise ValueError("reviewer lacks btc_policy_reviewer role")
-    if not deployment_environment or deployment_environment != deployment_environment.strip():
+    if (
+        not isinstance(deployment_environment, str)
+        or not deployment_environment
+        or deployment_environment != deployment_environment.strip()
+        or len(deployment_environment) > 120
+    ):
         raise ValueError("deployment_environment is invalid")
 
     payload = dict(approval.payload)
@@ -242,7 +247,7 @@ def verify_signed_policy_approval(
         raise ValueError("approval was issued in the future")
     if expires_at < observed_now - allowed_clock_skew:
         raise ValueError("approval has expired")
-    if issued_at < reviewer_key.valid_from or (
+    if issued_at < reviewer_key.valid_from or observed_now < reviewer_key.valid_from or (
         reviewer_key.valid_until is not None and (
             issued_at >= reviewer_key.valid_until or observed_now >= reviewer_key.valid_until
         )
@@ -250,9 +255,14 @@ def verify_signed_policy_approval(
         raise ValueError("reviewer key was not valid at approval verification time")
 
     try:
+        if not isinstance(approval.signature_b64, str) or len(approval.signature_b64) != 88:
+            raise ValueError("approval signature must be canonical 64-byte Ed25519 base64")
         signature = base64.b64decode(approval.signature_b64, validate=True)
-        if base64.b64encode(signature).decode("ascii") != approval.signature_b64:
-            raise ValueError("approval signature is not canonical base64")
+        if (
+            len(signature) != 64
+            or base64.b64encode(signature).decode("ascii") != approval.signature_b64
+        ):
+            raise ValueError("approval signature must be canonical 64-byte Ed25519 base64")
         public_key_bytes = base64.b64decode(reviewer_key.public_key_b64, validate=True)
         Ed25519PublicKey.from_public_bytes(public_key_bytes).verify(signature, signed_bytes)
     except InvalidSignature as exc:
