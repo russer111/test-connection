@@ -7,20 +7,25 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from bot.btc_policy_approval import SignedPolicyApproval, canonical_approval_bytes, evidence_manifest_sha256
-from bot.btc_policy_approval_storage import BtcPolicyApprovalRegistry
 from sqlalchemy import select
 
-from bot.market_research_storage import MarketResearchStore, RawSpotObservation
+from market_data_fixtures import TestOnlyTrustedMarketDataReport, bind_test_market_observation
+
+from bot.btc_policy_approval import SignedPolicyApproval, canonical_approval_bytes, evidence_manifest_sha256
+from bot.btc_policy_approval_storage import BtcPolicyApprovalRegistry
 from bot.btc_quorum_policy import BtcQuorumRiskPolicy
 from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
-from bot.storage import MarketStore, PaperPosition, PaperPortfolioValuationSnapshot
-from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
 from bot.canonical_registry_storage import CanonicalRegistryStore, CanonicalSourceVersionPin
-from market_data_fixtures import TestOnlyTrustedMarketDataReport, bind_test_market_observation
+from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
+from bot.market_research_storage import MarketResearchStore, RawSpotObservation
 from bot.models import MarketObservation
-from bot.paper_controller import DeterministicMockPaperEngine, PaperExecutionController, PaperRiskContext
+from bot.paper_controller import (
+    DeterministicMockPaperEngine,
+    PaperExecutionController,
+    PaperRiskContext,
+)
 from bot.risk_policy import RiskProfile
+from bot.storage import MarketStore, PaperPosition, PaperPortfolioValuationSnapshot
 from bot.strategy_performance import EquityPoint
 
 
