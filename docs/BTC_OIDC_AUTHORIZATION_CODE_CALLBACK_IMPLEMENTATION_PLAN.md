@@ -154,3 +154,5 @@ The CI-passing callback/parser and admin HTTP primitives have now been reviewed 
 - The existing admin endpoints are currently read-only GET routes. Their future role requirements must be explicit per route; any future unsafe admin methods must pass the dedicated Origin and CSRF checks. Session validity alone never implies a role.
 
 **Current decision:** no OIDC HTTP routes are mounted yet. The next code slice is a disabled-by-default, dependency-injected route adapter plus fake-provider integration tests, after the trusted-proxy/origin contract is made explicit. Existing Bearer admin access, customer auth, trading logic and Paper Trading remain unchanged.
+
+Trusted ingress prerequisite: `docs/BTC_OIDC_TRUSTED_PROXY_PUBLIC_ORIGIN_CONTRACT.md` now records the current Compose exposure finding and the required canonical-origin, reverse-proxy, forwarded-header, Host, Origin, cookie and negative-test contract. The repository currently has no configured TLS ingress; this document does not imply one is deployed.
