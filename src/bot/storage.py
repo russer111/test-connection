@@ -3844,6 +3844,20 @@ class MarketStore:
                             "stored paper fill replay integrity check failed"
                         )
                     return locked_existing_event.id
+                # Risk authorization is single-use. The earlier lookup occurs
+                # before the portfolio lock, so another writer may consume the
+                # same authorization while this transaction waits for the lock.
+                # Recheck under the lock before changing cash or positions.
+                locked_consumed_risk_event = await session.scalar(
+                    select(PaperLedgerEvent.id).where(
+                        PaperLedgerEvent.risk_event_id == risk_event_id
+                    )
+                )
+                if locked_consumed_risk_event is not None:
+                    raise ValueError(
+                        "risk authorization has already been consumed by a paper fill"
+                    )
+
 
                 position = await session.scalar(
                     select(PaperPosition)
