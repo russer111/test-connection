@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import ipaddress
 import math
 import re
 import socket
@@ -70,6 +71,12 @@ class BtcOidcTokenEndpointPolicy:
             ):
                 raise ValueError("OIDC token endpoint allowlist contains an invalid hostname")
             value = host.lower()
+            try:
+                ipaddress.ip_address(value)
+            except ValueError:
+                pass
+            else:
+                raise ValueError("OIDC token endpoint allowlist must contain DNS names, not IP literals")
             labels = value.split(".")
             if (
                 len(labels) < 2
