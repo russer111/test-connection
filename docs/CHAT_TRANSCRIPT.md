@@ -3589,3 +3589,30 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
 - Created and verified docs/WHALE_INTELLIGENCE_RESEARCH_PLAN.md on feature/btc-paper-valuation-history. Initial commit 65c29749ada0800b935fde341fd0a8e5c09e22d8; source references appended in c10efbb8e780d1006cfd11dbdc168c8c7f0d8bbf; Hyperliquid source assessment appended in bd552e466fa7efb188d461420a6303ed14ab56aa.
 - Documentation-only commits; no new CI run was returned for the final commit. No live collector, schema migration, paid data integration, production signal or deployment has been enabled. PR #34 remains Draft and must not be merged without explicit user approval.
 - Next engineering step after reviewing the current branch's latest Coinbase/Kraken provider/storage work: design a venue-neutral wallet observation and position-history contract that reuses the existing provenance/sequence-quality conventions. Then implement only a small Hyperliquid read-only adapter with mocked tests; no live integration until the historical reconstruction and data-quality tests pass.
+
+## 2026-12-22 — Independent Spot L2 persistence and CI #2265
+
+### Dedicated storage
+- Added SQLAlchemy model/table `IndependentSpotBookObservation` / `independent_spot_book_observations`.
+- Added `MarketStore.save_independent_spot_book_observation` and `get_latest_independent_spot_book_observation`.
+- Persistence is deliberately separate from Binance `order_book_samples` and sequence-keyed OKX observations. Coinbase/Kraken have no monotonic sequence cursor, so `sequence_id` remains NULL and `sequence_semantics` explicitly records the protocol limitation.
+- Store validation allowlists exactly the Coinbase Exchange `level2_batch` and Kraken Spot v2 `book` source identities/endpoints/upstream IDs; verifies native instrument/base/quote mapping, provider metadata, full bounded event-digest chain, latest raw digest, normalized-book digest, timestamps and event count.
+- Append-only idempotency key: `provider_id + instrument + evidence_sha256`. Exact duplicates return the existing row ID; conflicting content under the same evidence key is rejected.
+- Added migration file `migrations/versions/0044_independent_spot_book_observations.py`, Alembic revision `0044_ind_l2_books` (kept within Alembic's 32-character version column).
+- Added SQLite storage tests for Coinbase/Kraken isolation, idempotency, invalid lineage/sequence/provider metadata, normalized digest tampering and conflicting duplicate checkpoints.
+- Added the new table to storage readiness checks.
+- Updated both CI migration-head assertions (production and DEMO) from `0043_btc_oidc_key_version` to `0044_ind_l2_books`.
+
+### CI corrections and result
+- CI #2258 exposed two issues: Alembic revision identifier was longer than the 32-character `alembic_version.version_num` column; and one test's forged-provider fixture did not recompute the provider-domain-separated evidence chain before reaching the storage allowlist. Both were fixed.
+- CI #2264 reached successful SQLite/PostgreSQL tests and lint but was superseded before completing the backup/Compose stages when the migration-head assertion update was pushed.
+- CI #2265 run `51177300726`, exact SHA `046ffd7badc95f6cb462ff406a898eca72e9d742`: **SUCCESS**, **1,509 passed, 2 warnings in 56.55s**, Ruff: `All checks passed!`.
+- All 14 primary stages succeeded: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, production and DEMO Compose validation, isolated DEMO build/smoke and full Compose build/smoke.
+- The migration head `0044_ind_l2_books` was verified in both production and DEMO Compose smoke tests.
+- Two warnings unchanged: Starlette/httpx TestClient deprecation and short test HMAC key.
+
+### Remaining storage verification and next priority
+- Direct PostgreSQL row-persistence/idempotency test is still required; PostgreSQL migration execution and the SQLite persistence suite pass, but do not overstate that as a Postgres storage round-trip.
+- No Coinbase/Kraken collector integration, health promotion or signal use has been enabled.
+- User added `docs/WHALE_INTELLIGENCE_RESEARCH_PLAN.md` in commit `17a549bfb08a35773c6cd26cda0976662ae1e25f`. Preserve it as the next research priority after the current L2 storage verification: first design a venue-neutral wallet observation/position-history contract, then a small read-only Hyperliquid adapter, while keeping wallet attribution and realized/unrealized PnL evidence explicit. Do not start paid providers or auto-copy execution.
+- PR #34 remains Draft and unmerged. No GitLab backup, Railway spending, live trading, exchange credentials, merge or force-push.
