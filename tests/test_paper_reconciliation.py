@@ -233,3 +233,67 @@ async def test_reconciliation_starts_explicit_sqlite_read_snapshot():
     assert statements
     assert statements[0] == "BEGIN"
     await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_initial_deposit_replay_rejects_tampered_persisted_payload():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="1000",
+        event_key="deposit-replay-integrity",
+    )
+    async with store.sessions() as session:
+        async with session.begin():
+            deposit = await session.scalar(
+                select(PaperLedgerEvent).where(
+                    PaperLedgerEvent.event_key == "deposit-replay-integrity"
+                )
+            )
+            deposit.payload["tampered_marker"] = True
+            flag_modified(deposit, "payload")
+
+    with pytest.raises(ValueError, match="deposit replay integrity"):
+        await store.open_paper_portfolio(
+            strategy_id=STRATEGY,
+            initial_cash="1000",
+            event_key="deposit-replay-integrity",
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_fill_replay_rejects_tampered_persisted_payload():
+    store = await populated_store()
+    async with store.sessions() as session:
+        async with session.begin():
+            fill = await session.scalar(
+                select(PaperLedgerEvent).where(
+                    PaperLedgerEvent.strategy_id == STRATEGY,
+                    PaperLedgerEvent.event_type == "FILL",
+                )
+            )
+            fill.payload["tampered_marker"] = True
+            flag_modified(fill, "payload")
+            fill_payload = dict(fill.payload)
+            fill_values = {
+                "event_key": fill.event_key,
+                "risk_event_key": fill.risk_event_key,
+                "risk_event_id": fill.risk_event_id,
+                "asset": fill.asset,
+                "side": fill.side,
+                "quantity": str(fill.quantity),
+                "price": str(fill.price),
+                "fee": str(fill.fee),
+            }
+
+    with pytest.raises(ValueError, match="fill replay integrity"):
+        await store.record_paper_fill(
+            strategy_id=STRATEGY,
+            **fill_values,
+            intent_fingerprint=fill_payload["intent_fingerprint"],
+            quote_currency=fill_payload["quote_currency"],
+        )
+    await store.close()
