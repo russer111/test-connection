@@ -412,7 +412,11 @@ async def test_coinbase_reconnect_discards_previous_book_and_requires_new_snapsh
     assert samples[1].book.bids[0] == (Decimal("200"), Decimal("3.5"))
     assert samples[0].snapshot_payload_sha256 != samples[1].snapshot_payload_sha256
     assert samples[1].update_event_count == 1
-    assert samples[1].event_payload_sha256 == (samples[1].raw_payload_sha256,)
+    expected_seed = hashlib.sha256(
+        b"coinbase_exchange-spot-l2-snapshot-v1:"
+        + bytes.fromhex(samples[1].snapshot_payload_sha256)
+    ).hexdigest()
+    assert samples[1].previous_evidence_sha256 == expected_seed
 
 
 @pytest.mark.asyncio
@@ -481,4 +485,8 @@ async def test_kraken_reconnect_discards_previous_book_and_requires_new_snapshot
     assert samples[3].book.bids[0] == (Decimal("200.00"), Decimal("4.500"))
     assert samples[0].snapshot_payload_sha256 != samples[2].snapshot_payload_sha256
     assert samples[3].update_event_count == 1
-    assert samples[3].event_payload_sha256 == (samples[3].raw_payload_sha256,)
+    expected_seed = hashlib.sha256(
+        b"kraken_spot-spot-l2-snapshot-v1:"
+        + bytes.fromhex(samples[2].snapshot_payload_sha256)
+    ).hexdigest()
+    assert samples[3].previous_evidence_sha256 == expected_seed
