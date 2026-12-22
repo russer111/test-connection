@@ -140,3 +140,17 @@ def test_kraken_checksum_rejects_non_integer_bool():
                 "checksum": True,
             }],
         })
+
+
+def test_coinbase_snapshot_is_bounded_before_first_delta():
+    book = CoinbaseExchangeL2Book("BTC-USD", max_levels=10)
+    bids = [[str(100 - index), "1"] for index in range(20)]
+    asks = [[str(101 + index), "1"] for index in range(20)]
+    assert book.apply({
+        "type": "snapshot", "product_id": "BTC-USD",
+        "bids": bids, "asks": asks,
+    }) is None
+    assert len(book.bids) == 10
+    assert len(book.asks) == 10
+    assert max(book.bids) == Decimal("100")
+    assert min(book.asks) == Decimal("101")
