@@ -4680,6 +4680,7 @@ class MarketStore:
                             expected_policy_id=risk_policy_ref["policy_id"],
                             expected_policy_version=risk_policy_ref["policy_version"],
                             expected_policy_sha256=risk_policy_ref["policy_sha256"],
+                            deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
                         )
                         if verified_pin is None:
                             raise ValueError("BTC valuation policy pin is missing or invalid on snapshot replay")
@@ -4702,6 +4703,7 @@ class MarketStore:
                         policy_version=risk_policy_ref["policy_version"],
                         policy_sha256=risk_policy_ref["policy_sha256"],
                         pinned_at=observed_at,
+                        deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
                     )
                     if policy_pin is None:
                         raise ValueError("BTC quorum risk policy could not be pinned atomically to valuation")
@@ -5226,6 +5228,7 @@ class MarketStore:
                                 expected_policy_id=policy_ref["policy_id"],
                                 expected_policy_version=policy_ref["policy_version"],
                                 expected_policy_sha256=policy_ref["policy_sha256"],
+                                deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
                             )
                             if policy_pin is None:
                                 raise ValueError("stored BTC valuation risk policy pin no longer verifies")
