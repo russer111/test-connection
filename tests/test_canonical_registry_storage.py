@@ -474,14 +474,14 @@ async def test_btc_snapshot_rejects_observation_mutation_inside_snapshot_transac
 
         valuation = {
             "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
-            "observed_at": NOW.isoformat(), "cash_balance": "0.09",
-            "market_value": "0.01", "unrealized_pnl": "0",
-            "equity": "0.1", "live_execution_enabled": False,
+            "observed_at": NOW.isoformat(), "cash_balance": "0.1",
+            "market_value": "0.02", "unrealized_pnl": "0.01",
+            "equity": "0.12", "live_execution_enabled": False,
             "position_count": 1, "valued_position_count": 1,
             "valued_positions": [{
-                "asset": "ETH", "quantity": "0.5", "price_btc": "0.02",
-                "market_value_btc": "0.01", "cost_basis_btc": "0.01",
-                "unrealized_pnl_btc": "0", "quorum_evidence": [selected],
+                "asset": "ETH", "quantity": "1", "price_btc": "0.02",
+                "market_value_btc": "0.02", "cost_basis_btc": "0.01",
+                "unrealized_pnl_btc": "0.01", "quorum_evidence": [selected],
             }],
             "market_evidence": {"reports": {
                 "ETH": {
@@ -803,14 +803,14 @@ async def test_btc_valuation_history_rejects_raw_quote_mutation_after_snapshot(m
         }
         valuation = {
             "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
-            "observed_at": NOW.isoformat(), "cash_balance": "0.1",
-            "market_value": "0.02", "unrealized_pnl": "0.01",
-            "equity": "0.12", "live_execution_enabled": False,
+            "observed_at": NOW.isoformat(), "cash_balance": "0.09",
+            "market_value": "0.01", "unrealized_pnl": "0",
+            "equity": "0.1", "live_execution_enabled": False,
             "position_count": 1, "valued_position_count": 1,
             "valued_positions": [{
-                "asset": "ETH", "quantity": "1", "price_btc": "0.02",
-                "market_value_btc": "0.02", "cost_basis_btc": "0.01",
-                "unrealized_pnl_btc": "0.01", "quorum_evidence": [selected],
+                "asset": "ETH", "quantity": "0.5", "price_btc": "0.02",
+                "market_value_btc": "0.01", "cost_basis_btc": "0.01",
+                "unrealized_pnl_btc": "0", "quorum_evidence": [selected],
             }],
             "market_evidence": {"reports": {"ETH": {
                 "status": "eligible", "required_sources": 1,
