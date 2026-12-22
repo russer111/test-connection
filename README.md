@@ -21,6 +21,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 
 ## Documentation
 - [Android thin client and controlled server security architecture](docs/ANDROID_THIN_CLIENT_SERVER_SECURITY_ARCHITECTURE.md)
+- [BTC admin OIDC encryption-key operations and rotation runbook](docs/BTC_OIDC_ENCRYPTION_KEY_OPERATIONS.md)
 - [DEX Scalping Lab — deferred DEX-only spot scalping module and safety blueprint](docs/DEX_SCALPING_LAB_BLUEPRINT.md)
  - [Verified project status audit and next steps (updated 2026-12-19)](docs/PROJECT_STATUS_AUDIT_2026-12-19.md)
 - [Read-only DEMO integration audit (2026-12-19)](docs/DEMO_RUNTIME_INTEGRATION_AUDIT_2026-12-19.md)
