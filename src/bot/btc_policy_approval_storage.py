@@ -148,6 +148,21 @@ class BtcPolicyApprovalDecision(Base):
     verification_result: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
 
 
+def _key_record_payload(key: "BtcPolicyReviewerKey") -> dict[str, Any]:
+    return {
+        "principal_id": key.principal_id,
+        "key_version": key.key_version,
+        "public_key_b64": key.public_key_b64,
+        "key_fingerprint": key.key_fingerprint,
+        "roles": sorted(key.roles),
+        "valid_from": _stored_utc(key.valid_from, "valid_from").isoformat(),
+        "valid_until": (
+            _stored_utc(key.valid_until, "valid_until").isoformat()
+            if key.valid_until is not None else None
+        ),
+    }
+
+
 class BtcPolicyApprovalRegistry:
     """Append-only reviewer registry and signed-decision persistence boundary."""
 
@@ -188,7 +203,9 @@ class BtcPolicyApprovalRegistry:
         return list(result.all())
 
     @classmethod
-    def _derive_status(cls, events: list[BtcPolicyReviewerKeyEvent]) -> str:
+    def _derive_status(
+        cls, events: list[BtcPolicyReviewerKeyEvent], key: BtcPolicyReviewerKey,
+    ) -> str:
         if not events or events[0].event_type != "registered":
             raise ValueError("reviewer key has no valid registration event")
         status = "pending"
@@ -199,9 +216,17 @@ class BtcPolicyApprovalRegistry:
             if previous_at is not None and event_at < previous_at:
                 raise ValueError("reviewer key lifecycle events are out of order")
             if index == 0:
-                if event.event_type != "registered":
+                if (
+                    event.event_type != "registered"
+                    or expected_payload != {
+                        "previous_event_sha256": None,
+                        "key_record_sha256": _sha256(_key_record_payload(key)),
+                    }
+                ):
                     raise ValueError("reviewer key registration event is invalid")
             else:
+                if set(expected_payload) != {"previous_event_sha256"}:
+                    raise ValueError("reviewer key lifecycle event payload is invalid")
                 if event.event_type not in cls._TRANSITIONS or status not in cls._TRANSITIONS[event.event_type]:
                     raise ValueError("reviewer key lifecycle transition is invalid")
                 status = cls._STATUS[event.event_type]
@@ -259,7 +284,10 @@ class BtcPolicyApprovalRegistry:
                 )
                 session.add(key)
                 await session.flush()
-                payload = {"previous_event_sha256": None}
+                payload = {
+                    "previous_event_sha256": None,
+                    "key_record_sha256": _sha256(_key_record_payload(key)),
+                }
                 event = BtcPolicyReviewerKeyEvent(
                     event_id=event_id, principal_id=principal_id, key_version=key_version,
                     event_type="registered", event_at=now,
@@ -300,7 +328,7 @@ class BtcPolicyApprovalRegistry:
                 if key is None:
                     raise ValueError("reviewer key is not registered")
                 events = await self._events(session, principal_id, key_version)
-                status = self._derive_status(events)
+                status = self._derive_status(events, key)
                 if event_type not in self._TRANSITIONS or status not in self._TRANSITIONS[event_type]:
                     raise ValueError("reviewer key lifecycle transition is invalid")
                 if events and when < _stored_utc(events[-1].event_at, "event_at"):
@@ -365,7 +393,7 @@ class BtcPolicyApprovalRegistry:
         if key is None:
             raise ValueError("approval reviewer key is not registered")
         events = await cls._events(session, principal_id, key_version)
-        status = cls._derive_status(events)
+        status = cls._derive_status(events, key)
         reviewer = ReviewerPublicKey(
             principal_id=key.principal_id, public_key_b64=key.public_key_b64,
             key_version=key.key_version, roles=tuple(key.roles), status=status,
