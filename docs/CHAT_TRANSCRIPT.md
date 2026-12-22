@@ -3288,3 +3288,38 @@ User then requested: “ок,и обнови текстовый файл бес�
 ### Immediate next action
 
 Poll CI #2063 and confirm its terminal status. If successful, record the exact tested HEAD and workflow evidence; if failed, inspect logs and fix the concrete failure. Then continue the secure JWKS transport implementation/design verification without enabling admin routes prematurely. Keep the thin Android client/server separation as a mandatory design constraint.
+
+
+## 2026-12-22 — JWKS HTTPS transport implementation started
+
+The user asked to continue project work. First, CI #2063 was rechecked and confirmed **SUCCESS** on exact PR head `4e0d71945c2e55ce84860e7808921654ff94f651`; its SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation and DEMO/full-stack smoke steps all passed.
+
+Implementation then began on the previously documented secure JWKS network boundary:
+- Added `src/bot/btc_security_jwks_transport.py` with an aiohttp-based transport accepting only the exact configured JWKS URI.
+- Added a custom DNS resolver that validates every returned address and passes numeric validated addresses directly to the connector, avoiding a separate DNS preflight followed by a second resolution.
+- The resolver rejects empty/oversized answers, mixed public/private sets, loopback/private/link-local/multicast/reserved/unspecified addresses, IPv4-mapped IPv6, scoped IPv6, unsupported families/protocols, and special-purpose ranges that can appear globally routable according to a simplistic `is_global` check.
+- The connector disables DNS cache and connection reuse; TLS certificate verification remains enabled and the URL retains the configured hostname for Host/SNI/certificate verification.
+- Session disables environment proxies, cookies and decompression; requests disable redirects and explicit proxies; finite bounded timeouts are required; response status, content type, content encoding, framing headers, declared length and streamed byte count are checked before returning bytes.
+- Added `aiohttp>=3.12,<4` to API optional dependencies.
+- Added `tests/test_btc_security_jwks_transport.py` for resolver policy, destination binding, request settings, response framing, size bounds and timeout validation.
+- CI workflow push trigger now includes `feature/**` so feature-branch changes are directly validated rather than relying only on PR synchronization.
+
+Commits on `feature/btc-paper-valuation-history`:
+- `9ab0efeb034e5756b93c21d79ea1cde705d9b0b3` — initial transport.
+- `30a302f49b053dba5a884ff1f08569876b2c6a12` — initial tests.
+- `a578c83e53b45a6d1a3af1caaa3b973e8bd7ff9e` — aiohttp optional dependency.
+- `9138b34e48de95399cb88364340cf681949d91e9` — feature push CI trigger.
+- `9c9fadec3fe9ff51f78fd36ebeed3cabaf7e08d4` — stricter DNS and HTTP framing checks.
+- `62417e91e566202132685552c69f913c09f4a0fa` — added DNS/framing tests.
+- `dc92da472a82e9c5e613deee91da0ad3ff665588` — special-purpose IP range rejection.
+- `2193b99748c3aece7e84a547b907cc62f89ed20c` — tests for special-purpose ranges.
+- `5636aa3488680c6ea852951af471c76b4fe33ef7` — reject non-finite/unbounded timeouts.
+- `c462075c48eb3bd0230f6a048ab74690f74f8ed5` — timeout tests.
+
+Verification status at archive time:
+- CI #2072, run ID `51094047352`, exact HEAD `c462075c48eb3bd0230f6a048ab74690f74f8ed5`, was `in_progress`; container initialization was still running and code tests had not yet started. Do not claim this implementation passed CI until the exact run reaches a terminal successful state.
+- Earlier runs #2066–#2071 were cancelled because subsequent commits superseded them; they are not test failures and provide no validation of the final code head.
+- The current tests use deterministic resolver/session doubles. A deterministic local HTTPS integration test covering actual TLS hostname verification, SNI, connection pinning, redirect behavior and streaming limits remains a required next validation step before calling the transport security-reviewed or production-ready.
+- The transport is not yet wired into the OIDC cache/provider adapter or any login/admin route. No production provider configuration, network egress, live authentication, deployment or trading capability was enabled.
+
+Next step: monitor CI #2072 for exact HEAD `c462075c48eb3bd0230f6a048ab74690f74f8ed5`; inspect logs and fix any failures. Then add local HTTPS integration coverage and review the exact aiohttp version/API behavior before integrating the transport with the JWKS cache.
