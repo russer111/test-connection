@@ -3383,3 +3383,16 @@ CI #2196 (run `51155956148`, HEAD `b7b7069`) завершился FAILURE: **1,4
 - Предупреждения: Starlette/httpx TestClient deprecation и короткий HMAC test key (21 bytes). Это не провал CI; оставить в списке технического обслуживания.
 - Значит, Dockerfile изменение `--no-access-log` прошло полный build/smoke CI. Оно не подтверждает настройки будущего reverse proxy/CDN/platform ingress.
 - OIDC остаётся disabled-by-default. До enablement всё ещё обязательны TLS/reverse-proxy integration tests, проверка логирования каждого ingress слоя, production provider/secret setup и независимый security review. PR #34 не объединять.
+
+
+
+## 2026-12-22 — Restrict default API host exposure
+
+В ходе внешнего perimeter-аудита обнаружено, что production `docker-compose.yml` публиковал API через `8000:8000`, то есть без ограничения host-интерфейса. В репозитории при этом нет TLS reverse-proxy service; полагаться на неописанный внешний proxy нельзя.
+
+Выполнено:
+- host mapping API изменён на `127.0.0.1:8000:8000`: приложение остаётся доступным локальному host-level reverse proxy и локальным smoke tests, но порт по умолчанию не публикуется на внешние IPv4-интерфейсы;
+- в CI добавлена проверка фактически отрендеренного Docker Compose config, требующая точный `host_ip=127.0.0.1`, host port 8000 и container port 8000;
+- обновлён `docs/BTC_OIDC_TRUSTED_PROXY_PUBLIC_ORIGIN_CONTRACT.md`: loopback — безопасный default, но не полноценный production ingress; proxy в отдельном контейнере потребует отдельной изолированной сети и полного отказа от host-port публикации API.
+
+Это не включает TLS, reverse proxy, OIDC или production login. Внешняя IPv6-публикация, firewall и фактическая конфигурация хостинга ещё должны быть проверены на выбранной инфраструктуре. Следующий обязательный шаг — CI на новом HEAD и проверка его rendered Compose assertion. PR #34 остаётся Draft и не объединён; live execution и платные ресурсы не запускались.
