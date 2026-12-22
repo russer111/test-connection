@@ -62,13 +62,13 @@ async def test_postgres_independent_spot_l2_persistence_and_idempotency():
             event_digest = hashlib.sha256(
                 (suffix + provider + "-delta").encode()
             ).hexdigest()
-            chain = hashlib.sha256(
+            previous_evidence = hashlib.sha256(
                 f"{provider}-spot-l2-snapshot-v1:".encode("ascii")
                 + bytes.fromhex(snapshot_digest)
             ).hexdigest()
             chain = hashlib.sha256(
                 f"{provider}-spot-l2-update-v1:".encode("ascii")
-                + bytes.fromhex(chain) + bytes.fromhex(event_digest)
+                + bytes.fromhex(previous_evidence) + bytes.fromhex(event_digest)
             ).hexdigest()
             book = ParsedBook(
                 provider=provider,
@@ -84,7 +84,7 @@ async def test_postgres_independent_spot_l2_persistence_and_idempotency():
                 snapshot_received_at=now - timedelta(milliseconds=10),
                 raw_payload_sha256=event_digest,
                 snapshot_payload_sha256=snapshot_digest,
-                event_payload_sha256=(event_digest,),
+                previous_evidence_sha256=previous_evidence,
                 evidence_chain_sha256=chain,
                 update_event_count=1,
             )
@@ -122,12 +122,12 @@ async def test_postgres_independent_spot_l2_persistence_and_idempotency():
         assert kraken_row.id == kraken_ids[0]
         assert coinbase_row.sequence_id is None
         assert kraken_row.sequence_id is None
-        assert coinbase_row.event_payload_sha256 == [
-            coinbase_observation.event_payload_sha256[0]
-        ]
-        assert kraken_row.event_payload_sha256 == [
-            kraken_observation.event_payload_sha256[0]
-        ]
+        assert coinbase_row.previous_evidence_sha256 == (
+            coinbase_observation.previous_evidence_sha256
+        )
+        assert kraken_row.previous_evidence_sha256 == (
+            kraken_observation.previous_evidence_sha256
+        )
         assert coinbase_row.observation_payload["evidence_sha256"] == (
             coinbase_observation.evidence_sha256
         )
