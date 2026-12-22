@@ -85,6 +85,12 @@ Canonicalization must be deterministic and documented: UTF-8, fixed schema, sort
 
 A signature proves possession/use of the registered private key for the bound statement; it does not prove that the reviewer made a wise financial decision. Review evidence and human process remain necessary.
 
+### 5.1 Immutable candidate policy and signed decision binding
+
+The policy digest includes approval metadata. Therefore the reviewer must sign the digest of the complete finalized candidate policy (including the intended reviewer principal, approval timestamp, and evidence references) before that candidate is persisted as an approved policy snapshot. The application may construct this candidate in memory, but it MUST NOT persist or activate it as approved until the signature has been verified.
+
+Persist the finalized immutable policy snapshot and its verified signed approval event atomically. Do not first persist a pending policy and later mutate its approval fields under the same version; do not rewrite the policy digest after signing. The signed event remains the cryptographic proof, while the policy's approval fields are matching audit metadata.
+
 ## 6. Approval state machine
 
 Allowed transitions:
@@ -212,3 +218,24 @@ Tests must use clearly test-scoped keys and policies. Test fixtures must never b
 This proposal does not select or approve any risk thresholds, does not create reviewer credentials, does not approve any existing policy, and does not enable production position-bearing valuation.
 
 The release gate remains closed until implementation, independent security review, complete CI evidence, operational key enrollment/revocation procedures, and explicit project-owner approval are all present. Live trading and transaction execution remain disabled.
+
+
+## 14. Implementation status — partial primitives only
+
+Implemented on `feature/btc-paper-valuation-history`:
+- explicit `cryptography` dependency in the API extra (the CI and Docker installation paths both install this extra);
+- deterministic approval-payload schema and canonical UTF-8 JSON serialization;
+- Ed25519 public-key record validation and SHA-256 public-key fingerprint;
+- signature verification bound to the exact finalized policy digest, policy identity/version/scope, deployment environment, creator, reviewer principal/key version, approval timestamp, and evidence presence;
+- fail-closed checks for reviewer role/status, creator self-approval, key validity, approval lifetime, future issue time, expiry, altered payload, and invalid signature;
+- focused unit tests for valid signatures and negative cases.
+
+Not implemented yet:
+- persistent reviewer/key registry and key lifecycle events;
+- atomic decision-ID/nonce consumption and replay prevention in storage;
+- database transaction integration for policy approval and valuation pinning;
+- authenticated reviewer enrollment and API permission separation;
+- revocation race handling, external append-only audit export, backup/restore coverage;
+- end-to-end integration tests and CI verification on the final branch HEAD.
+
+The cryptographic module is a verification primitive, not a complete approval workflow. It is not yet called by production storage or API paths. No production policy is newly authorized by this partial implementation. The release gate remains closed.
