@@ -243,7 +243,7 @@ def test_provider_error_burns_transaction_and_clears_binding_cookie():
     deps, transactions, exchanger, _ = _dependencies()
     query = urlencode({"state": "s" * 43, "error": "access_denied", "iss": ISSUER})
     with _client(deps) as client:
-        client.cookies.set("btc_admin_oidc_binding", "b" * 48, domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True)
+        client.cookies.set("btc_admin_oidc_binding", "b" * 48, domain="portal.example.test", path="/v1/admin/auth/oidc/callback", )
         response = client.get("/v1/admin/auth/oidc/callback?" + query)
     assert response.status_code == 400
     assert transactions.consume_calls == [{
@@ -258,7 +258,7 @@ def test_success_callback_sets_admin_cookies_and_uses_fixed_local_redirect():
     deps, _, exchanger, sessions = _dependencies()
     query = urlencode({"state": "s" * 43, "code": "one-time-code", "iss": ISSUER})
     with _client(deps) as client:
-        client.cookies.set("btc_admin_oidc_binding", "b" * 48, domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True)
+        client.cookies.set("btc_admin_oidc_binding", "b" * 48, domain="portal.example.test", path="/v1/admin/auth/oidc/callback", )
         response = client.get("/v1/admin/auth/oidc/callback?" + query, follow_redirects=False)
     assert response.status_code == 303
     assert response.headers["location"] == "/"
@@ -274,8 +274,8 @@ def test_success_callback_sets_admin_cookies_and_uses_fixed_local_redirect():
 def test_logout_requires_origin_and_csrf_then_revokes_session():
     deps, _, _, sessions = _dependencies()
     with _client(deps) as client:
-        client.cookies.set("btc_admin_session", "t" * 48, domain="portal.example.test", path="/v1/admin", secure=True)
-        client.cookies.set("btc_admin_csrf", "c" * 48, domain="portal.example.test", path="/v1/admin", secure=True)
+        client.cookies.set("btc_admin_session", "t" * 48, domain="portal.example.test", path="/v1/admin", )
+        client.cookies.set("btc_admin_csrf", "c" * 48, domain="portal.example.test", path="/v1/admin", )
         response = client.post("/v1/admin/auth/oidc/logout", headers={
             "Origin": ORIGIN,
             "X-CSRF-Token": "c" * 48,
@@ -289,8 +289,8 @@ def test_logout_requires_origin_and_csrf_then_revokes_session():
 def test_logout_rejects_foreign_origin_and_does_not_revoke():
     deps, _, _, sessions = _dependencies()
     with _client(deps) as client:
-        client.cookies.set("btc_admin_session", "t" * 48, domain="portal.example.test", path="/v1/admin", secure=True)
-        client.cookies.set("btc_admin_csrf", "c" * 48, domain="portal.example.test", path="/v1/admin", secure=True)
+        client.cookies.set("btc_admin_session", "t" * 48, domain="portal.example.test", path="/v1/admin", )
+        client.cookies.set("btc_admin_csrf", "c" * 48, domain="portal.example.test", path="/v1/admin", )
         response = client.post("/v1/admin/auth/oidc/logout", headers={
             "Origin": "https://attacker.example",
             "X-CSRF-Token": "c" * 48,
@@ -341,7 +341,7 @@ def test_callback_rejects_missing_or_mismatched_browser_binding():
         missing = client.get("/v1/admin/auth/oidc/callback?" + query)
         client.cookies.set(
             "btc_admin_oidc_binding", "x" * 48,
-            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True,
+            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", ,
         )
         mismatched = client.get("/v1/admin/auth/oidc/callback?" + query)
     assert missing.status_code == 400
@@ -356,12 +356,12 @@ def test_callback_replay_does_not_exchange_code_twice():
     with _client(deps) as client:
         client.cookies.set(
             "btc_admin_oidc_binding", "b" * 48,
-            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True,
+            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", ,
         )
         first = client.get("/v1/admin/auth/oidc/callback?" + query, follow_redirects=False)
         client.cookies.set(
             "btc_admin_oidc_binding", "b" * 48,
-            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True,
+            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", ,
         )
         replay = client.get("/v1/admin/auth/oidc/callback?" + query, follow_redirects=False)
     assert first.status_code == 303
@@ -376,7 +376,7 @@ def test_callback_exchange_failure_clears_temporary_cookie_without_session():
     with _client(deps) as client:
         client.cookies.set(
             "btc_admin_oidc_binding", "b" * 48,
-            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True,
+            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", ,
         )
         response = client.get("/v1/admin/auth/oidc/callback?" + query)
     assert response.status_code == 400
@@ -394,7 +394,7 @@ def test_callback_denies_unprovisioned_identity_and_weak_assurance():
         with _client(deps) as client:
             client.cookies.set(
                 "btc_admin_oidc_binding", "b" * 48,
-                domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True,
+                domain="portal.example.test", path="/v1/admin/auth/oidc/callback", ,
             )
             response = client.get("/v1/admin/auth/oidc/callback?" + query)
         assert response.status_code == 400
