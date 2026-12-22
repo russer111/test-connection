@@ -87,6 +87,26 @@ def canonical_approval_bytes(payload: Mapping[str, Any]) -> bytes:
             raise ValueError(f"{field} must be a non-empty string")
         if value != value.strip() or len(value) > 512:
             raise ValueError(f"{field} is not canonical or exceeds its bound")
+    field_limits = {
+        "decision_id": 120,
+        "policy_id": 120,
+        "policy_scope": 20,
+        "deployment_environment": 120,
+        "decision": 10,
+        "reviewer_principal_id": 120,
+        "reviewer_key_fingerprint": 64,
+        "reviewer_key_version": 120,
+        "created_by": 120,
+        "nonce": 256,
+    }
+    for field, limit in field_limits.items():
+        if len(payload[field]) > limit:
+            raise ValueError(f"{field} exceeds its storage bound")
+    for field in ("reviewer_key_fingerprint",):
+        if len(payload[field]) != 64 or any(
+            char not in "0123456789abcdef" for char in payload[field]
+        ):
+            raise ValueError(f"{field} must be lowercase SHA-256 hex")
     if type(payload["policy_version"]) is not int or payload["policy_version"] < 1:
         raise ValueError("policy_version must be a positive integer")
     if payload["decision"] not in {"approve", "reject"}:
