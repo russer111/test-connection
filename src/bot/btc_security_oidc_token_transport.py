@@ -56,12 +56,8 @@ class BtcOidcTokenEndpointPolicy:
     timeout_dns_seconds: float = 3.0
 
     def __post_init__(self) -> None:
-        if (
-            not isinstance(self.allowed_hosts, tuple)
-            or not self.allowed_hosts
-            or len(set(self.allowed_hosts)) != len(self.allowed_hosts)
-        ):
-            raise ValueError("OIDC token endpoint host allowlist must be a unique tuple")
+        if not isinstance(self.allowed_hosts, tuple) or not self.allowed_hosts:
+            raise ValueError("OIDC token endpoint host allowlist must be a non-empty tuple")
         normalized: list[str] = []
         for host in self.allowed_hosts:
             if (
@@ -106,7 +102,7 @@ class BtcOidcTokenEndpointPolicy:
             or "*" in parsed.path
         ):
             raise ValueError("OIDC token endpoint must be a fixed allowlisted HTTPS URL")
-        if self.client_authentication_method not in {
+        if not isinstance(self.client_authentication_method, str) or self.client_authentication_method not in {
             "none",
             "client_secret_basic",
             "private_key_jwt",
@@ -171,6 +167,10 @@ class BtcOidcTokenEndpointHttpsTransport:
                 or pair[0] in values
             ):
                 raise BtcOidcTokenTransportError("OIDC token request form is invalid")
+            try:
+                pair[1].encode("utf-8", errors="strict")
+            except UnicodeEncodeError as exc:
+                raise BtcOidcTokenTransportError("OIDC token request form is invalid") from exc
             values[pair[0]] = pair[1]
         if (
             values.get("grant_type") != "authorization_code"
@@ -243,6 +243,21 @@ class BtcOidcTokenEndpointHttpsTransport:
     ) -> bytes:
         if not isinstance(token_uri, str) or token_uri != self._uri:
             raise BtcOidcTokenTransportError("OIDC token destination does not match policy")
+        try:
+            BtcOidcTokenEndpointPolicy(
+                token_uri=self._policy.token_uri,
+                allowed_hosts=self._policy.allowed_hosts,
+                client_authentication_method=self._policy.client_authentication_method,
+                max_request_bytes=self._policy.max_request_bytes,
+                max_response_bytes=self._policy.max_response_bytes,
+                timeout_total_seconds=self._policy.timeout_total_seconds,
+                timeout_connect_seconds=self._policy.timeout_connect_seconds,
+                timeout_sock_connect_seconds=self._policy.timeout_sock_connect_seconds,
+                timeout_sock_read_seconds=self._policy.timeout_sock_read_seconds,
+                timeout_dns_seconds=self._policy.timeout_dns_seconds,
+            )
+        except (TypeError, ValueError) as exc:
+            raise BtcOidcTokenTransportError("Configured OIDC token endpoint policy is invalid") from exc
         body = self._encode_form(fields, authorization_header)
         resolver = BtcOidcPinnedResolver(
             hostname=self._hostname,
