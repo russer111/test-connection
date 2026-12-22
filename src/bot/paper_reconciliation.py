@@ -7,7 +7,7 @@ import json
 import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from bot.paper_intent import fingerprint_paper_intent, paper_intent_fill_mismatches
 from bot.storage import (
@@ -64,7 +64,17 @@ async def _reconciliation_session(store, session):
         yield session
         return
     async with store.sessions() as owned_session:
-        yield owned_session
+        async with owned_session.begin():
+            dialect = store.engine.dialect.name
+            if dialect == "sqlite":
+                # SQLite's legacy driver does not start a DB transaction for SELECT.
+                # Pin one read snapshot before loading portfolio, journal and positions.
+                await owned_session.execute(text("BEGIN"))
+            elif dialect != "postgresql":
+                raise RuntimeError(
+                    f"Paper portfolio reconciliation is unsupported for {dialect!r}"
+                )
+            yield owned_session
 
 
 async def reconcile_paper_portfolio(store, strategy_id: str, *, session=None) -> dict:
@@ -76,7 +86,13 @@ async def reconcile_paper_portfolio(store, strategy_id: str, *, session=None) ->
     strategy = str(strategy_id or "").strip()
     issues: list[str] = []
     async with _reconciliation_session(store, session) as session:
-        portfolio = await session.get(PaperPortfolio, strategy)
+        # On PostgreSQL this row lock serializes reconciliation with every fill,
+        # which takes the same portfolio lock before changing cash or positions.
+        portfolio = await session.scalar(
+            select(PaperPortfolio)
+            .where(PaperPortfolio.strategy_id == strategy)
+            .with_for_update()
+        )
         if portfolio is None:
             return {
                 "status": "BLOCKED",
