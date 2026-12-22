@@ -3344,3 +3344,11 @@ CI #2187 (run ID `51152979341`, SHA `a2b974a423bb6a2c0065a4da3a100106692f76cf`) 
 - `2999371` — implementation plan update.
 
 CI #2190 (run ID `51154969452`) успешно подтвердил предыдущий PostgreSQL integration HEAD `bd89cef`: **1,477 passed**, Ruff и все остальные CI stages passed. Он не включает новые Host-enforcement changes. Требуется новый CI на актуальном HEAD. Production TLS ingress, callback access-log redaction and independent security review остаются обязательными до любого включения OIDC. PR #34 remains Draft and unmerged; default OIDC remains disabled.
+
+
+
+### CI #2196 follow-up — 2026-12-22
+
+CI #2196 (run `51155956148`, HEAD `b7b7069`) завершился FAILURE: **1,468 passed, 12 failed**. Все 12 ошибок имели одну причину — новый helper проверки Host использовал `urlsplit`, но импорт не был добавлен. Это не ошибка логики тестовых сценариев; падали маршруты OIDC в unit и PostgreSQL integration tests на вызове helper.
+
+Исправление внесено отдельным коммитом `b7949f2`: добавлен явный импорт `urlsplit` в `src/bot/btc_security_oidc_http.py`. Требуется новый CI на актуальном HEAD `b7949f25ce2a15afb491a0947664b740cf02274a`. До успешного повторного прогона Host enforcement считать непроверенным. OIDC остаётся disabled-by-default; merge и deployment не выполнялись.
