@@ -78,7 +78,7 @@ async def test_independent_spot_l2_storage_is_idempotent_and_provider_isolated()
         assert coinbase_row.sequence_id is None
         assert kraken_row.sequence_id is None
         assert coinbase_row.sequence_semantics == "venue_protocol_has_no_monotonic_sequence_cursor"
-        assert kraken_row.previous_evidence_sha256 == _observation("kraken_spot").previous_evidence_sha256
+        assert kraken_row.previous_evidence_sha256 == kraken.previous_evidence_sha256
         assert coinbase_row.provider_id != kraken_row.provider_id
         assert coinbase_row.observation_payload["endpoint"].endswith("#level2_batch")
         assert kraken_row.observation_payload["endpoint"].endswith("#book")
