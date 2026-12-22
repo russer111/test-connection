@@ -1,6 +1,6 @@
 # BTC OIDC — Secure JWKS Transport Design
 
-Status: implementation design only. No HTTP transport is implemented or enabled by this document.
+Status: isolated HTTPS transport implementation exists and has passed CI; it is not connected to the JWKS cache or any OIDC login flow, and is not enabled in production.
 
 ## 1. Objective and boundary
 
@@ -8,18 +8,13 @@ Provide the injected fetcher required by `BtcOidcJwksCache` without allowing a c
 
 This component is limited to fetching one configured JWKS document. It does not perform discovery, token exchange, OIDC callback handling, authentication, session creation, or administrative authorization. No provider is selected or enabled.
 
-## 2. Transport choice to validate before coding
+## 2. Selected transport implementation
 
-The project currently declares `httpx` as a core dependency. A DNS preflight followed by a normal HTTPX request is explicitly rejected: the HTTP stack could perform a second DNS lookup and connect to a different address.
+The project keeps `httpx` for existing services and adds `aiohttp>=3.12,<4` only to the API optional dependency set. The dedicated JWKS transport uses `aiohttp.TCPConnector` with a custom `AbstractResolver`; it does not replace unrelated HTTPX clients.
 
-Preferred implementation candidate: an isolated `aiohttp` transport using its documented custom `AbstractResolver` integration with `TCPConnector`. The resolver wrapper will delegate DNS lookup to a controlled resolver, validate every returned address, and return those exact vetted socket addresses to the connector. The URL hostname remains unchanged so TLS certificate validation and SNI use the configured hostname.
+`BtcOidcPinnedResolver` resolves only the configured hostname, validates every returned A/AAAA address, rejects the entire answer set if any address is prohibited, and returns validated numeric addresses directly to the connector. DNS caching and connection reuse are disabled. The original URL hostname remains in the request so TLS certificate hostname validation and SNI use the configured name.
 
-This is a design choice, not yet a dependency decision. Before implementation:
-- pin and review a supported `aiohttp` 3.x release range;
-- inspect the exact `AbstractResolver.resolve/close` contract and `ResolveResult` shape for that range;
-- verify connector behavior with an instrumented local test server;
-- add the dependency only to the API extra unless another production use is justified;
-- do not silently replace the existing HTTPX stack for unrelated services.
+The exact aiohttp resolver/connector behavior has been exercised by deterministic tests and CI against the dependency resolved by the project. This is still an isolated component, not a production provider integration.
 
 A transport implementation based on HTTPX is acceptable only if it can prove, with tests, that the socket connects to the exact IP address already validated while retaining TLS hostname verification. A separate DNS lookup followed by a regular HTTPX request does not meet this requirement.
 
@@ -125,3 +120,36 @@ Integration:
 - aiohttp client reference: `TCPConnector` custom resolver, DNS cache, TLS, and connection lifecycle options.
 
 The library documentation informs the candidate design only; the exact dependency version and behavior must be verified against the version pinned by the project before implementation.
+
+
+## 10. Implementation and CI status — isolated HTTPS transport
+
+The repository now contains:
+- `src/bot/btc_security_jwks_transport.py`;
+- `tests/test_btc_security_jwks_transport.py`;
+- `tests/test_btc_security_jwks_transport_https.py`.
+
+The transport currently enforces:
+- exact equality with the server-configured JWKS URI and revalidation of the immutable JWKS policy at the network boundary;
+- exact configured DNS hostname and port 443 only;
+- per-connection custom DNS resolution, bounded answer count, rejection of malformed/scoped/special-purpose/non-global addresses, and fail-closed handling of mixed public/private answers;
+- direct return of validated numeric DNS results to aiohttp, with DNS cache disabled and connection reuse disabled;
+- TLS verification retained for the configured hostname; no insecure SSL mode;
+- no environment proxy, no explicit proxy, no redirects, no cookies, and identity content encoding only;
+- finite total/connect/socket-connect/read timeouts;
+- status, media type, content-encoding, content-length and transfer-encoding checks;
+- bounded streaming response reads and rejection of empty/oversized bodies.
+
+CI run 2076 passed on exact commit `fa3ac57d436065d2a5a43a1886cc7b28891ba0ea`: 1300 tests passed, Ruff passed, and all workflow steps passed, including SQLite/PostgreSQL test execution, encrypted backup/restore, Compose validation, and DEMO/full-stack smoke tests. The local TLS integration tests specifically exercise successful hostname verification with SNI, certificate hostname mismatch rejection, and redirect rejection.
+
+### Remaining validation and integration work
+
+This result does not establish production readiness. Still required:
+- review and test DNS resolver timeout behavior, address-family handling, DNS changes across separate fetches, and proof that each fresh connection uses only the validated address result;
+- add real-server tests for chunked oversized responses, truncated/malformed framing, and timeout behavior (the current streamed-size test is deterministic but uses a fake response stream);
+- test failure behavior for untrusted certificates in addition to hostname mismatch;
+- wire this transport only as the fixed fetcher for `BtcOidcJwksCache`, with no caller-controlled fetcher or URI injection at runtime;
+- add deterministic end-to-end local-provider tests for transport + parser + cache rotation/unknown-`kid` refresh and stale-key failure;
+- complete provider configuration, discovery/token endpoint policy, callback, token exchange, session middleware, and independent security review before any OIDC route is mounted.
+
+No production identity provider, live credentials, OIDC routes, admin middleware, or production authentication are enabled. The project remains read-only and Paper Trading only.
