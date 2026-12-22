@@ -115,3 +115,16 @@ A focused review of the complete writer tails and existing observer tests found 
 Existing tests in `tests/test_paper_btc_observer.py` already cover cash-only rollback, duplicate-cycle replay, tampered observation/snapshot payloads, snapshot-key reuse, and in-transaction reconciliation. Extend this suite with position-bearing success and rejection cases, exact policy-pin replay verification, standalone snapshot replay tampering, full-ledger-versus-position-table mismatch, and injected failure after snapshot/policy-pin creation but before observer-row insertion. Mirror concurrency and atomic rollback coverage in `tests/test_postgres_btc_observer_concurrency.py` and the relevant PostgreSQL integration suite.
 
 These findings are audit results only. No writer code changed in this review, and both position-bearing guards remain active.
+
+## 9. Ledger reconciliation hardening — implementation in progress (23 Dec 2026)
+
+The first code increment reuses the existing read-only `reconcile_paper_portfolio(..., session=session)` routine from both BTC snapshot writers:
+
+- The standalone BTC valuation writer now rebuilds the complete append-only ledger in its own transaction before comparing cash and positions.
+- The atomic BTC observer writer now performs the same in-session reconciliation while holding the portfolio lock, before its current cash-only opening-deposit checks.
+- Both writers explicitly issue SQLite `BEGIN IMMEDIATE` before their first read. SQLite does not enforce `FOR UPDATE`; this write reservation is needed to serialize snapshot validation against concurrent fills. PostgreSQL continues to use the portfolio row lock.
+- Added SQLite regression tests that tamper with the opening ledger payload and require both writers to reject the snapshot without persisting an observer row or valuation snapshot.
+
+Code commits: `343499294a8498f500d954c5511190e6505f5a8b`, `5c0c75ecb42545b2ca4376af64ee0b99e174c799`, `a531b6e22b7c8e102ee9336b33ebf3981d17853c`, `b8aa4a7f1b9f655d7d616d03295089d36ffd6e87`, `b10c6712c094eb8d0e795b537461a20f1f5fd00f`.
+
+This increment does **not** implement the shared BTC quorum/source-provenance validator, does not harden snapshot/policy-pin replay, and does not enable position-bearing observer snapshots. Both position-bearing guards remain active. CI run `51193158032` is running on exact code SHA `b10c6712c094eb8d0e795b537461a20f1f5fd00f`; acceptance remains pending until it completes successfully and the broader validator/replay/concurrency work is finished.
