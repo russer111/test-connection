@@ -73,6 +73,15 @@ class BtcOidcHttpDependencies:
             raise ValueError("OIDC code exchanger provider does not match")
         if getattr(self.verifier, "provider", None) != self.provider:
             raise ValueError("OIDC ID-token verifier provider does not match")
+        required_methods = (
+            (self.transactions, ("create", "consume")),
+            (self.exchanger, ("exchange_code",)),
+            (self.verifier, ("verify",)),
+            (self.identities, ("resolve",)),
+            (self.admin_sessions, ("create_session", "resolve_session", "revoke_session", "verify_csrf")),
+        )
+        if any(not callable(getattr(target, method, None)) for target, methods in required_methods for method in methods):
+            raise ValueError("OIDC HTTP dependency bundle is incomplete")
         if not isinstance(self.after_login_path, str) or not self.after_login_path.startswith("/"):
             raise ValueError("post-login destination must be a fixed local path")
         parsed = urlsplit(self.after_login_path)
@@ -109,7 +118,10 @@ def create_btc_oidc_http_router(
             return False
         try:
             address = ipaddress.ip_address(client.host)
-            networks = tuple(ipaddress.ip_network(item, strict=True) for item in deployment.trusted_proxy_networks)
+            networks = tuple(
+                ipaddress.ip_network(item, strict=True)
+                for item in deployment.trusted_proxy_networks
+            )
         except ValueError:
             return False
         return any(address.version == network.version and address in network for network in networks)
@@ -152,6 +164,7 @@ def create_btc_oidc_http_router(
             clear_oidc_browser_binding_cookie(response)
             return response
         raw_query: Any = request.scope.get("query_string")
+        completion = None
         try:
             parsed = parse_btc_oidc_authorization_response(
                 raw_query,
@@ -190,6 +203,13 @@ def create_btc_oidc_http_router(
                 response.headers["Pragma"] = "no-cache"
                 set_btc_admin_session_cookies(response, completion.credentials)
         except Exception:
+            if completion is not None:
+                try:
+                    await dependencies.admin_sessions.revoke_session(
+                        completion.credentials.session_token
+                    )
+                except Exception:
+                    pass
             response = JSONResponse(
                 {"detail": "OIDC login could not be completed."},
                 status_code=400,
@@ -211,8 +231,11 @@ def create_btc_oidc_http_router(
             and len(csrf_cookie) <= 256
             and hmac.compare_digest(csrf_cookie, csrf_header)
         )
-        if (not trusted_ingress(request)
-                or not deployment.accepts_origin(request.headers.get("origin")) or not valid_csrf):
+        if (
+            not trusted_ingress(request)
+            or not deployment.accepts_origin(request.headers.get("origin"))
+            or not valid_csrf
+        ):
             response.status_code = 403
         elif isinstance(token, str) and 32 <= len(token) <= 256:
             try:
