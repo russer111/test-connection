@@ -130,6 +130,48 @@ async def test_unknown_kid_refresh_is_rate_limited():
 
 
 @pytest.mark.asyncio
+async def test_concurrent_unknown_kid_requests_share_one_bounded_refresh():
+    body = jwks_body()
+    calls = 0
+    started = asyncio.Event()
+    release = asyncio.Event()
+    clock = FakeClock()
+
+    async def fetcher(uri):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return body
+        started.set()
+        await release.wait()
+        return body
+
+    cache = BtcOidcJwksCache(
+        jwks_policy=jwks_policy(),
+        cache_policy=BtcOidcJwksCachePolicy(
+            ttl_seconds=300,
+            unknown_kid_refresh_interval_seconds=1,
+        ),
+        fetcher=fetcher,
+        monotonic_clock=clock,
+    )
+    await cache.get_signing_key("key-1")
+    clock.advance(2)
+
+    tasks = [
+        asyncio.create_task(cache.get_signing_key("attacker-kid"))
+        for _ in range(8)
+    ]
+    await started.wait()
+    release.set()
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert calls == 2
+    assert all(isinstance(result, BtcOidcJwksError) for result in results)
+    assert all("Unknown JWKS key identifier" in str(result) for result in results)
+
+
+@pytest.mark.asyncio
 async def test_expired_cache_fails_closed_when_refresh_fails():
     body = jwks_body()
     calls = 0
