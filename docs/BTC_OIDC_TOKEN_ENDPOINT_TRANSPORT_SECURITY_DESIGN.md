@@ -29,6 +29,8 @@ src/bot/btc_security_oidc_token_transport.py implements:
 - HTTP 200 only, one JSON content type, identity encoding only, and strict Content-Length / Transfer-Encoding consistency checks;
 - generic transport errors that do not include request body, authorization header, response body, authorization code, token, or secret.
 
+## Strict token response parser
+
 The transport returns response bytes only. A separate strict parser now exists in `src/bot/btc_security_oidc_token_response.py`. It rejects duplicate JSON members (including nested objects), malformed UTF-8/JSON, non-standard constants, unexpected fields, missing required token members, invalid Bearer token type, invalid expiry/scope values, and over-limit values. It returns only the ID-token candidate and non-secret metadata; it deliberately discards access_token and never returns or persists refresh_token.
 
 ## 3. Client authentication constraints
