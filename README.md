@@ -23,6 +23,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Android thin client and controlled server security architecture](docs/ANDROID_THIN_CLIENT_SERVER_SECURITY_ARCHITECTURE.md)
 - [Trusted BTC admin OIDC provider adapter specification](docs/BTC_TRUSTED_OIDC_PROVIDER_ADAPTER_SPEC.md)
 - [BTC admin OIDC authorization-code and callback implementation plan](docs/BTC_OIDC_AUTHORIZATION_CODE_CALLBACK_IMPLEMENTATION_PLAN.md)
+- [BTC admin OIDC callback parser and authorization request primitives](src/bot/btc_security_oidc_authorization.py)
 - [BTC admin OIDC token-endpoint HTTPS transport security design](docs/BTC_OIDC_TOKEN_ENDPOINT_TRANSPORT_SECURITY_DESIGN.md)
 - [BTC admin OIDC token response parsing and validation](docs/BTC_OIDC_TOKEN_ENDPOINT_TRANSPORT_SECURITY_DESIGN.md#strict-token-response-parser)
 - [BTC admin OIDC encryption-key operations and rotation runbook](docs/BTC_OIDC_ENCRYPTION_KEY_OPERATIONS.md)
