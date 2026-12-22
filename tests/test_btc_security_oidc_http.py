@@ -6,6 +6,8 @@ from urllib.parse import urlencode
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from bot.api import create_app
+
 from bot.btc_security_identity import VerifiedBtcSecurityPrincipal
 from bot.btc_security_jwks import BtcOidcJwksPolicy
 from bot.btc_security_oidc_http import (
@@ -290,3 +292,17 @@ def test_enabled_adapter_rejects_untrusted_direct_ingress():
     response = client.get("/v1/admin/auth/oidc/start")
     assert response.status_code == 403
     assert transactions.create_calls == []
+
+
+def test_api_mounts_oidc_only_after_explicit_dependency_injection():
+    deps, *_ = _dependencies()
+    default_app = create_app()
+    assert "/v1/admin/auth/oidc/start" not in {route.path for route in default_app.routes}
+
+    enabled_app = create_app(oidc_http_dependencies=deps)
+    paths = {route.path for route in enabled_app.routes}
+    assert "/v1/admin/auth/oidc/start" in paths
+    assert "/v1/admin/auth/oidc/callback" in paths
+    assert "/v1/admin/auth/oidc/logout" in paths
+    # Existing admin routes remain present and are not replaced by this adapter.
+    assert "/v1/admin/paper/portfolios" in paths
