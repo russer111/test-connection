@@ -128,6 +128,51 @@ def test_accepts_exact_configured_https_endpoint():
     assert validate_btc_oidc_jwks_uri(uri, ("login.example.test",)) == uri
 
 
+
+@pytest.mark.parametrize(
+    "allowed_hosts",
+    [
+        (),
+        ("login.example.test", ["unhashable"]),
+        ("login.example.test", "login.example.test"),
+        ("*.example.test",),
+        ("example.test:443",),
+        ("127.0.0.1",),
+        ("login.example.test.",),
+        ("localhost",),
+        ("metadata.localhost",),
+        ("singlelabel",),
+        ("bad host.example.test",),
+    ],
+)
+def test_policy_rejects_malformed_or_mutable_host_allowlists(allowed_hosts):
+    with pytest.raises(ValueError):
+        policy(allowed_hosts=allowed_hosts)
+
+
+@pytest.mark.parametrize(
+    "allowed_algorithms",
+    [
+        (),
+        ["RS256"],
+        ("RS256", ["unhashable"]),
+        ("RS256", "RS256"),
+        ("HS256",),
+        (None,),
+    ],
+)
+def test_policy_rejects_malformed_or_mutable_algorithm_allowlists(allowed_algorithms):
+    with pytest.raises(ValueError):
+        policy(allowed_algorithms=allowed_algorithms)
+
+
+def test_uri_rejects_ip_literal_even_when_it_is_publicly_routable():
+    with pytest.raises(BtcOidcJwksError, match="DNS names"):
+        validate_btc_oidc_jwks_uri(
+            "https://8.8.8.8/jwks",
+            ("8.8.8.8",),
+        )
+
 def test_policy_bounds_key_count():
     with pytest.raises(ValueError, match="key-count"):
         policy(max_keys=129)
