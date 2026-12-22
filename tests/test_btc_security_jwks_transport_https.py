@@ -229,24 +229,24 @@ async def test_real_https_transport_does_not_follow_redirects(tmp_path: Path, mo
 
 def _chunked_response(chunks: tuple[bytes, ...]) -> bytes:
     headers = (
-        b"HTTP/1.1 200 OK\\r\\n"
-        b"Content-Type: application/json\\r\\n"
-        b"Transfer-Encoding: chunked\\r\\n"
-        b"Connection: close\\r\\n\\r\\n"
+        b"HTTP/1.1 200 OK\r\n"
+        b"Content-Type: application/json\r\n"
+        b"Transfer-Encoding: chunked\r\n"
+        b"Connection: close\r\n\r\n"
     )
     body = b"".join(
-        f"{len(chunk):X}\\r\\n".encode() + chunk + b"\\r\\n"
+        f"{len(chunk):X}\r\n".encode() + chunk + b"\r\n"
         for chunk in chunks
     )
-    return headers + body + b"0\\r\\n\\r\\n"
+    return headers + body + b"0\r\n\r\n"
 
 
 def _content_length_response(declared_length: int, body: bytes) -> bytes:
     return (
-        b"HTTP/1.1 200 OK\\r\\n"
-        b"Content-Type: application/json\\r\\n"
-        + f"Content-Length: {declared_length}\\r\\n".encode()
-        + b"Connection: close\\r\\n\\r\\n"
+        b"HTTP/1.1 200 OK\r\n"
+        b"Content-Type: application/json\r\n"
+        + f"Content-Length: {declared_length}\r\n".encode()
+        + b"Connection: close\r\n\r\n"
         + body
     )
 
