@@ -3371,3 +3371,15 @@ CI #2196 (run `51155956148`, HEAD `b7b7069`) завершился FAILURE: **1,4
 - Контракт ingress и implementation plan обновлены: будущие reverse proxy/load balancer/CDN/platform logs должны независимо исключать query string; контейнерная настройка их не контролирует.
 - Следующий этап: проверить эффективные logging settings будущего ingress, провести TLS/reverse-proxy integration tests, затем независимый security review. Не включать OIDC и не считать deployment готовым.
 - PR #34 остаётся Draft и не объединён; live execution, Railway и расходы не запускались.
+
+
+### Final verification of Uvicorn access-log mitigation — 2026-12-22
+
+Последний прогон CI #2202 (run `51159557723`) завершился **SUCCESS** на точном HEAD `60eba66b1be30808e904faecdc8845d026ff1465`, содержащем отключение стандартного Uvicorn access log и все три документальных обновления.
+
+- 1,480 тестов прошли; 2 предупреждения; Ruff: `All checks passed!`.
+- Все 18 job steps успешны: SQLite/PostgreSQL, lint, shell, portal JS, encrypted backup/restore, Docker Compose validation, DEMO build/smoke и полный Compose build/smoke.
+- Подтверждено в job logs: тесты завершились за 50.37s, без failed tests.
+- Предупреждения: Starlette/httpx TestClient deprecation и короткий HMAC test key (21 bytes). Это не провал CI; оставить в списке технического обслуживания.
+- Значит, Dockerfile изменение `--no-access-log` прошло полный build/smoke CI. Оно не подтверждает настройки будущего reverse proxy/CDN/platform ingress.
+- OIDC остаётся disabled-by-default. До enablement всё ещё обязательны TLS/reverse-proxy integration tests, проверка логирования каждого ingress слоя, production provider/secret setup и независимый security review. PR #34 не объединять.
