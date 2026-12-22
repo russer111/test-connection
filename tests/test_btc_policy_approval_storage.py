@@ -24,6 +24,7 @@ from bot.storage import MarketStore
 
 
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
+_TEST_PRIVATE_KEY = Ed25519PrivateKey.generate()
 
 
 def _policy(*, approved_at=NOW):
@@ -45,7 +46,7 @@ def _policy(*, approved_at=NOW):
 
 
 def _signed(policy, *, issued_at=NOW):
-    private = Ed25519PrivateKey.generate()
+    private = _TEST_PRIVATE_KEY
     public = private.public_key().public_bytes(
         encoding=serialization.Encoding.Raw,
         format=serialization.PublicFormat.Raw,
@@ -175,6 +176,24 @@ async def test_signed_approval_is_persisted_once_and_rechecked_against_active_ke
                 async with session.begin():
                     await registry.persist_approval_in_session(
                         session, policy=policy, approval=approval,
+                        deployment_environment="test", verified_at=NOW,
+                    )
+        # A fresh signature with a different decision ID and nonce must still
+        # not create a second approval for the same immutable policy version.
+        second_payload = dict(approval.payload)
+        second_payload["decision_id"] = "decision-0002"
+        second_payload["nonce"] = "nonce-0002"
+        second_approval = SignedPolicyApproval(
+            second_payload,
+            base64.b64encode(
+                _TEST_PRIVATE_KEY.sign(canonical_approval_bytes(second_payload))
+            ).decode("ascii"),
+        )
+        with pytest.raises(IntegrityError):
+            async with store.sessions() as session:
+                async with session.begin():
+                    await registry.persist_approval_in_session(
+                        session, policy=policy, approval=second_approval,
                         deployment_environment="test", verified_at=NOW,
                     )
         async with store.sessions() as session:
