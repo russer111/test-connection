@@ -278,3 +278,22 @@ async def test_policy_pin_rejects_tampered_persisted_policy_snapshot():
             ) is None
     finally:
         await store.close()
+
+
+@pytest.mark.asyncio
+async def test_production_approved_policy_cannot_be_persisted_without_signed_decision():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        policy_store = BtcQuorumRiskPolicyStore(
+            store.sessions, deployment_environment="test"
+        )
+        with pytest.raises(ValueError, match="requires a signed approval"):
+            await policy_store.persist_policy(
+                _policy(), persisted_by="operator", persisted_at=NOW
+            )
+        async with store.sessions() as session:
+            rows = list((await session.scalars(select(BtcQuorumRiskPolicySnapshot))).all())
+            assert rows == []
+    finally:
+        await store.close()
