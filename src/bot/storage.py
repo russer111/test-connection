@@ -4633,17 +4633,6 @@ class MarketStore:
                         raise ValueError("paper portfolio does not exist")
                     if portfolio.status != "ACTIVE" or portfolio.base_currency != "BTC":
                         raise ValueError("BTC valuation base currency does not match an active BTC paper portfolio")
-                    # Rebuild the complete append-only ledger in this transaction;
-                    # matching the mutable position table alone is not sufficient.
-                    from bot.paper_reconciliation import reconcile_paper_portfolio
-                    ledger_reconciliation = await reconcile_paper_portfolio(
-                        self, strategy, session=session,
-                    )
-                    if ledger_reconciliation.get("status") != "RECONCILED":
-                        issues = ",".join(ledger_reconciliation.get("issues", []))
-                        raise ValueError(
-                            "BTC paper ledger reconciliation failed: " + issues
-                        )
                     if Decimal(str(portfolio.cash_balance)) != values["cash_balance"]:
                         raise ValueError("BTC valuation cash balance does not match paper portfolio ledger")
                     persisted_positions = list((await session.scalars(
@@ -4993,6 +4982,21 @@ class MarketStore:
                                 "BTC source observation changed or failed verification at snapshot transaction boundary"
                             )
 
+                # Validate the append-only journal after caller-supplied
+                # valuation and source evidence have passed their own boundary
+                # checks. This preserves precise rejection reasons for malformed
+                # snapshots while still requiring a reconciled ledger before any
+                # replay acceptance or persistence.
+                if currency == "BTC":
+                    from bot.paper_reconciliation import reconcile_paper_portfolio
+                    ledger_reconciliation = await reconcile_paper_portfolio(
+                        self, strategy, session=session,
+                    )
+                    if ledger_reconciliation.get("status") != "RECONCILED":
+                        issues = ",".join(ledger_reconciliation.get("issues", []))
+                        raise ValueError(
+                            "BTC paper ledger reconciliation failed: " + issues
+                        )
                 portfolio = await session.get(PaperPortfolio, strategy)
                 if portfolio is None:
                     raise ValueError("paper portfolio does not exist")
