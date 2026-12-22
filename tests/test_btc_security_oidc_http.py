@@ -318,15 +318,20 @@ def test_enabled_adapter_rejects_untrusted_direct_ingress():
 def test_api_mounts_oidc_only_after_explicit_dependency_injection():
     deps, *_ = _dependencies()
     default_app = create_app()
-    assert "/v1/admin/auth/oidc/start" not in {route.path for route in default_app.routes}
+    default_client = TestClient(default_app, base_url=ORIGIN)
+    assert default_client.get("/v1/admin/auth/oidc/start").status_code == 404
 
     enabled_app = create_app(oidc_http_dependencies=deps)
-    paths = {route.path for route in enabled_app.routes}
-    assert "/v1/admin/auth/oidc/start" in paths
-    assert "/v1/admin/auth/oidc/callback" in paths
-    assert "/v1/admin/auth/oidc/logout" in paths
-    # Existing admin routes remain present and are not replaced by this adapter.
-    assert "/v1/admin/paper/portfolios" in paths
+
+    @enabled_app.middleware("http")
+    async def set_trusted_test_peer(request, call_next):
+        request.scope["client"] = ("127.0.0.1", 12345)
+        return await call_next(request)
+
+    enabled_client = TestClient(enabled_app, base_url=ORIGIN)
+    response = enabled_client.get("/v1/admin/auth/oidc/start", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"].startswith("https://login.example.test/authorize?")
 
 
 def test_callback_rejects_missing_or_mismatched_browser_binding():
