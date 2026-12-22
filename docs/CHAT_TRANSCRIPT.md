@@ -3228,3 +3228,63 @@ CI recovery: an earlier CI attempt exposed a syntax error in the new storage mod
 The successful CI result is a test-pipeline result only. It does not mean a production backup destination is configured or a real data collector is running. No Railway/production deployment, live feed collector, Paper Observer, strategy, risk runtime or real trade execution was started. AI Hub remains paused. Capital-preservation-first, spot-only, no leverage and no automatic real execution remain unchanged.
 
 Next development focus: continue auditing the evidence-storage schema and design source request/collection attempt journaling and measurable per-source quality statistics offline, before requesting any permission to start collection. Preserve raw provenance, append-only corrections, independent-source lineage and fail-closed handling of conflicting data.
+
+
+## 2026-12-21–22 — OIDC security foundation, thin Android client and daily context recovery
+
+### Conversation decisions and work context
+
+The user reaffirmed that the project must prioritize capital preservation, data integrity, reproducibility and security over speed or short-term profit. The application remains read-only / Paper Trading: no live order execution, no transaction signing or broadcasting, and no trading secrets in the client.
+
+The security work advanced through the trusted identity and administrative-access foundation:
+- role registry and authorization primitives remain storage/application building blocks, not a complete authentication boundary;
+- exact external identity resolution uses the trusted `issuer + subject` pair;
+- server-side administrative session storage, CSRF verification and session revocation primitives exist;
+- OIDC login transaction storage uses hashed state/nonce/browser binding, encrypted PKCE verifier, bounded lifetime and atomic one-time consumption;
+- migration 0043 adds OIDC encryption-key versioning; bounded cleanup exists as a callable repository operation, but no scheduler is deployed;
+- strict ID-token validation and bounded JWKS parsing/URI validation have tests;
+- JWKS network transport is still a design only. Do not treat the injected fetcher boundary as production-safe, and do not mount admin routes before the trusted OIDC callback, cookie/CSRF/origin/rate-limit and assurance-policy chain is complete.
+
+Security hardening and verification:
+- CI #2048 (run 51080491472), exact HEAD `4cc3e98dacd21232ff66c82bcc4d492bd996e5d0`: SUCCESS; 1214 tests and full workflow checks.
+- CI #2056 (run 51086648036), exact HEAD `524539c54fd88b84ba14d9045711cfa81d192599`: SUCCESS.
+- CI #2058 (run 51087919254), exact HEAD `79d25a2c4bdbc8a5c8f7f64e4cfe3551507caea9`: SUCCESS.
+- Secure JWKS transport design: `docs/BTC_OIDC_JWKS_TRANSPORT_SECURITY_DESIGN.md`, commit `0eda905b3cbd4e1a4949bbe3f638e84ef8aaa022`.
+- Trusted OIDC adapter spec updated to reference the transport design: commit `4e0d71945c2e55ce84860e7808921654ff94f651`.
+
+At the last recorded check, CI #2063 (run ID `51090254081`, exact HEAD `4e0d71945c2e55ce84860e7808921654ff94f651`) was still `in_progress`; no success or failure had yet been confirmed. Next step is to poll that exact run and inspect jobs/results before proceeding. URL: https://github.com/russer111/test-connection/actions/runs/51090254081
+
+### Mandatory thin-client architecture decision (2026-12-22)
+
+The user proposed distributing only a free, minimal Android APK with limited client-side functionality, while keeping analytics, intelligence and sensitive components on owner-controlled server infrastructure. This is now a binding architecture requirement:
+- APK is a thin client; it has no direct database access, trading/administrative secrets, strategy logic or trusted authorization decisions.
+- All core analytics, strategies, risk engine, market/news data, databases, Paper Trading, journals and administration stay server-side.
+- The APK communicates only with a public API boundary; server-side authorization and entitlement checks are authoritative.
+- APK hardening (release signing, integrity checks, obfuscation) is defense-in-depth, not a promise that reverse engineering or modification is impossible.
+- A compromised client must not expose the core, secrets, database or elevated privileges.
+
+Specification: `docs/ANDROID_THIN_CLIENT_SERVER_SECURITY_ARCHITECTURE.md`; commits `7676078` and `6c41cfb` (as recorded in project context).
+
+### Paused work and non-negotiable restrictions
+
+- AIH remains paused; do not resume without explicit user permission.
+- Transaction Security Guard / PR #32 remains paused; preserve its branch and PR, do not resume or merge without explicit permission.
+- DEX Scalping Lab remains deferred.
+- Railway must not be used and no funds may be spent without fresh explicit permission.
+- PR #34 remains Draft and must not be merged without explicit user permission. Its unusually large diff/history must be reviewed separately; do not rewrite history or force-push.
+- Preserve canonical GitHub work and independent backup requirements. Do not claim a backup is active unless an actual successful run and destination are verified.
+- Keep production execution disabled; no wallet signing keys, transaction broadcast or automatic real trades.
+
+### New standing workflow rule — daily chronology review
+
+The user explicitly requested: at the beginning of each new project-work day, review the available chat chronology for the preceding 2–3 days, reconcile decisions, constraints, implementation/test status and open work with the repository, and resume only from the last verified point. This is a start-of-day action when the user returns; it is not a background process and must not be represented as one.
+
+User message: “зафиксируй себе правило каждый новый день делать такие проходы по хронологии чата за два-три дня,для тебя будет полезно,чтобы ты чего то не упускал и не терял контекст”.
+
+Assistant confirmed the daily review rule and clarified that it can only be performed when a conversation/work session starts, not autonomously in the background.
+
+User then requested: “ок,и обнови текстовый файл беседы”. This entry records that update request and the corresponding archive maintenance.
+
+### Immediate next action
+
+Poll CI #2063 and confirm its terminal status. If successful, record the exact tested HEAD and workflow evidence; if failed, inspect logs and fix the concrete failure. Then continue the secure JWKS transport implementation/design verification without enabling admin routes prematurely. Keep the thin Android client/server separation as a mandatory design constraint.
