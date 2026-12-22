@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
-from bot.storage import MarketStore, _validate_btc_quote_event_time
+from bot.storage import MarketStore, PaperLedgerEvent, _validate_btc_quote_event_time
 from bot.paper_btc_valuation import value_paper_positions_in_btc
 
 
@@ -184,6 +184,39 @@ async def test_btc_valuation_snapshots_are_currency_checked_idempotent_and_appen
     assert history["snapshot_count"] == 2
     assert Decimal(history["points"][0]["equity"]) == Decimal("0.135")
     assert Decimal(history["max_drawdown_pct"]) == Decimal("0")
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_snapshot_rejects_tampered_append_only_ledger():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-valuation-ledger-tamper"
+    await store.open_paper_portfolio(
+        strategy_id=strategy, initial_cash="0.135",
+        base_currency="BTC", event_key="btc-valuation-ledger-tamper-opening",
+    )
+    async with store.sessions() as session:
+        event = await session.scalar(
+            select(PaperLedgerEvent).where(
+                PaperLedgerEvent.event_key == "btc-valuation-ledger-tamper-opening"
+            )
+        )
+        event.payload = {**event.payload, "initial_cash": "9"}
+        await session.commit()
+    valuation = {
+        "status": "complete", "base_currency": "BTC",
+        "observed_at": NOW.isoformat(), "equity": "0.135",
+        "cash_balance": "0.135", "market_value": "0",
+        "unrealized_pnl": "0", "live_execution_enabled": False,
+        "position_count": 0, "valued_position_count": 0, "valued_positions": [],
+        "market_evidence": {"reports": {}},
+    }
+    with pytest.raises(ValueError, match="BTC paper ledger reconciliation failed"):
+        await store.record_paper_portfolio_valuation_snapshot(
+            strategy_id=strategy, snapshot_key="btc-ledger-tamper-snapshot",
+            valuation=valuation,
+        )
     await store.close()
 
 
