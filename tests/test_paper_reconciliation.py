@@ -265,6 +265,52 @@ async def test_initial_deposit_replay_rejects_tampered_persisted_payload():
 
 
 @pytest.mark.asyncio
+async def test_initial_deposit_replay_rejects_inconsistent_portfolio_identity():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="1000",
+        event_key="deposit-portfolio-identity",
+    )
+    async with store.sessions() as session:
+        async with session.begin():
+            portfolio = await session.get(PaperPortfolio, STRATEGY)
+            portfolio.initial_cash = Decimal("999")
+
+    with pytest.raises(ValueError, match="deposit replay integrity"):
+        await store.open_paper_portfolio(
+            strategy_id=STRATEGY,
+            initial_cash="1000",
+            event_key="deposit-portfolio-identity",
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_initial_deposit_replay_rejects_missing_portfolio():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="1000",
+        event_key="deposit-missing-portfolio",
+    )
+    async with store.sessions() as session:
+        async with session.begin():
+            portfolio = await session.get(PaperPortfolio, STRATEGY)
+            await session.delete(portfolio)
+
+    with pytest.raises(ValueError, match="deposit replay integrity"):
+        await store.open_paper_portfolio(
+            strategy_id=STRATEGY,
+            initial_cash="1000",
+            event_key="deposit-missing-portfolio",
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_paper_fill_replay_rejects_tampered_persisted_payload():
     store = await populated_store()
     async with store.sessions() as session:
