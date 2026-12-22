@@ -339,6 +339,29 @@ class OrderBookSample(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
+class OKXSpotBookObservation(Base):
+    """Provider-isolated immutable OKX Spot L2 observations; never a Binance quality input."""
+    __tablename__ = "okx_spot_book_observations"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider_id", "instrument", "sequence_id",
+            name="uq_okx_spot_book_provider_instrument_sequence",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider_id: Mapped[str] = mapped_column(String(40), default="okx")
+    source_id: Mapped[str] = mapped_column(String(80))
+    instrument: Mapped[str] = mapped_column(String(30), index=True)
+    endpoint: Mapped[str] = mapped_column(String(120))
+    sequence_id: Mapped[str] = mapped_column(String(40))
+    event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    raw_payload_sha256: Mapped[str] = mapped_column(String(64))
+    normalized_book_sha256: Mapped[str] = mapped_column(String(64))
+    observation_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class AggregateTradeRecord(Base):
     """Immutable normalized public trade event, unique per venue symbol and aggregate ID."""
     __tablename__ = "aggregate_trade_records"
@@ -1454,6 +1477,144 @@ class MarketStore:
                     payload=payload,
                 ))
             return 1
+
+    async def save_okx_order_book_observation(self, observation: dict[str, Any]) -> int:
+        """Persist a validated OKX L2 observation in its own provider-isolated table.
+
+        The declared OKX upstream label is retained verbatim; this method does not
+        approve canonical lineage, quorum membership, or Binance quality eligibility.
+        """
+        required = {
+            "schema_version", "source_id", "provider_id", "upstream_ids",
+            "instrument", "market_type", "endpoint", "base_asset", "quote_asset",
+            "event_time", "received_at", "sequence_id", "bids", "asks",
+            "raw_payload_sha256",
+        }
+        if not isinstance(observation, dict) or set(observation) != required:
+            raise ValueError("OKX L2 observation has an invalid schema")
+        if (
+            observation["schema_version"] != 1
+            or observation["source_id"] != "okx_spot_l2"
+            or observation["provider_id"] != "okx"
+            or observation["upstream_ids"] != ["okx.com"]
+            or observation["instrument"] != "BTC-USDT"
+            or observation["market_type"] != "spot"
+            or observation["endpoint"] != "/ws/v5/public#books"
+            or observation["base_asset"] != "BTC"
+            or observation["quote_asset"] != "USDT"
+        ):
+            raise ValueError("OKX L2 provider lineage or instrument identity is inconsistent")
+        sequence_id = observation["sequence_id"]
+        if not isinstance(sequence_id, str) or re.fullmatch(r"[0-9]{1,40}", sequence_id) is None:
+            raise ValueError("OKX L2 sequence ID is invalid")
+        digest = observation["raw_payload_sha256"]
+        if not isinstance(digest, str) or not _L2_DIGEST_RE.fullmatch(digest):
+            raise ValueError("OKX L2 raw payload digest is invalid")
+        try:
+            event_time = datetime.fromisoformat(str(observation["event_time"]).replace("Z", "+00:00"))
+            received_at = datetime.fromisoformat(str(observation["received_at"]).replace("Z", "+00:00"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("OKX L2 timestamps are invalid") from exc
+        if (
+            event_time.tzinfo is None or event_time.utcoffset() is None
+            or received_at.tzinfo is None or received_at.utcoffset() is None
+            or received_at < event_time
+        ):
+            raise ValueError("OKX L2 timestamps must be aware and ordered")
+
+        def validate_side(levels: Any, *, bids: bool) -> list[list[str]]:
+            if not isinstance(levels, (list, tuple)) or not levels or len(levels) > 400:
+                raise ValueError("OKX L2 side must contain between 1 and 400 levels")
+            normalized: list[list[str]] = []
+            previous: Decimal | None = None
+            for level in levels:
+                if not isinstance(level, (list, tuple)) or len(level) != 2:
+                    raise ValueError("OKX L2 level must contain price and quantity")
+                price, quantity = (Decimal(str(value)) for value in level)
+                if (
+                    not price.is_finite() or not quantity.is_finite()
+                    or price <= 0 or quantity <= 0
+                ):
+                    raise ValueError("OKX L2 levels must be positive finite decimals")
+                if previous is not None and ((bids and price >= previous) or (not bids and price <= previous)):
+                    raise ValueError("OKX L2 levels are not strictly price sorted")
+                normalized.append([format(price, "f"), format(quantity, "f")])
+                previous = price
+            return normalized
+
+        bids = validate_side(observation["bids"], bids=True)
+        asks = validate_side(observation["asks"], bids=False)
+        if Decimal(bids[0][0]) >= Decimal(asks[0][0]):
+            raise ValueError("OKX L2 book is crossed")
+        normalized_book = {
+            "instrument": "BTC-USDT", "sequence_id": sequence_id,
+            "bids": bids, "asks": asks,
+        }
+        normalized_bytes = json.dumps(
+            normalized_book, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        ).encode("utf-8")
+        normalized_digest = hashlib.sha256(normalized_bytes).hexdigest()
+        payload = {
+            **observation,
+            "event_time": _utc(event_time).isoformat(),
+            "received_at": _utc(received_at).isoformat(),
+            "bids": bids,
+            "asks": asks,
+            "normalized_book_sha256": normalized_digest,
+        }
+        try:
+            async with self.sessions() as session:
+                async with session.begin():
+                    existing = await session.scalar(
+                        select(OKXSpotBookObservation).where(
+                            OKXSpotBookObservation.provider_id == "okx",
+                            OKXSpotBookObservation.instrument == "BTC-USDT",
+                            OKXSpotBookObservation.sequence_id == sequence_id,
+                        )
+                    )
+                    if existing is not None:
+                        if (
+                            existing.raw_payload_sha256 != digest
+                            or existing.normalized_book_sha256 != normalized_digest
+                        ):
+                            raise ValueError("Conflicting OKX L2 observation for an existing sequence")
+                        return int(existing.id)
+                    row = OKXSpotBookObservation(
+                        provider_id="okx", source_id="okx_spot_l2",
+                        instrument="BTC-USDT", endpoint="/ws/v5/public#books",
+                        sequence_id=sequence_id, event_time=_utc(event_time),
+                        received_at=_utc(received_at), raw_payload_sha256=digest,
+                        normalized_book_sha256=normalized_digest,
+                        observation_payload=payload,
+                    )
+                    session.add(row)
+                    await session.flush()
+                    return int(row.id)
+        except IntegrityError:
+            async with self.sessions() as session:
+                existing = await session.scalar(
+                    select(OKXSpotBookObservation).where(
+                        OKXSpotBookObservation.provider_id == "okx",
+                        OKXSpotBookObservation.instrument == "BTC-USDT",
+                        OKXSpotBookObservation.sequence_id == sequence_id,
+                    )
+                )
+                if existing is not None and (
+                    existing.raw_payload_sha256 == digest
+                    and existing.normalized_book_sha256 == normalized_digest
+                ):
+                    return int(existing.id)
+            raise
+
+    async def get_latest_okx_order_book_observation(self) -> OKXSpotBookObservation | None:
+        async with self.sessions() as session:
+            return await session.scalar(
+                select(OKXSpotBookObservation)
+                .where(OKXSpotBookObservation.provider_id == "okx")
+                .order_by(OKXSpotBookObservation.received_at.desc(), OKXSpotBookObservation.id.desc())
+                .limit(1)
+            )
 
     async def get_latest_order_book_sample(self, symbol: str) -> OrderBookSample | None:
         async with self.sessions() as session:
