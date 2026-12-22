@@ -314,3 +314,26 @@ the cache must not be wired to a general-purpose HTTP client or exposed through
 OIDC login routes.
 
 No live provider, network fetcher, OIDC route, or admin middleware is enabled.
+
+
+## 16. Secure JWKS transport design baseline
+
+A separate transport security design is recorded in
+`docs/BTC_OIDC_JWKS_TRANSPORT_SECURITY_DESIGN.md`. It defines the requirements
+for a future fetcher injected into `BtcOidcJwksCache`, including exact configured
+URI use, custom DNS resolution with validation of every returned address,
+rejection of mixed public/private DNS answers, pinned connection destinations,
+TLS hostname verification, redirects disabled, finite timeouts, and streamed
+response-size enforcement.
+
+The preferred implementation candidate is an isolated `aiohttp` transport using
+its custom resolver integration, but this is not yet a dependency or implementation
+decision. The exact resolver contract and connector behavior must be verified
+against the version selected for the project before coding. A DNS preflight followed
+by an ordinary HTTPX request is explicitly not acceptable because it does not prove
+that the connection uses the validated address.
+
+No transport has been implemented or connected to the JWKS cache. The existing
+cache's fetcher remains an untrusted injection boundary until the dedicated
+transport is implemented, adversarially tested, and reviewed. No provider, OIDC
+route, or admin middleware is enabled.
