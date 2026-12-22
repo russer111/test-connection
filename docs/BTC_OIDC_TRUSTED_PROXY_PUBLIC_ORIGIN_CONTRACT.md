@@ -81,3 +81,11 @@ Do not mount or enable OIDC routes until an operator has selected and documented
 - the provider issuer, registered callback URI, client-auth method, assurance policy, and server-side secret/key references.
 
 The first implementation remains disabled by default and uses injected fake provider/transport dependencies in tests. No production provider credentials, authentication routes, session issuance, or changes to trading/Paper Trading are part of this contract.
+
+
+
+## 7. Application Host enforcement added (2026-12-22)
+
+The OIDC HTTP adapter now independently validates the actual incoming `Host` authority against the hostname in the configured immutable `public_origin`. It rejects missing/malformed Host values, userinfo, trailing-dot names, non-default ports, and foreign hostnames. The check is applied to start, callback and logout routes and does not consult `Forwarded` or `X-Forwarded-Host`.
+
+Route tests now exercise all three OIDC endpoints with a foreign Host and assert rejection before transaction creation, code exchange or session revocation. This application check supplements, and does not replace, the reverse proxy's own Host allowlist and network isolation requirements.
