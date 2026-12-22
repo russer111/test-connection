@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -282,8 +280,13 @@ def test_enabled_adapter_rejects_untrusted_direct_ingress():
     deps, transactions, _, _ = _dependencies()
     app = FastAPI()
     app.include_router(create_btc_oidc_http_router(deps))
+    @app.middleware("http")
+    async def override_peer(request, call_next):
+        request.scope["client"] = ("192.0.2.10", 1234)
+        return await call_next(request)
+
     client = TestClient(app, base_url=ORIGIN)
     # A non-loopback peer is outside the configured trusted proxy CIDR.
-    response = client.get("/v1/admin/auth/oidc/start", client=("192.0.2.10", 1234))
+    response = client.get("/v1/admin/auth/oidc/start")
     assert response.status_code == 403
     assert transactions.create_calls == []
