@@ -38,6 +38,8 @@ def _provider(*, method="none", secret_reference=None):
         jwks_policy=jwks,
         client_authentication_method=method,
         client_secret_reference=secret_reference,
+        token_uri="https://login.example.test/oauth/token",
+        token_endpoint_allowed_hosts=("login.example.test",),
     )
 
 
@@ -204,6 +206,19 @@ def test_exchange_component_policies_must_match_provider_exactly():
             endpoint_policy=confidential_endpoint,
             transport=confidential_transport,
             response_policy=confidential_parser,
+        )
+
+    wrong_endpoint = BtcOidcTokenEndpointPolicy(
+        token_uri="https://other.example.test/oauth/token",
+        allowed_hosts=("other.example.test",),
+        client_authentication_method="none",
+    )
+    with pytest.raises(ValueError, match="exactly match"):
+        BtcOidcAuthorizationCodeExchanger(
+            provider=provider,
+            endpoint_policy=wrong_endpoint,
+            transport=BtcOidcTokenEndpointHttpsTransport(policy=wrong_endpoint),
+            response_policy=parser,
         )
 
     private_jwt = _provider(method="private_key_jwt")
