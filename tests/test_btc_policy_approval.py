@@ -287,3 +287,25 @@ def test_invalid_deployment_environment_is_rejected(environment):
             deployment_environment=environment,
             now=NOW,
         )
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("decision_id", "d" * 121, "decision_id exceeds"),
+        ("policy_id", "p" * 121, "policy_id exceeds"),
+        ("policy_scope", "s" * 21, "policy_scope exceeds"),
+        ("deployment_environment", "e" * 121, "deployment_environment exceeds"),
+        ("reviewer_principal_id", "r" * 121, "reviewer_principal_id exceeds"),
+        ("reviewer_key_version", "k" * 121, "reviewer_key_version exceeds"),
+        ("created_by", "c" * 121, "created_by exceeds"),
+        ("nonce", "n" * 257, "nonce exceeds"),
+        ("reviewer_key_fingerprint", "z" * 64, "reviewer_key_fingerprint must be"),
+    ],
+)
+def test_signed_payload_enforces_persistent_column_bounds(field, value, message):
+    _, _, approval, _ = _signed()
+    payload = dict(approval.payload)
+    payload[field] = value
+    with pytest.raises(ValueError, match=message):
+        canonical_approval_bytes(payload)
