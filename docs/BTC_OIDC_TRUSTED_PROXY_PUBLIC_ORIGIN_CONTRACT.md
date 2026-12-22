@@ -89,3 +89,9 @@ The first implementation remains disabled by default and uses injected fake prov
 The OIDC HTTP adapter now independently validates the actual incoming `Host` authority against the hostname in the configured immutable `public_origin`. It rejects missing/malformed Host values, userinfo, trailing-dot names, non-default ports, and foreign hostnames. The check is applied to start, callback and logout routes and does not consult `Forwarded` or `X-Forwarded-Host`.
 
 Route tests now exercise all three OIDC endpoints with a foreign Host and assert rejection before transaction creation, code exchange or session revocation. This application check supplements, and does not replace, the reverse proxy's own Host allowlist and network isolation requirements.
+
+
+
+## 8. Access-log handling (2026-12-22)
+
+OIDC authorization callbacks carry one-time `code` and `state` values in the query string. The container's Uvicorn command therefore disables the default access logger (`--no-access-log`), which would otherwise record raw request targets. Do not re-enable raw access logging for this service. If request observability is added, it must log only an allowlisted route path and non-sensitive metadata; it must never log query strings, cookies, authorization headers, request bodies, authorization codes, state, nonce, PKCE material, or tokens. This container-level setting does not configure or sanitize logs at a future reverse proxy, load balancer, CDN, or hosting platform; those ingress layers must be separately configured and tested before OIDC enablement.
