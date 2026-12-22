@@ -36,6 +36,10 @@ from bot.historical_research import analyze_price_history, correlate_daily_retur
 from bot.market_liquidity import analyze_order_book, analyze_order_book_history
 from bot.market_flow_analytics import analyze_flow_liquidity
 from bot.storage import MarketStore
+from bot.btc_security_oidc_http import (
+    BtcOidcHttpDependencies,
+    create_btc_oidc_http_router,
+)
 from bot.market_research_storage import MarketResearchStore
 from bot.paper_valuation_scheduler import PaperValuationSettings, run_paper_valuation_scheduler
 from bot.paper_observer_scheduler import PaperObserverSettings, run_paper_observer_scheduler
@@ -182,6 +186,7 @@ def create_app(
     okx_client: OKXCopyTradingPublicClient | None = None,
     market_catalog_client: CoinGeckoMarketDataClient | None = None,
     dex_search_client: DexScreenerSearchClient | None = None,
+    oidc_http_dependencies: BtcOidcHttpDependencies | None = None,
 ) -> FastAPI:
     """Create the API; clients and storage can be injected for deterministic tests."""
     thorchain = thorchain_client or ThorchainClient()
@@ -296,6 +301,9 @@ def create_app(
         description="Read-only market data API with persistent historical observations.",
         lifespan=lifespan,
     )
+    # OIDC routes are absent unless a complete, explicitly enabled dependency bundle is injected.
+    if oidc_http_dependencies is not None:
+        app.include_router(create_btc_oidc_http_router(oidc_http_dependencies))
 
     async def build_portfolio_snapshot(now: datetime | None = None) -> dict[str, Any]:
         timestamp = now or datetime.now(UTC)
