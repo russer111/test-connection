@@ -82,10 +82,17 @@ class BtcOidcPinnedResolver(aiohttp.abc.AbstractResolver):
                 raise OSError("JWKS DNS answer has an unsupported address family")
             if socktype not in (0, socket.SOCK_STREAM):
                 raise OSError("JWKS DNS answer has an unsupported socket type")
+            if proto not in (0, socket.IPPROTO_TCP):
+                raise OSError("JWKS DNS answer has an unsupported transport protocol")
             if not isinstance(sockaddr, tuple) or not sockaddr:
                 raise OSError("JWKS DNS answer has an invalid socket address")
             raw_ip = sockaddr[0]
-            if not isinstance(raw_ip, str) or "%" in raw_ip:
+            if (
+                not isinstance(raw_ip, str)
+                or "%"
+                in raw_ip
+                or (answer_family == socket.AF_INET6 and len(sockaddr) > 3 and sockaddr[3] != 0)
+            ):
                 raise OSError("JWKS DNS answer contains a scoped or malformed address")
             try:
                 address = ipaddress.ip_address(raw_ip)
@@ -239,9 +246,17 @@ class BtcOidcJwksHttpsTransport:
                             raise BtcOidcJwksTransportError(
                                 "JWKS response exceeds configured size limit"
                             )
-                    if lengths and response.headers.getall("Transfer-Encoding", []):
+                    transfer_encodings = response.headers.getall("Transfer-Encoding", [])
+                    if lengths and transfer_encodings:
                         raise BtcOidcJwksTransportError(
                             "JWKS response has conflicting framing headers"
+                        )
+                    if transfer_encodings and (
+                        len(transfer_encodings) != 1
+                        or transfer_encodings[0].strip().lower() != "chunked"
+                    ):
+                        raise BtcOidcJwksTransportError(
+                            "JWKS endpoint returned unsupported transfer encoding"
                         )
 
                     body = bytearray()
