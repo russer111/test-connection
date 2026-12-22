@@ -17,6 +17,7 @@ import bot.canonical_registry_storage  # noqa: F401 — register immutable canon
 import bot.btc_quorum_policy_storage  # noqa: F401 — register immutable BTC quorum risk policy tables
 import bot.btc_security_storage  # noqa: F401 — register BTC security role event tables
 import bot.btc_security_sessions  # noqa: F401 — register isolated BTC admin session tables
+import bot.btc_security_oidc_transactions  # noqa: F401 — register single-use BTC OIDC transactions
 
 config = context.config
 if config.config_file_name is not None:
