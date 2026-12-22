@@ -154,6 +154,16 @@ def test_oidc_transaction_requires_deployment_encryption_key_and_https_redirect(
     # No DB I/O is needed to validate constructor behavior.
     repository = BtcOidcLoginTransactionRepository(store.sessions, encryption_key=b"e" * 32)
     assert repository is not None
+    with pytest.raises(ValueError, match="explicit current key version"):
+        BtcOidcLoginTransactionRepository(
+            store.sessions, encryption_keys={"2026-12-a": b"n" * 32}
+        )
+    with pytest.raises(ValueError, match="legacy-v1"):
+        BtcOidcLoginTransactionRepository(
+            store.sessions,
+            encryption_keys={"legacy-v1": b"l" * 32},
+            current_encryption_key_version="legacy-v1",
+        )
 
 
 @pytest.mark.asyncio
