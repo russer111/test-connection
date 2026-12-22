@@ -49,6 +49,41 @@ async def test_pinned_resolver_returns_only_validated_numeric_addresses():
 
 
 @pytest.mark.asyncio
+@pytest.mark.asyncio
+async def test_pinned_resolver_honors_requested_address_family():
+    async def lookup(_host, _port):
+        return [answer("93.184.216.34"), answer("2606:4700:4700::1111")]
+
+    resolver = BtcOidcPinnedResolver(
+        hostname="login.example.test",
+        getaddrinfo=lookup,
+    )
+
+    ipv4 = await resolver.resolve("login.example.test", 443, family=socket.AF_INET)
+    ipv6 = await resolver.resolve("login.example.test", 443, family=socket.AF_INET6)
+
+    assert [item["family"] for item in ipv4] == [socket.AF_INET]
+    assert [item["host"] for item in ipv4] == ["93.184.216.34"]
+    assert [item["family"] for item in ipv6] == [socket.AF_INET6]
+    assert [item["host"] for item in ipv6] == ["2606:4700:4700::1111"]
+
+
+@pytest.mark.asyncio
+async def test_pinned_resolver_rejects_unsupported_or_unavailable_address_family():
+    async def lookup(_host, _port):
+        return [answer("93.184.216.34")]
+
+    resolver = BtcOidcPinnedResolver(
+        hostname="login.example.test",
+        getaddrinfo=lookup,
+    )
+
+    with pytest.raises(OSError, match="unsupported address family"):
+        await resolver.resolve("login.example.test", 443, family=socket.AF_UNIX)
+    with pytest.raises(OSError, match="no usable addresses for requested family"):
+        await resolver.resolve("login.example.test", 443, family=socket.AF_INET6)
+
+
 @pytest.mark.parametrize(
     "answers",
     [
