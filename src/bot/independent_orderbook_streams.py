@@ -59,7 +59,7 @@ def _side(rows: Any, *, descending: bool) -> dict[Decimal, Decimal]:
 class ParsedBook:
     provider: str
     instrument: str
-    event_time: datetime
+    event_time: datetime | None
     bids: tuple[tuple[Decimal, Decimal], ...]
     asks: tuple[tuple[Decimal, Decimal], ...]
     checksum: int | None = None
@@ -100,9 +100,12 @@ class CoinbaseExchangeL2Book:
             if max(bids) >= min(asks):
                 raise ValueError("Coinbase snapshot is crossed")
             self.bids, self.asks = bids, asks
-            self.event_time = datetime.now().astimezone()
+            # Coinbase L2 snapshots carry no exchange event timestamp. Keep the
+            # image buffered, but do not publish it as a timestamped observation
+            # until the first timestamped delta arrives.
+            self.event_time = None
             self.ready = True
-            return self.snapshot()
+            return None
         if kind != "l2update":
             return None
         if not self.ready:
@@ -143,7 +146,7 @@ class CoinbaseExchangeL2Book:
 
     def snapshot(self) -> ParsedBook:
         if not self.ready or self.event_time is None:
-            raise RuntimeError("Coinbase book is not synchronized")
+            raise RuntimeError("Coinbase book has no timestamped delta yet")
         return ParsedBook(
             "coinbase_exchange", self.product_id, self.event_time,
             tuple(sorted(self.bids.items(), reverse=True)),
