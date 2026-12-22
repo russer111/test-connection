@@ -12,4 +12,6 @@ COPY src ./src
 RUN pip install --no-cache-dir ".[api]"
 
 EXPOSE 8000
-CMD ["uvicorn", "bot.api:app", "--host", "0.0.0.0", "--port", "8000"]
+# OIDC callback credentials arrive in the query string; never emit raw request
+# targets through Uvicorn's default access logger.
+CMD ["uvicorn", "bot.api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
