@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import pytest
 
 from bot.api import create_app
 from bot.btc_security_identity import VerifiedBtcSecurityPrincipal
@@ -391,3 +393,9 @@ def test_callback_denies_unprovisioned_identity_and_weak_assurance():
             )
             response = client.get("/v1/admin/auth/oidc/callback?" + query)
         assert response.status_code == 400
+
+
+def test_dependency_bundle_rejects_request_like_external_redirect_targets():
+    deps, *_ = _dependencies()
+    with pytest.raises(ValueError, match="fixed to the portal root"):
+        replace(deps, after_login_path="//attacker.example")
