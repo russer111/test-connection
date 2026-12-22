@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
-import ipaddress
 import socket
 import ssl
 from pathlib import Path
@@ -18,7 +17,6 @@ from bot.btc_security_jwks import BtcOidcJwksPolicy
 from bot.btc_security_jwks_transport import (
     BtcOidcJwksHttpsTransport,
     BtcOidcJwksTransportError,
-    BtcOidcPinnedResolver,
 )
 
 
@@ -124,7 +122,6 @@ async def test_real_https_transport_verifies_certificate_hostname_and_sends_sni(
         kwargs["ssl"] = client_context
         return captured_connector(**kwargs)
 
-    monkeypatch.setattr(BtcOidcJwksHttpsTransport, "__module__", BtcOidcJwksHttpsTransport.__module__)
     monkeypatch.setattr("bot.btc_security_jwks_transport.aiohttp.TCPConnector", local_connector)
     policy = BtcOidcJwksPolicy(
         jwks_uri="https://login.example.test/.well-known/jwks.json",
