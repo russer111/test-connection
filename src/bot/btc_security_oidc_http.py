@@ -43,7 +43,7 @@ from bot.btc_security_sessions import BtcAdminSessionRepository
 _START_PATH = "/v1/admin/auth/oidc/start"
 _CALLBACK_PATH = "/v1/admin/auth/oidc/callback"
 _LOGOUT_PATH = "/v1/admin/auth/oidc/logout"
-_DEFAULT_AFTER_LOGIN = "/admin/"
+_DEFAULT_AFTER_LOGIN = "/"
 
 
 @dataclass(frozen=True, slots=True)
