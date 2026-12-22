@@ -3432,3 +3432,41 @@ Smoke-test при этом показал ограничения сетевог�
 Следующий технический приоритет — исследовать независимые рыночные источники для стакана и trade flow, проверить их доступность и lineage, а также отделить ограничения CI runner от реальной доступности в целевой инфраструктуре. До подтверждения данных risk engine должен оставаться fail-closed.
 
 PR #34 остаётся Draft и не объединён. OIDC остаётся disabled-by-default; production provider, TLS ingress и секреты не настроены. AIH, Transaction Security Guard и DEX Scalping Lab остаются на паузе. Railway и платные ресурсы не запускались.
+
+
+## 2026-12-22 — Independent Coinbase/Kraken public L2 transports
+
+Продолжена работа над независимыми источниками стакана после parser-only milestone.
+
+### Protocol correction and public-only policy
+- Coinbase's ordinary Exchange `level2` channel is listed in the official authentication reference as requiring authentication. The unauthenticated public alternative is `level2_batch`, documented as the same L2 schema delivered in 50 ms batches.
+- Project transport therefore subscribes only to `level2_batch`; no Coinbase API key, passphrase, secret, private feed or trading permission is introduced.
+- Coinbase `level2_batch` documentation does not explicitly repeat the guaranteed-delivery statement given for `level2`. Treat batch continuity as unproven; there is no sequence cursor in its L2 messages. On disconnect discard the local book and require a new snapshot; do not claim sequence-gap detection.
+- Official sources checked: Coinbase Exchange WebSocket Authentication and Channels; Kraken Spot WebSocket v2 and Book (Level 2) reference.
+- Corrected `docs/INDEPENDENT_MARKET_DATA_PROVIDER_PLAN.md` accordingly.
+
+### Implementation
+- `src/bot/independent_orderbook_transports.py` adds:
+  - `CoinbaseExchangeL2BatchTransport` using `wss://ws-feed.exchange.coinbase.com`;
+  - `KrakenSpotV2BookTransport` using `wss://ws.kraken.com/v2`;
+  - explicit subscription acknowledgement validation;
+  - existing `websockets` dependency, bounded receive queue (128), frame-size cap, ping/pong keepalive;
+  - strict event freshness/future-skew checks and bounded callback duration;
+  - UTC receive timestamps and separate SHA-256 digests for snapshot and latest update.
+- Each `run_once` creates a fresh parser. Disconnect or invalid message terminates the run; the caller must discard the book and reconnect from a new snapshot. These transports are not integrated into collectors, database persistence, service health or signal calculations.
+- Kraken JSON floating-point tokens are parsed as `Decimal` to preserve the scale required by CRC32 checksum calculation.
+- Coinbase snapshot parser now trims to its configured maximum depth immediately, before the first timestamped delta.
+- Added deterministic mocked-WebSocket tests for both subscription handshakes, sample emission, checksum-scale preservation, stale event rejection, and wrong/failed subscription acknowledgement. Added a parser test for bounded Coinbase snapshots.
+
+### CI #2227
+- Run: `51170354936`, exact SHA `c5cd6e89d3729abae128a697ccd174497b6d55d2`.
+- Result: **SUCCESS**. **1,496 passed, 2 warnings in 49.96s**; Ruff: `All checks passed!`.
+- All 14 primary stages succeeded: SQLite/PostgreSQL tests, lint, shell and portal JS syntax, encrypted backup/isolated restore, production and DEMO Compose validation, isolated DEMO build/smoke, full Docker Compose build/smoke.
+- Existing warnings remain: Starlette/httpx TestClient deprecation and short HMAC test key.
+- Full Compose smoke still confirms GitHub runner's Binance WebSocket HTTP 451 limitation: Binance order-book and aggregate-trade streams remain degraded/unknown in that runner; no fake observations are created. This does not establish target-host connectivity.
+- CI smoke also reported OKX copy-trading collection failures, Hyperliquid not configured, stablecoin quotes absent, THORChain pool snapshot unavailable during the short smoke window, and portfolio configuration absent. Risk gating remained fail-closed. These are environment/configuration evidence, not proof of provider behavior on production infrastructure.
+
+### State and next step
+- Parser and isolated transport layer are implemented and CI-verified, but no Coinbase/Kraken collector integration, persistence, health promotion or signal use is enabled.
+- Next: add dedicated transport supervisor/reconnect state and tests for disconnect/resnapshot, backpressure, duplicate/out-of-order updates where applicable, and sustained event freshness. Then create provider-specific collector adapters that preserve venue lineage and separate books. Only after tests should we add PostgreSQL persistence/health and opt-in target-host network preflight.
+- PR #34 remains Draft and unmerged. Do not merge. No GitLab backup was run, no Railway deployment/spend, no live trading, and no credentials were added. AIH, Transaction Security Guard and DEX Scalping Lab remain paused.
