@@ -100,6 +100,20 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-url-safe-password
         run: docker compose config --quiet
+          docker compose config --format json > "$RUNNER_TEMP/compose.rendered.json"
+          python - "$RUNNER_TEMP/compose.rendered.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              config = json.load(handle)
+          api = config["services"]["api"]
+          assert len(api["ports"]) == 1, api["ports"]
+          port = api["ports"][0]
+          assert port.get("host_ip") == "127.0.0.1", port
+          assert str(port.get("published")) == "8000", port
+          assert int(port.get("target")) == 8000, port
+          PY
       - name: Validate isolated DEMO Compose configuration
         run: |
           set -euo pipefail
