@@ -182,13 +182,18 @@ class BtcQuorumRiskPolicyStore:
             return await self.verify_policy_in_session(
                 session, policy_id=policy_id, policy_version=policy_version,
                 policy_sha256=policy_sha256, require_production=require_production,
-                deployment_environment=self.deployment_environment,
+                deployment_environment=(
+                    deployment_environment
+                    if deployment_environment is not None
+                    else self.deployment_environment
+                ),
             )
 
     @staticmethod
     async def verify_policy_in_session(
         session: Any, *, policy_id: str, policy_version: int, policy_sha256: str,
         require_production: bool = True,
+        deployment_environment: str | None = None,
     ) -> BtcQuorumRiskPolicy | None:
         if (
             not isinstance(policy_id, str) or not policy_id
