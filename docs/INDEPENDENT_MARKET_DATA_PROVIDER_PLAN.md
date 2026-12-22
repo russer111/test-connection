@@ -39,10 +39,10 @@ These are candidates for independent collection, not yet approved production dep
 ## Protocol-specific implementation notes
 
 ### Coinbase Exchange L2
-- Use the public Exchange feed `wss://ws-feed.exchange.coinbase.com` and the `level2` channel (not the Advanced Trade API).
-- Coinbase documents the L2 channel as delivering a full snapshot followed by absolute-size changes; a zero size removes a level.
+- Use the public Exchange feed `wss://ws-feed.exchange.coinbase.com` and the unauthenticated `level2_batch` channel (not the authenticated `level2` channel and not the Advanced Trade API). Coinbase's current authentication reference lists `level2` among channels requiring authentication; its channel reference explicitly says `level2_batch` does not require authentication.
+- Coinbase documents `level2_batch` as using the same Level 2 message schema, delivered in 50 ms batches. Process its full snapshot followed by absolute-size changes; a zero size removes a level. Do not silently substitute the authenticated `level2` channel.
 - The L2 snapshot/update schema does not expose a per-message sequence field or a snapshot event timestamp. Do not invent either. The parser holds the snapshot as not-yet-publishable evidence until the first timestamped `l2update`; transport receive time must be recorded separately by the future collector.
-- Coinbase documents guaranteed delivery for `level2`. Any disconnect/reconnect still invalidates the local image: discard it and require a new snapshot before publishing again. Do not apply generic sequence-gap logic to this channel.
+- Coinbase documents guaranteed delivery for `level2`; the `level2_batch` reference does not make the same explicit guarantee. Treat batch-channel continuity as unproven: any disconnect/reconnect invalidates the local image, discard it and require a new snapshot, and do not claim sequence-gap detection because this channel's L2 messages expose no sequence cursor. Keep this feed untrusted for signal quorum until a sustained data-quality soak validates its behavior.
 - If a future implementation needs explicit sequence continuity, it must be a separately designed Level 3/full-channel reconstruction with the documented REST snapshot bridge, not an assumed property of L2.
 
 ### Kraken Spot v2 L2
@@ -52,7 +52,7 @@ These are candidates for independent collection, not yet approved production dep
 - Apply all changes in message order, including repeated updates to the same level; zero quantity removes a level. Reconnect requires a fresh snapshot and checksum verification.
 - Kraken book messages do not provide a monotonic sequence cursor; checksum validation plus ordered WebSocket processing is the venue-native integrity mechanism. Do not invent sequence IDs.
 
-The first parser-only implementation lives in `src/bot/independent_orderbook_streams.py`. It is deliberately not wired to collectors, storage, health, or signal calculations. Coinbase snapshots are not emitted as timestamped observations until a timestamped delta arrives. Kraken checksum logic is checked against the exchange's published CRC32 test vector. This is a parsing milestone only, not a production-ready feed.
+The first parser-only implementation lives in `src/bot/independent_orderbook_streams.py`. It is deliberately not wired to collectors, storage, health, or signal calculations. Coinbase snapshots are not emitted as timestamped observations until a timestamped delta arrives. The transport must use the unauthenticated `level2_batch` channel; the authenticated `level2` channel is out of scope because the project is intentionally public/read-only and must not introduce exchange credentials. Kraken checksum logic is checked against the exchange's published CRC32 test vector. This is a parsing milestone only, not a production-ready feed.
 
 ## Implementation sequence
 
