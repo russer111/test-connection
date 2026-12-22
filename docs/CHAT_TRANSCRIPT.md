@@ -3658,3 +3658,24 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
 - Do not wire runners into application startup or promote either provider to signal quorum until those gates and source-quality reviews pass.
 - Whale Intelligence remains a separate deferred future module per user decision. Continue core reliability work; do not start Whale implementation now.
 - PR #34 remains Draft and unmerged. No GitLab backup, Railway spending, live trading, exchange credentials, merge or force-push.
+
+
+## 2026-12-23 — Independent L2 evidence audit and BTC observer atomicity gate
+
+### Independent Spot L2 status
+- Rechecked the working branch at `75c7bc96e264f5ba66079427d1ca7e761f7a5d22`. CI #2296 was **SUCCESS**: 1,515 passed, 2 warnings, Ruff passed.
+- Reviewed the Coinbase/Kraken transport tests, PostgreSQL persistence test and collector runners. Both transports require a fresh snapshot after reconnect; Kraken verifies its native checksum and preserves Decimal scale; storage idempotency is covered concurrently for both providers in the isolated PostgreSQL test.
+- Coinbase `level2_batch` and Kraken Spot v2 book messages do not provide a monotonic sequence cursor. Coinbase batch continuity cannot be proven from message IDs; Kraken checksum validates the represented book but is not a universal proof that every deeper-book update was delivered. Both feeds remain untrusted for signal quorum pending controlled soak and target-host network preflight.
+- Corrected stale/overstated implementation-status wording in `docs/INDEPENDENT_MARKET_DATA_PROVIDER_PLAN.md`. Commit `fc1085c85b0fd9ce02b0284fc95181f80e0c3588`.
+- CI #2297 run `51185251145`, exact SHA `fc1085c85b0fd9ce02b0284fc95181f80e0c3588`: **SUCCESS**. This verifies the documentation reconciliation commit.
+
+### BTC Paper Observer atomicity gap
+- Reviewed `src/bot/paper_btc_observer.py` and the corresponding `MarketStore` methods.
+- The observer intentionally blocks position-bearing BTC snapshots. `record_paper_btc_run_observation_atomic` also rejects them. This is correct: the standalone snapshot writer has transaction-boundary validation for ledger positions, quorum policy, canonical source pins and raw observations, but the paired observer writer does not yet revalidate all of those within the same transaction that writes both snapshot and cycle row.
+- Do not bypass this guard or write snapshot and observer rows in separate transactions. The next safe core task is to extract the existing BTC position/quorum/source-provenance validation into a shared session-scoped helper, then reuse it in the atomic observer writer.
+- Added `docs/BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md` with transaction invariants, refactoring sequence, adversarial SQLite/PostgreSQL tests and rollout gates. Linked it from README and ROADMAP. Commits: `6e2c86246cfc6c913a48a0d91cc1bf5a64339623`, `cb0bd4a24a82bb4513ec16e62166b1ffd8e760c5`, `d24187e67fa20bb2c22199b8f2e5ecae658a2adb`.
+- No observer was started, no position-bearing guard was relaxed, no provider was promoted to signal quorum, no strategy was activated, and no Railway or paid service was used.
+
+### Repository safety
+- Working branch remains `feature/btc-paper-valuation-history`; PR #34 remains open and Draft, not merged. The PR's large historical diff must be audited separately before any merge decision.
+- No force-push, GitLab backup run, Railway deployment/spending, live trading, exchange credentials, AIH/TSG resumption or DEX Scalping Lab work.
