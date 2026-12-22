@@ -92,21 +92,21 @@ def _verify(policy, reviewer, approval, **kwargs):
 
 
 def test_valid_ed25519_approval_is_verified_and_bound_to_policy():
-    policy, reviewer, approval, private_key = _signed()
+    policy, reviewer, approval, _ = _signed()
     result = _verify(policy, reviewer, approval)
     assert result["policy_sha256"] == policy.sha256
     assert result["reviewer_principal_id"] == "reviewer-2"
 
 
 def test_modified_policy_digest_is_rejected():
-    policy, reviewer, approval, private_key = _signed()
+    policy, reviewer, approval, _ = _signed()
     altered = _policy(max_quote_age_seconds=181)
     with pytest.raises(ValueError, match="digest mismatch"):
         _verify(altered, reviewer, approval)
 
 
 def test_tampered_payload_fails_signature_verification():
-    policy, reviewer, approval, private_key = _signed()
+    policy, reviewer, approval, _ = _signed()
     changed = dict(approval.payload)
     changed["nonce"] = "attacker-replaced-nonce"
     with pytest.raises(ValueError, match="signature verification failed"):
@@ -114,7 +114,7 @@ def test_tampered_payload_fails_signature_verification():
 
 
 def test_wrong_reviewer_role_is_rejected():
-    policy, reviewer, approval, private_key = _signed()
+    policy, reviewer, approval, _ = _signed()
     reviewer = ReviewerPublicKey(
         principal_id=reviewer.principal_id,
         public_key_b64=reviewer.public_key_b64,
@@ -184,7 +184,7 @@ def test_canonical_schema_rejects_unknown_fields_and_boolean_version():
 
 
 def test_rejection_decision_cannot_be_used_as_approval():
-    policy, reviewer, approval, private_key = _signed()
+    policy, reviewer, approval, _ = _signed()
     payload = dict(approval.payload)
     payload["decision"] = "reject"
     with pytest.raises(ValueError, match="not approve"):
