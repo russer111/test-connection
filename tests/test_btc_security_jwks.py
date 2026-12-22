@@ -130,3 +130,18 @@ def test_policy_bounds_key_count():
             encode({"keys": [rsa_jwk("one"), rsa_jwk("two")]}),
             policy=policy(max_keys=1),
         )
+
+
+
+def test_rejects_duplicate_json_members_and_duplicate_kid_even_for_ignored_keys():
+    duplicate_member = b'{"keys":[],"keys":[]}'
+    with pytest.raises(BtcOidcJwksError, match="JSON"):
+        parse_btc_oidc_jwks(duplicate_member, policy=policy())
+
+    ignored = rsa_jwk("same-kid") | {"use": "enc"}
+    signing = rsa_jwk("same-kid")
+    with pytest.raises(BtcOidcJwksError, match="duplicate"):
+        parse_btc_oidc_jwks(
+            encode({"keys": [ignored, signing]}),
+            policy=policy(),
+        )
