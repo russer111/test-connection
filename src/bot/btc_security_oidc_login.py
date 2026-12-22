@@ -87,6 +87,13 @@ def _utc(value: datetime, field: str) -> datetime:
     return value.astimezone(UTC)
 
 
+def _stored_utc(value: datetime, field: str) -> datetime:
+    """Normalize DB-returned timestamps; SQLite drops timezone metadata."""
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
 def _validate_assurance(
     token: VerifiedBtcOidcIdToken,
     policy: BtcOidcAssurancePolicy,
@@ -107,6 +114,7 @@ def _validate_assurance(
         not isinstance(methods, tuple)
         or not methods
         or any(not isinstance(item, str) or not item for item in methods)
+        or len(set(methods)) != len(methods)
         or not set(policy.required_amr_values).issubset(methods)
     ):
         raise BtcOidcLoginError("OIDC authentication assurance requirements were not met")
@@ -161,10 +169,14 @@ async def complete_btc_oidc_authorization_code_login(
         raise BtcOidcLoginError("OIDC login transaction could not be consumed") from exc
     if consumed is None:
         raise BtcOidcLoginError("OIDC login transaction is invalid or expired")
+    created_at = _stored_utc(consumed.created_at, "OIDC transaction creation time")
+    expires_at = _stored_utc(consumed.expires_at, "OIDC transaction expiry time")
     if (
         consumed.provider_id != provider.provider_id
         or not provider.accepts_callback(consumed.redirect_uri)
-        or consumed.expires_at <= timestamp
+        or created_at > timestamp
+        or expires_at <= timestamp
+        or expires_at <= created_at
     ):
         raise BtcOidcLoginError("OIDC login transaction does not match trusted configuration")
 
