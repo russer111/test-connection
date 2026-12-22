@@ -22,6 +22,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 ## Documentation
 - [Android thin client and controlled server security architecture](docs/ANDROID_THIN_CLIENT_SERVER_SECURITY_ARCHITECTURE.md)
 - [Trusted BTC admin OIDC provider adapter specification](docs/BTC_TRUSTED_OIDC_PROVIDER_ADAPTER_SPEC.md)
+- [BTC admin OIDC authorization-code and callback implementation plan](docs/BTC_OIDC_AUTHORIZATION_CODE_CALLBACK_IMPLEMENTATION_PLAN.md)
 - [BTC admin OIDC encryption-key operations and rotation runbook](docs/BTC_OIDC_ENCRYPTION_KEY_OPERATIONS.md)
 - [BTC policy identity and authorization technical specification](docs/BTC_POLICY_IDENTITY_AUTH_TECHNICAL_SPEC.md)
 - [DEX Scalping Lab — deferred DEX-only spot scalping module and safety blueprint](docs/DEX_SCALPING_LAB_BLUEPRINT.md)
