@@ -73,6 +73,16 @@ jobs:
             chmod +x "$RUNNER_TEMP/pg-bin/$tool"
           done
           export PATH="$RUNNER_TEMP/pg-bin:$PATH"
+          # Seed one deterministic row so the backup/restore smoke test verifies
+          # actual application data rather than depending on unrelated test fixtures.
+          psql --host=127.0.0.1 --username=portal --dbname=portal_test --command="
+            INSERT INTO btc_candles
+              (symbol, interval, open_time, close_time, open, high, low, close, volume, quote_volume, trades, source)
+            VALUES
+              ('BTCUSDT', '1m', '2026-01-01T00:00:00Z', '2026-01-01T00:00:59Z',
+               90000, 90100, 89900, 90050, 1, 90050, 10, 'ci_backup_restore_fixture')
+            ON CONFLICT (symbol, interval, open_time) DO NOTHING
+          "
           mkdir -p "$BACKUP_DIR"
           age-keygen -o "$AGE_IDENTITY_FILE"
           export AGE_RECIPIENT="$(sed -n 's/^# public key: //p' "$AGE_IDENTITY_FILE")"
