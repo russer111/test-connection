@@ -3555,3 +3555,26 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
 ### Safety state
 - Coinbase/Kraken adapters remain isolated and not integrated with collectors, persistence, health promotion or signal calculations.
 - PR #34 remains Draft and unmerged. No GitLab backup, Railway spending, live trading, exchange credentials, merge or force-push.
+
+
+## 2026-12-22 — Verifiable bounded L2 event-digest segments and CI #2251
+
+### Evidence-chain strengthening
+- The previous rolling evidence hash had only snapshot digest, latest event digest, and update count in the sample. That was insufficient to independently recompute the chain when more than one delta had been applied.
+- `BookTransportSample` now carries the ordered immutable `event_payload_sha256` tuple for every applied update since the snapshot, capped at 5,000.
+- `BookTransportSample.__post_init__` recomputes the provider-domain-separated chain from the snapshot digest and every update digest, verifies the count, and verifies that `raw_payload_sha256` equals the chain tail (or the snapshot digest when there are no updates).
+- Coinbase and Kraken transports reset the segment on a new snapshot. At 5,000 updates they terminate the session and require a fresh snapshot; they do not let the digest list grow without bound.
+- `L2BookObservation` carries the same event digest tuple and recomputes the chain for sequence-less venues. It rejects missing evidence chains, inconsistent counts, mismatched latest raw digest, and invalid chain hashes.
+- Adapters preserve the full ordered digest segment. No venue sequence IDs are fabricated.
+- CI #2250 failed on one stale adapter-test assertion: the test still expected a placeholder `cccc...` evidence hash after the fixture was upgraded to calculate the real chain. No production code test failed. The assertion was corrected to compare against the transport sample's computed evidence chain.
+
+### CI #2251
+- Run `51174985338`, exact code SHA `1e2c4ea56ff169e1f79bad7e83b4da4d5834e0a0`.
+- Result: **SUCCESS**, **1,506 passed, 2 warnings in 50.77s**, Ruff: `All checks passed!`.
+- All 14 primary stages succeeded, including SQLite/PostgreSQL tests, encrypted backup/restore, Compose validation, isolated DEMO build/smoke and full Compose build/smoke.
+- Warnings unchanged: Starlette/httpx TestClient deprecation and short test HMAC key.
+
+### Next storage milestone
+- Add a dedicated append-only storage table and Alembic migration for these sequence-less Coinbase/Kraken observations. Keep the existing Binance numeric-sequence path and OKX sequence-keyed table unchanged.
+- Storage must independently validate provider allowlist, native instrument mapping, source lineage, sequence-less semantics, full digest segment and chain, latest raw digest, normalized book hash, timestamps and idempotency key (provider + instrument + evidence-chain hash).
+- Only after SQLite/PostgreSQL persistence and migration tests pass should collector supervisors be connected to storage. Source health must become healthy only after a validated sample is persisted.
