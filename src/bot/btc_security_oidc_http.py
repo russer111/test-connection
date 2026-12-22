@@ -258,7 +258,7 @@ def create_btc_oidc_http_router(
             and hmac.compare_digest(csrf_cookie, csrf_header)
         )
         if (
-            not trusted_ingress(request)
+            not trusted_request(request)
             or not deployment.accepts_origin(request.headers.get("origin"))
             or not valid_csrf
         ):

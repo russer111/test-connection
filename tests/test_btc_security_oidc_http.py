@@ -299,6 +299,24 @@ def test_logout_rejects_foreign_origin_and_does_not_revoke():
     assert sessions.revoked == []
 
 
+def test_logout_rejects_foreign_host_even_with_valid_origin_and_csrf():
+    deps, _, _, sessions = _dependencies()
+    with _client(deps) as client:
+        client.cookies.set("btc_admin_session", "t" * 48, domain="portal.example.test", path="/v1/admin")
+        client.cookies.set("btc_admin_csrf", "c" * 48, domain="portal.example.test", path="/v1/admin")
+        response = client.post(
+            "/v1/admin/auth/oidc/logout",
+            headers={
+                "Host": "attacker.example",
+                "Origin": ORIGIN,
+                "X-CSRF-Token": "c" * 48,
+            },
+        )
+    assert response.status_code == 403
+    assert sessions.resolved == []
+    assert sessions.revoked == []
+
+
 def test_enabled_adapter_rejects_untrusted_direct_ingress():
     deps, transactions, _, _ = _dependencies()
     app = FastAPI()
