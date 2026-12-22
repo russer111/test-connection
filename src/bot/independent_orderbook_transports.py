@@ -35,15 +35,15 @@ class BookTransportSample:
     received_at: datetime
     snapshot_received_at: datetime
     raw_payload_sha256: str
+    snapshot_payload_sha256: str
 
     def __post_init__(self) -> None:
         for value in (self.received_at, self.snapshot_received_at):
             if value.tzinfo is None or value.utcoffset() is None:
                 raise ValueError("transport timestamps must be timezone-aware")
-        if len(self.raw_payload_sha256) != 64 or any(
-            char not in "0123456789abcdef" for char in self.raw_payload_sha256
-        ):
-            raise ValueError("raw payload digest must be lowercase SHA-256 hex")
+        for digest in (self.raw_payload_sha256, self.snapshot_payload_sha256):
+            if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+                raise ValueError("payload digests must be lowercase SHA-256 hex")
 
 
 BookCallback = Callable[[BookTransportSample], Awaitable[None]]
@@ -123,6 +123,7 @@ class CoinbaseExchangeL2BatchTransport:
             raise ValueError("product_id and async callback are required")
         book = CoinbaseExchangeL2Book(product_id)
         snapshot_received_at: datetime | None = None
+        snapshot_payload_sha256: str | None = None
 
         async with websockets.connect(
             self.endpoint,
@@ -174,10 +175,11 @@ class CoinbaseExchangeL2BatchTransport:
                     continue
                 if message.get("type") == "snapshot":
                     snapshot_received_at = received_at
+                    snapshot_payload_sha256 = _raw_digest(raw)
                 parsed = book.apply(message)
                 if parsed is None:
                     continue
-                if snapshot_received_at is None:
+                if snapshot_received_at is None or snapshot_payload_sha256 is None:
                     raise RuntimeError("Coinbase book update arrived without a tracked snapshot")
                 if parsed.event_time is None:
                     raise RuntimeError("Coinbase parser emitted a book without event time")
@@ -191,6 +193,7 @@ class CoinbaseExchangeL2BatchTransport:
                     received_at=received_at,
                     snapshot_received_at=snapshot_received_at,
                     raw_payload_sha256=_raw_digest(raw),
+                    snapshot_payload_sha256=snapshot_payload_sha256,
                 )
                 await asyncio.wait_for(on_sample(sample), timeout=self.callback_timeout_seconds)
 
@@ -227,6 +230,7 @@ class KrakenSpotV2BookTransport:
             raise ValueError("symbol and async callback are required")
         book = KrakenSpotV2L2Book(symbol, max_levels=max(10, self.depth))
         snapshot_received_at: datetime | None = None
+        snapshot_payload_sha256: str | None = None
 
         async with websockets.connect(
             self.endpoint,
@@ -279,10 +283,11 @@ class KrakenSpotV2BookTransport:
                     continue
                 if message.get("type") == "snapshot":
                     snapshot_received_at = received_at
+                    snapshot_payload_sha256 = _raw_digest(raw)
                 parsed = book.apply(message)
                 if parsed is None:
                     continue
-                if snapshot_received_at is None:
+                if snapshot_received_at is None or snapshot_payload_sha256 is None:
                     raise RuntimeError("Kraken update arrived without a tracked snapshot")
                 if parsed.event_time is None:
                     raise RuntimeError("Kraken parser emitted a book without event time")
@@ -296,6 +301,7 @@ class KrakenSpotV2BookTransport:
                     received_at=received_at,
                     snapshot_received_at=snapshot_received_at,
                     raw_payload_sha256=_raw_digest(raw),
+                    snapshot_payload_sha256=snapshot_payload_sha256,
                 )
                 await asyncio.wait_for(on_sample(sample), timeout=self.callback_timeout_seconds)
 
