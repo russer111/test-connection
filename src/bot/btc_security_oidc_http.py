@@ -184,7 +184,7 @@ def create_btc_oidc_http_router(
     @router.get(_CALLBACK_PATH, include_in_schema=False)
     async def oidc_callback(request: Request) -> Response:
         binding = request.cookies.get(OIDC_BROWSER_BINDING_COOKIE_NAME)
-        if not trusted_ingress(request):
+        if not trusted_request(request):
             response = JSONResponse({"detail": "OIDC login could not be completed."}, status_code=403)
             clear_oidc_browser_binding_cookie(response)
             return response
