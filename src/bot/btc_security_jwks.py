@@ -20,6 +20,15 @@ _KID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _PRIVATE_RSA_FIELDS = frozenset({"d", "p", "q", "dp", "dq", "qi", "oth"})
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object member")
+        result[key] = value
+    return result
+
+
 class BtcOidcJwksError(ValueError):
     """Raised when a configured JWKS endpoint or document is not trustworthy."""
 
@@ -33,7 +42,11 @@ class BtcOidcJwksPolicy:
     max_keys: int = 32
 
     def __post_init__(self) -> None:
-        if not self.allowed_hosts or len(set(self.allowed_hosts)) != len(self.allowed_hosts):
+        if (
+            not self.allowed_hosts
+            or len(set(self.allowed_hosts)) != len(self.allowed_hosts)
+            or any(not isinstance(host, str) or not host or host != host.strip() for host in self.allowed_hosts)
+        ):
             raise ValueError("JWKS allowed_hosts must be a non-empty unique allowlist")
         if not self.allowed_algorithms or len(set(self.allowed_algorithms)) != len(self.allowed_algorithms):
             raise ValueError("JWKS algorithms must be a non-empty unique allowlist")
@@ -78,12 +91,7 @@ def validate_btc_oidc_jwks_uri(uri: str, allowed_hosts: tuple[str, ...]) -> str:
     except ValueError:
         address = None
     if address is not None and (
-        address.is_private
-        or address.is_loopback
-        or address.is_link_local
-        or address.is_reserved
-        or address.is_multicast
-        or address.is_unspecified
+        not address.is_global
     ):
         raise BtcOidcJwksError("JWKS endpoint cannot use a non-public IP address")
     return uri
@@ -100,8 +108,8 @@ def parse_btc_oidc_jwks(
     if len(response_body) > policy.max_response_bytes:
         raise BtcOidcJwksError("JWKS response exceeds configured size limit")
     try:
-        document = json.loads(response_body)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        document = json.loads(response_body, object_pairs_hook=_unique_json_object)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise BtcOidcJwksError("JWKS response is not valid JSON") from exc
     if not isinstance(document, Mapping) or set(document) != {"keys"}:
         raise BtcOidcJwksError("JWKS document must contain only a keys array")
