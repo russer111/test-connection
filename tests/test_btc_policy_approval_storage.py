@@ -151,6 +151,12 @@ async def test_reviewer_key_requires_explicit_activation_and_rejects_bad_transit
 async def test_signed_approval_is_persisted_once_and_rechecked_against_active_key():
     store, registry, approval = await _registry()
     try:
+        await registry.append_key_event(
+            principal_id="reviewer-1", key_version="key-v1",
+            event_type="activated", actor_principal_id="security-admin",
+            evidence_ref="ticket:activate-for-approval", event_id="event-activate-for-approval",
+            event_at=NOW - timedelta(seconds=30),
+        )
         policy = _policy()
         policy_store = BtcQuorumRiskPolicyStore(store.sessions, deployment_environment="test")
         await policy_store.persist_policy(
@@ -218,6 +224,12 @@ async def test_reviewer_event_hash_chain_tampering_is_detected():
 async def test_persisted_approval_requires_matching_deployment_environment():
     store, registry, approval = await _registry()
     try:
+        await registry.append_key_event(
+            principal_id="reviewer-1", key_version="key-v1",
+            event_type="activated", actor_principal_id="security-admin",
+            evidence_ref="ticket:activate-for-approval", event_id="event-activate-for-approval",
+            event_at=NOW - timedelta(seconds=30),
+        )
         policy = _policy()
         policy_store = BtcQuorumRiskPolicyStore(store.sessions, deployment_environment="test")
         await policy_store.persist_policy(
