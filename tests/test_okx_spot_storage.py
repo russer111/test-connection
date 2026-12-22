@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from bot.okx_spot_adapter import OKXSpotBTCUSDTAdapter, okx_l2_observation_to_storage_payload
 from bot.storage import MarketStore
 
 
@@ -28,6 +29,50 @@ def _okx_observation(**overrides):
     }
     value.update(overrides)
     return value
+
+
+@pytest.mark.asyncio
+async def test_real_okx_adapter_observation_converts_and_persists_without_lineage_rewrite():
+    adapter = OKXSpotBTCUSDTAdapter()
+    typed_observation = adapter.apply_book_message(
+        {
+            "arg": {"channel": "books", "instId": "BTC-USDT"},
+            "action": "snapshot",
+            "data": [{
+                "ts": str(int((NOW - timedelta(milliseconds=100)).timestamp() * 1000)),
+                "seqId": 987654321,
+                "prevSeqId": -1,
+                "bids": [["65000.0", "0.5"], ["64999.0", "1.25"]],
+                "asks": [["65001.0", "0.4"], ["65002.0", "1.5"]],
+                "checksum": 0,
+            }],
+        },
+        received_at=NOW,
+    )
+    assert typed_observation is not None
+    payload = okx_l2_observation_to_storage_payload(typed_observation)
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        row_id = await store.save_okx_order_book_observation(payload)
+        replay_id = await store.save_okx_order_book_observation(payload)
+        assert replay_id == row_id
+        latest = await store.get_latest_okx_order_book_observation()
+        assert latest is not None
+        assert latest.id == row_id
+        assert latest.provider_id == typed_observation.lineage.provider_id == "okx"
+        assert latest.source_id == typed_observation.source_id == "okx_spot_l2"
+        assert latest.endpoint == typed_observation.lineage.endpoint == "/ws/v5/public#books"
+        assert latest.sequence_id == typed_observation.sequence_id == "987654321"
+        assert latest.observation_payload["upstream_ids"] == list(
+            typed_observation.lineage.upstream_ids
+        ) == ["okx.com"]
+        assert latest.observation_payload["raw_payload_sha256"] == (
+            typed_observation.raw_payload_sha256
+        )
+    finally:
+        await store.close()
 
 
 @pytest.mark.asyncio
