@@ -173,6 +173,16 @@ def verify_signed_policy_approval(
         raise ValueError("approval policy_version mismatch")
     if payload["policy_sha256"] != policy.sha256:
         raise ValueError("approval policy digest mismatch")
+    if policy.approval_status != "approved":
+        raise ValueError("policy approval metadata is not finalized")
+    if policy.approved_by != payload["reviewer_principal_id"]:
+        raise ValueError("policy approved_by does not match signed reviewer")
+    if policy.approved_at is None or _utc(policy.approved_at, "approved_at") != _parse_utc(
+        payload["issued_at"], "issued_at"
+    ):
+        raise ValueError("policy approved_at does not match signed decision time")
+    if not policy.approval_evidence_refs:
+        raise ValueError("approved policy is missing evidence references")
     if payload["policy_scope"] != policy.policy_scope:
         raise ValueError("approval policy scope mismatch")
     if payload["deployment_environment"] != deployment_environment:
