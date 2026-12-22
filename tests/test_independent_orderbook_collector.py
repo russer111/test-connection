@@ -10,7 +10,7 @@ from bot.independent_orderbook_collector import (
     run_kraken_spot_v2_l2_collector,
 )
 from bot.independent_orderbook_streams import ParsedBook
-from bot.independent_orderbook_transports import BookTransportSample, supervise_public_transport
+from bot.independent_orderbook_transports import BookTransportSample
 from bot import independent_orderbook_transports as transports
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
