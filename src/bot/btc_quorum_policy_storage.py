@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from datetime import UTC, datetime
 from typing import Any
 
@@ -13,7 +14,18 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from bot.storage import Base
+from bot.btc_policy_approval import SignedPolicyApproval
 from bot.btc_quorum_policy import BtcQuorumRiskPolicy, verify_policy_payload
+
+
+def _deployment_environment(explicit: str | None = None) -> str | None:
+    value = explicit if explicit is not None else os.getenv("BTC_POLICY_DEPLOYMENT_ENV", "")
+    if (
+        not isinstance(value, str) or not value
+        or value != value.strip() or len(value) > 120
+    ):
+        return None
+    return value
 
 
 def _digest(payload: dict[str, Any]) -> str:
@@ -78,12 +90,15 @@ def _pin_payload(
 class BtcQuorumRiskPolicyStore:
     """Persist immutable policies and verify/pin them inside valuation transactions."""
 
-    def __init__(self, sessions: Any):
+    def __init__(self, sessions: Any, *, deployment_environment: str | None = None):
         self.sessions = sessions
+        self.deployment_environment = _deployment_environment(deployment_environment)
 
     async def persist_policy(
         self, policy: BtcQuorumRiskPolicy, *, persisted_by: str,
         persisted_at: datetime | None = None,
+        approval: SignedPolicyApproval | None = None,
+        deployment_environment: str | None = None,
     ) -> dict[str, Any]:
         if not isinstance(policy, BtcQuorumRiskPolicy):
             raise TypeError("policy must be a BtcQuorumRiskPolicy")
@@ -95,6 +110,13 @@ class BtcQuorumRiskPolicyStore:
         now = persisted_at or datetime.now(UTC)
         if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("persisted_at must be timezone-aware")
+        environment = _deployment_environment(
+            deployment_environment if deployment_environment is not None else self.deployment_environment
+        )
+        if policy.approved_for_production and (approval is None or environment is None):
+            raise ValueError("production-approved BTC policy requires a signed approval and deployment environment")
+        if approval is not None and not policy.approved_for_production:
+            raise ValueError("signed production approval cannot be attached to a non-production-approved policy")
         payload = policy.payload()
         verified = verify_policy_payload(payload, policy.sha256)
         if verified != policy:
@@ -111,6 +133,18 @@ class BtcQuorumRiskPolicyStore:
                         or existing.policy_payload != payload
                     ):
                         raise ValueError("BTC risk policy version already exists with different content")
+                    if policy.approved_for_production:
+                        from bot.btc_policy_approval_storage import BtcPolicyApprovalRegistry
+
+                        persisted_approval = await BtcPolicyApprovalRegistry.verify_approval_in_session(
+                            session, policy=policy, deployment_environment=environment,
+                        )
+                        if (
+                            persisted_approval is None
+                            or approval is None
+                            or persisted_approval["decision_id"] != approval.payload.get("decision_id")
+                        ):
+                            raise ValueError("existing production policy approval does not match the replay")
                     return {
                         "policy_id": policy.policy_id, "policy_version": policy.policy_version,
                         "policy_sha256": policy.sha256, "replayed": True,
@@ -126,6 +160,14 @@ class BtcQuorumRiskPolicyStore:
                     persisted_at=now.astimezone(UTC), persisted_by=persisted_by.strip(),
                 ))
                 await session.flush()
+                if policy.approved_for_production:
+                    from bot.btc_policy_approval_storage import BtcPolicyApprovalRegistry
+
+                    await BtcPolicyApprovalRegistry.persist_approval_in_session(
+                        session, policy=policy, approval=approval,
+                        deployment_environment=environment,
+                        verified_at=now.astimezone(UTC),
+                    )
         return {
             "policy_id": policy.policy_id, "policy_version": policy.policy_version,
             "policy_sha256": policy.sha256, "replayed": False,
@@ -134,11 +176,13 @@ class BtcQuorumRiskPolicyStore:
     async def verify_policy(
         self, *, policy_id: str, policy_version: int, policy_sha256: str,
         require_production: bool = True,
+        deployment_environment: str | None = None,
     ) -> BtcQuorumRiskPolicy | None:
         async with self.sessions() as session:
             return await self.verify_policy_in_session(
                 session, policy_id=policy_id, policy_version=policy_version,
                 policy_sha256=policy_sha256, require_production=require_production,
+                deployment_environment=self.deployment_environment,
             )
 
     @staticmethod
@@ -162,23 +206,32 @@ class BtcQuorumRiskPolicyStore:
             policy = verify_policy_payload(row.policy_payload, row.policy_sha256)
         except ValueError:
             return None
-        if (
-            policy.policy_id != policy_id or policy.policy_version != policy_version
-            or require_production and not policy.approved_for_production
-        ):
+        if policy.policy_id != policy_id or policy.policy_version != policy_version:
             return None
+        if require_production:
+            environment = _deployment_environment(deployment_environment)
+            if not policy.approved_for_production or environment is None:
+                return None
+            from bot.btc_policy_approval_storage import BtcPolicyApprovalRegistry
+
+            if await BtcPolicyApprovalRegistry.verify_approval_in_session(
+                session, policy=policy, deployment_environment=environment,
+            ) is None:
+                return None
         return policy
 
     @staticmethod
     async def pin_policy_in_session(
         session: Any, *, snapshot_key: str, policy_id: str, policy_version: int,
         policy_sha256: str, pinned_at: datetime | None = None,
+        deployment_environment: str | None = None,
     ) -> dict[str, Any] | None:
         if not isinstance(snapshot_key, str) or not snapshot_key or len(snapshot_key) > 64:
             return None
         policy = await BtcQuorumRiskPolicyStore.verify_policy_in_session(
             session, policy_id=policy_id, policy_version=policy_version,
             policy_sha256=policy_sha256, require_production=True,
+            deployment_environment=deployment_environment,
         )
         if policy is None:
             return None
@@ -214,6 +267,7 @@ class BtcQuorumRiskPolicyStore:
     async def verify_policy_pin_in_session(
         session: Any, *, snapshot_key: str, expected_policy_id: str,
         expected_policy_version: int, expected_policy_sha256: str,
+        deployment_environment: str | None = None,
     ) -> dict[str, Any] | None:
         row = await session.scalar(select(BtcQuorumRiskPolicyPin).where(
             BtcQuorumRiskPolicyPin.snapshot_key == snapshot_key,
