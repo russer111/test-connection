@@ -91,6 +91,7 @@ class L2BookObservation:
     snapshot_received_at: datetime | None = None
     applied_event_count: int | None = None
     provider_metadata: tuple[tuple[str, str], ...] = ()
+    event_payload_sha256: tuple[str, ...] = ()
     evidence_sha256: str | None = None
     evidence_hash_semantics: str | None = None
     persisted_at: datetime | None = None
@@ -145,6 +146,10 @@ class L2BookObservation:
         _digest(self.raw_payload_sha256, "raw_payload_sha256")
         if self.snapshot_payload_sha256 is not None:
             _digest(self.snapshot_payload_sha256, "snapshot_payload_sha256")
+        if not isinstance(self.event_payload_sha256, tuple) or len(self.event_payload_sha256) > 5000:
+            raise ValueError("event_payload_sha256 must be a bounded immutable tuple")
+        for digest in self.event_payload_sha256:
+            _digest(digest, "event_payload_sha256")
         if not isinstance(self.provider_metadata, tuple):
             raise ValueError("provider_metadata must be an immutable tuple")
         metadata_keys: set[str] = set()
@@ -166,6 +171,28 @@ class L2BookObservation:
             raise ValueError("evidence hash and semantics must be provided together")
         if self.evidence_hash_semantics is not None and not self.evidence_hash_semantics.strip():
             raise ValueError("evidence_hash_semantics must be non-empty")
+        if self.sequence_id is None:
+            if self.evidence_sha256 is None or self.evidence_hash_semantics is None:
+                raise ValueError("sequence-less venue observations require an evidence chain")
+            if self.applied_event_count != len(self.event_payload_sha256):
+                raise ValueError("applied_event_count must match event payload digest count")
+            chain = hashlib.sha256(
+                f"{self.lineage.provider_id}-spot-l2-snapshot-v1:".encode("ascii")
+                + bytes.fromhex(self.snapshot_payload_sha256)
+            ).hexdigest()
+            for digest in self.event_payload_sha256:
+                chain = hashlib.sha256(
+                    f"{self.lineage.provider_id}-spot-l2-update-v1:".encode("ascii")
+                    + bytes.fromhex(chain) + bytes.fromhex(digest)
+                ).hexdigest()
+            if chain != self.evidence_sha256:
+                raise ValueError("evidence chain does not match snapshot and event digest list")
+            latest_digest = (
+                self.event_payload_sha256[-1]
+                if self.event_payload_sha256 else self.snapshot_payload_sha256
+            )
+            if self.raw_payload_sha256 != latest_digest:
+                raise ValueError("latest raw payload digest does not match evidence chain tail")
         if self.lineage.instrument != self.instrument or self.lineage.market_type != "spot":
             raise ValueError("lineage instrument/market_type mismatch")
         if self.lineage.endpoint == "":
