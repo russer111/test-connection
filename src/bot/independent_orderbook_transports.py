@@ -37,14 +37,22 @@ class BookTransportSample:
     snapshot_received_at: datetime
     raw_payload_sha256: str
     snapshot_payload_sha256: str
+    evidence_chain_sha256: str
+    update_event_count: int
 
     def __post_init__(self) -> None:
         for value in (self.received_at, self.snapshot_received_at):
             if value.tzinfo is None or value.utcoffset() is None:
                 raise ValueError("transport timestamps must be timezone-aware")
-        for digest in (self.raw_payload_sha256, self.snapshot_payload_sha256):
+        for digest in (
+            self.raw_payload_sha256,
+            self.snapshot_payload_sha256,
+            self.evidence_chain_sha256,
+        ):
             if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
                 raise ValueError("payload digests must be lowercase SHA-256 hex")
+        if type(self.update_event_count) is not int or self.update_event_count < 0:
+            raise ValueError("update_event_count must be a non-negative integer")
 
 
 BookCallback = Callable[[BookTransportSample], Awaitable[None]]
@@ -66,6 +74,21 @@ def _decode_json(raw: str | bytes, *, preserve_decimal_scale: bool = False) -> d
 def _raw_digest(raw: str | bytes) -> str:
     payload = raw if isinstance(raw, bytes) else raw.encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def _seed_evidence_chain(provider: str, snapshot_digest: str) -> str:
+    return hashlib.sha256(
+        f"{provider}-spot-l2-snapshot-v1:".encode("ascii")
+        + bytes.fromhex(snapshot_digest)
+    ).hexdigest()
+
+
+def _advance_evidence_chain(provider: str, previous_digest: str, event_digest: str) -> str:
+    return hashlib.sha256(
+        f"{provider}-spot-l2-update-v1:".encode("ascii")
+        + bytes.fromhex(previous_digest)
+        + bytes.fromhex(event_digest)
+    ).hexdigest()
 
 
 def _validate_freshness(
@@ -125,6 +148,8 @@ class CoinbaseExchangeL2BatchTransport:
         book = CoinbaseExchangeL2Book(product_id)
         snapshot_received_at: datetime | None = None
         snapshot_payload_sha256: str | None = None
+        evidence_chain_sha256: str | None = None
+        update_event_count = 0
 
         async with websockets.connect(
             self.endpoint,
@@ -177,10 +202,18 @@ class CoinbaseExchangeL2BatchTransport:
                 if message.get("type") == "snapshot":
                     snapshot_received_at = received_at
                     snapshot_payload_sha256 = _raw_digest(raw)
+                    evidence_chain_sha256 = _seed_evidence_chain(
+                        "coinbase_exchange", snapshot_payload_sha256
+                    )
+                    update_event_count = 0
                 parsed = book.apply(message)
                 if parsed is None:
                     continue
-                if snapshot_received_at is None or snapshot_payload_sha256 is None:
+                if (
+                    snapshot_received_at is None
+                    or snapshot_payload_sha256 is None
+                    or evidence_chain_sha256 is None
+                ):
                     raise RuntimeError("Coinbase book update arrived without a tracked snapshot")
                 if parsed.event_time is None:
                     raise RuntimeError("Coinbase parser emitted a book without event time")
@@ -189,12 +222,19 @@ class CoinbaseExchangeL2BatchTransport:
                     max_event_age_seconds=self.max_event_age_seconds,
                     max_future_skew_seconds=self.max_future_skew_seconds,
                 )
+                event_digest = _raw_digest(raw)
+                evidence_chain_sha256 = _advance_evidence_chain(
+                    "coinbase_exchange", evidence_chain_sha256, event_digest
+                )
+                update_event_count += 1
                 sample = BookTransportSample(
                     book=parsed,
                     received_at=received_at,
                     snapshot_received_at=snapshot_received_at,
-                    raw_payload_sha256=_raw_digest(raw),
+                    raw_payload_sha256=event_digest,
                     snapshot_payload_sha256=snapshot_payload_sha256,
+                    evidence_chain_sha256=evidence_chain_sha256,
+                    update_event_count=update_event_count,
                 )
                 await asyncio.wait_for(on_sample(sample), timeout=self.callback_timeout_seconds)
 
@@ -232,6 +272,8 @@ class KrakenSpotV2BookTransport:
         book = KrakenSpotV2L2Book(symbol, max_levels=max(10, self.depth))
         snapshot_received_at: datetime | None = None
         snapshot_payload_sha256: str | None = None
+        evidence_chain_sha256: str | None = None
+        update_event_count = 0
 
         async with websockets.connect(
             self.endpoint,
@@ -285,10 +327,18 @@ class KrakenSpotV2BookTransport:
                 if message.get("type") == "snapshot":
                     snapshot_received_at = received_at
                     snapshot_payload_sha256 = _raw_digest(raw)
+                    evidence_chain_sha256 = _seed_evidence_chain(
+                        "kraken_spot", snapshot_payload_sha256
+                    )
+                    update_event_count = 0
                 parsed = book.apply(message)
                 if parsed is None:
                     continue
-                if snapshot_received_at is None or snapshot_payload_sha256 is None:
+                if (
+                    snapshot_received_at is None
+                    or snapshot_payload_sha256 is None
+                    or evidence_chain_sha256 is None
+                ):
                     raise RuntimeError("Kraken update arrived without a tracked snapshot")
                 if parsed.event_time is None:
                     raise RuntimeError("Kraken parser emitted a book without event time")
@@ -297,12 +347,20 @@ class KrakenSpotV2BookTransport:
                     max_event_age_seconds=self.max_event_age_seconds,
                     max_future_skew_seconds=self.max_future_skew_seconds,
                 )
+                event_digest = _raw_digest(raw)
+                if message.get("type") == "update":
+                    evidence_chain_sha256 = _advance_evidence_chain(
+                        "kraken_spot", evidence_chain_sha256, event_digest
+                    )
+                    update_event_count += 1
                 sample = BookTransportSample(
                     book=parsed,
                     received_at=received_at,
                     snapshot_received_at=snapshot_received_at,
-                    raw_payload_sha256=_raw_digest(raw),
+                    raw_payload_sha256=event_digest,
                     snapshot_payload_sha256=snapshot_payload_sha256,
+                    evidence_chain_sha256=evidence_chain_sha256,
+                    update_event_count=update_event_count,
                 )
                 await asyncio.wait_for(on_sample(sample), timeout=self.callback_timeout_seconds)
 
