@@ -148,7 +148,7 @@ class BtcSecurityRoleRegistry:
         previous_at: datetime | None = None
         previous_digest: str | None = None
         for index, event in enumerate(events):
-            timestamp = _utc(event.event_at, "event_at")
+            timestamp = _stored_utc(event.event_at, "event_at")
             if previous_at is not None and timestamp < previous_at:
                 raise ValueError("BTC security role events are out of order")
             if not isinstance(event.event_payload, dict) or set(event.event_payload) != {
