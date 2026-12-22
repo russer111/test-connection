@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from dataclasses import replace
 
 import pytest
 
 from bot.btc_security_identity import VerifiedBtcSecurityPrincipal
 from bot.btc_security_jwks import BtcOidcJwksPolicy
+from bot.btc_security_oidc_exchange import BtcOidcAuthorizationCodeExchanger
+from bot.btc_security_oidc_token_response import BtcOidcTokenResponsePolicy
+from bot.btc_security_oidc_token_transport import (
+    BtcOidcTokenEndpointHttpsTransport,
+    BtcOidcTokenEndpointPolicy,
+)
 from bot.btc_security_oidc_login import (
     BtcOidcAssurancePolicy,
     BtcOidcLoginError,
@@ -358,3 +365,63 @@ async def test_login_completion_normalizes_sqlite_naive_transaction_timestamps()
     )
     assert result.credentials.session_id == "session-id"
     assert events == ["exchange", "verify", "resolve", "session"]
+
+
+
+@pytest.mark.asyncio
+async def test_login_orchestration_integrates_provider_bound_exchange_adapter(monkeypatch):
+    provider = replace(
+        _provider(),
+        token_uri="https://login.example.test/oauth/token",
+        token_endpoint_allowed_hosts=("login.example.test",),
+    )
+    events = []
+    transactions = _Transactions()
+    verifier = _Verifier(provider, events, _verified())
+    identities = _Identities(events, _principal())
+    sessions = _Sessions(events)
+    endpoint_policy = BtcOidcTokenEndpointPolicy(
+        token_uri=provider.token_uri,
+        allowed_hosts=provider.token_endpoint_allowed_hosts,
+        client_authentication_method=provider.client_authentication_method,
+        max_response_bytes=provider.max_token_response_bytes,
+    )
+    transport = BtcOidcTokenEndpointHttpsTransport(policy=endpoint_policy)
+    network_calls = []
+
+    async def fake_post(**kwargs):
+        network_calls.append(kwargs)
+        return (
+            b'{"access_token":"discard-me","token_type":"Bearer",'
+            b'"id_token":"signed-id-token","expires_in":900}'
+        )
+
+    monkeypatch.setattr(transport, "post_authorization_code", fake_post)
+    exchanger = BtcOidcAuthorizationCodeExchanger(
+        provider=provider,
+        endpoint_policy=endpoint_policy,
+        transport=transport,
+        response_policy=BtcOidcTokenResponsePolicy(
+            expected_scopes=provider.required_scopes,
+            max_response_bytes=provider.max_token_response_bytes,
+        ),
+    )
+    result = await complete_btc_oidc_authorization_code_login(
+        state="state-" + "x" * 40,
+        browser_binding="binding-" + "y" * 40,
+        authorization_code="one-time-code",
+        provider=provider,
+        assurance_policy=_policy(),
+        transactions=transactions,
+        code_exchanger=exchanger,
+        verifier=verifier,
+        identities=identities,
+        admin_sessions=sessions,
+        now=NOW,
+    )
+    assert result.principal == _principal()
+    assert events == ["verify", "resolve", "session"]
+    assert len(network_calls) == 1
+    assert network_calls[0]["token_uri"] == provider.token_uri
+    assert verifier.calls == [("signed-id-token", "a" * 64)]
+    assert sessions.calls
