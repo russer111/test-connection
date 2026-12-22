@@ -1,3 +1,4 @@
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -191,3 +192,108 @@ async def test_kraken_transport_rejects_stale_checksum_valid_snapshot(monkeypatc
     monkeypatch.setattr(transports.websockets, "connect", lambda *args, **kwargs: socket)
     with pytest.raises(ConnectionError, match="stale"):
         await transports.KrakenSpotV2BookTransport().run_once("BTC/USD", lambda _: None)
+
+
+
+@pytest.mark.asyncio
+async def test_supervisor_uses_bounded_exponential_backoff_and_reports_states(monkeypatch):
+    calls = 0
+    states = []
+    delays = []
+
+    async def run_once():
+        nonlocal calls
+        calls += 1
+        if calls < 4:
+            raise ConnectionError("feed disconnected")
+        raise asyncio.CancelledError
+
+    async def on_state(status, error):
+        states.append((status, error))
+
+    async def fake_sleep(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr(transports.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(transports.random, "uniform", lambda low, high: low)
+
+    with pytest.raises(asyncio.CancelledError):
+        await transports.supervise_public_transport(
+            run_once,
+            on_state,
+            initial_backoff_seconds=1,
+            max_backoff_seconds=2,
+            jitter_ratio=0,
+        )
+
+    assert delays == [1, 2, 2]
+    assert [status for status, _ in states] == [
+        "starting", "degraded", "starting", "degraded",
+        "starting", "degraded", "starting",
+    ]
+    assert all(error == "ConnectionError: feed disconnected"
+               for status, error in states if status == "degraded")
+
+
+@pytest.mark.asyncio
+async def test_supervisor_resets_backoff_after_a_stable_session(monkeypatch):
+    calls = 0
+    clock = iter([0.0, 0.1, 0.2, 61.0, 61.1])
+    delays = []
+
+    async def run_once():
+        nonlocal calls
+        calls += 1
+        if calls <= 2:
+            raise ConnectionError("temporary disconnect")
+        raise asyncio.CancelledError
+
+    async def on_state(_status, _error):
+        return None
+
+    async def fake_sleep(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr(transports.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(transports.asyncio, "sleep", fake_sleep)
+
+    with pytest.raises(asyncio.CancelledError):
+        await transports.supervise_public_transport(
+            run_once,
+            on_state,
+            initial_backoff_seconds=1,
+            max_backoff_seconds=8,
+            jitter_ratio=0,
+            stable_session_seconds=60,
+        )
+
+    assert delays == [1, 1]
+
+
+@pytest.mark.asyncio
+async def test_supervisor_propagates_cancellation_without_marking_degraded():
+    states = []
+
+    async def run_once():
+        raise asyncio.CancelledError
+
+    async def on_state(status, error):
+        states.append((status, error))
+
+    with pytest.raises(asyncio.CancelledError):
+        await transports.supervise_public_transport(run_once, on_state)
+
+    assert states == [("starting", "connecting")]
+
+
+def test_supervisor_rejects_unbounded_or_inconsistent_backoff_policy():
+    async def run_once():
+        return None
+
+    async def on_state(_status, _error):
+        return None
+
+    with pytest.raises(ValueError, match="invalid public transport supervisor policy"):
+        asyncio.run(transports.supervise_public_transport(
+            run_once, on_state, initial_backoff_seconds=2, max_backoff_seconds=1,
+        ))
