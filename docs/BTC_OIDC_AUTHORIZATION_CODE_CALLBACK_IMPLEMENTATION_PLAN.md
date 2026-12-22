@@ -199,3 +199,16 @@ A post-PostgreSQL-integration security review found that the route adapter check
 - Code/test commits: `b9e7f21`, `c66114d`, `f4c9f83`; contract documentation commit: `e3e540b`.
 
 These changes require a fresh CI run on the final updated branch head. The PostgreSQL-backed integration suite previously passed CI #2190 on `bd89cef`; that result does not verify these new Host-enforcement changes. Production TLS ingress, access-log redaction and independent security review remain outstanding. OIDC remains disabled by default.
+
+
+## 15. Callback access-log mitigation and CI verification (2026-12-22)
+
+The callback query contains one-time authorization `code` and `state` values. The Dockerfile now starts Uvicorn with `--no-access-log` so its default access logger cannot persist raw request targets. Do not re-enable that logger unless a query-safe access-log implementation and regression tests are introduced. This is only an application-container mitigation: any future reverse proxy, load balancer, CDN, or platform ingress must independently redact or omit callback query strings.
+
+- Commit `3d9c077e881daf1de785c33b6d6664d11a496ed1` applies the Uvicorn setting.
+- CI #2198 (run `51157687240`) completed SUCCESS on branch HEAD `faae9f7d89522358c0dc80b3164ede6ff24f4360`, which includes the Dockerfile change.
+- Test result: **1,480 passed, 2 warnings**; Ruff passed.
+- All 18 job steps passed, including SQLite/PostgreSQL tests, shell and portal syntax, encrypted backup/restore, Docker Compose validation, isolated DEMO smoke test, and full Compose build/smoke test.
+- The two warnings are Starlette's deprecated httpx TestClient integration and a short HMAC test key warning; neither failed CI. They remain cleanup items.
+- CI #2197 for the code-only commit was cancelled when the subsequent documentation push triggered the newer run; #2198 is the successful full run on the final HEAD.
+- Still outstanding before OIDC enablement: real TLS/reverse-proxy tests; verify query redaction/omission at every ingress/logging layer; production provider, secret/key management and assurance approval; independent security review. OIDC remains disabled by default.
