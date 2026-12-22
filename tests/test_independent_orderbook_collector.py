@@ -19,13 +19,13 @@ NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
 def _sample(provider: str, instrument: str) -> BookTransportSample:
     snapshot_digest = "b" * 64
     event_digest = "d" * 64
-    chain = hashlib.sha256(
+    previous_evidence = hashlib.sha256(
         f"{provider}-spot-l2-snapshot-v1:".encode("ascii")
         + bytes.fromhex(snapshot_digest)
     ).hexdigest()
     chain = hashlib.sha256(
         f"{provider}-spot-l2-update-v1:".encode("ascii")
-        + bytes.fromhex(chain) + bytes.fromhex(event_digest)
+        + bytes.fromhex(previous_evidence) + bytes.fromhex(event_digest)
     ).hexdigest()
     return BookTransportSample(
         book=ParsedBook(
@@ -40,7 +40,7 @@ def _sample(provider: str, instrument: str) -> BookTransportSample:
         snapshot_received_at=NOW - timedelta(seconds=1),
         raw_payload_sha256=event_digest,
         snapshot_payload_sha256=snapshot_digest,
-        event_payload_sha256=(event_digest,),
+        previous_evidence_sha256=previous_evidence,
         evidence_chain_sha256=chain,
         update_event_count=1,
     )
