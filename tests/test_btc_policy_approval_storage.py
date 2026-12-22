@@ -211,8 +211,11 @@ async def test_reviewer_event_hash_chain_tampering_is_detected():
                 row.event_payload = {"previous_event_sha256": "f" * 64}
         async with store.sessions() as session:
             events = await registry._events(session, "reviewer-1", "key-v1")
+            from bot.btc_policy_approval_storage import BtcPolicyReviewerKey
+
+            key = await session.get(BtcPolicyReviewerKey, ("reviewer-1", "key-v1"))
             with pytest.raises(ValueError, match="hash chain"):
-                registry._derive_status(events)
+                registry._derive_status(events, key)
     finally:
         await store.close()
 
