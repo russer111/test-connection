@@ -1,9 +1,16 @@
-from datetime import UTC, datetime
+import base64
+import hashlib
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import pytest
 from sqlalchemy import select
 
+from bot.btc_policy_approval import SignedPolicyApproval, canonical_approval_bytes, evidence_manifest_sha256
+from bot.btc_policy_approval_storage import BtcPolicyApprovalRegistry
 from bot.btc_quorum_policy import BtcQuorumRiskPolicy
 from bot.btc_quorum_policy_storage import (
     BtcQuorumRiskPolicyPin,
@@ -36,20 +43,83 @@ def _policy(**overrides):
     return BtcQuorumRiskPolicy(**values)
 
 
+
+async def _signed_approval(store, policy):
+    private_key = Ed25519PrivateKey.generate()
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    public_b64 = base64.b64encode(public_bytes).decode("ascii")
+    registry = BtcPolicyApprovalRegistry(store.sessions, deployment_environment="test")
+    await registry.register_reviewer_key(
+        principal_id="reviewer-1",
+        key_version="key-v1",
+        public_key_b64=public_b64,
+        roles=("btc_policy_reviewer",),
+        valid_from=NOW - timedelta(days=1),
+        valid_until=None,
+        actor_principal_id="security-admin",
+        evidence_ref="key-registration:test",
+        event_id=f"register-{policy.policy_id}",
+        registered_at=NOW - timedelta(minutes=1),
+    )
+    await registry.append_key_event(
+        principal_id="reviewer-1",
+        key_version="key-v1",
+        event_type="activated",
+        actor_principal_id="security-admin",
+        evidence_ref="key-activation:test",
+        event_id=f"activate-{policy.policy_id}",
+        event_at=NOW - timedelta(seconds=30),
+    )
+    payload = {
+        "approval_schema_version": 1,
+        "decision_id": f"decision-{policy.policy_id}",
+        "policy_id": policy.policy_id,
+        "policy_version": policy.policy_version,
+        "policy_sha256": policy.sha256,
+        "policy_scope": policy.policy_scope,
+        "deployment_environment": "test",
+        "decision": "approve",
+        "reviewer_principal_id": "reviewer-1",
+        "reviewer_key_fingerprint": hashlib.sha256(public_bytes).hexdigest(),
+        "reviewer_key_version": "key-v1",
+        "created_by": policy.created_by,
+        "issued_at": NOW.isoformat(),
+        "expires_at": (NOW + timedelta(minutes=5)).isoformat(),
+        "nonce": f"nonce-{policy.policy_id}",
+        "evidence_manifest_sha256": evidence_manifest_sha256(
+            policy.approval_evidence_refs
+        ),
+    }
+    signature = base64.b64encode(
+        private_key.sign(canonical_approval_bytes(payload))
+    ).decode("ascii")
+    return SignedPolicyApproval(payload=payload, signature_b64=signature)
+
 @pytest.mark.asyncio
 async def test_policy_snapshot_is_append_only_and_exact_replay_is_idempotent():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     try:
-        policy_store = BtcQuorumRiskPolicyStore(store.sessions)
+        policy_store = BtcQuorumRiskPolicyStore(store.sessions, deployment_environment="test")
         policy = _policy()
-        first = await policy_store.persist_policy(policy, persisted_by="operator", persisted_at=NOW)
-        replay = await policy_store.persist_policy(policy, persisted_by="operator", persisted_at=NOW)
+        approval = await _signed_approval(store, policy)
+        first = await policy_store.persist_policy(
+            policy, persisted_by="operator", persisted_at=NOW, approval=approval,
+        )
+        replay = await policy_store.persist_policy(
+            policy, persisted_by="operator", persisted_at=NOW, approval=approval,
+        )
         assert first["replayed"] is False
         assert replay["replayed"] is True
         changed = _policy(max_deviation_bps="49")
         with pytest.raises(ValueError, match="different content"):
-            await policy_store.persist_policy(changed, persisted_by="operator", persisted_at=NOW)
+            await policy_store.persist_policy(
+                changed, persisted_by="operator", persisted_at=NOW,
+                approval=approval,
+            )
         async with store.sessions() as session:
             rows = list((await session.scalars(select(BtcQuorumRiskPolicySnapshot))).all())
             assert len(rows) == 1
@@ -62,8 +132,9 @@ async def test_only_approved_production_policy_can_be_pinned_to_valuation():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     try:
-        policy_store = BtcQuorumRiskPolicyStore(store.sessions)
+        policy_store = BtcQuorumRiskPolicyStore(store.sessions, deployment_environment="test")
         approved = _policy()
+        approval = await _signed_approval(store, approved)
         pending = _policy(
             policy_id="btc.quorum.pending", approval_status="pending",
             approved_by=None, approved_at=None, approval_evidence_refs=(),
@@ -72,7 +143,10 @@ async def test_only_approved_production_policy_can_be_pinned_to_valuation():
             policy_id="btc.quorum.test", policy_scope="test",
         )
         for policy in (approved, pending, test_policy):
-            await policy_store.persist_policy(policy, persisted_by="operator", persisted_at=NOW)
+            await policy_store.persist_policy(
+                policy, persisted_by="operator", persisted_at=NOW,
+                approval=approval if policy is approved else None,
+            )
 
         async with store.sessions() as session:
             async with session.begin():
@@ -97,6 +171,7 @@ async def test_only_approved_production_policy_can_be_pinned_to_valuation():
                     session, snapshot_key="approved-snapshot",
                     policy_id=approved.policy_id, policy_version=approved.policy_version,
                     policy_sha256=approved.sha256, pinned_at=NOW,
+                    deployment_environment="test",
                 )
                 assert pin is not None
                 assert pin["policy_sha256"] == approved.sha256
@@ -106,6 +181,7 @@ async def test_only_approved_production_policy_can_be_pinned_to_valuation():
                 expected_policy_id=approved.policy_id,
                 expected_policy_version=approved.policy_version,
                 expected_policy_sha256=approved.sha256,
+                deployment_environment="test",
             )
             assert verified is not None
             assert verified["pin_sha256"] == pin["pin_sha256"]
@@ -118,9 +194,12 @@ async def test_policy_pin_rejects_tampered_pin_and_wrong_digest():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     try:
-        policy_store = BtcQuorumRiskPolicyStore(store.sessions)
+        policy_store = BtcQuorumRiskPolicyStore(store.sessions, deployment_environment="test")
         policy = _policy()
-        await policy_store.persist_policy(policy, persisted_by="operator", persisted_at=NOW)
+        approval = await _signed_approval(store, policy)
+        await policy_store.persist_policy(
+            policy, persisted_by="operator", persisted_at=NOW, approval=approval,
+        )
         async with store.sessions() as session:
             async with session.begin():
                 session.add(PaperPortfolioValuationSnapshot(
@@ -134,6 +213,7 @@ async def test_policy_pin_rejects_tampered_pin_and_wrong_digest():
                     session, snapshot_key="tamper-snapshot",
                     policy_id=policy.policy_id, policy_version=policy.policy_version,
                     policy_sha256=policy.sha256, pinned_at=NOW,
+                    deployment_environment="test",
                 )
                 assert pin is not None
         async with store.sessions() as session:
@@ -148,6 +228,7 @@ async def test_policy_pin_rejects_tampered_pin_and_wrong_digest():
                 expected_policy_id=policy.policy_id,
                 expected_policy_version=policy.policy_version,
                 expected_policy_sha256=policy.sha256,
+                deployment_environment="test",
             ) is None
     finally:
         await store.close()
