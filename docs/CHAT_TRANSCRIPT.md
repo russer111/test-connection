@@ -3352,3 +3352,22 @@ CI #2190 (run ID `51154969452`) успешно подтвердил предыд
 CI #2196 (run `51155956148`, HEAD `b7b7069`) завершился FAILURE: **1,468 passed, 12 failed**. Все 12 ошибок имели одну причину — новый helper проверки Host использовал `urlsplit`, но импорт не был добавлен. Это не ошибка логики тестовых сценариев; падали маршруты OIDC в unit и PostgreSQL integration tests на вызове helper.
 
 Исправление внесено отдельным коммитом `b7949f2`: добавлен явный импорт `urlsplit` в `src/bot/btc_security_oidc_http.py`. Требуется новый CI на актуальном HEAD `b7949f25ce2a15afb491a0947664b740cf02274a`. До успешного повторного прогона Host enforcement считать непроверенным. OIDC остаётся disabled-by-default; merge и deployment не выполнялись.
+
+
+### CI #2198 and callback access-log mitigation — 2026-12-22
+
+Проверен новый CI после исправления импорта `urlsplit` и обновления документации.
+
+- CI #2197 (run `51157645499`, code commit `b7949f2`) был **cancelled** при запуске более нового push-run после документального коммита; это не test failure.
+- CI #2198 (run `51157687240`) завершился **SUCCESS** на актуальном HEAD `faae9f7d89522358c0dc80b3164ede6ff24f4360`.
+- Полный результат: **1,480 passed, 2 warnings in 74.50s**; Ruff: `All checks passed!`.
+- Все 18 job steps успешны: SQLite/PostgreSQL tests, lint, shell syntax, portal JS syntax, encrypted backup + isolated restore, Docker Compose validation, isolated DEMO build/smoke, full Docker Compose build/smoke.
+- Два предупреждения: deprecated Starlette/httpx TestClient integration и короткий HMAC test key. Они не повлияли на результат CI и остаются cleanup items.
+
+В ходе следующего security-аудита обнаружен риск: стандартный Uvicorn access logger может записывать request target с query string, тогда как OIDC callback получает одноразовые `code` и `state` в URL. Реальных OIDC credentials/routes сейчас нет, OIDC disabled-by-default, но это необходимо закрыть до включения.
+
+- В Dockerfile добавлен `--no-access-log` с пояснением, почему raw access logging запрещён.
+- Commit: `3d9c077e881daf1de785c33b6d6664d11a496ed1`.
+- Контракт ingress и implementation plan обновлены: будущие reverse proxy/load balancer/CDN/platform logs должны независимо исключать query string; контейнерная настройка их не контролирует.
+- Следующий этап: проверить эффективные logging settings будущего ingress, провести TLS/reverse-proxy integration tests, затем независимый security review. Не включать OIDC и не считать deployment готовым.
+- PR #34 остаётся Draft и не объединён; live execution, Railway и расходы не запускались.
