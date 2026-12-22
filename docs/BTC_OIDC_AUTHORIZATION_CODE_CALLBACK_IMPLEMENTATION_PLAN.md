@@ -88,8 +88,8 @@ The first OIDC callback milestone must not claim that existing admin endpoints h
 
 1. Finish an explicit provider-profile decision: issuer, discovery URL, authorization/token endpoints, callback URI, client-auth method, assurance requirements and secret-manager reference. No production provider is currently selected.
 2. Inspect the complete verifier result contract and session/cookie helper conventions; define missing assurance validation before callback coding.
-3. Implement a bounded trusted metadata/token-endpoint transport. Do not reuse the legacy `src/bot/oidc.py` HTTPX JWKS fetcher as the new production transport.
-4. Implement and test a provider-neutral authorization-code login service with injected dependencies.
+3. Implement a bounded trusted metadata/token-endpoint transport. The isolated pinned token-endpoint HTTPS POST transport now exists in `src/bot/btc_security_oidc_token_transport.py`; it is not wired to a provider or login flow. Discovery/metadata transport and strict token-response parsing remain separate work. Do not reuse the legacy `src/bot/oidc.py` HTTPX JWKS fetcher as the new production transport.
+4. Implement and test a provider-neutral authorization-code login service with injected dependencies. The orchestration service now exists in `src/bot/btc_security_oidc_login.py` and has deterministic tests; it still depends on a provider-bound code-exchange adapter that has not been implemented.
 5. Add start/callback/logout routes behind an explicit disabled-by-default feature gate and fail readiness closed if enabled configuration is incomplete.
 6. Test the routes with deterministic local HTTPS provider fixtures and PostgreSQL concurrency tests.
 7. Separately review and migrate existing `/v1/admin/*` route dependencies; only then consider enabling browser OIDC administration.
@@ -97,4 +97,10 @@ The first OIDC callback milestone must not claim that existing admin endpoints h
 
 ## 8. Current status
 
-Implemented primitives exist for provider configuration, strict JWT validation, pinned HTTPS JWKS retrieval/cache, single-use login transactions, exact identity resolution and opaque admin sessions. The HTTP authorization-code flow, discovery/token endpoint transport, assurance policy integration, admin cookie middleware, routes, logout and migration of current Bearer-protected admin endpoints are not implemented. No production identity provider is enabled.
+Implemented primitives and isolated components now include provider configuration, strict JWT validation, pinned HTTPS JWKS retrieval/cache, a separate pinned HTTPS token-endpoint POST transport, single-use login transactions, provider-neutral authorization-code login orchestration with explicit `auth_time` / `acr` / `amr` checks, exact identity resolution and opaque admin sessions.
+
+The token-endpoint transport is documented in `docs/BTC_OIDC_TOKEN_ENDPOINT_TRANSPORT_SECURITY_DESIGN.md`. It validates one exact configured HTTPS URI, uses the pinned resolver, disables proxies/redirects/retries, bounds form and response bodies, and enforces finite timeouts. Its current tests cover policy validation, form constraints, client-authentication shapes, local TLS POST, redirect rejection and oversized responses. It is not connected to a production provider or the login service.
+
+The login orchestration service consumes the transaction once, calls an injected code exchanger exactly once, verifies the ID token and nonce, enforces an explicit provider assurance policy, resolves only an existing exact issuer+subject identity, and creates a separate admin session. It adds no routes and does not change current admin authentication.
+
+Still not implemented: provider discovery/metadata transport, a provider-bound code-exchange adapter, strict token-response JSON parser, provider-specific credential/assertion integration, callback HTTP parameter parsing, start/callback/logout routes, browser cookies, CSRF/Origin middleware, admin-session HTTP dependency, and migration of current Bearer-protected admin endpoints. No production identity provider, live credentials, routes, or authentication are enabled. Existing `ADMIN_API_TOKEN` protection remains unchanged.
