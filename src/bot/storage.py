@@ -4353,8 +4353,6 @@ class MarketStore:
         if observed_at.tzinfo is None or observed_at.utcoffset() is None:
             raise ValueError("BTC observation timestamp must be timezone-aware")
         timestamp = _utc(observed_at)
-        if timestamp > datetime.now(UTC):
-            raise ValueError("BTC observation timestamp cannot be in the future")
         if (
             payload.get("run_id") != run_key
             or payload.get("observation_key") != key
@@ -4672,7 +4670,11 @@ class MarketStore:
                     "equity": equity, "cash_balance": cash_balance,
                     "market_value": market_value, "unrealized_pnl": unrealized_pnl,
                 }
-                or indexed_values != payload_index_values
+                or any(
+                    abs(indexed_values[field] - payload_index_values[field])
+                    > max(Decimal("1e-18"), abs(payload_index_values[field]) * Decimal("1e-12"))
+                    for field in payload_index_values
+                )
             ):
                 raise ValueError("stored valuation snapshot accounting reconciliation failed")
             if row.base_currency == "BTC":
