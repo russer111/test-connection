@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
+from bot.market_data_evidence import L2BookObservation, canonical_payload_sha256
 from bot.paper_intent import fingerprint_paper_intent, paper_intent_fill_mismatches
 
 
@@ -359,6 +360,44 @@ class OKXSpotBookObservation(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     raw_payload_sha256: Mapped[str] = mapped_column(String(64))
     normalized_book_sha256: Mapped[str] = mapped_column(String(64))
+    observation_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class IndependentSpotBookObservation(Base):
+    """Append-only Coinbase/Kraken L2 evidence without fabricated venue sequences."""
+    __tablename__ = "independent_spot_book_observations"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider_id", "instrument", "evidence_sha256",
+            name="uq_independent_spot_book_provider_instrument_evidence",
+        ),
+        Index(
+            "ix_independent_spot_book_provider_instrument_event_time",
+            "provider_id", "instrument", "event_time",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider_id: Mapped[str] = mapped_column(String(40), index=True)
+    source_id: Mapped[str] = mapped_column(String(80))
+    instrument: Mapped[str] = mapped_column(String(30), index=True)
+    market_type: Mapped[str] = mapped_column(String(20))
+    endpoint: Mapped[str] = mapped_column(String(160))
+    upstream_ids: Mapped[list[str]] = mapped_column(JSON)
+    sequence_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    sequence_semantics: Mapped[str] = mapped_column(String(100))
+    event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    snapshot_received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    persisted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    raw_payload_sha256: Mapped[str] = mapped_column(String(64))
+    snapshot_payload_sha256: Mapped[str] = mapped_column(String(64))
+    event_payload_sha256: Mapped[list[str]] = mapped_column(JSON)
+    evidence_sha256: Mapped[str] = mapped_column(String(64))
+    evidence_hash_semantics: Mapped[str] = mapped_column(String(120))
+    normalized_book_sha256: Mapped[str] = mapped_column(String(64))
+    applied_event_count: Mapped[int] = mapped_column(Integer)
+    provider_metadata: Mapped[dict[str, str]] = mapped_column(JSON)
     observation_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
@@ -968,6 +1007,127 @@ class AggregateTradeIdSnapshot:
         return [int(value) for value in (await self._connection.scalars(statement)).all()]
 
 
+_INDEPENDENT_L2_NO_SEQUENCE = "venue_protocol_has_no_monotonic_sequence_cursor"
+
+_INDEPENDENT_L2_PROVIDERS = {
+    "coinbase_exchange": {
+        "source_id": "coinbase_exchange_spot_l2",
+        "upstream_ids": ("exchange:coinbase",),
+        "endpoint": "wss://ws-feed.exchange.coinbase.com#level2_batch",
+        "separator": "-",
+        "evidence_semantics": "coinbase_exchange_spot_l2_snapshot_update_chain_v1",
+        "provider_metadata": (("channel", "level2_batch"),),
+    },
+    "kraken_spot": {
+        "source_id": "kraken_spot_v2_l2",
+        "upstream_ids": ("exchange:kraken",),
+        "endpoint": "wss://ws.kraken.com/v2#book",
+        "separator": "/",
+        "evidence_semantics": "kraken_spot_v2_l2_snapshot_checksum_update_chain_v1",
+    },
+}
+
+
+def _independent_spot_l2_observation_payload(
+    observation: L2BookObservation,
+) -> dict[str, Any]:
+    """Validate allowlisted sequence-less venue evidence and return canonical JSON payload."""
+    if not isinstance(observation, L2BookObservation):
+        raise ValueError("independent Spot L2 persistence requires L2BookObservation")
+    provider_id = observation.lineage.provider_id
+    policy = _INDEPENDENT_L2_PROVIDERS.get(provider_id)
+    if policy is None:
+        raise ValueError("independent Spot L2 provider is not allowlisted")
+    if (
+        observation.source_id != policy["source_id"]
+        or observation.lineage.upstream_ids != policy["upstream_ids"]
+        or observation.lineage.endpoint != policy["endpoint"]
+        or observation.lineage.market_type != "spot"
+        or observation.sequence_id is not None
+        or observation.sequence_semantics != _INDEPENDENT_L2_NO_SEQUENCE
+        or observation.evidence_hash_semantics != policy["evidence_semantics"]
+        or observation.provider_metadata != (
+            policy["provider_metadata"]
+            if provider_id == "coinbase_exchange"
+            else observation.provider_metadata
+        )
+    ):
+        raise ValueError("independent Spot L2 provider lineage or sequence semantics are inconsistent")
+    if provider_id == "kraken_spot":
+        metadata = dict(observation.provider_metadata)
+        checksum = metadata.get("checksum_crc32")
+        if (
+            observation.provider_metadata[:1] != (("channel", "book"),)
+            or not isinstance(checksum, str)
+            or not checksum.isdigit()
+            or not 0 <= int(checksum) <= 0xFFFFFFFF
+            or len(observation.provider_metadata) != 2
+        ):
+            raise ValueError("Kraken L2 checksum metadata is invalid")
+    instrument = observation.instrument
+    separator = policy["separator"]
+    if not isinstance(instrument, str) or instrument.count(separator) != 1:
+        raise ValueError("independent Spot L2 instrument format is invalid")
+    base_asset, quote_asset = instrument.split(separator, 1)
+    if (
+        not base_asset or not quote_asset
+        or base_asset != observation.base_asset
+        or quote_asset != observation.quote_asset
+        or instrument != instrument.upper()
+    ):
+        raise ValueError("independent Spot L2 base/quote mapping is inconsistent")
+    if (
+        observation.snapshot_payload_sha256 is None
+        or observation.snapshot_received_at is None
+        or observation.evidence_sha256 is None
+        or observation.normalized_book_sha256 is None
+        or observation.applied_event_count != len(observation.event_payload_sha256)
+        or observation.applied_event_count > 5000
+    ):
+        raise ValueError("independent Spot L2 evidence bundle is incomplete")
+
+    bids = [[str(price), str(quantity)] for price, quantity in observation.bids]
+    asks = [[str(price), str(quantity)] for price, quantity in observation.asks]
+    normalized_digest = canonical_payload_sha256({
+        "provider_id": provider_id,
+        "instrument": instrument,
+        "bids": bids,
+        "asks": asks,
+    })
+    if normalized_digest != observation.normalized_book_sha256:
+        raise ValueError("independent Spot L2 normalized book digest mismatch")
+
+    persisted_at = datetime.now(UTC)
+    payload = {
+        "schema_version": 1,
+        "source_id": observation.source_id,
+        "provider_id": provider_id,
+        "upstream_ids": list(observation.lineage.upstream_ids),
+        "instrument": instrument,
+        "market_type": observation.lineage.market_type,
+        "endpoint": observation.lineage.endpoint,
+        "base_asset": base_asset,
+        "quote_asset": quote_asset,
+        "event_time": _utc(observation.event_time).isoformat(),
+        "received_at": _utc(observation.received_at).isoformat(),
+        "snapshot_received_at": _utc(observation.snapshot_received_at).isoformat(),
+        "persisted_at": persisted_at.isoformat(),
+        "sequence_id": None,
+        "sequence_semantics": observation.sequence_semantics,
+        "bids": bids,
+        "asks": asks,
+        "raw_payload_sha256": observation.raw_payload_sha256,
+        "snapshot_payload_sha256": observation.snapshot_payload_sha256,
+        "event_payload_sha256": list(observation.event_payload_sha256),
+        "evidence_sha256": observation.evidence_sha256,
+        "evidence_hash_semantics": observation.evidence_hash_semantics,
+        "normalized_book_sha256": normalized_digest,
+        "applied_event_count": observation.applied_event_count,
+        "provider_metadata": dict(observation.provider_metadata),
+    }
+    return payload
+
+
 class MarketStore:
     """Small async repository. Defaults to local SQLite; accepts PostgreSQL URLs."""
 
@@ -1043,7 +1203,7 @@ class MarketStore:
         required = {
             "btc_candles", "thorchain_pool_snapshots", "service_heartbeats",
             "news_articles", "protection_audit_events", "stablecoin_price_observations",
-            "order_book_samples", "copy_trader_snapshots", "hyperliquid_ledger_events",
+            "order_book_samples", "independent_spot_book_observations", "copy_trader_snapshots", "hyperliquid_ledger_events",
             "hyperliquid_ledger_ingestions", "hyperliquid_fill_events",
             "hyperliquid_fill_ingestions", "hyperliquid_portfolio_observations",
             "hyperliquid_portfolio_ingestions", "hyperliquid_account_family_snapshots",
