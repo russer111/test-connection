@@ -92,7 +92,6 @@ def test_l2_book_allows_missing_venue_sequence_only_with_explicit_protocol_seman
         snapshot_received_at=NOW,
         applied_event_count=0,
         raw_payload_sha256=snapshot_digest,
-        event_payload_sha256=(),
         evidence_sha256=chain,
         evidence_hash_semantics="test_spot_l2_snapshot_update_chain_v1",
     )
