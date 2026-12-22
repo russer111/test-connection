@@ -5,7 +5,7 @@ No HTTP routes, network access, redirects, or provider discovery are performed h
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -50,8 +50,6 @@ def parse_btc_oidc_authorization_response(
     max_parameters: int = 12,
 ) -> BtcOidcAuthorizationResponse:
     """Parse raw query bytes without accepting duplicate, unknown or ambiguous fields."""
-    if not isinstance(raw_query, bytes) or not raw_query or len(raw_query) > max_query_bytes:
-        raise BtcOidcAuthorizationResponseError("OIDC authorization response is invalid")
     if (
         isinstance(max_query_bytes, bool)
         or not isinstance(max_query_bytes, int)
@@ -62,8 +60,12 @@ def parse_btc_oidc_authorization_response(
         or not isinstance(require_issuer, bool)
     ):
         raise ValueError("OIDC callback parser limits are invalid")
+    if not isinstance(raw_query, bytes) or not raw_query or len(raw_query) > max_query_bytes:
+        raise BtcOidcAuthorizationResponseError("OIDC authorization response is invalid")
     try:
         text = raw_query.decode("ascii", errors="strict")
+        if re.search(r"%(?![0-9A-Fa-f]{2})", text):
+            raise ValueError("malformed percent encoding")
         if any(ord(ch) < 0x20 or ord(ch) > 0x7e for ch in text):
             raise ValueError("non-printable query")
         pairs = parse_qsl(
@@ -81,6 +83,8 @@ def parse_btc_oidc_authorization_response(
         raise BtcOidcAuthorizationResponseError("OIDC authorization response is invalid")
     values: dict[str, str] = {}
     for key, value in pairs:
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in value):
+            raise BtcOidcAuthorizationResponseError("OIDC authorization response is invalid")
         if key not in _ALLOWED_RESPONSE_FIELDS or key in values:
             raise BtcOidcAuthorizationResponseError("OIDC authorization response is invalid")
         if not value or len(value) > (2048 if key in {"code", "error_description", "error_uri"} else 1024):
@@ -121,6 +125,7 @@ def build_btc_oidc_authorization_request(
     transaction: BtcOidcLoginStart,
     *,
     redirect_uri: str,
+    now: datetime | None = None,
 ) -> BtcOidcAuthorizationRequest:
     """Build an authorization URL only from the immutable configured provider profile."""
     if not isinstance(provider, BtcOidcProviderConfig):
@@ -147,6 +152,12 @@ def build_btc_oidc_authorization_request(
         or transaction.expires_at.utcoffset() is None
     ):
         raise ValueError("OIDC login transaction expiry is invalid")
+    timestamp = now or datetime.now(UTC)
+    if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+        raise ValueError("OIDC authorization request time must be timezone-aware")
+    lifetime = transaction.expires_at.astimezone(UTC) - timestamp.astimezone(UTC)
+    if lifetime <= timedelta(0) or lifetime > timedelta(minutes=10):
+        raise ValueError("OIDC login transaction is expired or has an invalid lifetime")
 
     query = urlencode([
         ("response_type", "code"),
