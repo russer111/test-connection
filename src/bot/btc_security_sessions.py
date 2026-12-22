@@ -126,6 +126,8 @@ class BtcAdminSessionRepository:
             raise ValueError("BTC security principal identity is invalid")
         if not isinstance(acr, str) or not acr.strip() or len(acr) > 255:
             raise ValueError("validated OIDC acr is required")
+        if not isinstance(amr, (list, tuple)):
+            raise ValueError("validated OIDC amr list is required")
         methods = list(amr)
         if (
             not methods or len(methods) > 16
@@ -220,6 +222,51 @@ class BtcAdminSessionRepository:
             step_up_at=row[7],
             expires_at=row[8],
         )
+
+    async def record_step_up(
+        self,
+        session_token: str,
+        *,
+        auth_time: datetime,
+        acr: str,
+        amr: list[str] | tuple[str, ...],
+        now: datetime | None = None,
+    ) -> bool:
+        """Record a freshly verified provider step-up; never call from request claims."""
+        if not isinstance(session_token, str) or not 32 <= len(session_token) <= 256:
+            return False
+        timestamp = _aware(now or _now(), "step-up time")
+        authenticated_at = _aware(auth_time, "step-up auth_time")
+        if authenticated_at > timestamp or timestamp - authenticated_at > timedelta(minutes=5):
+            raise ValueError("BTC admin step-up authentication must be no older than 5 minutes")
+        if not isinstance(acr, str) or not acr.strip() or len(acr) > 255:
+            raise ValueError("validated step-up OIDC acr is required")
+        if not isinstance(amr, (list, tuple)):
+            raise ValueError("validated step-up OIDC amr list is required")
+        methods = list(amr)
+        if (
+            not methods or len(methods) > 16
+            or any(not isinstance(item, str) or not item or len(item) > 64 for item in methods)
+            or len(set(methods)) != len(methods)
+        ):
+            raise ValueError("validated step-up OIDC amr list is invalid")
+        async with self._sessions() as session:
+            result = await session.execute(
+                update(BtcAdminSession)
+                .where(
+                    BtcAdminSession.token_hash == _token_hash(session_token),
+                    BtcAdminSession.revoked_at.is_(None),
+                    BtcAdminSession.expires_at > timestamp,
+                )
+                .values(
+                    auth_time=authenticated_at,
+                    acr=acr,
+                    amr=methods,
+                    step_up_at=timestamp,
+                )
+            )
+            await session.commit()
+        return bool(result.rowcount)
 
     async def revoke_session(self, session_token: str, *, now: datetime | None = None) -> bool:
         if not isinstance(session_token, str) or not 32 <= len(session_token) <= 256:
