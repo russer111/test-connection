@@ -126,16 +126,16 @@ class BtcPolicyApprovalDecision(Base):
         ),
         UniqueConstraint("decision_id", name="uq_btc_policy_approval_decision_id"),
         UniqueConstraint("nonce", name="uq_btc_policy_approval_nonce"),
+        UniqueConstraint(
+            "policy_id", "policy_version",
+            name="uq_btc_policy_approval_policy_version",
+        ),
         CheckConstraint("policy_version >= 1", name="ck_btc_policy_decision_version"),
         CheckConstraint("policy_scope IN ('production', 'test')", name="ck_btc_policy_decision_scope"),
         CheckConstraint("decision IN ('approve', 'reject')", name="ck_btc_policy_decision_type"),
         CheckConstraint("expires_at > issued_at", name="ck_btc_policy_decision_validity"),
         CheckConstraint("length(policy_sha256) = 64", name="ck_btc_policy_decision_policy_digest"),
         CheckConstraint("length(key_fingerprint) = 64", name="ck_btc_policy_decision_key_fingerprint"),
-        Index(
-            "ix_btc_policy_approval_decisions_policy",
-            "policy_id", "policy_version", "policy_sha256",
-        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
