@@ -25,6 +25,47 @@ class OKXSequenceError(ConnectionError):
     """Sequence discontinuity; the caller must discard state and await a new snapshot."""
 
 
+def okx_l2_observation_to_storage_payload(observation: L2BookObservation) -> dict[str, Any]:
+    """Convert a validated OKX L2 envelope to the storage v1 contract.
+
+    Keep this adapter explicit: no provider, upstream root, instrument, or
+    endpoint is inferred from caller input or rewritten during conversion.
+    MarketStore independently validates the resulting payload at persistence.
+    """
+    if not isinstance(observation, L2BookObservation):
+        raise ValueError("observation must be an L2BookObservation")
+    lineage = observation.lineage
+    if (
+        observation.source_id != OKXSpotBTCUSDTAdapter.BOOK_SOURCE_ID
+        or lineage.provider_id != "okx"
+        or lineage.upstream_ids != ("okx.com",)
+        or lineage.instrument != OKXSpotBTCUSDTAdapter.INSTRUMENT
+        or lineage.market_type != "spot"
+        or lineage.endpoint != OKXSpotBTCUSDTAdapter.BOOK_ENDPOINT
+        or observation.instrument != OKXSpotBTCUSDTAdapter.INSTRUMENT
+        or observation.base_asset != "BTC"
+        or observation.quote_asset != "USDT"
+    ):
+        raise ValueError("L2 observation does not match the declared OKX Spot BTC-USDT lineage")
+    return {
+        "schema_version": 1,
+        "source_id": observation.source_id,
+        "provider_id": lineage.provider_id,
+        "upstream_ids": list(lineage.upstream_ids),
+        "instrument": observation.instrument,
+        "market_type": lineage.market_type,
+        "endpoint": lineage.endpoint,
+        "base_asset": observation.base_asset,
+        "quote_asset": observation.quote_asset,
+        "event_time": observation.event_time.isoformat(),
+        "received_at": observation.received_at.isoformat(),
+        "sequence_id": observation.sequence_id,
+        "bids": [[format(price, "f"), format(quantity, "f")] for price, quantity in observation.bids],
+        "asks": [[format(price, "f"), format(quantity, "f")] for price, quantity in observation.asks],
+        "raw_payload_sha256": observation.raw_payload_sha256,
+    }
+
+
 class OKXSpotBTCUSDTAdapter:
     WS_URL = "wss://ws.okx.com/ws/v5/public"
     INSTRUMENT = "BTC-USDT"
