@@ -78,7 +78,7 @@ Not yet implemented:
 ## Current test coverage and remaining race gates
 
 Existing storage tests cover:
-- explicit key activation and invalid lifecycle transitions;
+- explicit key activation, invalid lifecycle transitions, and rejection of signatures issued before activation or before a later reactivation;
 - signature persistence and re-verification against the active key;
 - duplicate decision/nonce rejection;
 - revoked reviewer rejection;
@@ -97,7 +97,7 @@ SQLite tests do not establish PostgreSQL row-lock serialization. The two Postgre
 
 ## CI evidence
 
-GitHub Actions run `#1987` (`51034569434`) on exact commit `013f530a01422e57e923deac5972b96aebd2cfe7` completed successfully: 1,171 tests passed with 1 warning; Ruff passed; all 18 workflow steps passed, including SQLite/PostgreSQL tests, encrypted backup/restore, Docker Compose validation, and DEMO/full-stack smoke tests. The run is recorded at https://github.com/russer111/test-connection/actions/runs/51034569434.
+GitHub Actions run `#1987` (`51034569434`) on exact commit `013f530a01422e57e923deac5972b96aebd2cfe7` completed successfully: 1,171 tests passed with 1 warning; Ruff passed; all 18 workflow steps passed, including SQLite/PostgreSQL tests, encrypted backup/restore, Docker Compose validation, and DEMO/full-stack smoke tests. Run `#1988` (`51035178613`) on exact commit `fe071ce851a239548682e24733364fc3d3f7f2a5` also completed successfully with the same 1,171 passing tests and 1 warning; Ruff and all 18 workflow steps passed. The warning summary includes pytest-asyncio's unset `asyncio_default_fixture_loop_scope` configuration and a Starlette/httpx TestClient deprecation. These are non-failing warnings to clean up separately. Runs: https://github.com/russer111/test-connection/actions/runs/51034569434 and https://github.com/russer111/test-connection/actions/runs/51035178613.
 
 ## Scope and release gate
 
