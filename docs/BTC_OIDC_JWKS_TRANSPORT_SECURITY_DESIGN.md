@@ -1,6 +1,6 @@
 # BTC OIDC — Secure JWKS Transport Design
 
-Status: isolated HTTPS transport implementation exists and has passed CI; it is not connected to the JWKS cache or any OIDC login flow, and is not enabled in production.
+Status: isolated HTTPS transport is now bound to the JWKS cache through a dedicated production factory and has integration tests for parsing, key rotation, and stale-key failure. It is not connected to any OIDC login flow and is not enabled in production.
 
 ## 1. Objective and boundary
 
@@ -153,3 +153,22 @@ This result does not establish production readiness. Still required:
 - complete provider configuration, discovery/token endpoint policy, callback, token exchange, session middleware, and independent security review before any OIDC route is mounted.
 
 No production identity provider, live credentials, OIDC routes, admin middleware, or production authentication are enabled. The project remains read-only and Paper Trading only.
+
+
+## 11. Cache factory integration — current status
+
+The cache now exposes `BtcOidcJwksCache.from_https(...)`. This production-oriented factory constructs `BtcOidcJwksHttpsTransport` from the immutable server-side `BtcOidcJwksPolicy` and supplies it as the cache fetcher. The factory intentionally does not accept a caller-provided fetcher or URI override.
+
+The lower-level cache constructor still accepts an injected fetcher for isolated unit tests. Runtime OIDC/provider code must use `from_https`; it must not expose the generic constructor or fetcher injection to request data or user-controlled configuration.
+
+Added `tests/test_btc_security_jwks_integration.py` coverage verifies:
+- factory construction binds the configured transport boundary to the cache;
+- raw JWKS bytes are parsed and cached through the existing strict parser;
+- a newly rotated `kid` triggers the bounded unknown-key refresh and replaces the prior key set;
+- an expired cached key is not served if the secure transport refresh fails.
+
+The transport itself remains covered by the dedicated local HTTPS/TLS integration tests. The new cache integration tests replace the transport class with a deterministic fake so they do not contact an external identity provider. A further combined local-TLS-server test using the real transport and cache factory remains desirable before production provider integration.
+
+Latest CI evidence before this integration change: run 2083, exact commit `1bd3c8f0d8975e32bfa85e0f6cab390a1537cf86`, succeeded across SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation, and DEMO/full-stack smoke tests. The new commits still require their own CI run.
+
+Production restrictions remain unchanged: no provider configuration, discovery, token exchange, OIDC callback, login/session middleware, admin routes, or live authentication are enabled.
