@@ -1,6 +1,7 @@
 """Async SQLAlchemy storage for BTC candles and THORChain pool snapshots."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import math
@@ -953,6 +954,9 @@ class MarketStore:
             url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
         self.engine = create_async_engine(url, pool_pre_ping=True)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+        # SQLite has no SELECT FOR UPDATE; serialize paper fills within this store instance.
+        # PostgreSQL keeps using database row locks for cross-process serialization.
+        self._paper_fill_lock = asyncio.Lock()
 
     @asynccontextmanager
     async def aggregate_trade_id_snapshot(self):
@@ -3651,6 +3655,53 @@ class MarketStore:
             raise
 
     async def record_paper_fill(
+        self,
+        *,
+        strategy_id: str,
+        event_key: str,
+        risk_event_key: str,
+        risk_event_id: int,
+        intent_fingerprint: str,
+        asset: str,
+        side: str,
+        quantity: Decimal | str,
+        price: Decimal | str,
+        fee: Decimal | str = Decimal("0"),
+        quote_currency: str = "USD",
+        occurred_at: datetime | None = None,
+    ) -> int:
+        if self.is_sqlite:
+            async with self._paper_fill_lock:
+                return await self._record_paper_fill_unlocked(
+                    strategy_id=strategy_id,
+                    event_key=event_key,
+                    risk_event_key=risk_event_key,
+                    risk_event_id=risk_event_id,
+                    intent_fingerprint=intent_fingerprint,
+                    asset=asset,
+                    side=side,
+                    quantity=quantity,
+                    price=price,
+                    fee=fee,
+                    quote_currency=quote_currency,
+                    occurred_at=occurred_at,
+                )
+        return await self._record_paper_fill_unlocked(
+            strategy_id=strategy_id,
+            event_key=event_key,
+            risk_event_key=risk_event_key,
+            risk_event_id=risk_event_id,
+            intent_fingerprint=intent_fingerprint,
+            asset=asset,
+            side=side,
+            quantity=quantity,
+            price=price,
+            fee=fee,
+            quote_currency=quote_currency,
+            occurred_at=occurred_at,
+        )
+
+    async def _record_paper_fill_unlocked(
         self,
         *,
         strategy_id: str,
