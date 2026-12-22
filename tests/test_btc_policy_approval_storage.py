@@ -26,7 +26,7 @@ from bot.storage import MarketStore
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 
 
-def _policy():
+def _policy(*, approved_at=NOW):
     return BtcQuorumRiskPolicy(
         policy_id="btc.quorum.reviewed",
         policy_version=1,
@@ -39,7 +39,7 @@ def _policy():
         created_by="policy-creator",
         created_at=NOW - timedelta(minutes=1),
         approved_by="reviewer-1",
-        approved_at=NOW,
+        approved_at=approved_at,
         approval_evidence_refs=("review:ticket-123",),
     )
 
@@ -81,7 +81,9 @@ async def _registry(*, approval_issued_at=NOW):
     registry = BtcPolicyApprovalRegistry(
         store.sessions, deployment_environment="test"
     )
-    public_b64, approval = _signed(_policy(), issued_at=approval_issued_at)
+    public_b64, approval = _signed(
+        _policy(approved_at=approval_issued_at), issued_at=approval_issued_at
+    )
     await registry.register_reviewer_key(
         principal_id="reviewer-1",
         key_version="key-v1",
@@ -273,7 +275,7 @@ async def test_approval_issued_before_latest_key_activation_is_rejected():
             event_id="event-activate-after-signature",
             event_at=NOW - timedelta(seconds=30),
         )
-        policy = _policy()
+        policy = _policy(approved_at=NOW - timedelta(seconds=45))
         policy_store = BtcQuorumRiskPolicyStore(
             store.sessions, deployment_environment="test"
         )
