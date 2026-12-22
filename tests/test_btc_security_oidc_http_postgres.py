@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -21,9 +21,12 @@ from bot.btc_security_oidc_http import (
 from bot.btc_security_oidc_http_config import BtcOidcHttpDeploymentPolicy
 from bot.btc_security_oidc_login import BtcOidcAssurancePolicy
 from bot.btc_security_oidc_provider import BtcOidcProviderConfig
-from bot.btc_security_oidc_transactions import BtcOidcLoginTransactionRepository
+from bot.btc_security_oidc_transactions import (
+    BtcOidcLoginTransaction,
+    BtcOidcLoginTransactionRepository,
+)
 from bot.btc_security_oidc_validation import VerifiedBtcOidcIdToken
-from bot.btc_security_sessions import BtcAdminSessionRepository
+from bot.btc_security_sessions import BtcAdminSession, BtcAdminSessionRepository
 from bot.btc_security_jwks import BtcOidcJwksPolicy
 from bot.identity import ExternalIdentity, PortalUser
 
@@ -57,18 +60,8 @@ async def _postgres_security_schema():
         async with scoped_engine.begin() as connection:
             await connection.run_sync(PortalUser.__table__.create)
             await connection.run_sync(ExternalIdentity.__table__.create)
-            await connection.run_sync(
-                __import__(
-                    "bot.btc_security_oidc_transactions",
-                    fromlist=["BtcOidcLoginTransaction"],
-                ).BtcOidcLoginTransaction.__table__.create
-            )
-            await connection.run_sync(
-                __import__(
-                    "bot.btc_security_sessions",
-                    fromlist=["BtcAdminSession"],
-                ).BtcAdminSession.__table__.create
-            )
+            await connection.run_sync(BtcOidcLoginTransaction.__table__.create)
+            await connection.run_sync(BtcAdminSession.__table__.create)
         yield async_sessionmaker(scoped_engine, expire_on_commit=False)
     finally:
         if scoped_engine is not None:
@@ -224,7 +217,10 @@ async def test_postgres_oidc_http_callback_uses_real_repositories_and_revokes_se
             admin_sessions=admin_sessions,
         )
 
-        with TestClient(_app(dependencies), base_url=ORIGIN) as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=_app(dependencies)),
+            base_url=ORIGIN,
+        ) as client:
             client.cookies.set(
                 "btc_admin_oidc_binding",
                 started.browser_binding,
@@ -236,7 +232,7 @@ async def test_postgres_oidc_http_callback_uses_real_repositories_and_revokes_se
                 "code": "single-use-authorization-code",
                 "iss": ISSUER,
             })
-            callback = client.get(
+            callback = await client.get(
                 "/v1/admin/auth/oidc/callback?" + query,
                 follow_redirects=False,
             )
@@ -262,14 +258,14 @@ async def test_postgres_oidc_http_callback_uses_real_repositories_and_revokes_se
                 domain="portal.example.test",
                 path="/v1/admin/auth/oidc/callback",
             )
-            replay = client.get(
+            replay = await client.get(
                 "/v1/admin/auth/oidc/callback?" + query,
                 follow_redirects=False,
             )
             assert replay.status_code == 400
             assert len(exchanger.calls) == 1
 
-            logout = client.post(
+            logout = await client.post(
                 "/v1/admin/auth/logout",
                 headers={"Origin": ORIGIN, "X-CSRF-Token": csrf_token},
             )
