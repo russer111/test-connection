@@ -341,7 +341,7 @@ def test_callback_rejects_missing_or_mismatched_browser_binding():
         missing = client.get("/v1/admin/auth/oidc/callback?" + query)
         client.cookies.set(
             "btc_admin_oidc_binding", "x" * 48,
-            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", ,
+            domain="portal.example.test", path="/v1/admin/auth/oidc/callback",
         )
         mismatched = client.get("/v1/admin/auth/oidc/callback?" + query)
     assert missing.status_code == 400
@@ -356,12 +356,12 @@ def test_callback_replay_does_not_exchange_code_twice():
     with _client(deps) as client:
         client.cookies.set(
             "btc_admin_oidc_binding", "b" * 48,
-            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", ,
+            domain="portal.example.test", path="/v1/admin/auth/oidc/callback",
         )
         first = client.get("/v1/admin/auth/oidc/callback?" + query, follow_redirects=False)
         client.cookies.set(
             "btc_admin_oidc_binding", "b" * 48,
-            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", ,
+            domain="portal.example.test", path="/v1/admin/auth/oidc/callback",
         )
         replay = client.get("/v1/admin/auth/oidc/callback?" + query, follow_redirects=False)
     assert first.status_code == 303
@@ -376,7 +376,7 @@ def test_callback_exchange_failure_clears_temporary_cookie_without_session():
     with _client(deps) as client:
         client.cookies.set(
             "btc_admin_oidc_binding", "b" * 48,
-            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", ,
+            domain="portal.example.test", path="/v1/admin/auth/oidc/callback",
         )
         response = client.get("/v1/admin/auth/oidc/callback?" + query)
     assert response.status_code == 400
@@ -394,7 +394,7 @@ def test_callback_denies_unprovisioned_identity_and_weak_assurance():
         with _client(deps) as client:
             client.cookies.set(
                 "btc_admin_oidc_binding", "b" * 48,
-                domain="portal.example.test", path="/v1/admin/auth/oidc/callback", ,
+                domain="portal.example.test", path="/v1/admin/auth/oidc/callback",
             )
             response = client.get("/v1/admin/auth/oidc/callback?" + query)
         assert response.status_code == 400
