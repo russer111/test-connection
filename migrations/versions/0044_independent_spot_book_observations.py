@@ -26,7 +26,7 @@ def upgrade() -> None:
         sa.Column("persisted_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("raw_payload_sha256", sa.String(length=64), nullable=False),
         sa.Column("snapshot_payload_sha256", sa.String(length=64), nullable=False),
-        sa.Column("event_payload_sha256", sa.JSON(), nullable=False),
+        sa.Column("previous_evidence_sha256", sa.String(length=64), nullable=True),
         sa.Column("evidence_sha256", sa.String(length=64), nullable=False),
         sa.Column("evidence_hash_semantics", sa.String(length=120), nullable=False),
         sa.Column("normalized_book_sha256", sa.String(length=64), nullable=False),
