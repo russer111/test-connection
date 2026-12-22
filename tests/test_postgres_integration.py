@@ -1,11 +1,16 @@
+import asyncio
 import os
 import subprocess
 from datetime import UTC, datetime
 from decimal import Decimal
+from uuid import uuid4
+
+from sqlalchemy import select
 
 import pytest
 
-from bot.storage import MarketStore
+from bot.okx_spot_adapter import OKXSpotBTCUSDTAdapter, okx_l2_observation_to_storage_payload
+from bot.storage import MarketStore, OKXSpotBookObservation
 
 
 @pytest.mark.asyncio
@@ -206,5 +211,69 @@ async def test_postgres_market_store_integration():
         vault_detail_rows = await store.get_hyperliquid_vault_details_snapshots(vault_address, user=account)
         assert len(vault_detail_rows) == 1
         assert vault_detail_rows[0].leader == leader_address
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_postgres_okx_l2_adapter_persistence_replay_conflict_and_race():
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("TEST_DATABASE_URL is not configured")
+
+    subprocess.run(
+        ["alembic", "upgrade", "head"],
+        check=True,
+        env={**os.environ, "DATABASE_URL": database_url},
+    )
+    store = MarketStore(database_url)
+    await store.check_ready()
+    now = datetime.now(UTC)
+    sequence_id = str(int(uuid4().hex, 16))
+    adapter = OKXSpotBTCUSDTAdapter()
+    typed = adapter.apply_book_message(
+        {
+            "arg": {"channel": "books", "instId": "BTC-USDT"},
+            "action": "snapshot",
+            "data": [{
+                "ts": str(int((now.timestamp() - 0.1) * 1000)),
+                "seqId": int(sequence_id),
+                "prevSeqId": -1,
+                "bids": [["65000.0", "0.5"], ["64999.0", "1.25"]],
+                "asks": [["65001.0", "0.4"], ["65002.0", "1.5"]],
+                "checksum": 0,
+            }],
+        },
+        received_at=now,
+    )
+    assert typed is not None
+    payload = okx_l2_observation_to_storage_payload(typed)
+    try:
+        async def persist():
+            return await store.save_okx_order_book_observation(payload)
+
+        # Two independent database sessions race on the same unique sequence.
+        first_id, replay_id = await asyncio.gather(persist(), persist())
+        assert first_id == replay_id
+        assert await store.save_okx_order_book_observation(payload) == first_id
+
+        async with store.sessions() as session:
+            row = await session.scalar(
+                select(OKXSpotBookObservation).where(
+                    OKXSpotBookObservation.provider_id == "okx",
+                    OKXSpotBookObservation.instrument == "BTC-USDT",
+                    OKXSpotBookObservation.sequence_id == sequence_id,
+                )
+            )
+        assert row is not None
+        assert row.id == first_id
+        assert row.source_id == "okx_spot_l2"
+        assert row.endpoint == "/ws/v5/public#books"
+        assert row.raw_payload_sha256 == typed.raw_payload_sha256
+        assert row.observation_payload["upstream_ids"] == ["okx.com"]
+
+        conflict = {**payload, "raw_payload_sha256": "f" * 64}
+        with pytest.raises(ValueError, match="Conflicting OKX L2"):
+            await store.save_okx_order_book_observation(conflict)
     finally:
         await store.close()
