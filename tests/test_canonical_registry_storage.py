@@ -25,6 +25,7 @@ NOW = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
 
 async def _attach_test_risk_policy(store, valuation, monkeypatch):
     monkeypatch.setenv("BTC_POLICY_DEPLOYMENT_ENV", "test")
+    approval_time = datetime.now(UTC)
     policy = BtcQuorumRiskPolicy(
         policy_id="btc.quorum.storage-test",
         policy_version=1,
@@ -35,7 +36,7 @@ async def _attach_test_risk_policy(store, valuation, monkeypatch):
         max_deviation_bps="50",
         approval_status="approved",
         created_by="test-fixture",
-        created_at=NOW,
+        created_at=approval_time,
         approved_by="test-reviewer",
         approved_at=approval_time,
         approval_evidence_refs=("test-only:storage-boundary",),
@@ -52,18 +53,17 @@ async def _attach_test_risk_policy(store, valuation, monkeypatch):
     await approval_registry.register_reviewer_key(
         principal_id="test-reviewer", key_version="test-key-v1",
         public_key_b64=public_b64, roles=("btc_policy_reviewer",),
-        valid_from=NOW - timedelta(days=1), valid_until=None,
+        valid_from=approval_time - timedelta(days=1), valid_until=None,
         actor_principal_id="test-security-admin",
         evidence_ref="test:key-registration", event_id="test-key-register",
-        registered_at=NOW - timedelta(minutes=2),
+        registered_at=approval_time - timedelta(minutes=2),
     )
     await approval_registry.append_key_event(
         principal_id="test-reviewer", key_version="test-key-v1",
         event_type="activated", actor_principal_id="test-security-admin",
         evidence_ref="test:key-activation", event_id="test-key-activate",
-        event_at=NOW - timedelta(minutes=1),
+        event_at=approval_time - timedelta(minutes=1),
     )
-    approval_time = datetime.now(UTC)
     payload = {
         "approval_schema_version": 1,
         "decision_id": "test-canonical-storage-policy-approval",
@@ -91,7 +91,7 @@ async def _attach_test_risk_policy(store, valuation, monkeypatch):
     await BtcQuorumRiskPolicyStore(
         store.sessions, deployment_environment="test"
     ).persist_policy(
-        policy, persisted_by="test-fixture", persisted_at=NOW, approval=approval,
+        policy, persisted_by="test-fixture", persisted_at=approval_time, approval=approval,
     )
     valuation["max_quote_age_seconds"] = 180
     valuation["max_future_skew_seconds"] = 2
