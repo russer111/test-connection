@@ -11,7 +11,7 @@ dependencies = ["pydantic>=2.7", "pydantic-settings>=2.2", "PyYAML>=6.0", "httpx
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "pytest-timeout>=2.3", "ruff>=0.4", "mypy>=1.10"]
-api = ["alembic>=1.13", "fastapi>=0.111", "uvicorn[standard]>=0.30", "sqlalchemy[asyncio]>=2.0", "cryptography>=42.0", "asyncpg>=0.29", "aiosqlite>=0.20", "websockets>=12.0", "PyJWT[crypto]>=2.10,<3"]
+api = ["alembic>=1.13", "fastapi>=0.111", "uvicorn[standard]>=0.30", "sqlalchemy[asyncio]>=2.0", "cryptography>=42.0", "asyncpg>=0.29", "aiosqlite>=0.20", "websockets>=12.0", "PyJWT[crypto]>=2.10,<3", "aiohttp>=3.12,<4"]
 telegram = ["python-telegram-bot>=21.0"]
 
 [tool.setuptools.packages.find]
