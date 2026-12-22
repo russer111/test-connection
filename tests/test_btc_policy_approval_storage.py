@@ -15,6 +15,7 @@ from bot.btc_policy_approval import (
 from bot.btc_policy_approval_storage import (
     BtcPolicyApprovalDecision,
     BtcPolicyApprovalRegistry,
+    BtcPolicyReviewerKey,
     BtcPolicyReviewerKeyEvent,
 )
 from bot.btc_quorum_policy import BtcQuorumRiskPolicy
@@ -235,5 +236,22 @@ async def test_persisted_approval_requires_matching_deployment_environment():
                         session, policy=policy, approval=approval,
                         deployment_environment="staging", verified_at=NOW,
                     )
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_reviewer_key_roles_are_bound_to_registration_event():
+    store, registry, _ = await _registry()
+    try:
+        async with store.sessions() as session:
+            async with session.begin():
+                key = await session.get(BtcPolicyReviewerKey, ("reviewer-1", "key-v1"))
+                key.roles = ["admin", "btc_policy_reviewer"]
+        async with store.sessions() as session:
+            key = await session.get(BtcPolicyReviewerKey, ("reviewer-1", "key-v1"))
+            events = await registry._events(session, "reviewer-1", "key-v1")
+            with pytest.raises(ValueError, match="registration event"):
+                registry._derive_status(events, key)
     finally:
         await store.close()
