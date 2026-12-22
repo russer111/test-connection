@@ -714,12 +714,13 @@ async def test_btc_valuation_history_rejects_raw_quote_mutation_after_snapshot(m
     await store.initialize()
     try:
         strategy_id = "btc-history-raw-quote"
+        market_now = datetime.now(UTC)
         await store.open_paper_portfolio(
             strategy_id=strategy_id, initial_cash="0.1", base_currency="BTC",
             event_key="btc-history-raw-quote-open", created_at=NOW,
         )
         market = MarketObservation(
-            venue="paper", symbol="ETH/BTC", observed_at=NOW,
+            venue="paper", symbol="ETH/BTC", observed_at=market_now,
             bid=Decimal("0.019999"), ask=Decimal("0.020001"), last=Decimal("0.02"),
             metadata={
                 "source": "test_eth_btc_spot_depth",
@@ -727,11 +728,11 @@ async def test_btc_valuation_history_rejects_raw_quote_mutation_after_snapshot(m
                 "source_symbol": "ETHBTC",
                 "quote_currency": "BTC",
                 "source_update_id": "12345",
-                "exchange_event_time": NOW.isoformat(),
+                "exchange_event_time": market_now.isoformat(),
             },
         )
         report = TestOnlyTrustedMarketDataReport(
-            symbol="ETHBTC", checked_at=NOW, status="healthy", reasons=(),
+            symbol="ETHBTC", checked_at=market_now, status="healthy", reasons=(),
             candle_status="healthy", candle_history_status="healthy",
             candle_history_count=5, candle_history_gap_count=0,
             candle_history_future_dated=False,
@@ -739,13 +740,13 @@ async def test_btc_valuation_history_rejects_raw_quote_mutation_after_snapshot(m
             flow_trade_status="fresh", flow_orderbook_status="healthy",
             trade_coverage="contiguous_in_sample", trade_age_seconds=1.0,
             trade_heartbeat_age_seconds=1.0, book_sample_age_seconds=1.0,
-            book_heartbeat_age_seconds=1.0, book_sample_observed_at=NOW,
+            book_heartbeat_age_seconds=1.0, book_sample_observed_at=market_now,
             book_best_bid=str(market.bid), book_best_ask=str(market.ask),
             book_sample_update_id=12345,
             book_sample_symbol=market.metadata["source_symbol"],
             book_sample_venue=market.metadata["source_venue"],
             book_sample_source=market.metadata["source"],
-            book_exchange_event_time=NOW,
+            book_exchange_event_time=market_now,
         )
         report = bind_test_market_observation(report, market)
         execution = await PaperExecutionController(store).execute_once(
