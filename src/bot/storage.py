@@ -3546,8 +3546,76 @@ class MarketStore:
             "initial_cash": self._paper_decimal_string(cash),
         }
         payload_hash = self._paper_event_hash(payload)
-        async with self.sessions() as session:
-            async with session.begin():
+        try:
+            async with self.sessions() as session:
+                async with session.begin():
+                    existing_event = await session.scalar(
+                        select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
+                    )
+                    if existing_event is not None:
+                        if (
+                            existing_event.event_type != "INITIAL_DEPOSIT"
+                            or existing_event.strategy_id != strategy
+                            or existing_event.asset != currency
+                            or existing_event.side != "DEPOSIT"
+                            or Decimal(str(existing_event.quantity)) != cash
+                            or Decimal(str(existing_event.price)) != Decimal("1")
+                            or Decimal(str(existing_event.fee)) != Decimal("0")
+                            or Decimal(str(existing_event.cash_delta)) != cash
+                            or Decimal(str(existing_event.realized_pnl)) != Decimal("0")
+                            or not isinstance(existing_event.payload, dict)
+                            or existing_event.payload != payload
+                            or existing_event.payload_hash != payload_hash
+                            or self._paper_event_hash(existing_event.payload) != existing_event.payload_hash
+                        ):
+                            raise ValueError("stored paper deposit replay integrity check failed")
+                        existing_portfolio = await session.get(PaperPortfolio, strategy)
+                        if (
+                            existing_portfolio is None
+                            or existing_portfolio.base_currency != currency
+                            or Decimal(str(existing_portfolio.initial_cash)) != cash
+                            or _utc(existing_portfolio.created_at) != _utc(existing_event.occurred_at)
+                        ):
+                            raise ValueError(
+                                "stored paper deposit replay integrity check failed: "
+                                "portfolio opening identity is missing or inconsistent"
+                            )
+                        return existing_event.id
+                    existing_portfolio = await session.get(PaperPortfolio, strategy)
+                    if existing_portfolio is not None:
+                        raise ValueError("paper portfolio already exists for this strategy")
+                    session.add(PaperPortfolio(
+                        strategy_id=strategy,
+                        base_currency=currency,
+                        initial_cash=cash,
+                        cash_balance=cash,
+                        status="ACTIVE",
+                        created_at=timestamp,
+                        updated_at=timestamp,
+                    ))
+                    event = PaperLedgerEvent(
+                        event_key=key,
+                        strategy_id=strategy,
+                        event_type="INITIAL_DEPOSIT",
+                        occurred_at=timestamp,
+                        asset=currency,
+                        side="DEPOSIT",
+                        quantity=cash,
+                        price=Decimal("1"),
+                        fee=Decimal("0"),
+                        cash_delta=cash,
+                        realized_pnl=Decimal("0"),
+                        payload_hash=payload_hash,
+                        payload=payload,
+                    )
+                    session.add(event)
+                    await session.flush()
+                    return event.id
+        except IntegrityError:
+            # Concurrent initializers can both observe an empty strategy. The
+            # primary key and global event-key constraint choose one winner;
+            # only an exact persisted winner is an idempotent replay.
+            async with self.sessions() as session:
                 existing_event = await session.scalar(
                     select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
                 )
@@ -3567,11 +3635,7 @@ class MarketStore:
                         or existing_event.payload_hash != payload_hash
                         or self._paper_event_hash(existing_event.payload) != existing_event.payload_hash
                     ):
-                        raise ValueError("stored paper deposit replay integrity check failed")
-
-                    # The opening event and its portfolio row form one logical
-                    # creation record. Never acknowledge a replay if the row
-                    # is missing or its immutable opening identity diverged.
+                        raise ValueError("paper deposit event_key already exists with different content")
                     existing_portfolio = await session.get(PaperPortfolio, strategy)
                     if (
                         existing_portfolio is None
@@ -3579,41 +3643,12 @@ class MarketStore:
                         or Decimal(str(existing_portfolio.initial_cash)) != cash
                         or _utc(existing_portfolio.created_at) != _utc(existing_event.occurred_at)
                     ):
-                        raise ValueError(
-                            "stored paper deposit replay integrity check failed: "
-                            "portfolio opening identity is missing or inconsistent"
-                        )
+                        raise ValueError("stored paper deposit replay integrity check failed")
                     return existing_event.id
                 existing_portfolio = await session.get(PaperPortfolio, strategy)
                 if existing_portfolio is not None:
                     raise ValueError("paper portfolio already exists for this strategy")
-                session.add(PaperPortfolio(
-                    strategy_id=strategy,
-                    base_currency=currency,
-                    initial_cash=cash,
-                    cash_balance=cash,
-                    status="ACTIVE",
-                    created_at=timestamp,
-                    updated_at=timestamp,
-                ))
-                event = PaperLedgerEvent(
-                    event_key=key,
-                    strategy_id=strategy,
-                    event_type="INITIAL_DEPOSIT",
-                    occurred_at=timestamp,
-                    asset=currency,
-                    side="DEPOSIT",
-                    quantity=cash,
-                    price=Decimal("1"),
-                    fee=Decimal("0"),
-                    cash_delta=cash,
-                    realized_pnl=Decimal("0"),
-                    payload_hash=payload_hash,
-                    payload=payload,
-                )
-                session.add(event)
-                await session.flush()
-                return event.id
+            raise
 
     async def record_paper_fill(
         self,
