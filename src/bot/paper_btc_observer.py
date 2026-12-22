@@ -68,14 +68,12 @@ async def start_paper_btc_run(
     timestamp = _input_utc(started_at or datetime.now(UTC))
     if timestamp > datetime.now(UTC):
         raise ValueError("paper run start timestamp cannot be in the future")
-    reconciliation = await reconcile_paper_portfolio(store, strategy)
-    if reconciliation.get("status") != "RECONCILED":
-        raise ValueError("BTC paper run cannot start while accounting is unreconciled")
     try:
         async with store.sessions() as session:
             async with session.begin():
-                # Lock the existing portfolio row so concurrent starts for the
-                # same strategy serialize on PostgreSQL before checking run_id.
+                # Lock the portfolio before reconciliation. Paper fills acquire
+                # this same row lock, so the journal and materialized balances
+                # cannot change between reconciliation and run creation.
                 portfolio = await session.scalar(
                     select(PaperPortfolio)
                     .where(PaperPortfolio.strategy_id == strategy)
@@ -85,6 +83,11 @@ async def start_paper_btc_run(
                     raise ValueError("an active paper portfolio is required")
                 if portfolio.base_currency != "BTC":
                     raise ValueError("BTC paper observer requires BTC base currency")
+                reconciliation = await reconcile_paper_portfolio(
+                    store, strategy, session=session
+                )
+                if reconciliation.get("status") != "RECONCILED":
+                    raise ValueError("BTC paper run cannot start while accounting is unreconciled")
                 existing = await session.get(PaperTradingRun, run_key)
                 if existing is not None:
                     if existing.strategy_id != strategy or existing.config_hash != config_hash:
