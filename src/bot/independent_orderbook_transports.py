@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import random
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -305,3 +307,66 @@ class KrakenSpotV2BookTransport:
                 await asyncio.wait_for(on_sample(sample), timeout=self.callback_timeout_seconds)
 
         raise ConnectionError("Kraken WebSocket closed; local book must be discarded")
+
+
+
+async def supervise_public_transport(
+    run_once: Callable[[], Awaitable[None]],
+    on_state: Callable[[str, str | None], Awaitable[None]],
+    *,
+    initial_backoff_seconds: float = 1.0,
+    max_backoff_seconds: float = 30.0,
+    jitter_ratio: float = 0.2,
+    stable_session_seconds: float = 60.0,
+) -> None:
+    """Retry a public read-only transport with bounded jittered backoff.
+
+    The run_once callable must construct a fresh provider parser on every call.
+    A normally returned session is treated as an unexpected disconnect. The
+    on_sample callback should promote health only after a validated fresh book
+    has been persisted; this supervisor only reports connecting/degraded states.
+    """
+    limits = (
+        initial_backoff_seconds,
+        max_backoff_seconds,
+        jitter_ratio,
+        stable_session_seconds,
+    )
+    if any(
+        isinstance(value, bool) or not isinstance(value, (int, float))
+        or not 0 <= value < float("inf")
+        for value in limits
+    ):
+        raise ValueError("supervisor limits must be finite non-negative numbers")
+    if (
+        initial_backoff_seconds <= 0
+        or max_backoff_seconds < initial_backoff_seconds
+        or not 0 <= jitter_ratio < 1
+        or stable_session_seconds <= 0
+        or not callable(run_once)
+        or not callable(on_state)
+    ):
+        raise ValueError("invalid public transport supervisor policy")
+
+    backoff = initial_backoff_seconds
+    while True:
+        await on_state("starting", "connecting")
+        started_at = time.monotonic()
+        try:
+            await run_once()
+            raise ConnectionError("public market-data WebSocket ended unexpectedly")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            elapsed = max(0.0, time.monotonic() - started_at)
+            error = f"{type(exc).__name__}: {exc}"
+            await on_state("degraded", error)
+            if elapsed >= stable_session_seconds:
+                backoff = initial_backoff_seconds
+            delay = random.uniform(
+                backoff * (1.0 - jitter_ratio),
+                backoff * (1.0 + jitter_ratio),
+            )
+            await asyncio.sleep(delay)
+            if elapsed < stable_session_seconds:
+                backoff = min(max_backoff_seconds, backoff * 2.0)
