@@ -5,6 +5,10 @@
 - tests for configuration, stale-data rejection and risk limits
 - no private keys, deposits, withdrawals or live order placement
 
+## Current core engineering gate — BTC Paper Observer atomicity
+
+The BTC-denominated observer currently supports cash-only persisted cycles. Position-bearing BTC valuation cycles remain blocked until the paper ledger, quorum policy, canonical source pins and raw observations are revalidated inside the same transaction that writes both the valuation snapshot and observer-cycle record. The implementation plan is [BTC Paper Observer Position Atomicity](BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md). This is a persistence-integrity milestone, not permission to start an observer or enable a strategy.
+
 ## Phase 1 — THORChain data MVP
 - Midgard: pools, pool stats, swap history and actions for analytics
 - THORNode: network state and quote endpoint for current swap estimates
