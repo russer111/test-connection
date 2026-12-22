@@ -77,3 +77,73 @@ async def test_postgres_concurrent_oidc_transaction_consumption_has_one_winner()
     finally:
         await store_b.close()
         await store_a.close()
+
+@pytest.mark.asyncio
+async def test_postgres_oidc_cleanup_deletes_bounded_old_batch_and_preserves_live_rows():
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("TEST_DATABASE_URL is not configured")
+    _migrate(database_url)
+
+    store = MarketStore(database_url)
+    key = b"oidc-postgres-cleanup-key-32byte"
+    assert len(key) == 32
+    await store.check_ready()
+    try:
+        repository = BtcOidcLoginTransactionRepository(
+            store.sessions, encryption_key=key
+        )
+        now = datetime.now(UTC)
+        expired = await repository.create(
+            provider_id="postgres-cleanup-idp",
+            redirect_uri="https://portal.example/v1/admin/auth/oidc/callback",
+            ttl=timedelta(minutes=1),
+            now=now - timedelta(hours=3),
+        )
+        consumed = await repository.create(
+            provider_id="postgres-cleanup-idp",
+            redirect_uri="https://portal.example/v1/admin/auth/oidc/callback",
+            now=now - timedelta(hours=3),
+        )
+        recent = await repository.create(
+            provider_id="postgres-cleanup-idp",
+            redirect_uri="https://portal.example/v1/admin/auth/oidc/callback",
+            now=now - timedelta(minutes=2),
+        )
+        active = await repository.create(
+            provider_id="postgres-cleanup-idp",
+            redirect_uri="https://portal.example/v1/admin/auth/oidc/callback",
+            now=now,
+        )
+        assert await repository.consume(
+            state=consumed.state,
+            browser_binding=consumed.browser_binding,
+            now=now - timedelta(hours=3) + timedelta(minutes=1),
+        ) is not None
+        assert await repository.consume(
+            state=recent.state,
+            browser_binding=recent.browser_binding,
+            now=now - timedelta(minutes=1, seconds=30),
+        ) is not None
+
+        deleted_first = await repository.cleanup(
+            now=now, retention=timedelta(hours=1), batch_size=1
+        )
+        deleted_second = await repository.cleanup(
+            now=now, retention=timedelta(hours=1), batch_size=1
+        )
+        assert deleted_first == 1
+        assert deleted_second == 1
+        async with store.sessions() as session:
+            from sqlalchemy import select
+            from bot.btc_security_oidc_transactions import BtcOidcLoginTransaction
+
+            remaining = set((await session.scalars(
+                select(BtcOidcLoginTransaction.id)
+            )).all())
+        assert expired.transaction_id not in remaining
+        assert consumed.transaction_id not in remaining
+        assert recent.transaction_id in remaining
+        assert active.transaction_id in remaining
+    finally:
+        await store.close()
