@@ -81,8 +81,11 @@ async def test_https_factory_connects_transport_parser_and_cache(monkeypatch):
     assert len(calls) == 2
     assert calls == [_policy().jwks_uri, _policy().jwks_uri]
 
-    with pytest.raises(BtcOidcJwksError, match="after trusted refresh"):
+    # Immediately after a successful refresh, unknown-kid lookups are
+    # deliberately rate-limited instead of triggering another network fetch.
+    with pytest.raises(BtcOidcJwksError, match="refresh is rate limited"):
         await cache.get_signing_key("rotation-1")
+    assert len(calls) == 2
 
 
 @pytest.mark.asyncio
