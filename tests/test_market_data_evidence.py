@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+import hashlib
 from decimal import Decimal
 
 import pytest
@@ -17,7 +18,7 @@ LINEAGE = SourceLineage(
 )
 
 
-def book_observation(*, bids=None, asks=None, sequence_id="100", **extra):
+def book_observation(*, bids=None, asks=None, sequence_id="100", raw_payload_sha256="a" * 64, **extra):
     return L2BookObservation(
         source_id="test_spot_book",
         lineage=LINEAGE,
@@ -29,7 +30,7 @@ def book_observation(*, bids=None, asks=None, sequence_id="100", **extra):
         sequence_id=sequence_id,
         bids=bids if bids is not None else ((Decimal("100"), Decimal("2")),),
         asks=asks if asks is not None else ((Decimal("101"), Decimal("3")),),
-        raw_payload_sha256="a" * 64,
+        raw_payload_sha256=raw_payload_sha256,
         **extra,
     )
 
@@ -80,12 +81,20 @@ def test_l2_book_allows_missing_venue_sequence_only_with_explicit_protocol_seman
     with pytest.raises(ValueError, match="sequence_semantics"):
         book_observation(sequence_id=None)
 
+    snapshot_digest = "b" * 64
+    chain = hashlib.sha256(
+        b"test-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_digest)
+    ).hexdigest()
     item = book_observation(
         sequence_id=None,
         sequence_semantics="venue_protocol_has_no_monotonic_sequence_cursor",
-        snapshot_payload_sha256="b" * 64,
+        snapshot_payload_sha256=snapshot_digest,
         snapshot_received_at=NOW,
         applied_event_count=0,
+        raw_payload_sha256=snapshot_digest,
+        event_payload_sha256=(),
+        evidence_sha256=chain,
+        evidence_hash_semantics="test_spot_l2_snapshot_update_chain_v1",
     )
     assert item.sequence_id is None
     assert item.applied_event_count == 0
@@ -99,4 +108,6 @@ def test_l2_book_rejects_boolean_update_count_for_sequence_less_venue():
             snapshot_payload_sha256="b" * 64,
             snapshot_received_at=NOW,
             applied_event_count=True,
+            evidence_sha256="c" * 64,
+            evidence_hash_semantics="test_spot_l2_snapshot_update_chain_v1",
         )
