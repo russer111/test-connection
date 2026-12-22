@@ -153,6 +153,11 @@ class BtcOidcTokenEndpointHttpsTransport:
             sock_read=policy.timeout_sock_read_seconds,
         )
 
+    @property
+    def policy(self) -> BtcOidcTokenEndpointPolicy:
+        """Return the immutable policy bound to this transport instance."""
+        return self._policy
+
     def _encode_form(
         self,
         fields: tuple[tuple[str, str], ...],
