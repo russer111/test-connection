@@ -60,7 +60,7 @@ def _build_observation(
         snapshot_received_at=sample.snapshot_received_at,
         applied_event_count=sample.update_event_count,
         provider_metadata=provider_metadata,
-        event_payload_sha256=sample.event_payload_sha256,
+        previous_evidence_sha256=sample.previous_evidence_sha256,
         evidence_sha256=sample.evidence_chain_sha256,
         evidence_hash_semantics=evidence_hash_semantics,
         normalized_book_sha256=normalized_book_sha256,
