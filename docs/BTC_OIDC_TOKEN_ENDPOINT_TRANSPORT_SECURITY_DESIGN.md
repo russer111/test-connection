@@ -29,7 +29,7 @@ src/bot/btc_security_oidc_token_transport.py implements:
 - HTTP 200 only, one JSON content type, identity encoding only, and strict Content-Length / Transfer-Encoding consistency checks;
 - generic transport errors that do not include request body, authorization header, response body, authorization code, token, or secret.
 
-The method returns response bytes only. Strict JSON parsing, duplicate-member rejection, required token response members, token-type checks, expires_in bounds, and ID-token extraction remain the responsibility of a dedicated code-exchange adapter and have not been implemented here.
+The transport returns response bytes only. A separate strict parser now exists in `src/bot/btc_security_oidc_token_response.py`. It rejects duplicate JSON members (including nested objects), malformed UTF-8/JSON, non-standard constants, unexpected fields, missing required token members, invalid Bearer token type, invalid expiry/scope values, and over-limit values. It returns only the ID-token candidate and non-secret metadata; it deliberately discards access_token and never returns or persists refresh_token.
 
 ## 3. Client authentication constraints
 
@@ -50,7 +50,7 @@ Before connecting the transport to the login service:
 5. Parse JSON with duplicate-member rejection and strict response shape/size/type checks. Reject error responses, missing ID token, unexpected token type, malformed values, and unsupported fields according to the provider profile.
 6. Do not log request/response bodies, authorization headers, code, verifier, access token, refresh token, ID token, or client assertions.
 7. Keep transport and adapter unavailable to public request input; the HTTP callback must pass only the already validated one-time transaction values.
-8. Add local HTTPS adversarial tests for certificate trust and hostname mismatch, DNS rebinding/private answers, redirect, non-200, wrong/duplicate content type, compressed response, duplicate/conflicting framing, oversized streamed response, truncation, slow read, and no retry.
+8. Continue local HTTPS adversarial tests for certificate trust and hostname mismatch, DNS rebinding/private answers, redirect, non-200, wrong/duplicate content type, compressed response, duplicate/conflicting framing, oversized streamed response, truncation, slow read, and no retry. Strict response-parser unit tests now cover duplicate members, malformed JSON, unsupported fields, invalid token types, scope mismatch, expiry bounds, and byte/token limits.
 9. Keep production login and routes disabled until independent review and the complete route/session/CSRF/admin-migration gates are passed.
 
 ## 5. Current non-goals
