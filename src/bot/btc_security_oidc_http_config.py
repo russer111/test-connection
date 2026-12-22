@@ -65,6 +65,10 @@ class BtcOidcHttpDeploymentPolicy:
             raise ValueError("OIDC HTTP enabled flag must be boolean")
         if not isinstance(self.allowed_origins, tuple) or not isinstance(self.trusted_proxy_networks, tuple):
             raise ValueError("OIDC origin and proxy allowlists must be immutable tuples")
+        if any(not isinstance(item, str) or not item for item in self.allowed_origins):
+            raise ValueError("OIDC allowed origins must be non-empty strings")
+        if any(not isinstance(item, str) or not item for item in self.trusted_proxy_networks):
+            raise ValueError("OIDC trusted proxy networks must be non-empty strings")
         if len(set(self.allowed_origins)) != len(self.allowed_origins):
             raise ValueError("OIDC allowed origins must be unique")
         if len(set(self.trusted_proxy_networks)) != len(self.trusted_proxy_networks):
@@ -90,9 +94,11 @@ class BtcOidcHttpDeploymentPolicy:
             if not isinstance(network, str) or not network or len(network) > 128:
                 raise ValueError("OIDC trusted proxy network entry is invalid")
             try:
-                ipaddress.ip_network(network, strict=True)
+                parsed_network = ipaddress.ip_network(network, strict=True)
             except ValueError as exc:
                 raise ValueError("OIDC trusted proxy network must be a strict IP/CIDR") from exc
+            if parsed_network.prefixlen == 0:
+                raise ValueError("OIDC trusted proxy network must not be a default route")
 
         if self.enabled and not self.trusted_proxy_networks:
             raise ValueError("OIDC HTTP cannot be enabled without an explicit trusted proxy network")
