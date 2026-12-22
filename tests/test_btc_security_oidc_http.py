@@ -65,6 +65,7 @@ class _Transactions:
         )
         self.create_calls = []
         self.consume_calls = []
+        self.consumed = False
 
     async def create(self, **kwargs):
         self.create_calls.append(kwargs)
@@ -72,6 +73,13 @@ class _Transactions:
 
     async def consume(self, **kwargs):
         self.consume_calls.append(kwargs)
+        if (
+            self.consumed
+            or kwargs.get("state") != self.start.state
+            or kwargs.get("browser_binding") != self.start.browser_binding
+        ):
+            return None
+        self.consumed = True
         now = datetime.now(UTC)
         return BtcOidcLoginConsumed(
             transaction_id="tx-id",
@@ -87,16 +95,19 @@ class _Transactions:
 class _Exchanger:
     provider_id = "test-provider"
 
-    def __init__(self):
+    def __init__(self, *, fail=False):
         self.calls = []
+        self.fail = fail
 
     async def exchange_code(self, **kwargs):
         self.calls.append(kwargs)
+        if self.fail:
+            raise RuntimeError("fake exchange failure")
         return "signed-id-token"
 
 
 class _Verifier:
-    def __init__(self, provider):
+    def __init__(self, provider, *, weak_assurance=False):
         self.provider = provider
         now = datetime.now(UTC)
         self.token = VerifiedBtcOidcIdToken(
@@ -107,7 +118,7 @@ class _Verifier:
             expires_at=now + timedelta(minutes=5),
             auth_time=now - timedelta(seconds=60),
             authorized_party=None,
-            acr="urn:example:phishing-resistant",
+            acr="urn:example:password-only" if weak_assurance else "urn:example:phishing-resistant",
             amr=("webauthn",),
         )
 
@@ -116,7 +127,12 @@ class _Verifier:
 
 
 class _Identities:
+    def __init__(self, *, provisioned=True):
+        self.provisioned = provisioned
+
     async def resolve(self, **kwargs):
+        if not self.provisioned:
+            return None
         return VerifiedBtcSecurityPrincipal(
             principal_id="admin-user-id",
             issuer=ISSUER,
@@ -152,10 +168,10 @@ class _AdminSessions:
         return True
 
 
-def _dependencies(*, enabled=True):
+def _dependencies(*, enabled=True, exchange_fail=False, provisioned=True, weak_assurance=False):
     provider = _provider()
     transactions = _Transactions()
-    exchanger = _Exchanger()
+    exchanger = _Exchanger(fail=exchange_fail)
     sessions = _AdminSessions()
     deps = BtcOidcHttpDependencies(
         deployment=_deployment(enabled=enabled),
@@ -167,8 +183,8 @@ def _dependencies(*, enabled=True):
         ),
         transactions=transactions,
         exchanger=exchanger,
-        verifier=_Verifier(provider),
-        identities=_Identities(),
+        verifier=_Verifier(provider, weak_assurance=weak_assurance),
+        identities=_Identities(provisioned=provisioned),
         admin_sessions=sessions,
     )
     return deps, transactions, exchanger, sessions
@@ -309,3 +325,69 @@ def test_api_mounts_oidc_only_after_explicit_dependency_injection():
     assert "/v1/admin/auth/oidc/logout" in paths
     # Existing admin routes remain present and are not replaced by this adapter.
     assert "/v1/admin/paper/portfolios" in paths
+
+
+def test_callback_rejects_missing_or_mismatched_browser_binding():
+    deps, transactions, exchanger, _ = _dependencies()
+    query = urlencode({"state": "s" * 43, "code": "one-time-code", "iss": ISSUER})
+    with _client(deps) as client:
+        missing = client.get("/v1/admin/auth/oidc/callback?" + query)
+        client.cookies.set(
+            "btc_admin_oidc_binding", "x" * 48,
+            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True,
+        )
+        mismatched = client.get("/v1/admin/auth/oidc/callback?" + query)
+    assert missing.status_code == 400
+    assert mismatched.status_code == 400
+    assert exchanger.calls == []
+    assert len(transactions.consume_calls) == 1
+
+
+def test_callback_replay_does_not_exchange_code_twice():
+    deps, transactions, exchanger, _ = _dependencies()
+    query = urlencode({"state": "s" * 43, "code": "one-time-code", "iss": ISSUER})
+    with _client(deps) as client:
+        client.cookies.set(
+            "btc_admin_oidc_binding", "b" * 48,
+            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True,
+        )
+        first = client.get("/v1/admin/auth/oidc/callback?" + query, follow_redirects=False)
+        client.cookies.set(
+            "btc_admin_oidc_binding", "b" * 48,
+            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True,
+        )
+        replay = client.get("/v1/admin/auth/oidc/callback?" + query, follow_redirects=False)
+    assert first.status_code == 303
+    assert replay.status_code == 400
+    assert len(transactions.consume_calls) == 2
+    assert len(exchanger.calls) == 1
+
+
+def test_callback_exchange_failure_clears_temporary_cookie_without_session():
+    deps, _, exchanger, sessions = _dependencies(exchange_fail=True)
+    query = urlencode({"state": "s" * 43, "code": "one-time-code", "iss": ISSUER})
+    with _client(deps) as client:
+        client.cookies.set(
+            "btc_admin_oidc_binding", "b" * 48,
+            domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True,
+        )
+        response = client.get("/v1/admin/auth/oidc/callback?" + query)
+    assert response.status_code == 400
+    assert len(exchanger.calls) == 1
+    assert sessions.created == []
+    assert any("btc_admin_oidc_binding=" in item and "Max-Age=0" in item for item in response.headers.get_list("set-cookie"))
+
+
+def test_callback_denies_unprovisioned_identity_and_weak_assurance():
+    query = urlencode({"state": "s" * 43, "code": "one-time-code", "iss": ISSUER})
+    for deps in (
+        _dependencies(provisioned=False)[0],
+        _dependencies(weak_assurance=True)[0],
+    ):
+        with _client(deps) as client:
+            client.cookies.set(
+                "btc_admin_oidc_binding", "b" * 48,
+                domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True,
+            )
+            response = client.get("/v1/admin/auth/oidc/callback?" + query)
+        assert response.status_code == 400
