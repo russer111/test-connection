@@ -1,95 +1,102 @@
 # Trusted BTC Policy Approval Storage Design
 
-Status: design specification with additive database schema committed in migration `0039_trusted_btc_approval_registry`; ORM models, transactional storage enforcement, and API integration are not yet implemented. This is not an active approval workflow.
+Status: partial storage implementation on `feature/btc-paper-valuation-history`. Migration `0039_btc_approval_registry`, ORM registry models, transactional signed-decision persistence, reviewer-key lifecycle checks, and policy-store enforcement are implemented. The approval workflow is not operational for users: authenticated reviewer identity, API enrollment/management routes, database-enforced append-only controls, and production key operations are not implemented. This is not a production approval or release authorization.
 
 ## Security boundary
 
-The existing Ed25519 verifier in `src/bot/btc_policy_approval.py` verifies a signed approval against a supplied immutable policy and reviewer-key record. It does not establish that the key is currently registered, active, unrevoked, or that the decision nonce has never been consumed.
+The Ed25519 verifier in `src/bot/btc_policy_approval.py` validates a signed statement against an immutable policy and reviewer-key record. The storage registry in `src/bot/btc_policy_approval_storage.py` now loads the reviewer key from persistence, derives its current lifecycle state from the event history, re-verifies the signature, and persists the decision in the same transaction as the policy snapshot through `BtcQuorumRiskPolicyStore`.
 
-The current policy store verifies the policy payload digest and its declarative `approval_status` metadata. It does not invoke the Ed25519 verifier. Therefore, a policy with populated approval metadata is not yet a cryptographically authenticated production approval. This design must be implemented before production policy approval is trusted.
+Production policy persistence and valuation pin verification now fail closed when the signed approval, persisted reviewer key, active lifecycle state, or configured deployment environment does not match. This does not establish a real-world reviewer identity: callers of the registry methods must still authenticate and authorize the actor before supplying actor identifiers. No approval API routes currently provide that identity boundary.
+
+The persisted decision's signature and original submission validity window are checked against its stored verification time during later verification. Current reviewer-key lifecycle is checked again, so later suspension or revocation blocks new use. The original short submission expiry is not treated as a recurring timer that automatically invalidates an already persisted policy approval.
+
+## Implemented storage components
+
+- Migration revision `0039_btc_approval_registry` creates:
+  - `btc_policy_reviewer_keys`;
+  - `btc_policy_reviewer_key_events`;
+  - `btc_policy_approval_decisions`.
+- ORM models mirror the migration's columns, composite foreign keys, unique constraints, check constraints, and indexes.
+- Reviewer registration stores public key material and binds the immutable key record (including roles and validity interval) to the registration event digest.
+- Key lifecycle events are appended through the registry; current state is derived from the ordered, hash-linked event history. The key row is locked during lifecycle changes and approval verification.
+- Signed approval persistence re-loads the exact policy snapshot and reviewer key, checks active status and role through the verifier, validates the environment, and inserts a unique decision ID/nonce record.
+- Policy persistence and signed decision insertion share one transaction. Duplicate decision IDs/nonces fail through database uniqueness constraints; they are not treated as successful replays.
+- Production policy verification and valuation pin paths re-check the stored decision, signature, policy digest, environment, and current reviewer-key lifecycle.
+- `BTC_POLICY_DEPLOYMENT_ENV` is required by production policy verification paths. It must be explicitly configured per deployment; no production value is selected by this design.
+- The storage registry has no update/delete methods for lifecycle events or approval decisions. The append-only property is application-layer only.
 
 ## Required invariants
 
 1. Production policy persistence and valuation pinning fail closed unless a signed approval decision is verified against a persisted reviewer key.
-2. Reviewer identity and roles come only from the persisted key registry, never from request-supplied identity or role claims.
-3. A key is usable only when its latest append-only lifecycle event says `activated`, its activation time has passed, and no later `suspended` or `revoked` event exists.
-4. Revocation and approval consumption serialize in the same database transaction. A key revoked before the approval transaction's effective serialization point cannot authorize a new decision.
-5. `decision_id` and `nonce` are globally unique and single-use. A consumed or expired decision cannot be replayed.
-6. The immutable policy candidate, signed decision, verified decision record, and nonce consumption are committed atomically. No policy mutation is allowed after signing.
-7. Rejection decisions are auditable but never authorize a policy snapshot or valuation pin.
-8. Audit records are append-only at the application layer. No update/delete methods are exposed for key lifecycle events or approval decisions.
-9. Database constraints provide uniqueness and referential integrity; they do not by themselves protect against a privileged database administrator rewriting the database. Backups and independent audit export remain necessary.
+2. Reviewer identity and roles used for signature verification come from the persisted key registry, not from caller-supplied role claims.
+3. A key is usable only when its latest lifecycle event derives to `active`, its validity interval permits use, and no later `suspended` or `revoked` event exists.
+4. Lifecycle changes and approval verification lock the same reviewer-key row so PostgreSQL transactions have a defined serialization point. A concurrent PostgreSQL race test is still required before this invariant is considered fully validated.
+5. `decision_id` and `nonce` are globally unique and single-use at the database layer.
+6. The immutable policy snapshot and verified signed decision are committed atomically. No policy mutation is allowed after signing.
+7. Only an `approve` decision can authorize a production policy snapshot or valuation pin.
+8. Audit records are append-only at the application layer. No database trigger or database permission currently prevents a privileged writer from updating/deleting them.
+9. Database constraints provide uniqueness and referential integrity; they do not protect against a privileged database administrator rewriting the database and local audit history. Independent audit export remains future work.
 10. No live trading execution, transaction signing, or transaction submission is introduced.
 
-## Additive persistence model\n\nMigration `0039_trusted_btc_approval_registry` creates the reviewer-key, key-lifecycle-event, and approval-decision tables with composite foreign keys, uniqueness constraints for decision IDs/nonces, and supporting indexes. The migration alone does not enforce append-only behavior or make the approval flow operational; those guarantees require the application-layer transaction protocol below.
+## Schema and ORM review
 
-### Reviewer key versions
+The current migration and ORM definitions were compared for the three registry tables. Their columns, composite foreign keys, uniqueness/check constraints, and supporting indexes are aligned in the reviewed branch version. This is a source review, not a substitute for the CI migration checks or a production database migration rehearsal.
 
-A reviewer key row is identified by `(principal_id, key_version)` and stores:
-- canonical 32-byte Ed25519 public key (base64);
-- SHA-256 public-key fingerprint;
-- immutable role tuple;
-- `valid_from` and optional `valid_until`;
-- creation metadata.
+## Key lifecycle
 
-The public key and role assignment are immutable for a key version. Rotation creates a new key version; it never overwrites an existing row.
+A reviewer key row is identified by `(principal_id, key_version)` and stores the Ed25519 public key, SHA-256 fingerprint, roles, validity interval, and registration metadata. A key version is not overwritten; rotation requires a new version.
 
-### Key lifecycle events
+Lifecycle events are `registered`, `activated`, `suspended`, and `revoked`. Valid transitions are enforced by the registry. A suspended key may be reactivated through an explicit event; a revoked key version is terminal and cannot be reactivated. The event chain detects alteration of individual stored events and key registration metadata, but it cannot prevent a privileged writer from rewriting the entire database and recomputing the chain.
 
-Append-only events reference a reviewer key version and record:
-- `event_id`, event type (`registered`, `activated`, `suspended`, `revoked`);
-- event timestamp and authenticated actor;
-- bounded evidence reference and canonical event payload digest.
-
-The effective state is derived from the ordered event history. Only a valid transition is accepted. Revocation is terminal for that key version; reinstatement requires a new key version. Event insertion and authorization checks lock the same key row to serialize races.
-
-### Approval decision records
-
-An append-only decision row stores:
-- globally unique `decision_id` and `nonce`;
-- policy identity, version, digest and scope;
-- reviewer principal, key version and fingerprint;
-- exact canonical signed payload and signature;
-- decision, deployment environment, issue/expiry timestamps;
-- evidence manifest digest;
-- verification timestamp and immutable verifier result.
-
-Unique constraints on both `decision_id` and `nonce` prevent replay. A foreign key binds the decision to the exact persisted policy candidate and reviewer key version. The signature is verified again at the storage boundary; a stored `verified=true` flag is never accepted as proof by itself.
-
-## Transaction protocol
+## Transaction protocol implemented
 
 1. Begin a database transaction.
-2. Load and lock the exact policy candidate and reviewer key version.
-3. Derive the latest lifecycle state from its append-only events under the same lock; require active state and a valid time interval.
-4. Reconstruct the reviewer key record from persisted fields; do not accept caller-supplied roles or status.
+2. Load and lock the exact policy snapshot and reviewer key row.
+3. Derive lifecycle state from the event history and require an active, currently valid reviewer key.
+4. Reconstruct reviewer metadata from persisted fields; do not accept caller-supplied roles or status.
 5. Re-run canonical payload validation and Ed25519 signature verification against the immutable policy candidate and configured deployment environment.
-6. Insert the decision record. Unique-key violations for either decision ID or nonce are replay rejection, not success.
-7. Persist the final immutable policy snapshot and verified decision reference in the same transaction. If any step fails, roll back all writes.
-8. Valuation pinning re-verifies the decision record, signature, policy digest, key lifecycle state and expiry inside its transaction. A historical pin may retain the historical decision evidence, but a newly created pin must not rely on a currently revoked key.
+6. Insert the decision record. Unique-key violations for either decision ID or nonce reject duplicate consumption.
+7. Persist the final immutable policy snapshot and verified decision in the same transaction; failures roll back the transaction.
+8. Valuation pin verification re-checks the decision, signature, policy digest, environment, and current reviewer-key lifecycle.
 
 The exact policy digest and approval metadata must be finalized before signing. The reviewer signs that final immutable candidate; there is no post-signature mutation to fill `approved_by`, `approved_at`, or evidence references.
 
-## API boundary
+## API and identity boundary — not implemented
 
-No approval API route is part of this phase. When routes are introduced, authentication must resolve a principal from a reviewer credential or another independently authenticated identity mechanism. Request fields such as `reviewer_principal_id`, `roles`, `approved_by`, and `persisted_by` are not authentication.
+No approval API route is part of the current implementation. Registry methods accept actor identifiers as arguments; those identifiers are not proof of authentication. Before routes are introduced, authentication must resolve a principal from a reviewer credential or another independently authenticated identity mechanism, and authorization must be checked before invoking registry lifecycle methods.
 
-The existing shared admin bearer token is not a substitute for an individual reviewer identity and must not be used to manufacture a reviewer principal.
+Request fields such as `reviewer_principal_id`, `roles`, `approved_by`, `actor_principal_id`, and `persisted_by` must never be treated as authentication. The shared `ADMIN_API_TOKEN` is not a substitute for individual reviewer identity and must not manufacture a reviewer principal.
 
-## Required tests before integration is considered complete
+Not yet implemented:
+- authenticated reviewer enrollment, activation, suspension, and revocation routes;
+- authenticated policy approval submission and audit-read routes;
+- independent identity-provider or reviewer-client integration;
+- database triggers/permissions enforcing append-only behavior against privileged application credentials;
+- independently controlled external audit export;
+- production reviewer keys, key custody/rotation procedures, and approved production risk thresholds.
 
-- unknown reviewer key, wrong role, malformed key and signature;
-- inactive, suspended, revoked, not-yet-valid and expired key;
-- duplicate decision ID and duplicate nonce;
-- concurrent attempts to consume the same nonce;
-- concurrent approval and key revocation, with deterministic serialized outcome;
-- altered policy digest, altered evidence manifest, wrong environment and self-approval;
-- rejected decision cannot persist or pin a production policy;
-- transaction rollback leaves no partial decision, policy, or nonce consumption;
-- direct calls to policy storage cannot bypass signed verification;
-- policy snapshot and decision are atomic;
-- SQLite and PostgreSQL migration, constraints and transaction tests;
-- backup/restore preserves append-only history and replay protection.
+## Current test coverage and remaining race gates
 
-## Scope boundary
+Existing storage tests cover:
+- explicit key activation and invalid lifecycle transitions;
+- signature persistence and re-verification against the active key;
+- duplicate decision/nonce rejection;
+- revoked reviewer rejection;
+- event hash-chain tampering;
+- reviewer-role/key-record tampering;
+- deployment-environment mismatch;
+- signed-policy persistence and valuation-policy integration through SQLite and PostgreSQL CI paths.
 
-This document is a design specification only. It does not create reviewer keys, approve any policy, add an API, activate production thresholds, or authorize real-money trading. The existing `0037_btc_quorum_risk_policy` snapshots and current tests must be treated as development fixtures until the storage integration is complete and independently reviewed.
+Still required before the storage protocol is considered fully validated:
+- concurrent attempts to consume the same nonce on PostgreSQL;
+- concurrent approval verification versus reviewer-key revocation on PostgreSQL, asserting a deterministic serialized outcome;
+- transaction rollback assertions for all partially written approval/policy state;
+- explicit rejected-decision non-persistence/non-pinning coverage;
+- backup/restore assertions for reviewer keys, lifecycle events, decisions, and replay protection;
+- a deployment migration rehearsal and an independent security review.
+
+SQLite tests do not establish PostgreSQL row-lock serialization. PostgreSQL CI coverage must exercise the concurrent cases above before we claim race safety.
+
+## Scope and release gate
+
+This partial implementation does not create reviewer identities, enroll production keys, approve any production policy, select production risk thresholds, or authorize real-money trading. Existing development/test fixtures remain non-production. The release gate stays closed until API identity controls, race tests, database/audit hardening, operational key procedures, independent security review, complete CI evidence, and explicit project-owner approval are present. Live trading and transaction execution remain disabled.
