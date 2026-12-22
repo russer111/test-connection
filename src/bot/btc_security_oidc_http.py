@@ -108,6 +108,31 @@ def create_btc_oidc_http_router(
     callback_uri = deployment.callback_uri
     assert callback_uri is not None
 
+    def trusted_host(request: Request) -> bool:
+        """Require the actual Host authority to match the configured public origin."""
+        host_header = request.headers.get("host")
+        if not isinstance(host_header, str) or not host_header or len(host_header) > 512:
+            return False
+        try:
+            parsed = urlsplit("//" + host_header)
+            expected = urlsplit(deployment.public_origin or "")
+            if (
+                not parsed.hostname
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+                or not parsed.hostname.isascii()
+                or parsed.hostname.endswith(".")
+                or parsed.port not in (None, 443)
+                or expected.hostname is None
+            ):
+                return False
+            return parsed.hostname.lower() == expected.hostname.lower()
+        except ValueError:
+            return False
+
     def trusted_ingress(request: Request) -> bool:
         client = request.client
         if client is None or not isinstance(client.host, str):
@@ -122,9 +147,13 @@ def create_btc_oidc_http_router(
             return False
         return any(address.version == network.version and address in network for network in networks)
 
+    def trusted_request(request: Request) -> bool:
+        # Never use Forwarded or X-Forwarded-Host as an authorization input.
+        return trusted_ingress(request) and trusted_host(request)
+
     @router.get(_START_PATH, include_in_schema=False)
     async def oidc_start(request: Request) -> Response:
-        if not trusted_ingress(request):
+        if not trusted_request(request):
             return JSONResponse({"detail": "OIDC login is unavailable."}, status_code=403)
         try:
             transaction = await dependencies.transactions.create(
