@@ -145,3 +145,17 @@ Never convert unknown exposure to zero. Never silently interpolate positions. Lo
 ## Initial research conclusion
 
 This is a promising research direction but not a proven trading edge. Public research and vendor tooling show that wallet discovery and performance reconstruction are feasible. Evidence also shows that copying leaderboard winners can fail after costs, while wallet clustering, incomplete exposure and survivorship bias can make apparent performance misleading. The project's objective is therefore to test incremental predictive value, not to copy whales.
+
+
+## Research references
+
+These sources informed the initial assessment. Vendor descriptions are treated as claims to validate, not independent proof of performance.
+
+- Nansen, Smart Money methodology and wallet labels: https://academy.nansen.ai/articles/2132837-smart-money-101
+- Nansen, PnL tracking, realized/unrealized PnL and win-rate definitions: https://nansen.ai/post/understanding-nansens-pnl-tracking-a-guide-for-crypto-traders
+- QuantumFlow, Hyperliquid wallet study and out-of-sample copy experiment (published 6 November 2026): https://quantumflow.tech/learn/hyperliquid-whale-tracking/
+- Carnegie Mellon CHI 2024, *Stranger Danger? Investor Behavior and Incentives on Cryptocurrency Copy-Trading Platforms*: https://www.andrew.cmu.edu/user/nicolasc/publications/Kawai-CHI24.pdf
+- Gemayel & Preda, *Herding in the cryptocurrency market: A transaction-level analysis*, Journal of International Financial Markets, Institutions and Money (March 2024): https://www.sciencedirect.com/science/article/pii/S1042443123001750
+- Hyperdash, Hyperliquid trader leaderboard and position API overview (third-party provider; validate terms and coverage): https://hyperdash.com/learn/hyperliquid-leaderboard-api
+- Bitquery, perpetual DEX data and field coverage: https://docs.bitquery.io/docs/perpetuals/
+- Deep Blue Alpha, 369-wallet Ethereum PnL snapshot study (independent research; methodology and selection limitations apply): https://deepbluealpha.io/research/ethereum-whale-wallet-profitability-pnl-study
