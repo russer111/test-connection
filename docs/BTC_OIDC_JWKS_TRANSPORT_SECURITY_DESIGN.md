@@ -136,7 +136,7 @@ The transport currently enforces:
 - direct return of validated numeric DNS results to aiohttp, with DNS cache disabled and connection reuse disabled;
 - TLS verification retained for the configured hostname; no insecure SSL mode;
 - no environment proxy, no explicit proxy, no redirects, no cookies, and identity content encoding only;
-- finite total/connect/socket-connect/read timeouts;
+- finite DNS-resolution, total, connect, socket-connect, and socket-read timeouts; DNS resolution has its own asyncio.wait_for deadline rather than relying only on the HTTP client's connection timeout;
 - status, media type, content-encoding, content-length and transfer-encoding checks;
 - bounded streaming response reads and rejection of empty/oversized bodies.
 
@@ -170,5 +170,16 @@ Added `tests/test_btc_security_jwks_integration.py` coverage verifies:
 The transport is also covered by `tests/test_btc_security_jwks_end_to_end.py`, which starts a local TLS server and exercises the real `BtcOidcJwksCache.from_https(...)` factory, real HTTPS transport, strict parser, and cache together. The test verifies initial key retrieval, unknown-`kid` refresh to a rotated key, and fail-closed behavior after the refreshed endpoint returns an error once the cache entry has expired. The test uses a test-only loopback connector override and test CA; production resolver and policy code are not weakened. No public identity provider is contacted.
 
 CI run 2089 (`https://github.com/russer111/test-connection/actions/runs/51110608085`) passed on exact commit `ef27562711b726638fe6ff0f58a6ea92896ae6eb`. All 29 workflow steps completed successfully, including SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation, and DEMO/full-stack smoke tests. The new commits still require their own CI run.
+
+### 12. DNS deadline and concurrent refresh hardening
+
+The pinned resolver now wraps each injected/system getaddrinfo operation in an independent finite deadline (dns_timeout_seconds, default 3 seconds, maximum 30 seconds). A DNS timeout is converted to a fail-closed resolver error; it does not fall back to an unpinned lookup. The HTTPS transport exposes this as timeout_dns_seconds and passes it only to the policy-bound resolver.
+
+New deterministic tests cover:
+- a stalled DNS callback exceeding its dedicated deadline;
+- changed DNS answers on consecutive resolver calls, with each answer set independently validated;
+- concurrent unknown-kid lookups sharing one serialized refresh rather than producing a burst of outbound requests.
+
+The cache concurrency test is an in-memory deterministic test; the local-TLS end-to-end test continues to cover the real transport/cache path. CI for these latest changes is pending and no pass is claimed yet.
 
 Production restrictions remain unchanged: no provider configuration, discovery, token exchange, OIDC callback, login/session middleware, admin routes, or live authentication are enabled.
