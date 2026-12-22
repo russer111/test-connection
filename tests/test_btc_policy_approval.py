@@ -172,7 +172,7 @@ def test_wrong_environment_and_expired_approval_are_rejected():
 
 
 def test_canonical_schema_rejects_unknown_fields_and_boolean_version():
-    policy, _, approval, _ = _signed()
+    _, _, approval, _ = _signed()
     payload = dict(approval.payload)
     payload["unexpected"] = True
     with pytest.raises(ValueError, match="schema"):
