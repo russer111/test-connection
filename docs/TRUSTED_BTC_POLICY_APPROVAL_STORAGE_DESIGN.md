@@ -20,7 +20,7 @@ The persisted decision's signature and original submission validity window are c
 - Reviewer registration stores public key material and binds the immutable key record (including roles and validity interval) to the registration event digest.
 - Key lifecycle events are appended through the registry; current state is derived from the ordered, hash-linked event history. The key row is locked during lifecycle changes and approval verification.
 - Signed approval persistence re-loads the exact policy snapshot and reviewer key, checks active status and role through the verifier, confirms the latest activation predates the signed issue time, validates the environment, and inserts a unique decision ID/nonce record.
-- Policy persistence and signed decision insertion share one transaction. Duplicate decision IDs/nonces fail through database uniqueness constraints; they are not treated as successful replays.
+- Policy persistence and signed decision insertion share one transaction. Duplicate decision IDs/nonces fail through database uniqueness constraints; they are not treated as successful replays. A further unique constraint permits only one approval decision for each immutable `(policy_id, policy_version)` snapshot, preventing ambiguous lookup if a caller attempts a second signature with a fresh nonce.
 - Production policy verification and valuation pin paths re-check the stored decision, signature, policy digest, environment, and current reviewer-key lifecycle.
 - `BTC_POLICY_DEPLOYMENT_ENV` is required by production policy verification paths. It must be explicitly configured per deployment; no production value is selected by this design.
 - The storage registry has no update/delete methods for lifecycle events or approval decisions. The append-only property is application-layer only.
@@ -31,7 +31,7 @@ The persisted decision's signature and original submission validity window are c
 2. Reviewer identity and roles used for signature verification come from the persisted key registry, not from caller-supplied role claims.
 3. A key is usable only when its latest lifecycle event derives to `active`, its validity interval permits use, and no later `suspended` or `revoked` event exists. The latest activation timestamp must also be at or before the signed decision's `issued_at`; signatures made before activation or before a later reactivation are rejected.
 4. Lifecycle changes and approval verification lock the same reviewer-key row so PostgreSQL transactions have a defined serialization point. Concurrent PostgreSQL tests now cover duplicate nonce consumption and approval verification racing with key revocation.
-5. `decision_id` and `nonce` are globally unique and single-use at the database layer.
+5. `decision_id` and `nonce` are globally unique and single-use at the database layer; each immutable policy version has at most one decision row.
 6. The immutable policy snapshot and verified signed decision are committed atomically. No policy mutation is allowed after signing.
 7. Only an `approve` decision can authorize a production policy snapshot or valuation pin.
 8. Audit records are append-only at the application layer. No database trigger or database permission currently prevents a privileged writer from updating/deleting them.
@@ -80,7 +80,7 @@ Not yet implemented:
 Existing storage tests cover:
 - explicit key activation, invalid lifecycle transitions, and rejection of signatures issued before activation or before a later reactivation;
 - signature persistence and re-verification against the active key;
-- duplicate decision/nonce rejection;
+- duplicate decision/nonce rejection and rejection of a second distinct signed decision for the same immutable policy version;
 - revoked reviewer rejection;
 - event hash-chain tampering;
 - reviewer-role/key-record tampering;
