@@ -69,7 +69,7 @@ async def _start_tls_server(
     server_context.set_servername_callback(capture_sni)
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
-        request = await reader.readuntil(b"\\r\\n\\r\\n")
+        request = await reader.readuntil(b"\r\n\r\n")
         observed["requests"].append(request)
         reason = "OK" if status == 200 else "Found"
         headers = [
@@ -80,7 +80,7 @@ async def _start_tls_server(
         ]
         if status == 302:
             headers.append("Location: https://attacker.example/redirect")
-        writer.write(("\\r\\n".join(headers) + "\\r\\n\\r\\n").encode() + body)
+        writer.write(("\r\n".join(headers) + "\r\n\r\n").encode() + body)
         await writer.drain()
         writer.close()
         await writer.wait_closed()
