@@ -50,6 +50,8 @@ def parse_btc_oidc_authorization_response(
     max_parameters: int = 12,
 ) -> BtcOidcAuthorizationResponse:
     """Parse raw query bytes without accepting duplicate, unknown or ambiguous fields."""
+    if not isinstance(expected_issuer, str) or not expected_issuer or len(expected_issuer) > 2048:
+        raise ValueError("OIDC expected issuer is invalid")
     if (
         isinstance(max_query_bytes, bool)
         or not isinstance(max_query_bytes, int)
