@@ -1,9 +1,16 @@
+import base64
+import hashlib
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import pytest
 
 from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
+from bot.btc_policy_approval import SignedPolicyApproval, canonical_approval_bytes, evidence_manifest_sha256
+from bot.btc_policy_approval_storage import BtcPolicyApprovalRegistry
 from bot.btc_quorum_policy import BtcQuorumRiskPolicy
 from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
 from bot.market_research_storage import MarketResearchStore
@@ -47,6 +54,63 @@ class FakeBtcRiskPolicyStore(BtcQuorumRiskPolicyStore):
         ):
             return None
         return self.policy
+
+
+async def _signed_policy_approval(store, policy):
+    private_key = Ed25519PrivateKey.generate()
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    public_b64 = base64.b64encode(public_bytes).decode("ascii")
+    approval_registry = BtcPolicyApprovalRegistry(
+        store.sessions, deployment_environment="test"
+    )
+    await approval_registry.register_reviewer_key(
+        principal_id="test-reviewer",
+        key_version="test-key-v1",
+        public_key_b64=public_b64,
+        roles=("btc_policy_reviewer",),
+        valid_from=NOW - timedelta(days=1),
+        valid_until=None,
+        actor_principal_id="test-security-admin",
+        evidence_ref="test:key-registration",
+        event_id="test-key-register",
+        registered_at=NOW - timedelta(minutes=1),
+    )
+    await approval_registry.append_key_event(
+        principal_id="test-reviewer",
+        key_version="test-key-v1",
+        event_type="activated",
+        actor_principal_id="test-security-admin",
+        evidence_ref="test:key-activation",
+        event_id="test-key-activate",
+        event_at=NOW - timedelta(seconds=30),
+    )
+    payload = {
+        "approval_schema_version": 1,
+        "decision_id": "test-policy-approval",
+        "policy_id": policy.policy_id,
+        "policy_version": policy.policy_version,
+        "policy_sha256": policy.sha256,
+        "policy_scope": policy.policy_scope,
+        "deployment_environment": "test",
+        "decision": "approve",
+        "reviewer_principal_id": "test-reviewer",
+        "reviewer_key_fingerprint": hashlib.sha256(public_bytes).hexdigest(),
+        "reviewer_key_version": "test-key-v1",
+        "created_by": policy.created_by,
+        "issued_at": NOW.isoformat(),
+        "expires_at": (NOW + timedelta(minutes=5)).isoformat(),
+        "nonce": "test-policy-approval-nonce",
+        "evidence_manifest_sha256": evidence_manifest_sha256(
+            policy.approval_evidence_refs
+        ),
+    }
+    signature = base64.b64encode(
+        private_key.sign(canonical_approval_bytes(payload))
+    ).decode("ascii")
+    return SignedPolicyApproval(payload=payload, signature_b64=signature)
 
 def _test_registry():
     sources = (
@@ -262,7 +326,7 @@ async def test_collector_rejects_inactive_portfolio_without_persisting():
 
 
 @pytest.mark.asyncio
-async def test_collector_integrates_real_paper_and_research_stores():
+async def test_collector_integrates_real_paper_and_research_stores(monkeypatch):
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     try:
@@ -289,8 +353,14 @@ async def test_collector_integrates_real_paper_and_research_stores():
         registry_store = CanonicalRegistryStore(store.sessions)
         await registry_store.persist_snapshot(registry, created_by="test", created_at=NOW)
         risk_policy = _test_risk_policy()
-        risk_policy_store = BtcQuorumRiskPolicyStore(store.sessions)
-        await risk_policy_store.persist_policy(risk_policy, persisted_by="test", persisted_at=NOW)
+        risk_policy_store = BtcQuorumRiskPolicyStore(
+            store.sessions, deployment_environment="test"
+        )
+        approval = await _signed_policy_approval(store, risk_policy)
+        await risk_policy_store.persist_policy(
+            risk_policy, persisted_by="test", persisted_at=NOW, approval=approval,
+        )
+        monkeypatch.setenv("BTC_POLICY_DEPLOYMENT_ENV", "test")
         for source_id, upstream_id, price in (
             ("venue-a", "exchange:a", "0.02500"),
             ("venue-b", "exchange:b", "0.02502"),
