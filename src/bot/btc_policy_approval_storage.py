@@ -431,7 +431,6 @@ class BtcPolicyApprovalRegistry:
         now: datetime | None = None,
     ) -> dict[str, Any] | None:
         async with self.sessions() as session:
-            policy = await BtcQuorumRiskPolicySnapshot
             row = await session.scalar(select(BtcQuorumRiskPolicySnapshot).where(
                 BtcQuorumRiskPolicySnapshot.policy_id == policy_id,
                 BtcQuorumRiskPolicySnapshot.policy_version == policy_version,
