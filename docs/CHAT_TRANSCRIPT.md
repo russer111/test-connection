@@ -3404,3 +3404,31 @@ CI #2196 (run `51155956148`, HEAD `b7b7069`) завершился FAILURE: **1,4
 Первый запуск после localhost-binding hardening — CI #2207 (run `51161675159`) завершился FAILURE до создания job: GitHub Actions не смог разобрать step `Validate Docker Compose configuration`, потому что дополнительные команды были добавлены под однострочный `run:` вместо block scalar. Это ошибка YAML workflow, не приложения и не тестов; GitHub API показал `total_count=0` jobs.
 
 Исправлено: step переведён на `run: |`, исходная команда `docker compose config --quiet` сохранена первой, затем выполняется JSON render и проверка, что API host mapping строго `127.0.0.1:8000 -> 8000`. Исправление — отдельный commit; необходим новый CI на актуальном HEAD. Не считать localhost hardening проверенным до полного успешного CI.
+
+## 2026-12-22 — OIDC logout Host enforcement and CI #2210
+
+В ходе дополнительного аудита после CI #2209 обнаружено, что OIDC logout проверял trusted ingress и Origin, но не вызывал общую проверку фактического HTTP Host. Это отличалось от start/callback и оставляло непоследовательную защиту.
+
+Исправление:
+- logout теперь использует общий `trusted_request(request)`, проверяющий и адрес непосредственного peer, и Host относительно настроенного public origin;
+- добавлен отрицательный тест: foreign Host при корректных Origin, CSRF и cookie не должен даже разрешать серверную сессию или отзывать её;
+- commit `8d4d79181a86d925185a4bb93de1b8f013a95873`.
+
+CI #2210 (run `51163787886`) завершился **SUCCESS** на этом точном кодовом HEAD:
+- **1,481 passed, 2 warnings in 55.22s**;
+- Ruff: `All checks passed!`;
+- SQLite/PostgreSQL tests, shell/portal syntax, encrypted backup/restore, Docker Compose validation, isolated DEMO build/smoke и full Compose build/smoke прошли.
+
+Smoke-test при этом показал ограничения сетевого окружения GitHub runner:
+- публичные Binance WebSocket подключения для order book и aggregate trades получили HTTP 451;
+- соответствующие потоки корректно остались `degraded`, без свежих наблюдений; не следует трактовать их как работающие;
+- OKX copy-trading collector сообщил две ошибки получения профилей/рейтинга;
+- Hyperliquid collector не настроен;
+- stablecoin quotes отсутствовали, THORChain pools не получили свежий snapshot в коротком smoke window;
+- портфель не настроен, поэтому portfolio coverage и разрешение нового риска остались `unknown/false`.
+
+Это smoke-environment evidence, а не доказательство того, что те же endpoint будут недоступны на выбранном production-хостинге. Но и обратное нельзя предполагать: требуется отдельный network preflight с выбранной инфраструктуры и независимые резервные источники. Никаких обходов географических ограничений, live credentials или сделок не добавлялось.
+
+Следующий технический приоритет — исследовать независимые рыночные источники для стакана и trade flow, проверить их доступность и lineage, а также отделить ограничения CI runner от реальной доступности в целевой инфраструктуре. До подтверждения данных risk engine должен оставаться fail-closed.
+
+PR #34 остаётся Draft и не объединён. OIDC остаётся disabled-by-default; production provider, TLS ingress и секреты не настроены. AIH, Transaction Security Guard и DEX Scalping Lab остаются на паузе. Railway и платные ресурсы не запускались.
