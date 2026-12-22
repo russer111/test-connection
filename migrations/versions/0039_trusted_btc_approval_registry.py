@@ -2,7 +2,7 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0039_trusted_btc_approval_registry"
+revision = "0039_btc_approval_registry"
 down_revision = "0038_okx_spot_l2_observations"
 branch_labels = None
 depends_on = None
