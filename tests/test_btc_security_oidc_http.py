@@ -243,7 +243,7 @@ def test_success_callback_sets_admin_cookies_and_uses_fixed_local_redirect():
         client.cookies.set("btc_admin_oidc_binding", "b" * 48, domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True)
         response = client.get("/v1/admin/auth/oidc/callback?" + query, follow_redirects=False)
     assert response.status_code == 303
-    assert response.headers["location"] == "/admin/"
+    assert response.headers["location"] == "/"
     assert len(exchanger.calls) == 1
     assert exchanger.calls[0]["code"] == "one-time-code"
     cookies = response.headers.get_list("set-cookie")
