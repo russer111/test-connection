@@ -332,6 +332,15 @@ class BtcPolicyApprovalRegistry:
         approval: SignedPolicyApproval, deployment_environment: str,
         verified_at: datetime | None = None,
     ) -> dict[str, Any]:
+        if not isinstance(approval, SignedPolicyApproval):
+            raise TypeError("approval must be a SignedPolicyApproval")
+        if (
+            not isinstance(deployment_environment, str)
+            or not deployment_environment
+            or deployment_environment != deployment_environment.strip()
+            or len(deployment_environment) > 120
+        ):
+            raise ValueError("deployment_environment is invalid")
         now = _utc(verified_at or datetime.now(UTC), "verified_at")
         snapshot = await session.scalar(
             select(BtcQuorumRiskPolicySnapshot).where(
