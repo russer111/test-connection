@@ -40,7 +40,7 @@ def _policy(**overrides):
     return BtcQuorumRiskPolicy(**values)
 
 
-def _signed(policy=None, **payload_changes):
+def _signed(policy=None, issued_at=NOW, **payload_changes):
     policy = policy or _policy()
     private_key = Ed25519PrivateKey.generate()
     public_bytes = private_key.public_key().public_bytes(
@@ -69,8 +69,8 @@ def _signed(policy=None, **payload_changes):
         "reviewer_key_fingerprint": reviewer.fingerprint,
         "reviewer_key_version": reviewer.key_version,
         "created_by": policy.created_by,
-        "issued_at": NOW.isoformat(),
-        "expires_at": (NOW + timedelta(minutes=5)).isoformat(),
+        "issued_at": issued_at.isoformat(),
+        "expires_at": (issued_at + timedelta(minutes=5)).isoformat(),
         "nonce": "nonce-unique-001",
         "evidence_manifest_sha256": evidence_manifest_sha256(
             policy.approval_evidence_refs
@@ -251,3 +251,39 @@ def test_rejection_decision_cannot_be_used_as_approval():
     payload["decision"] = "reject"
     with pytest.raises(ValueError, match="not approve"):
         _verify(policy, reviewer, SignedPolicyApproval(payload, approval.signature_b64))
+
+
+def test_key_not_yet_valid_at_verification_is_rejected_even_with_future_skew():
+    issued_at = NOW + timedelta(seconds=10)
+    policy = _policy(approved_at=issued_at)
+    policy, reviewer, approval, _ = _signed(policy, issued_at=issued_at)
+    reviewer = ReviewerPublicKey(
+        principal_id=reviewer.principal_id,
+        public_key_b64=reviewer.public_key_b64,
+        key_version=reviewer.key_version,
+        roles=reviewer.roles,
+        status=reviewer.status,
+        valid_from=NOW + timedelta(seconds=5),
+    )
+    with pytest.raises(ValueError, match="not valid"):
+        _verify(policy, reviewer, approval)
+
+
+@pytest.mark.parametrize("signature", ["", "AA", "A" * 100_000])
+def test_malformed_or_oversized_signature_is_rejected(signature):
+    policy, reviewer, approval, _ = _signed()
+    with pytest.raises(ValueError, match="signature"):
+        _verify(policy, reviewer, SignedPolicyApproval(approval.payload, signature))
+
+
+@pytest.mark.parametrize("environment", [None, 1, "", " production ", "x" * 121])
+def test_invalid_deployment_environment_is_rejected(environment):
+    policy, reviewer, approval, _ = _signed()
+    with pytest.raises(ValueError, match="deployment_environment"):
+        verify_signed_policy_approval(
+            policy=policy,
+            reviewer_key=reviewer,
+            approval=approval,
+            deployment_environment=environment,
+            now=NOW,
+        )
