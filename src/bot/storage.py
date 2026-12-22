@@ -1027,6 +1027,9 @@ class MarketStore:
         from bot import market_research_storage  # noqa: F401 — register append-only research tables
         from bot import btc_quorum_policy_storage  # noqa: F401 — register immutable BTC risk policy tables
         from bot import btc_policy_approval_storage  # noqa: F401 — register signed BTC approval tables
+        from bot import btc_security_storage  # noqa: F401 — register BTC security role events
+        from bot import btc_security_sessions  # noqa: F401 — register BTC admin sessions
+        from bot import btc_security_oidc_transactions  # noqa: F401 — register BTC OIDC transactions
         async with self.engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
 
@@ -1054,7 +1057,8 @@ class MarketStore:
             "canonical_root_registry_snapshots", "canonical_source_version_pins",
             "btc_quorum_risk_policy_snapshots", "btc_quorum_risk_policy_pins",
             "btc_policy_reviewer_keys", "btc_policy_reviewer_key_events",
-            "btc_policy_approval_decisions",
+            "btc_policy_approval_decisions", "btc_security_role_events",
+            "btc_admin_sessions", "btc_oidc_login_transactions",
             "market_anomaly_events", "market_anomaly_reviews", "research_evidence_records",
         }
         missing = required - tables
