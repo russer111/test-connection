@@ -1,0 +1,289 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from urllib.parse import urlencode
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from bot.btc_security_identity import VerifiedBtcSecurityPrincipal
+from bot.btc_security_jwks import BtcOidcJwksPolicy
+from bot.btc_security_oidc_http import (
+    BtcOidcHttpDependencies,
+    create_btc_oidc_http_router,
+)
+from bot.btc_security_oidc_http_config import BtcOidcHttpDeploymentPolicy
+from bot.btc_security_oidc_login import BtcOidcAssurancePolicy
+from bot.btc_security_oidc_provider import BtcOidcProviderConfig
+from bot.btc_security_oidc_transactions import BtcOidcLoginConsumed, BtcOidcLoginStart
+from bot.btc_security_oidc_validation import VerifiedBtcOidcIdToken
+from bot.btc_security_sessions import BtcAdminSessionCredentials
+
+
+ORIGIN = "https://portal.example.test"
+CALLBACK = ORIGIN + "/v1/admin/auth/oidc/callback"
+ISSUER = "https://login.example.test/"
+
+
+def _provider():
+    return BtcOidcProviderConfig(
+        provider_id="test-provider",
+        issuer=ISSUER,
+        client_id="btc-admin-client",
+        callback_uris=(CALLBACK,),
+        jwks_policy=BtcOidcJwksPolicy(
+            jwks_uri="https://login.example.test/.well-known/jwks.json",
+            allowed_hosts=("login.example.test",),
+            allowed_algorithms=("RS256",),
+        ),
+        authorization_uri="https://login.example.test/authorize",
+        authorization_endpoint_allowed_hosts=("login.example.test",),
+    )
+
+
+def _deployment(*, enabled=True):
+    return BtcOidcHttpDeploymentPolicy(
+        enabled=enabled,
+        public_origin=ORIGIN,
+        allowed_origins=(ORIGIN,),
+        trusted_proxy_networks=("127.0.0.1/32",),
+    )
+
+
+class _Transactions:
+    def __init__(self):
+        self.start = BtcOidcLoginStart(
+            transaction_id="tx-id",
+            state="s" * 43,
+            nonce="n" * 43,
+            pkce_verifier="p" * 64,
+            browser_binding="b" * 48,
+            code_challenge="c" * 43,
+            code_challenge_method="S256",
+            expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        )
+        self.create_calls = []
+        self.consume_calls = []
+
+    async def create(self, **kwargs):
+        self.create_calls.append(kwargs)
+        return self.start
+
+    async def consume(self, **kwargs):
+        self.consume_calls.append(kwargs)
+        now = datetime.now(UTC)
+        return BtcOidcLoginConsumed(
+            transaction_id="tx-id",
+            provider_id="test-provider",
+            redirect_uri=CALLBACK,
+            nonce_hash="a" * 64,
+            pkce_verifier="p" * 64,
+            created_at=now - timedelta(minutes=1),
+            expires_at=now + timedelta(minutes=4),
+        )
+
+
+class _Exchanger:
+    provider_id = "test-provider"
+
+    def __init__(self):
+        self.calls = []
+
+    async def exchange_code(self, **kwargs):
+        self.calls.append(kwargs)
+        return "signed-id-token"
+
+
+class _Verifier:
+    def __init__(self, provider):
+        self.provider = provider
+        now = datetime.now(UTC)
+        self.token = VerifiedBtcOidcIdToken(
+            issuer=ISSUER,
+            subject="existing-admin-subject",
+            audiences=("btc-admin-client",),
+            issued_at=now - timedelta(seconds=30),
+            expires_at=now + timedelta(minutes=5),
+            auth_time=now - timedelta(seconds=60),
+            authorized_party=None,
+            acr="urn:example:phishing-resistant",
+            amr=("webauthn",),
+        )
+
+    async def verify(self, token, *, expected_nonce_hash):
+        return self.token
+
+
+class _Identities:
+    async def resolve(self, **kwargs):
+        return VerifiedBtcSecurityPrincipal(
+            principal_id="admin-user-id",
+            issuer=ISSUER,
+            subject="existing-admin-subject",
+        )
+
+
+class _AdminSessions:
+    def __init__(self):
+        self.created = []
+        self.revoked = []
+        self.resolved = []
+
+    async def create_session(self, principal, **kwargs):
+        self.created.append((principal, kwargs))
+        return BtcAdminSessionCredentials(
+            session_id="session-id",
+            session_token="t" * 48,
+            csrf_token="c" * 48,
+            expires_at=datetime.now(UTC) + timedelta(minutes=30),
+        )
+
+    async def resolve_session(self, token):
+        self.resolved.append(token)
+        return object()
+
+    @staticmethod
+    def verify_csrf(session, token):
+        return token == "c" * 48
+
+    async def revoke_session(self, token):
+        self.revoked.append(token)
+        return True
+
+
+def _dependencies(*, enabled=True):
+    provider = _provider()
+    transactions = _Transactions()
+    exchanger = _Exchanger()
+    sessions = _AdminSessions()
+    deps = BtcOidcHttpDependencies(
+        deployment=_deployment(enabled=enabled),
+        provider=provider,
+        assurance=BtcOidcAssurancePolicy(
+            provider_id="test-provider",
+            accepted_acr_values=("urn:example:phishing-resistant",),
+            required_amr_values=("webauthn",),
+        ),
+        transactions=transactions,
+        exchanger=exchanger,
+        verifier=_Verifier(provider),
+        identities=_Identities(),
+        admin_sessions=sessions,
+    )
+    return deps, transactions, exchanger, sessions
+
+
+def _client(dependencies):
+    app = FastAPI()
+    app.include_router(create_btc_oidc_http_router(dependencies))
+    return TestClient(app, base_url=ORIGIN)
+
+
+def test_oidc_router_is_empty_by_default_and_when_disabled():
+    assert create_btc_oidc_http_router().routes == []
+    deps, *_ = _dependencies(enabled=False)
+    assert create_btc_oidc_http_router(deps).routes == []
+
+
+def test_enabled_oidc_start_uses_fixed_provider_url_and_sets_binding_cookie():
+    deps, transactions, _, _ = _dependencies()
+    with _client(deps) as client:
+        response = client.get("/v1/admin/auth/oidc/start", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"].startswith("https://login.example.test/authorize?")
+    assert "redirect_uri=" + "https%3A%2F%2Fportal.example.test%2Fv1%2Fadmin%2Fauth%2Foidc%2Fcallback" in response.headers["location"]
+    assert transactions.create_calls == [{
+        "provider_id": "test-provider",
+        "redirect_uri": CALLBACK,
+    }]
+    cookie = response.headers["set-cookie"]
+    assert "btc_admin_oidc_binding=" in cookie
+    assert "Path=/v1/admin/auth/oidc/callback" in cookie
+    assert "Secure" in cookie and "HttpOnly" in cookie and "SameSite=lax" in cookie
+
+
+def test_callback_rejects_duplicate_query_and_clears_binding_cookie():
+    deps, _, exchanger, _ = _dependencies()
+    with _client(deps) as client:
+        client.cookies.set("btc_admin_oidc_binding", "b" * 48, domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True)
+        response = client.get(
+            "/v1/admin/auth/oidc/callback",
+            params=[("state", "s" * 43), ("state", "s" * 43), ("code", "one-time"), ("iss", ISSUER)],
+        )
+    assert response.status_code == 400
+    assert exchanger.calls == []
+    cookie_headers = response.headers.get_list("set-cookie")
+    assert any("btc_admin_oidc_binding=" in item and "Max-Age=0" in item for item in cookie_headers)
+
+
+def test_provider_error_burns_transaction_and_clears_binding_cookie():
+    deps, transactions, exchanger, _ = _dependencies()
+    query = urlencode({"state": "s" * 43, "error": "access_denied", "iss": ISSUER})
+    with _client(deps) as client:
+        client.cookies.set("btc_admin_oidc_binding", "b" * 48, domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True)
+        response = client.get("/v1/admin/auth/oidc/callback?" + query)
+    assert response.status_code == 400
+    assert transactions.consume_calls == [{
+        "state": "s" * 43,
+        "browser_binding": "b" * 48,
+    }]
+    assert exchanger.calls == []
+    assert any("btc_admin_oidc_binding=" in item and "Max-Age=0" in item for item in response.headers.get_list("set-cookie"))
+
+
+def test_success_callback_sets_admin_cookies_and_uses_fixed_local_redirect():
+    deps, _, exchanger, sessions = _dependencies()
+    query = urlencode({"state": "s" * 43, "code": "one-time-code", "iss": ISSUER})
+    with _client(deps) as client:
+        client.cookies.set("btc_admin_oidc_binding", "b" * 48, domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True)
+        response = client.get("/v1/admin/auth/oidc/callback?" + query, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/admin/"
+    assert len(exchanger.calls) == 1
+    assert exchanger.calls[0]["code"] == "one-time-code"
+    cookies = response.headers.get_list("set-cookie")
+    assert any("btc_admin_session=" in item and "HttpOnly" in item and "Path=/v1/admin" in item for item in cookies)
+    assert any("btc_admin_csrf=" in item and "Path=/v1/admin" in item for item in cookies)
+    assert any("btc_admin_oidc_binding=" in item and "Max-Age=0" in item for item in cookies)
+    assert len(sessions.created) == 1
+
+
+def test_logout_requires_origin_and_csrf_then_revokes_session():
+    deps, _, _, sessions = _dependencies()
+    with _client(deps) as client:
+        client.cookies.set("btc_admin_session", "t" * 48, domain="portal.example.test", path="/v1/admin", secure=True)
+        client.cookies.set("btc_admin_csrf", "c" * 48, domain="portal.example.test", path="/v1/admin", secure=True)
+        response = client.post("/v1/admin/auth/oidc/logout", headers={
+            "Origin": ORIGIN,
+            "X-CSRF-Token": "c" * 48,
+        })
+    assert response.status_code == 204
+    assert sessions.resolved == ["t" * 48]
+    assert sessions.revoked == ["t" * 48]
+    assert any("btc_admin_session=" in item and "Max-Age=0" in item for item in response.headers.get_list("set-cookie"))
+
+
+def test_logout_rejects_foreign_origin_and_does_not_revoke():
+    deps, _, _, sessions = _dependencies()
+    with _client(deps) as client:
+        client.cookies.set("btc_admin_session", "t" * 48, domain="portal.example.test", path="/v1/admin", secure=True)
+        client.cookies.set("btc_admin_csrf", "c" * 48, domain="portal.example.test", path="/v1/admin", secure=True)
+        response = client.post("/v1/admin/auth/oidc/logout", headers={
+            "Origin": "https://attacker.example",
+            "X-CSRF-Token": "c" * 48,
+        })
+    assert response.status_code == 403
+    assert sessions.revoked == []
+
+
+def test_enabled_adapter_rejects_untrusted_direct_ingress():
+    deps, transactions, _, _ = _dependencies()
+    app = FastAPI()
+    app.include_router(create_btc_oidc_http_router(deps))
+    client = TestClient(app, base_url=ORIGIN)
+    # A non-loopback peer is outside the configured trusted proxy CIDR.
+    response = client.get("/v1/admin/auth/oidc/start", client=("192.0.2.10", 1234))
+    assert response.status_code == 403
+    assert transactions.create_calls == []
