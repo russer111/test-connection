@@ -3980,13 +3980,10 @@ class MarketStore:
                     ):
                         raise ValueError("persisted risk authorization health evidence is not fully healthy")
     
-                    consumed_risk_event = await session.scalar(
-                        select(PaperLedgerEvent.id).where(
-                            PaperLedgerEvent.risk_event_id == risk_event_id
-                        )
-                    )
-                    if consumed_risk_event is not None:
-                        raise ValueError("risk authorization has already been consumed by a paper fill")
+                    # Defer the consumed-authorization check until after the
+                    # portfolio row lock and exact event-key replay check. Otherwise
+                    # a concurrent retry can observe the first commit here and be
+                    # rejected before it gets a chance to return the existing fill.
     
                     authorized_intent = risk_event.payload.get("intent_payload")
                     authorized_fingerprint = risk_event.payload.get("intent_fingerprint")
