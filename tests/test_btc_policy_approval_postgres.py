@@ -49,7 +49,6 @@ def _policy_and_key():
     principal_id = f"reviewer-{suffix}"
     key_version = "key-v1"
     public_b64 = base64.b64encode(public_bytes).decode("ascii")
-    registry = None
     return now, suffix, policy, private_key, public_bytes, public_b64, principal_id, key_version
 
 
