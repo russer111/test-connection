@@ -239,9 +239,12 @@ async def test_policy_pin_rejects_tampered_persisted_policy_snapshot():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     try:
-        policy_store = BtcQuorumRiskPolicyStore(store.sessions)
+        policy_store = BtcQuorumRiskPolicyStore(store.sessions, deployment_environment="test")
         policy = _policy()
-        await policy_store.persist_policy(policy, persisted_by="operator", persisted_at=NOW)
+        approval = await _signed_approval(store, policy)
+        await policy_store.persist_policy(
+            policy, persisted_by="operator", persisted_at=NOW, approval=approval,
+        )
         async with store.sessions() as session:
             async with session.begin():
                 session.add(PaperPortfolioValuationSnapshot(
@@ -255,6 +258,7 @@ async def test_policy_pin_rejects_tampered_persisted_policy_snapshot():
                     session, snapshot_key="policy-snapshot-tamper",
                     policy_id=policy.policy_id, policy_version=policy.policy_version,
                     policy_sha256=policy.sha256, pinned_at=NOW,
+                    deployment_environment="test",
                 )
                 assert pin is not None
         async with store.sessions() as session:
@@ -270,6 +274,7 @@ async def test_policy_pin_rejects_tampered_persisted_policy_snapshot():
                 expected_policy_id=policy.policy_id,
                 expected_policy_version=policy.policy_version,
                 expected_policy_sha256=policy.sha256,
+                deployment_environment="test",
             ) is None
     finally:
         await store.close()
