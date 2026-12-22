@@ -136,6 +136,8 @@ async def _provision_identity(sessions: async_sessionmaker, *, user_id: str) -> 
     async with sessions() as session:
         async with session.begin():
             session.add(PortalUser(id=user_id, status="active"))
+            # Flush the parent row before inserting the FK-dependent identity.
+            await session.flush()
             session.add(ExternalIdentity(
                 id=str(uuid4()),
                 user_id=user_id,
@@ -266,7 +268,7 @@ async def test_postgres_oidc_http_callback_uses_real_repositories_and_revokes_se
             assert len(exchanger.calls) == 1
 
             logout = await client.post(
-                "/v1/admin/auth/logout",
+                "/v1/admin/auth/oidc/logout",
                 headers={"Origin": ORIGIN, "X-CSRF-Token": csrf_token},
             )
             assert logout.status_code == 204
