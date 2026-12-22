@@ -58,6 +58,18 @@ def _parse_utc(value: Any, field: str) -> datetime:
     return normalized
 
 
+def evidence_manifest_sha256(evidence_refs: tuple[str, ...]) -> str:
+    """Hash the exact ordered policy evidence-reference list canonically."""
+    if not isinstance(evidence_refs, tuple) or not evidence_refs:
+        raise ValueError("evidence references must be a non-empty tuple")
+    if any(not isinstance(ref, str) or not ref or ref != ref.strip() for ref in evidence_refs):
+        raise ValueError("evidence references must be canonical non-empty strings")
+    encoded = json.dumps(
+        list(evidence_refs), separators=(",", ":"), ensure_ascii=True
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def canonical_approval_bytes(payload: Mapping[str, Any]) -> bytes:
     """Serialize the exact versioned approval schema deterministically."""
     if not isinstance(payload, Mapping) or set(payload) != _APPROVAL_FIELDS:
@@ -109,19 +121,35 @@ class ReviewerPublicKey:
     valid_until: datetime | None = None
 
     def __post_init__(self) -> None:
-        if not self.principal_id or self.principal_id != self.principal_id.strip():
-            raise ValueError("reviewer principal_id is invalid")
-        if not self.key_version or self.key_version != self.key_version.strip():
-            raise ValueError("reviewer key_version is invalid")
-        if self.status not in {"active", "suspended", "revoked"}:
+        for field_name, value, limit in (
+            ("principal_id", self.principal_id, 120),
+            ("key_version", self.key_version, 120),
+        ):
+            if (
+                not isinstance(value, str) or not value or value != value.strip()
+                or len(value) > limit
+            ):
+                raise ValueError(f"reviewer {field_name} is invalid")
+        if not isinstance(self.status, str) or self.status not in {
+            "active", "suspended", "revoked"
+        }:
             raise ValueError("reviewer key status is invalid")
-        if not isinstance(self.roles, tuple) or any(not isinstance(role, str) for role in self.roles):
-            raise ValueError("reviewer roles must be a tuple of strings")
+        if (
+            not isinstance(self.roles, tuple) or not self.roles
+            or any(
+                not isinstance(role, str) or not role or role != role.strip()
+                or len(role) > 80 for role in self.roles
+            )
+            or len(set(self.roles)) != len(self.roles)
+        ):
+            raise ValueError("reviewer roles must be a non-empty tuple of unique canonical strings")
         object.__setattr__(self, "valid_from", _utc(self.valid_from, "valid_from"))
         if self.valid_until is not None:
             object.__setattr__(self, "valid_until", _utc(self.valid_until, "valid_until"))
             if self.valid_until <= self.valid_from:
                 raise ValueError("reviewer key validity interval is invalid")
+        if not isinstance(self.public_key_b64, str) or len(self.public_key_b64) > 128:
+            raise ValueError("reviewer public key must be valid base64")
         try:
             raw = base64.b64decode(self.public_key_b64, validate=True)
         except (ValueError, TypeError) as exc:
@@ -156,6 +184,11 @@ def verify_signed_policy_approval(
     The caller must additionally atomically consume decision_id/nonce and check
     current key/policy revocation state inside the persistence transaction.
     """
+    if not isinstance(max_lifetime, timedelta) or max_lifetime <= timedelta(0):
+        raise ValueError("max_lifetime must be a positive timedelta")
+    if not isinstance(allowed_clock_skew, timedelta) or allowed_clock_skew < timedelta(0):
+        raise ValueError("allowed_clock_skew must be a non-negative timedelta")
+    observed_now = _utc(now, "now")
     if reviewer_key.status != "active":
         raise ValueError("reviewer key is not active")
     if "btc_policy_reviewer" not in reviewer_key.roles:
@@ -185,6 +218,10 @@ def verify_signed_policy_approval(
         raise ValueError("policy approved_at does not match signed decision time")
     if not policy.approval_evidence_refs:
         raise ValueError("approved policy is missing evidence references")
+    if payload["evidence_manifest_sha256"] != evidence_manifest_sha256(
+        policy.approval_evidence_refs
+    ):
+        raise ValueError("approval evidence manifest digest mismatch")
     if payload["policy_scope"] != policy.policy_scope:
         raise ValueError("approval policy scope mismatch")
     if payload["deployment_environment"] != deployment_environment:
@@ -199,7 +236,6 @@ def verify_signed_policy_approval(
         raise ValueError("approval reviewer key fingerprint mismatch")
     issued_at = _parse_utc(payload["issued_at"], "issued_at")
     expires_at = _parse_utc(payload["expires_at"], "expires_at")
-    observed_now = _utc(now, "now")
     if expires_at <= issued_at or expires_at - issued_at > max_lifetime:
         raise ValueError("approval validity interval is invalid")
     if issued_at > observed_now + allowed_clock_skew:
