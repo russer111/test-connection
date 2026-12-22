@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import contextlib
 import json
 import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
@@ -57,7 +58,16 @@ def _payload_hash(payload: dict) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
+@contextlib.asynccontextmanager
+async def _reconciliation_session(store, session):
+    if session is not None:
+        yield session
+        return
+    async with store.sessions() as owned_session:
+        yield owned_session
+
+
+async def reconcile_paper_portfolio(store, strategy_id: str, *, session=None) -> dict:
     """Rebuild cash, positions and realized PnL from the complete immutable journal.
 
     This routine is read-only. It deliberately does not infer unrealized PnL:
@@ -65,7 +75,7 @@ async def reconcile_paper_portfolio(store, strategy_id: str) -> dict:
     """
     strategy = str(strategy_id or "").strip()
     issues: list[str] = []
-    async with store.sessions() as session:
+    async with _reconciliation_session(store, session) as session:
         portfolio = await session.get(PaperPortfolio, strategy)
         if portfolio is None:
             return {
