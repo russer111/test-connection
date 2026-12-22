@@ -44,6 +44,7 @@ class BtcOidcPinnedResolver(aiohttp.abc.AbstractResolver):
         hostname: str,
         getaddrinfo: GetAddrInfo = _system_getaddrinfo,
         max_addresses: int = 16,
+        dns_timeout_seconds: float = 3.0,
     ) -> None:
         if not isinstance(hostname, str) or not hostname:
             raise ValueError("JWKS resolver hostname is invalid")
@@ -55,9 +56,18 @@ class BtcOidcPinnedResolver(aiohttp.abc.AbstractResolver):
             or not 1 <= max_addresses <= 32
         ):
             raise ValueError("JWKS DNS answer limit is invalid")
+        if (
+            isinstance(dns_timeout_seconds, bool)
+            or not isinstance(dns_timeout_seconds, (int, float))
+            or not math.isfinite(dns_timeout_seconds)
+            or dns_timeout_seconds <= 0
+            or dns_timeout_seconds > 30
+        ):
+            raise ValueError("JWKS DNS timeout must be positive and at most 30 seconds")
         self._hostname = hostname.lower()
         self._getaddrinfo = getaddrinfo
         self._max_addresses = max_addresses
+        self._dns_timeout_seconds = float(dns_timeout_seconds)
 
     async def resolve(
         self, host: str, port: int = 0, family: int = socket.AF_UNSPEC
@@ -69,7 +79,12 @@ class BtcOidcPinnedResolver(aiohttp.abc.AbstractResolver):
         if family not in (socket.AF_UNSPEC, socket.AF_INET, socket.AF_INET6):
             raise OSError("JWKS resolver received an unsupported address family")
         try:
-            answers = await self._getaddrinfo(self._hostname, port)
+            answers = await asyncio.wait_for(
+                self._getaddrinfo(self._hostname, port),
+                timeout=self._dns_timeout_seconds,
+            )
+        except asyncio.TimeoutError as exc:
+            raise OSError("JWKS DNS resolution timed out") from exc
         except Exception as exc:
             raise OSError("JWKS DNS resolution failed") from exc
         if not isinstance(answers, list) or not answers or len(answers) > self._max_addresses:
@@ -160,6 +175,7 @@ class BtcOidcJwksHttpsTransport:
         timeout_connect_seconds: float = 3.0,
         timeout_sock_connect_seconds: float = 3.0,
         timeout_sock_read_seconds: float = 5.0,
+        timeout_dns_seconds: float = 3.0,
     ) -> None:
         self._policy = policy
         self._uri = policy.jwks_uri
@@ -172,6 +188,7 @@ class BtcOidcJwksHttpsTransport:
             timeout_connect_seconds,
             timeout_sock_connect_seconds,
             timeout_sock_read_seconds,
+            timeout_dns_seconds,
         )
         if any(
             isinstance(value, bool)
@@ -182,6 +199,7 @@ class BtcOidcJwksHttpsTransport:
             for value in limits
         ):
             raise ValueError("JWKS transport timeouts must be positive and at most 30 seconds")
+        self._dns_timeout_seconds = float(timeout_dns_seconds)
         self._timeout = aiohttp.ClientTimeout(
             total=timeout_total_seconds,
             connect=timeout_connect_seconds,
@@ -205,7 +223,10 @@ class BtcOidcJwksHttpsTransport:
         except (BtcOidcJwksError, TypeError, ValueError) as exc:
             raise BtcOidcJwksTransportError("Configured JWKS policy is invalid") from exc
 
-        resolver = BtcOidcPinnedResolver(hostname=self._hostname)
+        resolver = BtcOidcPinnedResolver(
+            hostname=self._hostname,
+            dns_timeout_seconds=self._dns_timeout_seconds,
+        )
         connector = aiohttp.TCPConnector(
             resolver=resolver,
             use_dns_cache=False,
