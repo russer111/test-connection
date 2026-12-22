@@ -297,3 +297,24 @@ async def test_oidc_cleanup_deletes_only_old_rows_and_respects_batch_limit():
             await repository.cleanup(now=now, batch_size=1001)
     finally:
         await store.close()
+
+
+def test_versioned_oidc_keyring_requires_explicit_non_legacy_current_version():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    legacy_key = b"l" * 32
+    current_key = b"n" * 32
+    with pytest.raises(ValueError, match="explicit current key version"):
+        BtcOidcLoginTransactionRepository(
+            store.sessions,
+            encryption_keys={"legacy-v1": legacy_key, "2026-12-b": current_key},
+        )
+    with pytest.raises(ValueError, match="reserved for decrypting"):
+        BtcOidcLoginTransactionRepository(
+            store.sessions,
+            encryption_keys={"legacy-v1": legacy_key, "2026-12-b": current_key},
+            current_encryption_key_version="legacy-v1",
+        )
+    repository = BtcOidcLoginTransactionRepository(
+        store.sessions, encryption_key=legacy_key
+    )
+    assert repository is not None
