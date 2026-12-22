@@ -8,7 +8,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from bot.btc_security_jwks import BtcOidcJwksError, BtcOidcJwksPolicy
-from bot.btc_security_jwks_cache import BtcOidcJwksCachePolicy
+from bot.btc_security_jwks_cache import BtcOidcJwksCache, BtcOidcJwksCachePolicy
 from bot.btc_security_oidc_provider import BtcOidcProviderConfig
 from bot.btc_security_oidc_validation import BtcOidcIdTokenPolicy
 from bot.btc_security_oidc_verifier import (
