@@ -3321,3 +3321,26 @@ CI #2187 (run ID `51152979341`, SHA `a2b974a423bb6a2c0065a4da3a100106692f76cf`) 
 Новый CI требуется проверить на самом последнем HEAD после документального коммита. До успешного прогона PostgreSQL integration slice не считается подтверждённым.
 
 Безопасные границы сохранены: OIDC disabled-by-default, production provider/credentials/TLS ingress не настроены, существующие admin business endpoints остаются на Bearer `ADMIN_API_TOKEN`; PR #34 не объединять. Торговое ядро, Paper Trading, кошельки и live execution не менялись; Railway и платные ресурсы не запускались.
+
+
+
+## 2026-12-22 — OIDC Host-header enforcement audit
+
+После успешного CI #2190 (1,477 passed, SQLite/PostgreSQL, Ruff, shell/portal syntax, encrypted backup/restore, Compose/DEMO/full-stack smoke) проведён дополнительный аудит OIDC HTTP adapter.
+
+Найден пробел: приложение проверяло адрес ASGI peer по trusted proxy CIDR, но не проверяло фактический HTTP `Host` против настроенного `public_origin`. Callback и post-login redirect оставались фиксированными, но application-level Host enforcement прямо предусмотрен ingress contract.
+
+Исправления:
+- `src/bot/btc_security_oidc_http.py`: добавлена строгая проверка Host authority по настроенному публичному hostname; отказ при отсутствующем/некорректном Host, userinfo, trailing dot, не-default port и foreign hostname.
+- Проверка вызывается для start, callback и logout; `Forwarded` / `X-Forwarded-Host` не используются.
+- `tests/test_btc_security_oidc_http.py`: параметризованный negative test для всех трёх маршрутов; foreign Host не должен приводить к созданию транзакции, обмену кода или отзыву сессии.
+- Обновлены `docs/BTC_OIDC_TRUSTED_PROXY_PUBLIC_ORIGIN_CONTRACT.md` и `docs/BTC_OIDC_AUTHORIZATION_CODE_CALLBACK_IMPLEMENTATION_PLAN.md`.
+
+Коммиты:
+- `b9e7f21` — initial Host validation helper.
+- `c66114d` — enforce Host on all OIDC routes.
+- `f4c9f83` — negative tests.
+- `e3e540b` — ingress contract documentation.
+- `2999371` — implementation plan update.
+
+CI #2190 (run ID `51154969452`) успешно подтвердил предыдущий PostgreSQL integration HEAD `bd89cef`: **1,477 passed**, Ruff и все остальные CI stages passed. Он не включает новые Host-enforcement changes. Требуется новый CI на актуальном HEAD. Production TLS ingress, callback access-log redaction and independent security review остаются обязательными до любого включения OIDC. PR #34 remains Draft and unmerged; default OIDC remains disabled.
