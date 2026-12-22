@@ -3552,8 +3552,22 @@ class MarketStore:
                     select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
                 )
                 if existing_event is not None:
-                    if existing_event.payload_hash != payload_hash:
-                        raise ValueError("paper event_key already exists with different content")
+                    if (
+                        existing_event.event_type != "INITIAL_DEPOSIT"
+                        or existing_event.strategy_id != strategy
+                        or existing_event.asset != currency
+                        or existing_event.side != "DEPOSIT"
+                        or Decimal(str(existing_event.quantity)) != cash
+                        or Decimal(str(existing_event.price)) != Decimal("1")
+                        or Decimal(str(existing_event.fee)) != Decimal("0")
+                        or Decimal(str(existing_event.cash_delta)) != cash
+                        or Decimal(str(existing_event.realized_pnl)) != Decimal("0")
+                        or not isinstance(existing_event.payload, dict)
+                        or existing_event.payload != payload
+                        or existing_event.payload_hash != payload_hash
+                        or self._paper_event_hash(existing_event.payload) != existing_event.payload_hash
+                    ):
+                        raise ValueError("stored paper deposit replay integrity check failed")
                     return existing_event.id
                 existing_portfolio = await session.get(PaperPortfolio, strategy)
                 if existing_portfolio is not None:
@@ -3651,8 +3665,22 @@ class MarketStore:
                     select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
                 )
                 if existing_event is not None:
-                    if existing_event.payload_hash != payload_hash:
-                        raise ValueError("paper event_key already exists with different content")
+                    if (
+                        existing_event.event_type != "FILL"
+                        or existing_event.strategy_id != strategy
+                        or existing_event.asset != symbol
+                        or existing_event.side != direction
+                        or Decimal(str(existing_event.quantity)) != qty
+                        or Decimal(str(existing_event.price)) != fill_price
+                        or Decimal(str(existing_event.fee)) != fill_fee
+                        or existing_event.risk_event_id != risk_event_id
+                        or existing_event.risk_event_key != risk_key
+                        or not isinstance(existing_event.payload, dict)
+                        or existing_event.payload != payload
+                        or existing_event.payload_hash != payload_hash
+                        or self._paper_event_hash(existing_event.payload) != existing_event.payload_hash
+                    ):
+                        raise ValueError("stored paper fill replay integrity check failed")
                     return existing_event.id
 
                 risk_event = await session.scalar(
