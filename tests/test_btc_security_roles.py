@@ -147,6 +147,25 @@ async def test_role_registry_detects_hash_chain_tampering():
 
 
 @pytest.mark.asyncio
+async def test_role_registry_rejects_naive_caller_timestamps():
+    store, registry = await _store_with_users()
+    try:
+        with pytest.raises(ValueError, match="event_at must be timezone-aware"):
+            await registry.append_role_event(
+                principal_id="reviewer-user",
+                role="btc_policy_reviewer",
+                event_type="granted",
+                actor_principal_id="admin-user",
+                reason_ref="enrollment:naive-time",
+                event_id="role-event-naive",
+                event_at=datetime(2026, 12, 22, 12, 0),
+            )
+        assert await registry.effective_roles("reviewer-user") == frozenset()
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
 async def test_role_registry_fails_closed_for_inactive_or_unknown_principals():
     store, registry = await _store_with_users()
     try:
