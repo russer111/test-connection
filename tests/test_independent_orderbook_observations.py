@@ -47,9 +47,8 @@ def _sample(provider: str, instrument: str, *, checksum=None) -> BookTransportSa
 
 
 def test_coinbase_adapter_preserves_public_channel_lineage_and_no_sequence_semantics():
-    observation = coinbase_exchange_l2_observation(
-        _sample("coinbase_exchange", "BTC-USD")
-    )
+    sample = _sample("coinbase_exchange", "BTC-USD")
+    observation = coinbase_exchange_l2_observation(sample)
 
     assert observation.source_id == "coinbase_exchange_spot_l2"
     assert observation.lineage.provider_id == "coinbase_exchange"
@@ -63,7 +62,7 @@ def test_coinbase_adapter_preserves_public_channel_lineage_and_no_sequence_seman
     assert observation.snapshot_received_at == NOW - timedelta(seconds=1)
     assert observation.applied_event_count == 2
     assert observation.event_payload_sha256 == ("d" * 64, "e" * 64)
-    assert observation.evidence_sha256 == "c" * 64
+    assert observation.evidence_sha256 == sample.evidence_chain_sha256
     assert observation.provider_metadata == (("channel", "level2_batch"),)
 
 
