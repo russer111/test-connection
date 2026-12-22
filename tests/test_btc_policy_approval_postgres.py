@@ -7,9 +7,9 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+import pytest
 from sqlalchemy.exc import IntegrityError
 
 from bot.btc_policy_approval import (
