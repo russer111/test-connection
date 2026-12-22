@@ -134,15 +134,9 @@ async def test_kraken_transport_preserves_decimal_scale_and_emits_checksum_verif
             "result": {"channel": "book", "symbol": "BTC/USD", "depth": 100},
             "req_id": 1,
         }),
-        json.dumps({
-            "channel": "book", "type": "snapshot",
-            "data": [{
-                "symbol": "BTC/USD", "timestamp": _now(),
-                "bids": [{"price": "100.00", "qty": "2.000"}],
-                "asks": [{"price": "101.00", "qty": "3.000"}],
-                "checksum": checksum,
-            }],
-        }),
+        '{"channel":"book","type":"snapshot","data":[{"symbol":"BTC/USD",'
+        '"timestamp":"' + _now() + '","bids":[{"price":100.00,"qty":2.000}],'
+        '"asks":[{"price":101.00,"qty":3.000}],"checksum":' + str(checksum) + '}]}',
     ])
     monkeypatch.setattr(transports.websockets, "connect", lambda *args, **kwargs: socket)
     samples = []
@@ -191,15 +185,9 @@ async def test_kraken_transport_rejects_stale_checksum_valid_snapshot(monkeypatc
             "result": {"channel": "book", "symbol": "BTC/USD", "depth": 100},
             "req_id": 1,
         }),
-        json.dumps({
-            "channel": "book", "type": "snapshot",
-            "data": [{
-                "symbol": "BTC/USD", "timestamp": stale,
-                "bids": [{"price": "100.00", "qty": "2.000"}],
-                "asks": [{"price": "101.00", "qty": "3.000"}],
-                "checksum": checksum,
-            }],
-        }),
+        '{"channel":"book","type":"snapshot","data":[{"symbol":"BTC/USD",'
+        '"timestamp":"' + stale + '","bids":[{"price":100.00,"qty":2.000}],'
+        '"asks":[{"price":101.00,"qty":3.000}],"checksum":' + str(checksum) + '}]}',
     ])
     monkeypatch.setattr(transports.websockets, "connect", lambda *args, **kwargs: socket)
     with pytest.raises(ConnectionError, match="stale"):
