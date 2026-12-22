@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -425,7 +425,6 @@ class BtcPolicyApprovalRegistry:
         cls, session: Any, *, policy: BtcQuorumRiskPolicy,
         deployment_environment: str, now: datetime | None = None,
     ) -> dict[str, Any] | None:
-        observed_now = _utc(now or datetime.now(UTC), "now")
         decision = await session.scalar(
             select(BtcPolicyApprovalDecision).where(
                 BtcPolicyApprovalDecision.policy_id == policy.policy_id,
@@ -436,8 +435,6 @@ class BtcPolicyApprovalRegistry:
             ).with_for_update()
         )
         if decision is None:
-            return None
-        if _stored_utc(decision.verified_at, "verified_at") > observed_now + timedelta(seconds=30):
             return None
         payload = decision.canonical_payload
         if (
