@@ -73,3 +73,37 @@ def test_client_secret_is_only_a_reference_not_a_value():
         client_secret_reference="vault://production/btc-admin-oidc",
     )
     assert config.client_secret_reference == "vault://production/btc-admin-oidc"
+
+
+
+def test_provider_profile_binds_exact_token_endpoint_and_host_allowlist():
+    config = _config(
+        token_uri="https://login.example.test/tenant/token",
+        token_endpoint_allowed_hosts=("login.example.test",),
+    )
+    assert config.token_uri == "https://login.example.test/tenant/token"
+    assert config.token_endpoint_allowed_hosts == ("login.example.test",)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"token_endpoint_allowed_hosts": ("login.example.test",)},
+        {"token_uri": "https://login.example.test/token"},
+        {
+            "token_uri": "https://other.example.test/token",
+            "token_endpoint_allowed_hosts": ("login.example.test",),
+        },
+        {
+            "token_uri": "https://login.example.test/token",
+            "token_endpoint_allowed_hosts": ("login.example.test", "LOGIN.EXAMPLE.TEST"),
+        },
+        {
+            "token_uri": "https://login.example.test/token",
+            "token_endpoint_allowed_hosts": ["login.example.test"],
+        },
+    ],
+)
+def test_invalid_token_endpoint_profile_fails_closed(overrides):
+    with pytest.raises(ValueError):
+        _config(**overrides)
