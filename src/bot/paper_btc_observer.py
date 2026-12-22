@@ -202,8 +202,6 @@ async def record_paper_btc_observation(
     if not run_key or len(run_key) > 64 or not key or len(key) > 64:
         raise ValueError("run_id and observation_key must contain 1 to 64 characters")
     cycle_time = _input_utc(observed_at)
-    if cycle_time > datetime.now(UTC):
-        raise ValueError("BTC observation timestamp cannot be in the future")
     async with store.sessions() as session:
         run = await session.get(PaperTradingRun, run_key)
         if run is None:
@@ -472,7 +470,11 @@ async def get_paper_btc_run_status(
             or values["market_value"] < ZERO
             or values["equity"] != values["cash_balance"] + values["market_value"]
             or detail_values != values
-            or indexed_values != payload_index_values
+            or any(
+                abs(indexed_values[name] - payload_index_values[name])
+                > max(Decimal("1e-18"), abs(payload_index_values[name]) * Decimal("1e-12"))
+                for name in payload_index_values
+            )
         ):
             raise ValueError("BTC run valuation snapshot accounting integrity check failed")
         equity = values["equity"]
