@@ -100,10 +100,23 @@ async def test_independent_spot_l2_storage_rejects_unallowlisted_or_forged_evide
             market_type="spot",
             endpoint=observation.lineage.endpoint,
         )
+        unknown_chain = hashlib.sha256(
+            b"unknown-spot-l2-snapshot-v1:"
+            + bytes.fromhex(observation.snapshot_payload_sha256)
+        ).hexdigest()
+        for digest in observation.event_payload_sha256:
+            unknown_chain = hashlib.sha256(
+                b"unknown-spot-l2-update-v1:"
+                + bytes.fromhex(unknown_chain) + bytes.fromhex(digest)
+            ).hexdigest()
+        unknown_observation = replace(
+            observation,
+            lineage=unknown_lineage,
+            evidence_sha256=unknown_chain,
+            evidence_hash_semantics="unknown_spot_l2_snapshot_update_chain_v1",
+        )
         with pytest.raises(ValueError, match="not allowlisted"):
-            await store.save_independent_spot_book_observation(
-                replace(observation, lineage=unknown_lineage)
-            )
+            await store.save_independent_spot_book_observation(unknown_observation)
 
         with pytest.raises(ValueError, match="normalized book digest"):
             await store.save_independent_spot_book_observation(
