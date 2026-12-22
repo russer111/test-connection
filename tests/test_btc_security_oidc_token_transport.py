@@ -264,3 +264,14 @@ async def test_token_transport_rejects_oversized_response(tmp_path: Path, monkey
     finally:
         server.close()
         await server.wait_closed()
+
+
+def test_public_client_requires_client_id_and_rejects_client_auth_material():
+    policy = _policy(client_authentication_method="none")
+    transport = BtcOidcTokenEndpointHttpsTransport(policy=policy)
+    fields = _fields() + (("client_id", "public-client"),)
+    assert b"client_id=public-client" in transport._encode_form(fields, None)
+    with pytest.raises(BtcOidcTokenTransportError):
+        transport._encode_form(_fields(), None)
+    with pytest.raises(BtcOidcTokenTransportError):
+        transport._encode_form(fields, "Basic " + base64.b64encode(b"a:b").decode())
