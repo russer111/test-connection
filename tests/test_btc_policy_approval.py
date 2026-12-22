@@ -153,7 +153,7 @@ def test_creator_cannot_self_approve():
 
 
 def test_wrong_environment_and_expired_approval_are_rejected():
-    policy, reviewer, approval, private_key = _signed()
+    policy, reviewer, approval, _ = _signed()
     with pytest.raises(ValueError, match="environment mismatch"):
         verify_signed_policy_approval(
             policy=policy,
@@ -162,16 +162,13 @@ def test_wrong_environment_and_expired_approval_are_rejected():
             deployment_environment="staging",
             now=NOW,
         )
-    expired_payload = dict(approval.payload)
-    expired_payload["expires_at"] = (NOW - timedelta(minutes=1)).isoformat()
-    expired_signature = base64.b64encode(
-        private_key.sign(canonical_approval_bytes(expired_payload))
-    ).decode("ascii")
+    # The original signed approval expires at NOW + 5 minutes. Verify it
+    # after that instant without creating an invalid expires_at < issued_at.
     with pytest.raises(ValueError, match="expired"):
         verify_signed_policy_approval(
             policy=policy,
             reviewer_key=reviewer,
-            approval=SignedPolicyApproval(expired_payload, expired_signature),
+            approval=approval,
             deployment_environment="production",
             now=NOW + timedelta(minutes=10),
         )
