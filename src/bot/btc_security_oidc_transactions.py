@@ -124,7 +124,10 @@ class BtcOidcLoginTransactionRepository:
     ) -> None:
         # encryption_key is a compatibility path for existing callers. Deployments
         # performing rotation should inject a versioned keyring and current version.
+        versioned_keyring = encryption_keys is not None
         keys = dict(encryption_keys or {})
+        if versioned_keyring and current_encryption_key_version is None:
+            raise ValueError("versioned OIDC keyrings require an explicit current key version")
         if encryption_key is not None:
             if _LEGACY_KEY_VERSION in keys and keys[_LEGACY_KEY_VERSION] != encryption_key:
                 raise ValueError("conflicting legacy OIDC encryption keys")
@@ -136,11 +139,11 @@ class BtcOidcLoginTransactionRepository:
                 raise ValueError("OIDC encryption key versions must be valid identifiers")
             if not isinstance(key, bytes) or len(key) != 32:
                 raise ValueError("each OIDC transaction encryption key must be exactly 32 bytes")
-        current = current_encryption_key_version or (
-            _LEGACY_KEY_VERSION if encryption_key is not None else next(iter(keys))
-        )
+        current = current_encryption_key_version or _LEGACY_KEY_VERSION
         if current not in keys:
             raise ValueError("current OIDC encryption key version is not present in keyring")
+        if versioned_keyring and current == _LEGACY_KEY_VERSION:
+            raise ValueError("legacy-v1 is reserved for decrypting existing ciphertext, not new writes")
         self._sessions = sessions
         self._aead_by_version = {version: AESGCM(key) for version, key in keys.items()}
         self._current_key_version = current
@@ -170,7 +173,10 @@ class BtcOidcLoginTransactionRepository:
         if not isinstance(provider_id, str) or not _PROVIDER_ID.fullmatch(provider_id):
             raise ValueError("OIDC provider_id must be a configured identifier")
         if not _valid_https_redirect_uri(redirect_uri):
-            raise ValueError("OIDC redirect_uri must be an exact HTTPS callback URI")
+            raise ValueError(
+                "OIDC redirect_uri must be a syntactically valid HTTPS callback URI; "
+                "the trusted provider adapter must enforce the exact configured allowlist"
+            )
         if ttl < timedelta(minutes=1) or ttl > self.MAX_TTL:
             raise ValueError("OIDC transaction lifetime must be between 1 and 10 minutes")
 
