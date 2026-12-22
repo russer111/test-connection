@@ -185,3 +185,17 @@ CI #2183 (run ID `51151298773`) completed SUCCESS on exact commit `002d582207f23
 - The fix is committed in `8eab45d132be58b7735669e0d4eb52939c18fd3f`. A new CI run on the latest branch head must complete successfully before this integration slice is considered verified.
 
 Remaining before any OIDC enablement: real production-like TLS/reverse-proxy tests, access-log redaction verification for callback query parameters, operator-approved provider/key/secret configuration, and independent security review. Default app remains without OIDC routes; existing Bearer admin business endpoints remain unchanged.
+
+
+
+## 14. Host-header enforcement follow-up (2026-12-22)
+
+A post-PostgreSQL-integration security review found that the route adapter checked the ASGI peer against trusted proxy CIDRs but did not independently enforce the documented actual-Host allowlist. Callback and post-login destinations were already fixed and were not derived from Host; nevertheless, the application-level Host check was required by the ingress contract.
+
+- Added strict actual `Host` authority validation against the configured `public_origin` hostname on OIDC start, callback and logout routes.
+- Rejects absent/malformed Host, userinfo, trailing-dot hostnames, non-default ports and foreign hostnames. Does not read `Forwarded` or `X-Forwarded-Host`.
+- Added parameterized route tests proving a foreign Host is rejected before transaction creation, code exchange or session revocation.
+- Updated `docs/BTC_OIDC_TRUSTED_PROXY_PUBLIC_ORIGIN_CONTRACT.md`.
+- Code/test commits: `b9e7f21`, `c66114d`, `f4c9f83`; contract documentation commit: `e3e540b`.
+
+These changes require a fresh CI run on the final updated branch head. The PostgreSQL-backed integration suite previously passed CI #2190 on `bd89cef`; that result does not verify these new Host-enforcement changes. Production TLS ingress, access-log redaction and independent security review remain outstanding. OIDC remains disabled by default.
