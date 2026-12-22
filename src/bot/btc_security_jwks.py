@@ -52,9 +52,17 @@ class BtcOidcJwksPolicy:
             raise ValueError("JWKS algorithms must be a non-empty unique allowlist")
         if any(item not in {"RS256", "ES256"} for item in self.allowed_algorithms):
             raise ValueError("JWKS algorithm is not supported")
-        if isinstance(self.max_response_bytes, bool) or not 1 <= self.max_response_bytes <= 1_048_576:
+        if (
+            isinstance(self.max_response_bytes, bool)
+            or not isinstance(self.max_response_bytes, int)
+            or not 1 <= self.max_response_bytes <= 1_048_576
+        ):
             raise ValueError("JWKS response size limit is invalid")
-        if isinstance(self.max_keys, bool) or not 1 <= self.max_keys <= 128:
+        if (
+            isinstance(self.max_keys, bool)
+            or not isinstance(self.max_keys, int)
+            or not 1 <= self.max_keys <= 128
+        ):
             raise ValueError("JWKS key-count limit is invalid")
         validate_btc_oidc_jwks_uri(self.jwks_uri, self.allowed_hosts)
 
@@ -86,13 +94,20 @@ def validate_btc_oidc_jwks_uri(uri: str, allowed_hosts: tuple[str, ...]) -> str:
     allowed = {item.rstrip(".").lower() for item in allowed_hosts}
     if normalized_host not in allowed:
         raise BtcOidcJwksError("JWKS host is not in the configured allowlist")
+    # Reject local-name resolution even if an operator accidentally adds such
+    # a name to the allowlist. DNS rebinding/private resolved IPs must still be
+    # blocked by the eventual network transport on every connection.
+    if (
+        normalized_host == "localhost"
+        or normalized_host.endswith(".localhost")
+        or "." not in normalized_host
+    ):
+        raise BtcOidcJwksError("JWKS endpoint cannot use a local hostname")
     try:
         address = ipaddress.ip_address(normalized_host)
     except ValueError:
         address = None
-    if address is not None and (
-        not address.is_global
-    ):
+    if address is not None and not address.is_global:
         raise BtcOidcJwksError("JWKS endpoint cannot use a non-public IP address")
     return uri
 
@@ -115,7 +130,7 @@ def parse_btc_oidc_jwks(
         raise BtcOidcJwksError("JWKS document must contain only a keys array")
     raw_keys = document["keys"]
     if not isinstance(raw_keys, list) or not raw_keys or len(raw_keys) > policy.max_keys:
-        raise BtcOidcJwksError("JWKS key array is empty or exceeds configured limit")
+        raise BtcOidcJwksError("JWKS keys array is empty or exceeds configured limit")
 
     result: dict[str, Any] = {}
     seen_kids: set[str] = set()
