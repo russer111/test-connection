@@ -4625,6 +4625,17 @@ class MarketStore:
                         raise ValueError("paper portfolio does not exist")
                     if portfolio.status != "ACTIVE" or portfolio.base_currency != "BTC":
                         raise ValueError("BTC valuation base currency does not match an active BTC paper portfolio")
+                    # Rebuild the complete append-only ledger in this transaction;
+                    # matching the mutable position table alone is not sufficient.
+                    from bot.paper_reconciliation import reconcile_paper_portfolio
+                    ledger_reconciliation = await reconcile_paper_portfolio(
+                        self, strategy, session=session,
+                    )
+                    if ledger_reconciliation.get("status") != "RECONCILED":
+                        issues = ",".join(ledger_reconciliation.get("issues", []))
+                        raise ValueError(
+                            "BTC paper ledger reconciliation failed: " + issues
+                        )
                     if Decimal(str(portfolio.cash_balance)) != values["cash_balance"]:
                         raise ValueError("BTC valuation cash balance does not match paper portfolio ledger")
                     persisted_positions = list((await session.scalars(
@@ -5180,6 +5191,19 @@ class MarketStore:
                 if portfolio is None or portfolio.status != "ACTIVE" or portfolio.base_currency != "BTC":
                     raise ValueError("an active BTC-denominated paper portfolio is required")
                 if snapshot_payload is not None:
+                    # Reconcile the full append-only journal while holding the
+                    # same portfolio lock used by paper fills. Keep the cash-only
+                    # observer restriction until the full position/quorum validator
+                    # is shared with this atomic writer.
+                    from bot.paper_reconciliation import reconcile_paper_portfolio
+                    ledger_reconciliation = await reconcile_paper_portfolio(
+                        self, strategy, session=session,
+                    )
+                    if ledger_reconciliation.get("status") != "RECONCILED":
+                        issues = ",".join(ledger_reconciliation.get("issues", []))
+                        raise ValueError(
+                            "BTC paper ledger reconciliation failed: " + issues
+                        )
                     # This observer writer intentionally supports only the narrow,
                     # auditable cash-only case: the opening deposit and no fills.
                     # Position-bearing cycles remain disabled until their full
