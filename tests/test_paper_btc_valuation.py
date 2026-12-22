@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 
 from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
 from bot.storage import MarketStore, PaperLedgerEvent, _validate_btc_quote_event_time
