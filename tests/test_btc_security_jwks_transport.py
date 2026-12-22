@@ -61,6 +61,8 @@ async def test_pinned_resolver_returns_only_validated_numeric_addresses():
         [answer("::1")],
         [answer("fe80::1")],
         [answer("::ffff:127.0.0.1")],
+        [(socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("2606:4700:4700::1111", 443, 0, 7))],
+        [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_UDP, "", ("93.184.216.34", 443))],
         [answer("93.184.216.34"), answer("10.0.0.1")],
     ],
 )
@@ -178,6 +180,9 @@ async def test_transport_rejects_caller_controlled_destination():
         FakeResponse(headers={"Content-Type": "application/json", "Content-Encoding": "gzip"}),
         FakeResponse(headers={"Content-Type": "application/json", "Content-Length": "65"}),
         FakeResponse(headers={"Content-Type": "application/json", "Content-Length": "-1"}),
+        FakeResponse(
+            headers={"Content-Type": "application/json", "Transfer-Encoding": "gzip"}
+        ),
         FakeResponse(
             headers={
                 "Content-Type": "application/json",
