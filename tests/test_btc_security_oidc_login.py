@@ -52,23 +52,29 @@ def _verified(**overrides):
 
 
 class _Transactions:
-    def __init__(self, *, provider_id="test-provider", redirect_uri=CALLBACK):
+    def __init__(self, *, provider_id="test-provider", redirect_uri=CALLBACK, naive_times=False):
         self.provider_id = provider_id
         self.redirect_uri = redirect_uri
+        self.naive_times = naive_times
         self.calls = 0
 
     async def consume(self, **kwargs):
         self.calls += 1
         if self.calls > 1:
             return None
+        created_at = NOW - timedelta(minutes=1)
+        expires_at = NOW + timedelta(minutes=4)
+        if self.naive_times:
+            created_at = created_at.replace(tzinfo=None)
+            expires_at = expires_at.replace(tzinfo=None)
         return BtcOidcLoginConsumed(
             transaction_id="transaction-id",
             provider_id=self.provider_id,
             redirect_uri=self.redirect_uri,
             nonce_hash="a" * 64,
             pkce_verifier="p" * 64,
-            created_at=NOW - timedelta(minutes=1),
-            expires_at=NOW + timedelta(minutes=4),
+            created_at=created_at,
+            expires_at=expires_at,
         )
 
 
@@ -330,3 +336,25 @@ def test_assurance_policy_rejects_incomplete_or_unbounded_requirements(kwargs):
     values.update(kwargs)
     with pytest.raises(ValueError):
         BtcOidcAssurancePolicy(**values)
+
+
+@pytest.mark.asyncio
+async def test_login_completion_normalizes_sqlite_naive_transaction_timestamps():
+    provider, events, transactions, exchanger, verifier, identities, sessions = _dependencies(
+        transaction=_Transactions(naive_times=True)
+    )
+    result = await complete_btc_oidc_authorization_code_login(
+        state="state-" + "x" * 40,
+        browser_binding="binding-" + "y" * 40,
+        authorization_code="one-time-code",
+        provider=provider,
+        assurance_policy=_policy(),
+        transactions=transactions,
+        code_exchanger=exchanger,
+        verifier=verifier,
+        identities=identities,
+        admin_sessions=sessions,
+        now=NOW,
+    )
+    assert result.credentials.session_id == "session-id"
+    assert events == ["exchange", "verify", "resolve", "session"]
