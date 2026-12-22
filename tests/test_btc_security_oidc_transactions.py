@@ -272,12 +272,12 @@ async def test_oidc_cleanup_deletes_only_old_rows_and_respects_batch_limit():
         assert await repository.consume(
             state=consumed_old.state,
             browser_binding=consumed_old.browser_binding,
-            now=now - timedelta(hours=2),
+            now=now - timedelta(hours=3) + timedelta(minutes=1),
         ) is not None
         assert await repository.consume(
             state=consumed_recent.state,
             browser_binding=consumed_recent.browser_binding,
-            now=now - timedelta(minutes=20),
+            now=now - timedelta(minutes=29),
         ) is not None
 
         assert await repository.cleanup(
