@@ -12,6 +12,7 @@ from bot.paper_btc_observer import (
 )
 from bot.storage import (
     MarketStore,
+    PaperLedgerEvent,
     PaperPortfolio,
     PaperPortfolioValuationSnapshot,
     PaperRunObservation,
@@ -338,6 +339,70 @@ async def test_btc_observer_atomic_writer_rejects_cash_only_balance_not_in_ledge
         )
     assert snapshot_count is None
     assert observation_count is None
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_atomic_writer_reconciles_full_ledger_in_transaction():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-ledger-reconciliation"
+    started_at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy, initial_cash="1.25",
+        event_key="btc-observer-ledger-reconciliation-opening",
+        base_currency="BTC", created_at=started_at,
+    )
+    await start_paper_btc_run(
+        store, run_id="btc-observer-ledger-reconciliation-run",
+        strategy_id=strategy, config={}, started_at=started_at,
+    )
+    async with store.sessions() as session:
+        event = await session.scalar(
+            select(PaperLedgerEvent).where(
+                PaperLedgerEvent.event_key == "btc-observer-ledger-reconciliation-opening"
+            )
+        )
+        event.payload = {**event.payload, "initial_cash": "9"}
+        await session.commit()
+
+    observed_at = datetime.now(UTC)
+    valuation = {
+        "status": "complete", "base_currency": "BTC",
+        "observed_at": observed_at.isoformat(),
+        "cash_balance": "1.25", "market_value": "0",
+        "unrealized_pnl": "0", "equity": "1.25",
+        "live_execution_enabled": False,
+        "position_count": 0, "valued_position_count": 0, "valued_positions": [],
+    }
+    payload = {
+        "run_id": "btc-observer-ledger-reconciliation-run",
+        "observation_key": "btc-observer-ledger-reconciliation-cycle",
+        "strategy_id": strategy, "observed_at": observed_at.isoformat(),
+        "status": "COMPLETE", "valuation": valuation,
+    }
+    with pytest.raises(ValueError, match="BTC paper ledger reconciliation failed"):
+        await store.record_paper_btc_run_observation_atomic(
+            run_id=payload["run_id"],
+            observation_key=payload["observation_key"],
+            strategy_id=strategy, observed_at=observed_at,
+            status="COMPLETE", reconciliation_status="RECONCILED",
+            payload_hash=store._paper_event_hash(payload), payload=payload,
+            snapshot_key="c" * 64, valuation=valuation,
+        )
+    async with store.sessions() as session:
+        snapshot = await session.scalar(
+            select(PaperPortfolioValuationSnapshot.id).where(
+                PaperPortfolioValuationSnapshot.strategy_id == strategy
+            )
+        )
+        observation = await session.scalar(
+            select(PaperRunObservation.id).where(
+                PaperRunObservation.run_id == "btc-observer-ledger-reconciliation-run"
+            )
+        )
+    assert snapshot is None
+    assert observation is None
     await store.close()
 
 
