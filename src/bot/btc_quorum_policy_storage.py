@@ -110,6 +110,8 @@ class BtcQuorumRiskPolicyStore:
         now = persisted_at or datetime.now(UTC)
         if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("persisted_at must be timezone-aware")
+        if approval is not None and not isinstance(approval, SignedPolicyApproval):
+            raise TypeError("approval must be a SignedPolicyApproval")
         environment = _deployment_environment(
             deployment_environment if deployment_environment is not None else self.deployment_environment
         )
