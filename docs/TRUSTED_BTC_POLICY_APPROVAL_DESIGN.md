@@ -83,6 +83,8 @@ The signer must sign a deterministic canonical payload with a versioned schema. 
 
 Canonicalization must be deterministic and documented: UTF-8, fixed schema, sorted object keys, fixed separators, canonical UTC timestamps, canonical decimal strings, no floats, and rejection of unknown fields. The signature is calculated over the exact canonical byte sequence, not a reconstructed subset.
 
+The evidence-manifest digest is SHA-256 over the UTF-8 bytes of the exact ordered policy evidence-reference list serialized as a compact JSON array (ASCII escaping enabled, no insignificant whitespace). The verifier must recompute this digest from the immutable policy snapshot and compare it with the signed payload; a caller-supplied digest alone is not evidence.
+
 A signature proves possession/use of the registered private key for the bound statement; it does not prove that the reviewer made a wise financial decision. Review evidence and human process remain necessary.
 
 ### 5.1 Immutable candidate policy and signed decision binding
@@ -227,8 +229,9 @@ Implemented on `feature/btc-paper-valuation-history`:
 - deterministic approval-payload schema and canonical UTF-8 JSON serialization;
 - Ed25519 public-key record validation and SHA-256 public-key fingerprint;
 - signature verification bound to the exact finalized policy digest, policy identity/version/scope, deployment environment, creator, reviewer principal/key version, approval timestamp, and evidence presence;
-- fail-closed checks for reviewer role/status, creator self-approval, key validity, approval lifetime, future issue time, expiry, altered payload, and invalid signature;
-- focused unit tests for valid signatures and negative cases.
+- fail-closed checks for reviewer role/status, canonical reviewer identity/key metadata, creator self-approval, key validity, positive maximum lifetime, non-negative clock skew, future issue time, expiry, altered payload, and invalid signature;
+- recomputation and comparison of the signed evidence-manifest digest against the exact policy evidence-reference list;
+- focused unit tests for valid signatures and negative cases, including evidence-manifest mismatch, malformed reviewer records, and invalid time-policy arguments.
 
 Not implemented yet:
 - persistent reviewer/key registry and key lifecycle events;
