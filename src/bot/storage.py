@@ -3721,6 +3721,15 @@ class MarketStore:
         try:
             async with self.sessions() as session:
                 async with session.begin():
+                    # Serialize initializers for the same strategy on PostgreSQL.
+                    # Without this transaction-scoped lock, a concurrent request can
+                    # observe the portfolio row after the winner commits while its
+                    # earlier event lookup still saw no opening-deposit event.
+                    bind = session.get_bind()
+                    if bind.dialect.name == "postgresql":
+                        await session.execute(
+                            select(func.pg_advisory_xact_lock(func.hashtextextended(strategy, 0)))
+                        )
                     existing_event = await session.scalar(
                         select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
                     )
