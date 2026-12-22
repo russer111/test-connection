@@ -5,6 +5,7 @@ No HTTP routes, network access, redirects, or provider discovery are performed h
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -105,7 +106,7 @@ def parse_btc_oidc_authorization_response(
     if require_issuer and issuer is None:
         raise BtcOidcAuthorizationResponseError("OIDC authorization response is invalid")
     if issuer is not None:
-        if not _ISSUER.fullmatch(issuer) or issuer != expected_issuer:
+        if issuer != expected_issuer:
             raise BtcOidcAuthorizationResponseError("OIDC authorization response is invalid")
     return BtcOidcAuthorizationResponse(
         state=state,
@@ -141,8 +142,7 @@ def build_btc_oidc_authorization_request(
     ):
         raise ValueError("OIDC login transaction is invalid")
     if (
-        not isinstance(transaction.expires_at, object)
-        or not isinstance(transaction.expires_at, __import__("datetime").datetime)
+        not isinstance(transaction.expires_at, datetime)
         or transaction.expires_at.tzinfo is None
         or transaction.expires_at.utcoffset() is None
     ):
