@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Mapping
 
 from sqlalchemy import (
@@ -399,6 +399,8 @@ class BtcPolicyApprovalRegistry:
             ).with_for_update()
         )
         if decision is None:
+            return None
+        if _stored_utc(decision.verified_at, "verified_at") > observed_now + timedelta(seconds=30):
             return None
         payload = decision.canonical_payload
         if (
