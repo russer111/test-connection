@@ -89,3 +89,17 @@ Do not duplicate the large validation block in two methods. A single shared impl
 - `record_paper_btc_run_observation_atomic` independently rejects any position-bearing snapshot as a second line of defense.
 - `record_paper_portfolio_valuation_snapshot` already contains extensive BTC position/quorum/source-pin/raw-observation validation, but persists a standalone snapshot rather than the paired observer cycle.
 - Therefore the correct next change is to extract and reuse the transaction-boundary validation inside the atomic observer writer. Do not weaken either guard until that work and its adversarial tests are complete.
+
+
+## 7. Implementation review notes (23 Dec 2026)
+
+A follow-up review of the current storage implementation confirms several details that the refactor must preserve:
+
+- `record_paper_fill` serializes same-strategy fills by locking the `PaperPortfolio` row before it changes cash or positions. The observer transaction must acquire that same portfolio lock before reading ledger events or positions; a pre-transaction ledger reconciliation is not sufficient.
+- The current observer path locks the `PaperTradingRun` row before the portfolio row. Preserve this order for observer cycles. The fill path locks the portfolio row but does not acquire the run row, so the intended observer order does not introduce a run/portfolio lock inversion with fills. Any additional lifecycle writer that locks both rows must be audited before implementation.
+- The standalone BTC snapshot path verifies the approved policy in-session, verifies canonical source-version pins and raw spot observations in-session, then inserts the snapshot and pins the policy to that snapshot. On exact snapshot replay it verifies the existing policy pin. The shared validator must return the verified policy identity/reference so each writer can preserve these insert-versus-replay semantics without duplicating validation.
+- The helper should not insert snapshots, observer rows, or policy pins itself. It should validate against the caller's already-open session and locked portfolio, returning a typed/structured validation result (including whether positions exist and the exact policy reference). The owning writer then performs its own atomic persistence and policy-pin operation in the same transaction.
+- For a new position-bearing observer cycle, insert/flush the valuation snapshot, create the exact policy pin, and insert the linked observer row before commit. For an exact replay, verify the stored snapshot payload and its policy pin; never create a second pin or trust only the stored digest column.
+- Lock order for the intended observer writer is: run row -> portfolio row -> ledger/position rows -> approved policy record -> canonical source pins and raw observations -> snapshot/policy pin/observer inserts. Confirm backend-specific behavior with PostgreSQL concurrency tests; SQLite continues to require the existing explicit write reservation/serialization strategy.
+
+These notes refine the implementation contract; they do not authorize removal of the current position-bearing guard. The feature remains blocked until the shared validator, policy-pin semantics, lock-order review, and adversarial SQLite/PostgreSQL tests are implemented and pass.
