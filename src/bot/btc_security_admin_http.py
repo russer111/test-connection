@@ -94,6 +94,13 @@ def set_btc_admin_session_cookies(
     """Set the opaque HttpOnly admin session and readable double-submit CSRF cookies."""
     if not isinstance(credentials, BtcAdminSessionCredentials):
         raise ValueError("BTC admin session credentials are required")
+    if (
+        not isinstance(credentials.session_token, str)
+        or not 32 <= len(credentials.session_token) <= 256
+        or not isinstance(credentials.csrf_token, str)
+        or not 32 <= len(credentials.csrf_token) <= 256
+    ):
+        raise ValueError("BTC admin session and CSRF tokens are invalid")
     max_age = _max_age(credentials.expires_at, now, maximum=8 * 60 * 60)
     common = {
         "max_age": max_age,
@@ -247,8 +254,11 @@ def btc_admin_session_dependency(
     """Build a fail-closed dependency; current roles are re-derived on every request."""
     if not isinstance(allowed_origins, frozenset) or not allowed_origins:
         raise ValueError("BTC admin allowed_origins must be a non-empty immutable set")
-    if any(_canonical_https_origin(item) is None for item in allowed_origins):
+    canonical_origins = [_canonical_https_origin(item) for item in allowed_origins]
+    if any(item is None for item in canonical_origins):
         raise ValueError("BTC admin allowed_origins must contain exact HTTPS origins")
+    if len(set(canonical_origins)) != len(canonical_origins):
+        raise ValueError("BTC admin allowed_origins must not contain duplicate canonical origins")
     if not isinstance(required_roles, frozenset) or not required_roles:
         raise ValueError("BTC admin routes must declare one or more required roles")
     if not required_roles.issubset(BTC_SECURITY_ROLES):
