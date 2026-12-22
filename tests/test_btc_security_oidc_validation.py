@@ -164,6 +164,53 @@ def test_disallowed_algorithm_and_token_controlled_key_url_are_rejected(keypair,
         validate(token, public_key, policy)
 
 
+def test_policy_rejects_mutable_or_malformed_algorithm_and_time_limits():
+    for algorithms in (["RS256"], ("RS256", ["bad"])):
+        with pytest.raises(ValueError, match="allowlist"):
+            BtcOidcIdTokenPolicy(
+                issuer=ISSUER,
+                client_id=CLIENT_ID,
+                allowed_algorithms=algorithms,
+            )
+    for field, value in (
+        ("clock_skew_seconds", "30"),
+        ("clock_skew_seconds", True),
+        ("max_token_age_seconds", 2.5),
+        ("max_token_age_seconds", False),
+    ):
+        with pytest.raises(ValueError):
+            BtcOidcIdTokenPolicy(
+                issuer=ISSUER,
+                client_id=CLIENT_ID,
+                **{field: value},
+            )
+
+
+def test_rejects_unsupported_critical_and_jose_header_parameters(keypair, policy):
+    private_key, public_key = keypair
+    for headers in (
+        {"kid": KID, "crit": ["exp"]},
+        {"kid": KID, "b64": False},
+        {"kid": KID, "x5c": ["untrusted-certificate"]},
+        {"kid": KID, "typ": "application/at+jwt"},
+    ):
+        token = jwt.encode(
+            {
+                "iss": ISSUER,
+                "sub": SUBJECT,
+                "aud": CLIENT_ID,
+                "iat": int(NOW.timestamp()) - 10,
+                "exp": int(NOW.timestamp()) + 120,
+                "nonce": NONCE,
+            },
+            private_key,
+            algorithm="RS256",
+            headers=headers,
+        )
+        with pytest.raises(BtcOidcTokenValidationError):
+            validate(token, public_key, policy)
+
+
 def test_policy_rejects_unsafe_configuration():
     with pytest.raises(ValueError, match="not supported"):
         BtcOidcIdTokenPolicy(
