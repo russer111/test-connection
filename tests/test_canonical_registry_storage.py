@@ -1,7 +1,14 @@
-from datetime import UTC, datetime
+import base64
+import hashlib
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from bot.btc_policy_approval import SignedPolicyApproval, canonical_approval_bytes, evidence_manifest_sha256
+from bot.btc_policy_approval_storage import BtcPolicyApprovalRegistry
 from sqlalchemy import select
 
 from bot.market_research_storage import MarketResearchStore, RawSpotObservation
@@ -32,8 +39,57 @@ async def _attach_test_risk_policy(store, valuation):
         approved_at=NOW,
         approval_evidence_refs=("test-only:storage-boundary",),
     )
-    await BtcQuorumRiskPolicyStore(store.sessions).persist_policy(
-        policy, persisted_by="test-fixture", persisted_at=NOW,
+    private_key = Ed25519PrivateKey.generate()
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    public_b64 = base64.b64encode(public_bytes).decode("ascii")
+    approval_registry = BtcPolicyApprovalRegistry(
+        store.sessions, deployment_environment="test"
+    )
+    await approval_registry.register_reviewer_key(
+        principal_id="test-reviewer", key_version="test-key-v1",
+        public_key_b64=public_b64, roles=("btc_policy_reviewer",),
+        valid_from=NOW - timedelta(days=1), valid_until=None,
+        actor_principal_id="test-security-admin",
+        evidence_ref="test:key-registration", event_id="test-key-register",
+        registered_at=NOW - timedelta(minutes=2),
+    )
+    await approval_registry.append_key_event(
+        principal_id="test-reviewer", key_version="test-key-v1",
+        event_type="activated", actor_principal_id="test-security-admin",
+        evidence_ref="test:key-activation", event_id="test-key-activate",
+        event_at=NOW - timedelta(minutes=1),
+    )
+    payload = {
+        "approval_schema_version": 1,
+        "decision_id": "test-canonical-storage-policy-approval",
+        "policy_id": policy.policy_id,
+        "policy_version": policy.policy_version,
+        "policy_sha256": policy.sha256,
+        "policy_scope": policy.policy_scope,
+        "deployment_environment": "test",
+        "decision": "approve",
+        "reviewer_principal_id": "test-reviewer",
+        "reviewer_key_fingerprint": hashlib.sha256(public_bytes).hexdigest(),
+        "reviewer_key_version": "test-key-v1",
+        "created_by": policy.created_by,
+        "issued_at": NOW.isoformat(),
+        "expires_at": (NOW + timedelta(minutes=5)).isoformat(),
+        "nonce": "test-canonical-storage-policy-nonce",
+        "evidence_manifest_sha256": evidence_manifest_sha256(
+            policy.approval_evidence_refs
+        ),
+    }
+    signature = base64.b64encode(
+        private_key.sign(canonical_approval_bytes(payload))
+    ).decode("ascii")
+    approval = SignedPolicyApproval(payload=payload, signature_b64=signature)
+    await BtcQuorumRiskPolicyStore(
+        store.sessions, deployment_environment="test"
+    ).persist_policy(
+        policy, persisted_by="test-fixture", persisted_at=NOW, approval=approval,
     )
     valuation["max_quote_age_seconds"] = 180
     valuation["max_future_skew_seconds"] = 2
