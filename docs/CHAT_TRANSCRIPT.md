@@ -3701,3 +3701,13 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
   3. Standalone BTC validation compares submitted positions with persisted `PaperPosition` rows, but must also reconcile the complete append-only `PaperLedgerEvent` history under the same locked portfolio transaction and ensure ledger, positions, cash, quantities and cost basis agree.
 - Updated `docs/BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md` with these findings and the corresponding test requirements. Documentation commit: `877f70c4738f18575c6bac7718b2445004f1d6f6`.
 - No writer code changed in this audit. The position-bearing guard remains active. CI status for this documentation commit has not yet been checked; do not treat it as tested. Next implementation must share one session-scoped ledger/quorum/provenance validator, harden both replay paths, and add adversarial SQLite/PostgreSQL tests before relaxing either guard.
+
+## 2026-12-23 — BTC ledger reconciliation code increment
+
+- Added full append-only paper-ledger reconciliation to `record_paper_portfolio_valuation_snapshot` and `record_paper_btc_run_observation_atomic`, using the existing session-scoped `reconcile_paper_portfolio(..., session=session)` routine. This validates the ledger and its agreement with stored portfolio balances/positions inside the snapshot transaction.
+- Added SQLite `BEGIN IMMEDIATE` at the start of both snapshot transactions. This is necessary because SQLite ignores `FOR UPDATE`; it reserves the writer before the first read so concurrent fills cannot race the ledger check and snapshot commit. PostgreSQL retains the existing row-lock path.
+- Added regression tests in `tests/test_paper_btc_valuation.py` and `tests/test_paper_btc_observer.py`: a modified opening-deposit ledger payload must block standalone and atomic observer snapshot persistence.
+- Code commits: `343499294a8498f500d954c5511190e6505f5a8b`, `5c0c75ecb42545b2ca4376af64ee0b99e174c799`, `a531b6e22b7c8e102ee9336b33ebf3981d17853c`, `b8aa4a7f1b9f655d7d616d03295089d36ffd6e87`, `b10c6712c094eb8d0e795b537461a20f1f5fd00f`.
+- Updated `docs/BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md` with implementation scope and remaining acceptance gates; documentation commit: `dbb1b7f6c4979ca7bd6b1e6271227f700458eeb1`.
+- CI run #2310 (`51193158032`) is running on exact code SHA `b10c6712c094eb8d0e795b537461a20f1f5fd00f`; no pass/fail conclusion yet. Documentation-only commits after that SHA do not alter the tested code.
+- PR #34 remains open, Draft, and unmerged. Position-bearing observer guards remain active. Shared quorum/source-provenance validation, policy-pin replay verification, stronger standalone replay integrity, and adversarial PostgreSQL concurrency/rollback tests are still outstanding.
