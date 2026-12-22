@@ -2,8 +2,8 @@
 
 This repository stores transaction state only. It does not perform OIDC discovery,
 authorization redirects, token exchange, ID-token validation, or create sessions.
-The PKCE verifier is encrypted with an injected 256-bit deployment key; the key
-must be supplied by a KMS/secret manager and must never be stored in this database.
+PKCE encryption keys are injected from a deployment KMS/secret manager; key material
+must never be stored in this database or repository.
 """
 from __future__ import annotations
 
@@ -14,11 +14,12 @@ import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Mapping
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import DateTime, LargeBinary, String, UniqueConstraint, update
+from sqlalchemy import DateTime, LargeBinary, String, UniqueConstraint, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -26,6 +27,8 @@ from bot.storage import Base
 
 
 _PROVIDER_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+_KEY_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
+_LEGACY_KEY_VERSION = "legacy-v1"
 
 
 def _now() -> datetime:
@@ -75,6 +78,7 @@ class BtcOidcLoginTransaction(Base):
     provider_id: Mapped[str] = mapped_column(String(64), nullable=False)
     redirect_uri: Mapped[str] = mapped_column(String(2048), nullable=False)
     encrypted_pkce_verifier: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    encryption_key_version: Mapped[str] = mapped_column(String(32), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -108,24 +112,51 @@ class BtcOidcLoginTransactionRepository:
 
     MAX_TTL = timedelta(minutes=10)
     DEFAULT_TTL = timedelta(minutes=5)
+    MAX_CLEANUP_BATCH = 1000
 
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
         *,
-        encryption_key: bytes,
+        encryption_key: bytes | None = None,
+        encryption_keys: Mapping[str, bytes] | None = None,
+        current_encryption_key_version: str | None = None,
     ) -> None:
-        if not isinstance(encryption_key, bytes) or len(encryption_key) != 32:
-            raise ValueError("OIDC transaction encryption key must be exactly 32 bytes")
+        # encryption_key is a compatibility path for existing callers. Deployments
+        # performing rotation should inject a versioned keyring and current version.
+        keys = dict(encryption_keys or {})
+        if encryption_key is not None:
+            if _LEGACY_KEY_VERSION in keys and keys[_LEGACY_KEY_VERSION] != encryption_key:
+                raise ValueError("conflicting legacy OIDC encryption keys")
+            keys[_LEGACY_KEY_VERSION] = encryption_key
+        if not keys:
+            raise ValueError("at least one OIDC transaction encryption key is required")
+        for version, key in keys.items():
+            if not isinstance(version, str) or not _KEY_VERSION.fullmatch(version):
+                raise ValueError("OIDC encryption key versions must be valid identifiers")
+            if not isinstance(key, bytes) or len(key) != 32:
+                raise ValueError("each OIDC transaction encryption key must be exactly 32 bytes")
+        current = current_encryption_key_version or (
+            _LEGACY_KEY_VERSION if encryption_key is not None else next(iter(keys))
+        )
+        if current not in keys:
+            raise ValueError("current OIDC encryption key version is not present in keyring")
         self._sessions = sessions
-        self._aead = AESGCM(encryption_key)
+        self._aead_by_version = {version: AESGCM(key) for version, key in keys.items()}
+        self._current_key_version = current
 
     @staticmethod
-    def _associated_data(transaction_id: str, provider_id: str, redirect_uri: str) -> bytes:
-        return (
-            "btc-oidc-pkce-v1\0" + transaction_id + "\0"
-            + provider_id + "\0" + redirect_uri
-        ).encode("utf-8")
+    def _associated_data(
+        transaction_id: str, provider_id: str, redirect_uri: str, key_version: str
+    ) -> bytes:
+        if key_version == _LEGACY_KEY_VERSION:
+            value = "btc-oidc-pkce-v1\0" + transaction_id + "\0" + provider_id + "\0" + redirect_uri
+        else:
+            value = (
+                "btc-oidc-pkce-v2\0" + key_version + "\0" + transaction_id
+                + "\0" + provider_id + "\0" + redirect_uri
+            )
+        return value.encode("utf-8")
 
     async def create(
         self,
@@ -147,15 +178,15 @@ class BtcOidcLoginTransactionRepository:
         state = secrets.token_urlsafe(32)
         nonce = secrets.token_urlsafe(32)
         browser_binding = secrets.token_urlsafe(32)
-        # 64 random bytes produce an RFC 7636 verifier in the required 43-128 range.
         verifier = secrets.token_urlsafe(64)
         challenge = _b64url(hashlib.sha256(verifier.encode("ascii")).digest())
         expires_at = timestamp + ttl
+        key_version = self._current_key_version
         encryption_nonce = secrets.token_bytes(12)
-        encrypted_verifier = encryption_nonce + self._aead.encrypt(
+        encrypted_verifier = encryption_nonce + self._aead_by_version[key_version].encrypt(
             encryption_nonce,
             verifier.encode("ascii"),
-            self._associated_data(transaction_id, provider_id, redirect_uri),
+            self._associated_data(transaction_id, provider_id, redirect_uri, key_version),
         )
 
         async with self._sessions() as session:
@@ -168,6 +199,7 @@ class BtcOidcLoginTransactionRepository:
                     provider_id=provider_id,
                     redirect_uri=redirect_uri,
                     encrypted_pkce_verifier=encrypted_verifier,
+                    encryption_key_version=key_version,
                     created_at=timestamp,
                     expires_at=expires_at,
                 ))
@@ -190,12 +222,7 @@ class BtcOidcLoginTransactionRepository:
         browser_binding: str,
         now: datetime | None = None,
     ) -> BtcOidcLoginConsumed | None:
-        """Atomically burn a matching transaction before any code/token exchange.
-
-        A failed token exchange or ID-token validation requires starting a new login.
-        Decryption happens after commit so corrupt ciphertext cannot make the state
-        reusable by rolling back the one-time consume operation.
-        """
+        """Atomically burn a matching OIDC transaction before token exchange."""
         if (
             not isinstance(state, str) or not 32 <= len(state) <= 256
             or not isinstance(browser_binding, str)
@@ -221,6 +248,7 @@ class BtcOidcLoginTransactionRepository:
                         BtcOidcLoginTransaction.provider_id,
                         BtcOidcLoginTransaction.redirect_uri,
                         BtcOidcLoginTransaction.encrypted_pkce_verifier,
+                        BtcOidcLoginTransaction.encryption_key_version,
                         BtcOidcLoginTransaction.created_at,
                         BtcOidcLoginTransaction.expires_at,
                     )
@@ -229,18 +257,19 @@ class BtcOidcLoginTransactionRepository:
 
         if row is None:
             return None
-        encrypted = row[4]
+        encrypted, key_version = row[4], row[5]
+        aead = self._aead_by_version.get(key_version)
+        if aead is None:
+            raise ValueError("OIDC PKCE encryption key version is unavailable")
         if not isinstance(encrypted, bytes) or len(encrypted) < 13:
             raise ValueError("OIDC PKCE verifier ciphertext is malformed")
         try:
-            verifier_bytes = self._aead.decrypt(
-                encrypted[:12],
-                encrypted[12:],
-                self._associated_data(row[0], row[2], row[3]),
+            verifier_bytes = aead.decrypt(
+                encrypted[:12], encrypted[12:],
+                self._associated_data(row[0], row[2], row[3], key_version),
             )
             verifier = verifier_bytes.decode("ascii")
         except Exception as exc:
-            # The transaction is already consumed; never restore/retry its state.
             raise ValueError("OIDC PKCE verifier could not be decrypted") from exc
         if not 43 <= len(verifier) <= 128:
             raise ValueError("decrypted OIDC PKCE verifier has an invalid length")
@@ -250,13 +279,47 @@ class BtcOidcLoginTransactionRepository:
             redirect_uri=row[3],
             nonce_hash=row[1],
             pkce_verifier=verifier,
-            created_at=row[5],
-            expires_at=row[6],
+            created_at=row[6],
+            expires_at=row[7],
         )
+
+    async def cleanup(
+        self,
+        *,
+        now: datetime | None = None,
+        retention: timedelta = timedelta(hours=1),
+        batch_size: int = 100,
+    ) -> int:
+        """Delete a bounded batch of old consumed or expired transactions."""
+        timestamp = _aware(now or _now(), "OIDC transaction cleanup time")
+        if retention < timedelta(0) or retention > timedelta(days=30):
+            raise ValueError("OIDC cleanup retention must be between 0 and 30 days")
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int):
+            raise ValueError("OIDC cleanup batch_size must be an integer")
+        if not 1 <= batch_size <= self.MAX_CLEANUP_BATCH:
+            raise ValueError("OIDC cleanup batch_size must be between 1 and 1000")
+        cutoff = timestamp - retention
+
+        async with self._sessions() as session:
+            async with session.begin():
+                candidates = (
+                    select(BtcOidcLoginTransaction.id)
+                    .where(or_(
+                        BtcOidcLoginTransaction.expires_at <= cutoff,
+                        BtcOidcLoginTransaction.consumed_at <= cutoff,
+                    ))
+                    .order_by(BtcOidcLoginTransaction.expires_at.asc())
+                    .limit(batch_size)
+                    .with_for_update(skip_locked=True)
+                )
+                result = await session.execute(
+                    delete(BtcOidcLoginTransaction)
+                    .where(BtcOidcLoginTransaction.id.in_(candidates))
+                )
+                return max(result.rowcount or 0, 0)
 
     @staticmethod
     def verify_nonce(expected_nonce_hash: str, id_token_nonce: str) -> bool:
-        """Compare a validated ID-token nonce to the stored one-way nonce digest."""
         if (
             not isinstance(expected_nonce_hash, str)
             or not re.fullmatch(r"[0-9a-f]{64}", expected_nonce_hash)
