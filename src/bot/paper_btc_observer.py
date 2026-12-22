@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from bot.btc_quorum_policy import BtcQuorumRiskPolicy
@@ -71,6 +71,15 @@ async def start_paper_btc_run(
     try:
         async with store.sessions() as session:
             async with session.begin():
+                if store.engine.dialect.name == "sqlite":
+                    # SQLite ignores FOR UPDATE. Acquire the write reservation
+                    # before reading so a fill cannot slip between reconciliation
+                    # and the new run record.
+                    await session.execute(text("BEGIN IMMEDIATE"))
+                elif store.engine.dialect.name != "postgresql":
+                    raise RuntimeError(
+                        f"BTC paper run start is unsupported for {store.engine.dialect.name!r}"
+                    )
                 # Lock the portfolio before reconciliation. Paper fills acquire
                 # this same row lock, so the journal and materialized balances
                 # cannot change between reconciliation and run creation.
