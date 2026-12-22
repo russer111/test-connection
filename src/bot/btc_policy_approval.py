@@ -175,6 +175,8 @@ def verify_signed_policy_approval(
         raise ValueError("approval policy digest mismatch")
     if policy.approval_status != "approved":
         raise ValueError("policy approval metadata is not finalized")
+    if payload["reviewer_principal_id"] == payload["created_by"]:
+        raise ValueError("policy creator cannot approve their own policy")
     if policy.approved_by != payload["reviewer_principal_id"]:
         raise ValueError("policy approved_by does not match signed reviewer")
     if policy.approved_at is None or _utc(policy.approved_at, "approved_at") != _parse_utc(
@@ -189,8 +191,6 @@ def verify_signed_policy_approval(
         raise ValueError("approval deployment environment mismatch")
     if payload["created_by"] != policy.created_by:
         raise ValueError("approval creator mismatch")
-    if payload["reviewer_principal_id"] == payload["created_by"]:
-        raise ValueError("policy creator cannot approve their own policy")
     if payload["reviewer_principal_id"] != reviewer_key.principal_id:
         raise ValueError("approval reviewer principal mismatch")
     if payload["reviewer_key_version"] != reviewer_key.key_version:
