@@ -57,11 +57,6 @@ async def test_https_factory_connects_transport_parser_and_cache(monkeypatch):
             calls.append(uri)
             return responses.pop(0)
 
-    monkeypatch.setattr(
-        "bot.security_placeholder",
-        FakePinnedTransport,
-        raising=False,
-    )
     # Patch the transport class at its defining module; the factory imports it
     # lazily so production construction always selects this boundary.
     monkeypatch.setattr(
