@@ -23,7 +23,8 @@ NOW = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
 
 
 
-async def _attach_test_risk_policy(store, valuation):
+async def _attach_test_risk_policy(store, valuation, monkeypatch):
+    monkeypatch.setenv("BTC_POLICY_DEPLOYMENT_ENV", "test")
     policy = BtcQuorumRiskPolicy(
         policy_id="btc.quorum.storage-test",
         policy_version=1,
@@ -206,7 +207,7 @@ async def test_registry_snapshot_and_pin_reject_version_conflicts_and_missing_pi
 
 
 @pytest.mark.asyncio
-async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
+async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction(monkeypatch):
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     try:
@@ -308,7 +309,7 @@ async def test_btc_snapshot_rejects_pin_mutation_inside_snapshot_transaction():
                 },
             }},
         }
-        await _attach_test_risk_policy(store, valuation)
+        await _attach_test_risk_policy(store, valuation, monkeypatch)
         with pytest.raises(ValueError, match="transaction boundary"):
             await store.record_paper_portfolio_valuation_snapshot(
                 strategy_id=strategy_id, snapshot_key="a" * 64, valuation=valuation,
@@ -405,7 +406,7 @@ async def test_database_readiness_requires_canonical_registry_tables():
 
 
 @pytest.mark.asyncio
-async def test_btc_snapshot_rejects_observation_mutation_inside_snapshot_transaction():
+async def test_btc_snapshot_rejects_observation_mutation_inside_snapshot_transaction(monkeypatch):
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     try:
@@ -487,7 +488,7 @@ async def test_btc_snapshot_rejects_observation_mutation_inside_snapshot_transac
                 },
             }},
         }
-        await _attach_test_risk_policy(store, valuation)
+        await _attach_test_risk_policy(store, valuation, monkeypatch)
         with pytest.raises(ValueError, match="source observation changed"):
             await store.record_paper_portfolio_valuation_snapshot(
                 strategy_id=strategy_id, snapshot_key="b" * 64, valuation=valuation,
@@ -508,7 +509,7 @@ async def test_btc_snapshot_rejects_observation_mutation_inside_snapshot_transac
     ],
 )
 async def test_btc_snapshot_rejects_position_accounting_mismatch(
-    position_market_value, portfolio_market_value, position_pnl, portfolio_pnl, message,
+    position_market_value, portfolio_market_value, position_pnl, portfolio_pnl, message, monkeypatch,
 ):
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
@@ -532,7 +533,7 @@ async def test_btc_snapshot_rejects_position_accounting_mismatch(
                 "unrealized_pnl_btc": position_pnl, "quorum_evidence": [],
             }],
         }
-        await _attach_test_risk_policy(store, valuation)
+        await _attach_test_risk_policy(store, valuation, monkeypatch)
         with pytest.raises(ValueError, match=message):
             await store.record_paper_portfolio_valuation_snapshot(
                 strategy_id=strategy_id, snapshot_key="c" * 64, valuation=valuation,
@@ -544,7 +545,7 @@ async def test_btc_snapshot_rejects_position_accounting_mismatch(
 
 
 @pytest.mark.asyncio
-async def test_btc_snapshot_rejects_position_price_that_differs_from_quorum_median():
+async def test_btc_snapshot_rejects_position_price_that_differs_from_quorum_median(monkeypatch):
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     try:
@@ -615,7 +616,7 @@ async def test_btc_snapshot_rejects_position_price_that_differs_from_quorum_medi
                 },
             }},
         }
-        await _attach_test_risk_policy(store, valuation)
+        await _attach_test_risk_policy(store, valuation, monkeypatch)
         with pytest.raises(ValueError, match="quorum median"):
             await store.record_paper_portfolio_valuation_snapshot(
                 strategy_id=strategy_id, snapshot_key="f" * 64, valuation=valuation,
@@ -697,7 +698,7 @@ async def test_btc_valuation_history_rejects_database_row_identity_mismatch():
 
 
 @pytest.mark.asyncio
-async def test_btc_valuation_history_rejects_raw_quote_mutation_after_snapshot():
+async def test_btc_valuation_history_rejects_raw_quote_mutation_after_snapshot(monkeypatch):
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     try:
@@ -762,7 +763,7 @@ async def test_btc_valuation_history_rejects_raw_quote_mutation_after_snapshot()
                 "max_allowed_deviation_bps": "50", "selected_evidence": [selected],
             }}},
         }
-        await _attach_test_risk_policy(store, valuation)
+        await _attach_test_risk_policy(store, valuation, monkeypatch)
         await store.record_paper_portfolio_valuation_snapshot(
             strategy_id=strategy_id, snapshot_key="btc-history-raw-quote-snapshot",
             valuation=valuation,
