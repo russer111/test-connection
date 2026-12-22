@@ -19,7 +19,7 @@ The persisted decision's signature and original submission validity window are c
 - ORM models mirror the migration's columns, composite foreign keys, unique constraints, check constraints, and indexes.
 - Reviewer registration stores public key material and binds the immutable key record (including roles and validity interval) to the registration event digest.
 - Key lifecycle events are appended through the registry; current state is derived from the ordered, hash-linked event history. The key row is locked during lifecycle changes and approval verification.
-- Signed approval persistence re-loads the exact policy snapshot and reviewer key, checks active status and role through the verifier, validates the environment, and inserts a unique decision ID/nonce record.
+- Signed approval persistence re-loads the exact policy snapshot and reviewer key, checks active status and role through the verifier, confirms the latest activation predates the signed issue time, validates the environment, and inserts a unique decision ID/nonce record.
 - Policy persistence and signed decision insertion share one transaction. Duplicate decision IDs/nonces fail through database uniqueness constraints; they are not treated as successful replays.
 - Production policy verification and valuation pin paths re-check the stored decision, signature, policy digest, environment, and current reviewer-key lifecycle.
 - `BTC_POLICY_DEPLOYMENT_ENV` is required by production policy verification paths. It must be explicitly configured per deployment; no production value is selected by this design.
@@ -29,8 +29,8 @@ The persisted decision's signature and original submission validity window are c
 
 1. Production policy persistence and valuation pinning fail closed unless a signed approval decision is verified against a persisted reviewer key.
 2. Reviewer identity and roles used for signature verification come from the persisted key registry, not from caller-supplied role claims.
-3. A key is usable only when its latest lifecycle event derives to `active`, its validity interval permits use, and no later `suspended` or `revoked` event exists.
-4. Lifecycle changes and approval verification lock the same reviewer-key row so PostgreSQL transactions have a defined serialization point. A concurrent PostgreSQL race test is still required before this invariant is considered fully validated.
+3. A key is usable only when its latest lifecycle event derives to `active`, its validity interval permits use, and no later `suspended` or `revoked` event exists. The latest activation timestamp must also be at or before the signed decision's `issued_at`; signatures made before activation or before a later reactivation are rejected.
+4. Lifecycle changes and approval verification lock the same reviewer-key row so PostgreSQL transactions have a defined serialization point. Concurrent PostgreSQL tests now cover duplicate nonce consumption and approval verification racing with key revocation.
 5. `decision_id` and `nonce` are globally unique and single-use at the database layer.
 6. The immutable policy snapshot and verified signed decision are committed atomically. No policy mutation is allowed after signing.
 7. Only an `approve` decision can authorize a production policy snapshot or valuation pin.
@@ -88,14 +88,16 @@ Existing storage tests cover:
 - signed-policy persistence and valuation-policy integration through SQLite and PostgreSQL CI paths.
 
 Still required before the storage protocol is considered fully validated:
-- concurrent attempts to consume the same nonce on PostgreSQL;
-- concurrent approval verification versus reviewer-key revocation on PostgreSQL, asserting a deterministic serialized outcome;
-- transaction rollback assertions for all partially written approval/policy state;
+- broader transaction rollback assertions for all partially written approval/policy state;
 - explicit rejected-decision non-persistence/non-pinning coverage;
 - backup/restore assertions for reviewer keys, lifecycle events, decisions, and replay protection;
 - a deployment migration rehearsal and an independent security review.
 
-SQLite tests do not establish PostgreSQL row-lock serialization. PostgreSQL CI coverage must exercise the concurrent cases above before we claim race safety.
+SQLite tests do not establish PostgreSQL row-lock serialization. The two PostgreSQL concurrency tests passed in CI run `#1987` on exact HEAD `013f530a01422e57e923deac5972b96aebd2cfe7`; this is evidence for the tested nonce and revocation races, not a proof against every possible database race.
+
+## CI evidence
+
+GitHub Actions run `#1987` (`51034569434`) on exact commit `013f530a01422e57e923deac5972b96aebd2cfe7` completed successfully: 1,171 tests passed with 1 warning; Ruff passed; all 18 workflow steps passed, including SQLite/PostgreSQL tests, encrypted backup/restore, Docker Compose validation, and DEMO/full-stack smoke tests. The run is recorded at https://github.com/russer111/test-connection/actions/runs/51034569434.
 
 ## Scope and release gate
 
