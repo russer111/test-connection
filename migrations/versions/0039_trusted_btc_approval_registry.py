@@ -81,6 +81,10 @@ def upgrade() -> None:
         sa.Column("verification_result", sa.JSON(), nullable=False),
         sa.UniqueConstraint("decision_id", name="uq_btc_policy_approval_decision_id"),
         sa.UniqueConstraint("nonce", name="uq_btc_policy_approval_nonce"),
+        sa.UniqueConstraint(
+            "policy_id", "policy_version",
+            name="uq_btc_policy_approval_policy_version",
+        ),
         sa.ForeignKeyConstraint(
             ["policy_id", "policy_version"],
             ["btc_quorum_risk_policy_snapshots.policy_id",
@@ -99,15 +103,9 @@ def upgrade() -> None:
         sa.CheckConstraint("length(policy_sha256) = 64", name="ck_btc_policy_decision_policy_digest"),
         sa.CheckConstraint("length(key_fingerprint) = 64", name="ck_btc_policy_decision_key_fingerprint"),
     )
-    op.create_index(
-        "ix_btc_policy_approval_decisions_policy",
-        "btc_policy_approval_decisions",
-        ["policy_id", "policy_version", "policy_sha256"],
-    )
 
 
 def downgrade() -> None:
-    op.drop_index("ix_btc_policy_approval_decisions_policy", table_name="btc_policy_approval_decisions")
     op.drop_table("btc_policy_approval_decisions")
     op.drop_index("ix_btc_policy_reviewer_key_events_key_time", table_name="btc_policy_reviewer_key_events")
     op.drop_table("btc_policy_reviewer_key_events")
