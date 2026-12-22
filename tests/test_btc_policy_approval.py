@@ -168,7 +168,13 @@ def test_wrong_environment_and_expired_approval_are_rejected():
         private_key.sign(canonical_approval_bytes(expired_payload))
     ).decode("ascii")
     with pytest.raises(ValueError, match="expired"):
-        _verify(policy, reviewer, SignedPolicyApproval(expired_payload, expired_signature))
+        verify_signed_policy_approval(
+            policy=policy,
+            reviewer_key=reviewer,
+            approval=SignedPolicyApproval(expired_payload, expired_signature),
+            deployment_environment="production",
+            now=NOW + timedelta(minutes=10),
+        )
 
 
 def test_canonical_schema_rejects_unknown_fields_and_boolean_version():
