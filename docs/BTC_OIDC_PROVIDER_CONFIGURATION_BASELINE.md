@@ -35,3 +35,8 @@ The profile does not perform discovery, network requests, secret-manager access,
 - Configuration validation does not replace provider-specific OIDC conformance review or independent security review.
 
 The project remains read-only and Paper Trading only. This change does not add transaction signing, wallet access, or real trade execution.
+
+
+## Token endpoint binding
+
+The provider profile now optionally carries `token_uri` and an immutable `token_endpoint_allowed_hosts` tuple. The provider-bound code-exchange adapter requires both values and requires exact equality with the HTTPS transport policy; it refuses to construct if the endpoint URI or host allowlist differs. Provider profiles without these fields remain valid as static validation-only profiles, but cannot be used to construct the production exchange adapter. The token endpoint is still operator-supplied; discovery and live provider selection are not implemented.
