@@ -285,3 +285,38 @@ async def test_approval_issued_before_latest_key_activation_is_rejected():
             )
     finally:
         await store.close()
+
+
+@pytest.mark.asyncio
+async def test_old_approval_is_rejected_after_key_suspension_and_reactivation():
+    issued_at = NOW - timedelta(seconds=45)
+    store, registry, approval = await _registry(approval_issued_at=issued_at)
+    try:
+        await registry.append_key_event(
+            principal_id="reviewer-1", key_version="key-v1",
+            event_type="activated", actor_principal_id="security-admin",
+            evidence_ref="ticket:initial-activation", event_id="event-initial-activation",
+            event_at=NOW - timedelta(seconds=60),
+        )
+        await registry.append_key_event(
+            principal_id="reviewer-1", key_version="key-v1",
+            event_type="suspended", actor_principal_id="security-admin",
+            evidence_ref="ticket:suspension", event_id="event-suspension",
+            event_at=NOW - timedelta(seconds=30),
+        )
+        await registry.append_key_event(
+            principal_id="reviewer-1", key_version="key-v1",
+            event_type="activated", actor_principal_id="security-admin",
+            evidence_ref="ticket:reactivation", event_id="event-reactivation",
+            event_at=NOW - timedelta(seconds=20),
+        )
+        policy = _policy(approved_at=issued_at)
+        policy_store = BtcQuorumRiskPolicyStore(
+            store.sessions, deployment_environment="test"
+        )
+        with pytest.raises(ValueError, match="not active when approval was issued"):
+            await policy_store.persist_policy(
+                policy, persisted_by="test", persisted_at=NOW, approval=approval,
+            )
+    finally:
+        await store.close()
