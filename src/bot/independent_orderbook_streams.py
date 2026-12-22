@@ -100,6 +100,7 @@ class CoinbaseExchangeL2Book:
             if max(bids) >= min(asks):
                 raise ValueError("Coinbase snapshot is crossed")
             self.bids, self.asks = bids, asks
+            self._trim()
             # Coinbase L2 snapshots carry no exchange event timestamp. Keep the
             # image buffered, but do not publish it as a timestamped observation
             # until the first timestamped delta arrives.
