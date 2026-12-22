@@ -6,7 +6,8 @@ It never derives origins, endpoints, callback URLs or post-login redirects from 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+import hmac
+import ipaddress
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -31,7 +32,6 @@ from bot.btc_security_oidc_http_config import BtcOidcHttpDeploymentPolicy
 from bot.btc_security_oidc_login import (
     BtcOidcAssurancePolicy,
     BtcOidcCodeExchanger,
-    BtcOidcLoginError,
     complete_btc_oidc_authorization_code_login,
 )
 from bot.btc_security_oidc_provider import BtcOidcProviderConfig
@@ -84,8 +84,6 @@ class BtcOidcHttpDependencies:
                 raise ValueError("deployment callback must exactly match the provider allowlist")
             if self.provider.authorization_uri is None:
                 raise ValueError("OIDC authorization endpoint is not configured")
-            if self.provider.require_authorization_response_iss not in (True, False):
-                raise ValueError("OIDC authorization response issuer policy is invalid")
 
 
 def create_btc_oidc_http_router(
@@ -93,18 +91,33 @@ def create_btc_oidc_http_router(
 ) -> APIRouter:
     """Build the isolated routes; the default and disabled policy mount no routes."""
     router = APIRouter()
-    if dependencies is None or not dependencies.deployment.enabled:
+    if dependencies is None:
         return router
     if not isinstance(dependencies, BtcOidcHttpDependencies):
         raise ValueError("validated BTC OIDC HTTP dependencies are required")
+    if not dependencies.deployment.enabled:
+        return router
 
     deployment = dependencies.deployment
     provider = dependencies.provider
     callback_uri = deployment.callback_uri
     assert callback_uri is not None
 
+    def trusted_ingress(request: Request) -> bool:
+        client = request.client
+        if client is None or not isinstance(client.host, str):
+            return False
+        try:
+            address = ipaddress.ip_address(client.host)
+            networks = tuple(ipaddress.ip_network(item, strict=True) for item in deployment.trusted_proxy_networks)
+        except ValueError:
+            return False
+        return any(address.version == network.version and address in network for network in networks)
+
     @router.get(_START_PATH, include_in_schema=False)
-    async def oidc_start() -> Response:
+    async def oidc_start(request: Request) -> Response:
+        if not trusted_ingress(request):
+            return JSONResponse({"detail": "OIDC login is unavailable."}, status_code=403)
         try:
             transaction = await dependencies.transactions.create(
                 provider_id=provider.provider_id,
@@ -134,6 +147,10 @@ def create_btc_oidc_http_router(
     @router.get(_CALLBACK_PATH, include_in_schema=False)
     async def oidc_callback(request: Request) -> Response:
         binding = request.cookies.get(OIDC_BROWSER_BINDING_COOKIE_NAME)
+        if not trusted_ingress(request):
+            response = JSONResponse({"detail": "OIDC login could not be completed."}, status_code=403)
+            clear_oidc_browser_binding_cookie(response)
+            return response
         raw_query: Any = request.scope.get("query_string")
         try:
             parsed = parse_btc_oidc_authorization_response(
@@ -192,9 +209,10 @@ def create_btc_oidc_http_router(
             and isinstance(csrf_header, str)
             and len(csrf_cookie) >= 32
             and len(csrf_cookie) <= 256
-            and csrf_cookie == csrf_header
+            and hmac.compare_digest(csrf_cookie, csrf_header)
         )
-        if not deployment.accepts_origin(request.headers.get("origin")) or not valid_csrf:
+        if (not trusted_ingress(request)
+                or not deployment.accepts_origin(request.headers.get("origin")) or not valid_csrf):
             response.status_code = 403
         elif isinstance(token, str) and 32 <= len(token) <= 256:
             try:
