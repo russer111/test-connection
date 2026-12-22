@@ -36,6 +36,15 @@ def _aware(value: datetime, field: str) -> datetime:
     return value.astimezone(UTC)
 
 
+def _stored_utc(value: datetime | None) -> datetime | None:
+    """Normalize DB-returned timestamps; SQLite drops timezone metadata."""
+    if value is None:
+        return None
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
 class BtcAdminSession(Base):
     __tablename__ = "btc_admin_sessions"
     __table_args__ = (
@@ -215,12 +224,12 @@ class BtcAdminSessionRepository:
             session_id=row[0],
             principal_id=row[1],
             issuer=row[2],
-            auth_time=row[3],
+            auth_time=_stored_utc(row[3]),
             acr=row[4],
             amr=tuple(row[5]),
             csrf_hash=row[6],
-            step_up_at=row[7],
-            expires_at=row[8],
+            step_up_at=_stored_utc(row[7]),
+            expires_at=_stored_utc(row[8]),
         )
 
     async def record_step_up(
