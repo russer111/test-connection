@@ -3680,7 +3680,7 @@ class MarketStore:
                         or existing_event.payload_hash != payload_hash
                         or self._paper_event_hash(existing_event.payload) != existing_event.payload_hash
                     ):
-                        raise ValueError("stored paper fill replay integrity check failed")
+                        raise ValueError("paper event_key already exists with different content; stored paper fill replay integrity check failed")
                     return existing_event.id
 
                 risk_event = await session.scalar(
