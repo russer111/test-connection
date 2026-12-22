@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from bot.models import MarketObservation
-from bot.market_data_quality import MarketDataQualityReport
+from market_data_fixtures import TestOnlyTrustedMarketDataReport, bind_test_market_observation
 from bot.paper_controller import (
     DeterministicMockPaperEngine,
     PaperExecutionController,
@@ -21,8 +21,8 @@ STRATEGY = "thorchain-btc-accumulator"
 
 def healthy_market_data(now, observation):
     exchange_time = datetime.fromisoformat(observation.metadata["exchange_event_time"])
-    report = MarketDataQualityReport(
-        symbol="BTCUSDT",
+    report = TestOnlyTrustedMarketDataReport(
+        symbol=observation.metadata["source_symbol"],
         checked_at=now,
         status="healthy",
         reasons=(),
@@ -49,7 +49,7 @@ def healthy_market_data(now, observation):
         book_sample_source=observation.metadata["source"],
         book_exchange_event_time=exchange_time,
     )
-    return report.bind_market_observation(observation)
+    return bind_test_market_observation(report, observation)
 
 
 def context(market_observation=None, **overrides):
@@ -71,19 +71,20 @@ def context(market_observation=None, **overrides):
     return PaperRiskContext(**values)
 
 
-def market(*, observed_at=None):
+def market(*, observed_at=None, symbol="BTC/USD"):
     now = observed_at or datetime.now(UTC)
+    is_usdt = symbol.endswith("/USDT")
     return MarketObservation(
         venue="paper",
-        symbol="BTC/USD",
+        symbol=symbol,
         observed_at=now,
         bid=Decimal("59999"),
         ask=Decimal("60001"),
         metadata={
-            "source": "binance_spot_diff_depth",
-            "source_venue": "binance",
-            "source_symbol": "BTCUSDT",
-            "quote_currency": "USDT",
+            "source": "binance_spot_diff_depth" if is_usdt else "test_usd_spot_depth",
+            "source_venue": "binance" if is_usdt else "test-usd-venue",
+            "source_symbol": "BTCUSDT" if is_usdt else "BTCUSD",
+            "quote_currency": "USDT" if is_usdt else "USD",
             "source_update_id": "12345",
             "exchange_event_time": now.isoformat(),
         },
@@ -99,15 +100,24 @@ def engine():
     )
 
 
+@pytest.mark.parametrize(
+    ("base_currency", "initial_cash"),
+    [("USD", "1000"), ("BTC", "1")],
+)
 @pytest.mark.asyncio
-async def test_controller_runs_complete_risk_to_paper_ledger_vertical_slice():
+async def test_controller_rejects_usdt_market_quote_for_non_usdt_portfolio(
+    base_currency, initial_cash
+):
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     await store.open_paper_portfolio(
-        strategy_id=STRATEGY, initial_cash="1000", event_key="controller-deposit-1"
+        strategy_id=STRATEGY,
+        initial_cash=initial_cash,
+        base_currency=base_currency,
+        event_key=f"controller-deposit-{base_currency.lower()}",
     )
 
-    observation = market()
+    observation = market(symbol="BTC/USDT")
     result = await PaperExecutionController(store).execute_once(
         adapter=engine(),
         market=observation,
@@ -116,13 +126,14 @@ async def test_controller_runs_complete_risk_to_paper_ledger_vertical_slice():
         fill_event_key="controller-fill-1",
     )
 
-    assert result.status == "filled"
+    assert result.status == "rejected"
     assert result.risk is not None and result.risk.audit_persisted is True
     assert result.risk.report.decision.state is RiskState.NORMAL
-    assert result.fill is not None and result.fill.ledger_event_id is not None
+    assert result.fill is None
     portfolio = await store.get_paper_portfolio(STRATEGY)
-    assert Decimal(portfolio["cash_balance"]) == Decimal("939.94")
-    assert Decimal(portfolio["positions"][0]["quantity"]) == Decimal("0.001")
+    assert Decimal(portfolio["cash_balance"]) == Decimal(initial_cash)
+    assert portfolio["base_currency"] == base_currency
+    assert portfolio["positions"] == []
     assert portfolio["live_execution_enabled"] is False
     await store.close()
 

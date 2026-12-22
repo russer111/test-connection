@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any, Mapping, Sequence
 
 
@@ -90,11 +90,13 @@ def value_paper_positions(
         if (not quantity.is_finite() or quantity <= 0
                 or not average_cost.is_finite() or average_cost <= 0):
             raise ValueError("position quantity and average_cost must be finite and positive")
-        value = quantity * price
-        cost_basis = quantity * average_cost
-        pnl = value - cost_basis
-        market_value += value
-        unrealized_pnl += pnl
+        with localcontext() as context:
+            context.prec = 80
+            value = quantity * price
+            cost_basis = quantity * average_cost
+            pnl = value - cost_basis
+            market_value += value
+            unrealized_pnl += pnl
         valued.append({
             "asset": asset,
             "provider": "coingecko",
@@ -110,6 +112,9 @@ def value_paper_positions(
         })
 
     complete = not missing
+    with localcontext() as context:
+        context.prec = 80
+        equity = cash + market_value
     return {
         "status": "complete" if complete else ("unavailable" if not valued and positions else "partial"),
         "observed_at": now.isoformat(),
@@ -117,7 +122,7 @@ def value_paper_positions(
         "cash_balance_usd": str(cash),
         "market_value_usd": str(market_value) if complete else None,
         "unrealized_pnl_usd": str(unrealized_pnl) if complete else None,
-        "equity_usd": str(cash + market_value) if complete else None,
+        "equity_usd": str(equity) if complete else None,
         "valued_positions": valued,
         "unvalued_assets": sorted(set(missing)),
         "position_count": len(positions),

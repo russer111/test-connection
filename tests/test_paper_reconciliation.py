@@ -2,10 +2,10 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm.attributes import flag_modified
 
-from bot.market_data_quality import MarketDataQualityReport
+from market_data_fixtures import TestOnlyTrustedMarketDataReport, bind_test_market_observation
 from bot.models import MarketObservation
 from bot.paper_controller import (
     DeterministicMockPaperEngine,
@@ -23,7 +23,7 @@ STRATEGY = "paper-reconciliation-test"
 
 
 def healthy_market_data_report(at, market):
-    report = MarketDataQualityReport(
+    report = TestOnlyTrustedMarketDataReport(
         symbol="BTCUSDT",
         checked_at=at,
         status="healthy",
@@ -51,7 +51,7 @@ def healthy_market_data_report(at, market):
         book_sample_source=market.metadata["source"],
         book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
     )
-    return report.bind_market_observation(market)
+    return bind_test_market_observation(report, market)
 
 
 def risk_context(now, market):
@@ -79,10 +79,10 @@ def market():
         bid=Decimal("59999"),
         ask=Decimal("60001"),
         metadata={
-            "source": "binance_spot_diff_depth",
-            "source_venue": "binance",
-            "source_symbol": "BTCUSDT",
-            "quote_currency": "USDT",
+            "source": "test_usd_spot_depth",
+            "source_venue": "test-usd-venue",
+            "source_symbol": "BTCUSD",
+            "quote_currency": "USD",
             "source_update_id": "12345",
             "exchange_event_time": now.isoformat(),
         },
@@ -211,4 +211,135 @@ async def test_controller_blocks_new_paper_entry_when_independent_reconciliation
     assert report["status"] == "BLOCKED"
     portfolio = await store.get_paper_portfolio(STRATEGY)
     assert len([event for event in portfolio["events"] if event["event_type"] == "FILL"]) == 1
+    await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_starts_explicit_sqlite_read_snapshot():
+    store = await populated_store()
+    statements = []
+
+    def capture_sql(_connection, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement.strip().upper())
+
+    event.listen(store.engine.sync_engine, "before_cursor_execute", capture_sql)
+    try:
+        report = await reconcile_paper_portfolio(store, STRATEGY)
+    finally:
+        event.remove(store.engine.sync_engine, "before_cursor_execute", capture_sql)
+
+    assert report["status"] == "RECONCILED"
+    assert statements
+    assert statements[0] == "BEGIN"
+    await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_initial_deposit_replay_rejects_tampered_persisted_payload():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="1000",
+        event_key="deposit-replay-integrity",
+    )
+    async with store.sessions() as session:
+        async with session.begin():
+            deposit = await session.scalar(
+                select(PaperLedgerEvent).where(
+                    PaperLedgerEvent.event_key == "deposit-replay-integrity"
+                )
+            )
+            deposit.payload["tampered_marker"] = True
+            flag_modified(deposit, "payload")
+
+    with pytest.raises(ValueError, match="deposit replay integrity"):
+        await store.open_paper_portfolio(
+            strategy_id=STRATEGY,
+            initial_cash="1000",
+            event_key="deposit-replay-integrity",
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_initial_deposit_replay_rejects_inconsistent_portfolio_identity():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="1000",
+        event_key="deposit-portfolio-identity",
+    )
+    async with store.sessions() as session:
+        async with session.begin():
+            portfolio = await session.get(PaperPortfolio, STRATEGY)
+            portfolio.initial_cash = Decimal("999")
+
+    with pytest.raises(ValueError, match="deposit replay integrity"):
+        await store.open_paper_portfolio(
+            strategy_id=STRATEGY,
+            initial_cash="1000",
+            event_key="deposit-portfolio-identity",
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_initial_deposit_replay_rejects_missing_portfolio():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="1000",
+        event_key="deposit-missing-portfolio",
+    )
+    async with store.sessions() as session:
+        async with session.begin():
+            portfolio = await session.get(PaperPortfolio, STRATEGY)
+            await session.delete(portfolio)
+
+    with pytest.raises(ValueError, match="deposit replay integrity"):
+        await store.open_paper_portfolio(
+            strategy_id=STRATEGY,
+            initial_cash="1000",
+            event_key="deposit-missing-portfolio",
+        )
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_fill_replay_rejects_tampered_persisted_payload():
+    store = await populated_store()
+    async with store.sessions() as session:
+        async with session.begin():
+            fill = await session.scalar(
+                select(PaperLedgerEvent).where(
+                    PaperLedgerEvent.strategy_id == STRATEGY,
+                    PaperLedgerEvent.event_type == "FILL",
+                )
+            )
+            fill.payload["tampered_marker"] = True
+            flag_modified(fill, "payload")
+            fill_payload = dict(fill.payload)
+            fill_values = {
+                "event_key": fill.event_key,
+                "risk_event_key": fill.risk_event_key,
+                "risk_event_id": fill.risk_event_id,
+                "asset": fill.asset,
+                "side": fill.side,
+                "quantity": str(fill.quantity),
+                "price": str(fill.price),
+                "fee": str(fill.fee),
+            }
+
+    with pytest.raises(ValueError, match="fill replay integrity"):
+        await store.record_paper_fill(
+            strategy_id=STRATEGY,
+            **fill_values,
+            intent_fingerprint=fill_payload["intent_fingerprint"],
+            quote_currency=fill_payload["quote_currency"],
+        )
     await store.close()

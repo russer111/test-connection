@@ -3228,3 +3228,40 @@ CI recovery: an earlier CI attempt exposed a syntax error in the new storage mod
 The successful CI result is a test-pipeline result only. It does not mean a production backup destination is configured or a real data collector is running. No Railway/production deployment, live feed collector, Paper Observer, strategy, risk runtime or real trade execution was started. AI Hub remains paused. Capital-preservation-first, spot-only, no leverage and no automatic real execution remain unchanged.
 
 Next development focus: continue auditing the evidence-storage schema and design source request/collection attempt journaling and measurable per-source quality statistics offline, before requesting any permission to start collection. Preserve raw provenance, append-only corrections, independent-source lineage and fail-closed handling of conflicting data.
+
+
+## 2026-12-20 — End-to-end paper intent authorization and reconciliation
+
+Продолжен аудит PR #34 — [BTC paper valuation foundation](https://github.com/russer111/test-connection/pull/34), ветка `feature/btc-paper-valuation-history`. Выяснено, что SHA-256 `intent_fingerprint` уже рассчитывался контроллером и записывался в Risk Event, но не был сквозным доказательством соответствия фактической виртуальной сделки исходному разрешённому намерению.
+
+Добавлен общий модуль `src/bot/paper_intent.py`: канонический payload содержит параметры TradeProposal, fill/risk event keys и полный market snapshot; Decimal сериализуется каноническими строками, side нормализуется к BUY/SELL, JSON хешируется SHA-256. Risk runtime теперь проверяет пару payload/fingerprint, связывает market snapshot с тем наблюдением, которое оценивалось risk gate, и сохраняет оба значения в неизменяемом Risk Event.
+
+Paper Broker заново строит payload из текущей заявки и market observation и отклоняет несовпадение. Paper Ledger передаёт fingerprint в storage. Внутри одной транзакции storage повторно загружает Risk Event, проверяет его NORMAL-разрешение, digest, стратегию, risk/fill keys, актив/quote, сторону, количество, цену и комиссию; одно разрешение остаётся одноразовым. Reconciliation дополнительно сверяет fingerprint Risk Event с fingerprint в PaperLedgerEvent и сравнивает разрешённый intent с фактической записью. Исторические события, созданные до нового event-level fingerprint, сохраняют прежнюю семантику replay.
+
+Добавлены регрессионные проверки на подмену market snapshot, прямую подмену количества через storage, повторное использование risk authorization, replay/idempotency и сверку новых событий при reconciliation. В ходе CI-итераций были исправлены интеграционные ошибки: сохранение payload в Risk Event, нормализация BUY/SELL и включение fingerprint в ожидаемый payload reconciliation.
+
+Добавлена документация:
+- `docs/PAPER_INTENT_AUTHORIZATION.md` — контракт, поток проверок, fail-closed условия и ограничения;
+- `docs/ARCHITECTURE.md` — ссылка на новый документ.
+
+CI run `50665016062`, проверенный кодовый HEAD `a9f06ac9f6c86405be79c1344502aa34224bf0d3`, завершился SUCCESS: 842 tests passed (SQLite/PostgreSQL), Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke и full Compose smoke прошли. Документационные коммиты добавлены после этого успешного прогона и требуют нового CI на актуальном HEAD.
+
+PR #34 остаётся открытым Draft; merge не выполнялся. Основная ветка `foundation/modular-bot` не изменялась. Реальные сделки, кошельки, подпись и отправка транзакций не включались; Railway/production не запускались и бюджет не расходовался. AI Hub и Transaction Security Guard остаются на паузе. Следующий шаг — CI на актуальном документационном HEAD и последующий code review; до его завершения PR не сливать.
+
+
+## 2026-12-20 — Post-documentation CI confirmation
+
+После добавления `docs/PAPER_INTENT_AUTHORIZATION.md`, ссылки в `docs/ARCHITECTURE.md` и обновления этого транскрипта выполнен повторный CI на актуальном PR HEAD `cc80d224654f84de27fd2f5fb08c5b792c1c97f5`. Run `50665388703` завершился SUCCESS: 842 tests passed, Ruff, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO smoke и full Compose smoke прошли. PR #34 остаётся открытым Draft; merge не выполнялся. Реальные сделки, Railway/production и расходование бюджета не запускались.
+
+
+## 2026-12-21 — Collection-attempt journal integrity hardening
+
+Продолжен read-only аудит market-data evidence в PR #34. В существующем журнале `MarketCollectionAttempt` обнаружен пробел: автоматически вычисляемый ключ был содержательным hash, но при явно переданном `attempt_key` повторное использование того же ключа с изменёнными параметрами могло ошибочно возвращаться как idempotent replay.
+
+Добавлено поле `attempt_hash` с миграцией `0033_collection_attempt_hash`. При записи теперь отдельно вычисляется SHA-256 канонического содержимого каждой попытки; повтор с тем же ключом и тем же содержимым идемпотентен, а изменённое содержимое отклоняется. Для уже существующих записей миграция рассчитывает hash из сохранённых полей и сохраняет историю. Добавлен регрессионный тест на конфликт ключа, а CI restore/DEMO migration assertions переведены на revision `0033_collection_attempt_hash`.
+
+Дополнительно ужесточена проверка `sample_limit`: bool и нецелые значения больше не принимаются как допустимые целые лимиты. Документация архитектуры уточняет, что агрегаты health statistics основаны на ограниченной выборке и не должны трактоваться как полные исторические итоги.
+
+Коммиты этого этапа находятся в ветке `feature/btc-paper-valuation-history`; CI run `50681303934` на HEAD `dd375b2ebbdfd7a22b707c7634b235a25c6a2b49` был поставлен в очередь. После документальных обновлений требуется дождаться CI на самом новом HEAD и разобрать все ошибки, если они возникнут.
+
+PR #34 остаётся Draft и не слит. Основная ветка не изменялась. Никакие live collectors, сделки, кошельки, подпись, Railway/production или платные ресурсы не запускались. AI Hub и Transaction Security Guard остаются на паузе.

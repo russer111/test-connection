@@ -383,9 +383,9 @@ async function loadProtection() {
   } else if (orderbook?.status === "healthy") {
     metricLines.push(
       "Стакан BTCUSDT · spread: " + Number(orderbook.spread_bps).toFixed(2) + " bps; bid/ask depth ±0,5%: "
-      + formatRaw(orderbook.bid_depth_0_5pct_usd) + " / " + formatRaw(orderbook.ask_depth_0_5pct_usd)
-      + " USD; imbalance: " + (Number(orderbook.depth_imbalance_0_5pct) * 100).toFixed(1) + "%"
-      + "; модель выхода $10k: " + Number(orderbook.simulated_10k_sell_slippage_pct).toFixed(3) + "%"
+      + formatRaw(orderbook.bid_depth_0_5pct_quote) + " / " + formatRaw(orderbook.ask_depth_0_5pct_quote)
+      + " " + String(orderbook.quote_currency || "quote asset") + "; imbalance: " + (Number(orderbook.depth_imbalance_0_5pct) * 100).toFixed(1) + "%"
+      + "; модель продажи 10k " + String(orderbook.quote_currency || "quote") + ": " + Number(orderbook.simulated_10k_sell_slippage_pct).toFixed(3) + "%"
     );
   } else if (orderbook?.status === "warming_up") {
     metricLines.push("Стакан BTCUSDT · поток синхронизирован, но часовая история глубины ещё не набрана; защита ликвидности пока неполная");
@@ -1008,12 +1008,17 @@ async function loadOrderBook() {
     : synchronized && historyWarming ? "LIVE BOOK · ИСТОРИЧЕСКАЯ БАЗА ПРОГРЕВАЕТСЯ"
     : synchronized ? "LIVE BOOK · СИНХРОНИЗИРОВАН" : "REST SNAPSHOT / НЕПРОВЕРЕННЫЙ ПОТОК";
   byId("orderbook-spread").textContent = "Спред: " + book.spread_bps.toFixed(2) + " bps";
+  byId("orderbook-depth-unit").textContent = "BID DEPTH, " + String(book.quote_currency || "QUOTE");
+  byId("orderbook-ask-unit").textContent = "ASK DEPTH, " + String(book.quote_currency || "QUOTE");
+  byId("orderbook-size-unit").textContent = "РАЗМЕР СДЕЛКИ, " + String(book.quote_currency || "QUOTE");
+  byId("orderbook-history-bid-unit").textContent = "BID DEPTH ±0,5% · " + String(book.quote_currency || "QUOTE");
+  byId("orderbook-history-ask-unit").textContent = "ASK DEPTH ±0,5% · " + String(book.quote_currency || "QUOTE");
   byId("orderbook-mid").textContent = "Mid: " + formatRaw(book.mid_price);
   const depthHost = byId("orderbook-depth");
   depthHost.replaceChildren();
-  for (const [band, item] of Object.entries(book.depth_usd || {})) {
+  for (const [band, item] of Object.entries(book.depth_quote || {})) {
     const row = document.createElement("tr");
-    for (const value of [band + "%", formatRaw(item.bid_usd), formatRaw(item.ask_usd),
+    for (const value of [band + "%", formatRaw(item.bid_quote), formatRaw(item.ask_quote),
       item.imbalance == null ? "—" : (item.imbalance * 100).toFixed(2) + "%"]) {
       const cell = document.createElement("td");
       cell.textContent = value;
@@ -1027,7 +1032,7 @@ async function loadOrderBook() {
     const row = document.createElement("tr");
     const buy = item.buy, sell = item.sell;
     for (const value of [
-      "$" + formatRaw(size),
+      formatRaw(size) + " " + String(book.quote_currency || "quote"),
       buy.estimated_slippage_pct == null ? "нет данных" : buy.estimated_slippage_pct.toFixed(3) + "%",
       sell.estimated_slippage_pct == null ? "нет данных" : sell.estimated_slippage_pct.toFixed(3) + "%",
       "buy " + buy.fill_ratio_pct.toFixed(1) + "% / sell " + sell.fill_ratio_pct.toFixed(1) + "%"
@@ -1069,12 +1074,12 @@ async function loadOrderBook() {
       host.replaceChildren();
       for (const sample of (history.data || []).slice(-20).reverse()) {
         const row = document.createElement("tr");
-        const half = sample.depth_usd?.["0.5"] || {};
+        const half = sample.depth_quote?.["0.5"] || {};
         for (const value of [
           new Date(sample.observed_at).toLocaleTimeString("en-GB", { timeZone: "UTC" }),
           Number(sample.spread_bps).toFixed(2),
-          formatRaw(half.bid_usd),
-          formatRaw(half.ask_usd),
+          formatRaw(half.bid_quote),
+          formatRaw(half.ask_quote),
           String(sample.last_update_id)
         ]) {
           const cell = document.createElement("td");

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import json
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -35,8 +36,13 @@ from bot.historical_research import analyze_price_history, correlate_daily_retur
 from bot.market_liquidity import analyze_order_book, analyze_order_book_history
 from bot.market_flow_analytics import analyze_flow_liquidity
 from bot.storage import MarketStore
+from bot.market_research_storage import MarketResearchStore
 from bot.paper_valuation_scheduler import PaperValuationSettings, run_paper_valuation_scheduler
 from bot.paper_observer_scheduler import PaperObserverSettings, run_paper_observer_scheduler
+from bot.paper_btc_valuation_scheduler import (
+    PaperBtcValuationSettings,
+    run_paper_btc_valuation_scheduler,
+)
 from bot.paper_observer import get_paper_run_status
 
 
@@ -223,8 +229,31 @@ def create_app(
         try:
             valuation_settings = PaperValuationSettings.from_env()
             observer_settings = PaperObserverSettings.from_env()
+            btc_valuation_settings = PaperBtcValuationSettings.from_env()
             if valuation_settings.enabled and observer_settings.enabled:
                 raise ValueError("PAPER_VALUATION_ENABLED and PAPER_OBSERVER_ENABLED cannot both be enabled")
+
+            active_strategy_ids = {
+                settings.strategy_id
+                for settings in (
+                    valuation_settings,
+                    observer_settings,
+                    btc_valuation_settings,
+                )
+                if settings.enabled
+            }
+            configured_strategy_ids = [
+                settings.strategy_id
+                for settings in (
+                    valuation_settings,
+                    observer_settings,
+                    btc_valuation_settings,
+                )
+                if settings.enabled
+            ]
+            if len(active_strategy_ids) != len(configured_strategy_ids):
+                raise ValueError("Enabled paper schedulers must use distinct strategy IDs")
+
             if valuation_settings.enabled:
                 scheduler_tasks.append(asyncio.create_task(
                     run_paper_valuation_scheduler(
@@ -242,6 +271,16 @@ def create_app(
                         settings=observer_settings,
                     ),
                     name="paper-observer-scheduler",
+                ))
+            if btc_valuation_settings.enabled:
+                research_store = MarketResearchStore(market_store.sessions)
+                scheduler_tasks.append(asyncio.create_task(
+                    run_paper_btc_valuation_scheduler(
+                        store=market_store,
+                        research_store=research_store,
+                        settings=btc_valuation_settings,
+                    ),
+                    name="paper-btc-valuation-scheduler",
                 ))
             yield
         finally:
@@ -800,12 +839,20 @@ def create_app(
             else:
                 observed = book.observed_at.replace(tzinfo=UTC) if book.observed_at.tzinfo is None else book.observed_at
                 book_age = max(0, int((datetime.now(UTC) - observed).total_seconds()))
+                book_payload = book.payload if isinstance(book.payload, dict) else {}
+                depth_quote = book_payload.get("depth_quote")
+                depth_half = depth_quote.get("0.5") if isinstance(depth_quote, dict) else {}
                 result["orderbook_context"] = {
                     "status": "fresh" if -1 <= (datetime.now(UTC) - observed).total_seconds() <= 30 and book.data_status == "sequence_synchronised" else "stale",
                     "observed_at": observed.isoformat(),
                     "age_seconds": book_age,
-                    "spread_bps": book.payload.get("spread_bps"),
-                    "depth_imbalance": book.payload.get("depth_imbalance"),
+                    "spread_bps": book_payload.get("spread_bps"),
+                    "depth_imbalance": (
+                        book_payload.get("depth_imbalance")
+                        if book_payload.get("depth_imbalance") is not None
+                        else depth_half.get("imbalance") if isinstance(depth_half, dict) else None
+                    ),
+                    "quote_currency": book_payload.get("quote_currency"),
                     "data_status": book.data_status,
                 }
             return result
@@ -848,6 +895,88 @@ def create_app(
             elif result["trade_coverage"] == "incomplete" and trade_status == "fresh":
                 trade_status = "degraded"
 
+            # Provenance is derived only from persisted per-trade metadata.
+            # Legacy rows without it remain usable for historical analytics,
+            # but cannot qualify as execution-quality evidence.
+            trade_provenance_rows = []
+            trade_provenance_valid = bool(rows)
+            allowed_trade_endpoints = {
+                "binance_spot_ws_aggtrade", "binance_spot_rest_aggtrades"
+            }
+            for trade_row in rows:
+                ingested = getattr(trade_row, "ingested_at", None)
+                ingested = (
+                    ingested.replace(tzinfo=UTC)
+                    if isinstance(ingested, datetime) and ingested.tzinfo is None
+                    else ingested.astimezone(UTC) if isinstance(ingested, datetime) else None
+                )
+                endpoint = getattr(trade_row, "endpoint_id", None)
+                roots = getattr(trade_row, "upstream_roots", None)
+                expected_endpoint = (
+                    "binance_spot_ws_aggtrade"
+                    if getattr(trade_row, "source", None) == "binance_spot_aggtrade"
+                    else "binance_spot_rest_aggtrades"
+                    if getattr(trade_row, "source", None) == "binance_spot_aggtrade_rest"
+                    else None
+                )
+                provenance_identity = (
+                    {
+                        "source_id": getattr(trade_row, "source_id", None),
+                        "provider": getattr(trade_row, "provider", None),
+                        "market_type": getattr(trade_row, "market_type", None),
+                        "endpoint_id": endpoint,
+                        "upstream_roots": roots,
+                        "ingested_at": ingested.isoformat(),
+                        "payload_hash": getattr(trade_row, "payload_hash", None),
+                    }
+                    if ingested is not None else None
+                )
+                expected_provenance_hash = (
+                    hashlib.sha256(json.dumps(
+                        provenance_identity, sort_keys=True, separators=(",", ":"),
+                        ensure_ascii=False, allow_nan=False,
+                    ).encode("utf-8")).hexdigest()
+                    if provenance_identity is not None else None
+                )
+                valid_row = (
+                    getattr(trade_row, "source_id", None) == "binance_spot_aggtrade"
+                    and getattr(trade_row, "provider", None) == "binance"
+                    and getattr(trade_row, "market_type", None) == "spot"
+                    and endpoint == expected_endpoint
+                    and endpoint in allowed_trade_endpoints
+                    and roots == ["binance.com"]
+                    and isinstance(getattr(trade_row, "payload_hash", None), str)
+                    and len(trade_row.payload_hash) == 64
+                    and isinstance(getattr(trade_row, "provenance_hash", None), str)
+                    and trade_row.provenance_hash == expected_provenance_hash
+                    and ingested is not None
+                )
+                trade_provenance_valid = trade_provenance_valid and valid_row
+                trade_provenance_rows.append((trade_row, ingested, endpoint))
+            latest_trade_ingested_at = (
+                max((item[1] for item in trade_provenance_rows if item[1] is not None), default=None)
+            )
+            if (
+                latest_trade_ingested_at is None
+                or (now - latest_trade_ingested_at).total_seconds() < -1
+                or (now - latest_trade_ingested_at).total_seconds() > 30
+            ):
+                trade_provenance_valid = False
+            trade_window_hash = None
+            if trade_provenance_valid:
+                trade_window_payload = [
+                    {
+                        "symbol": row.symbol,
+                        "aggregate_trade_id": row.aggregate_trade_id,
+                        "payload_hash": row.payload_hash,
+                        "endpoint_id": endpoint,
+                    }
+                    for row, _, endpoint in trade_provenance_rows
+                ]
+                trade_window_hash = hashlib.sha256(json.dumps(
+                    trade_window_payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+                ).encode("utf-8")).hexdigest()
+
             def heartbeat_health(record: Any) -> dict[str, Any]:
                 if record is None or record.last_heartbeat_at is None:
                     return {"status": "unknown", "age_seconds": None, "future_dated": False}
@@ -867,22 +996,82 @@ def create_app(
                 book_sample_health = {
                     "status": "unknown", "age_seconds": None, "last_observed_at": None,
                     "symbol": normalized, "venue": "binance", "source": "binance_spot_diff_depth",
-                    "best_bid": None, "best_ask": None, "exchange_event_time": None,
+                    "best_bid": None, "best_ask": None, "quote_currency": None,
+                    "exchange_event_time": None,
                 }
             else:
                 sample_time = latest_book.observed_at
                 sample_time = sample_time.replace(tzinfo=UTC) if sample_time.tzinfo is None else sample_time.astimezone(UTC)
                 sample_age = (now - sample_time).total_seconds()
+                levels = latest_book.payload if isinstance(latest_book.payload, dict) else {}
+                provenance = levels.get("evidence_provenance")
+                provenance = provenance if isinstance(provenance, dict) else {}
+                payload_without_provenance = {
+                    key: value for key, value in levels.items() if key != "evidence_provenance"
+                }
+                try:
+                    canonical_payload = json.dumps(
+                        payload_without_provenance, sort_keys=True, separators=(",", ":"),
+                        ensure_ascii=False, allow_nan=False,
+                    ).encode("utf-8")
+                    payload_hash_valid = (
+                        isinstance(provenance.get("payload_sha256"), str)
+                        and len(provenance["payload_sha256"]) == 64
+                        and hashlib.sha256(canonical_payload).hexdigest() == provenance["payload_sha256"]
+                    )
+                except (TypeError, ValueError):
+                    payload_hash_valid = False
+                received_at_raw = provenance.get("received_at")
+                received_at = None
+                if isinstance(received_at_raw, str):
+                    try:
+                        parsed_received_at = datetime.fromisoformat(received_at_raw.replace("Z", "+00:00"))
+                        if parsed_received_at.tzinfo is not None and parsed_received_at.utcoffset() is not None:
+                            received_at = parsed_received_at.astimezone(UTC)
+                    except ValueError:
+                        received_at = None
+                provenance_without_hash = {
+                    key: value for key, value in provenance.items() if key != "provenance_sha256"
+                }
+                try:
+                    canonical_provenance = json.dumps(
+                        provenance_without_hash, sort_keys=True, separators=(",", ":"),
+                        ensure_ascii=False, allow_nan=False,
+                    ).encode("utf-8")
+                    provenance_hash_valid = (
+                        isinstance(provenance.get("provenance_sha256"), str)
+                        and hashlib.sha256(canonical_provenance).hexdigest()
+                        == provenance["provenance_sha256"]
+                    )
+                except (TypeError, ValueError):
+                    provenance_hash_valid = False
+                provenance_valid = (
+                    provenance_hash_valid
+                    and provenance.get("schema_version") == 1
+                    and provenance.get("source_id") == "binance_spot_l2"
+                    and provenance.get("provider") == "binance"
+                    and provenance.get("venue") == "binance"
+                    and provenance.get("market_type") == "spot"
+                    and provenance.get("instrument") == normalized
+                    and provenance.get("quote_currency") == levels.get("quote_currency")
+                    and provenance.get("endpoint_id") == "binance_spot_ws_diff_depth+rest_depth_snapshot"
+                    and provenance.get("upstream_roots") == ["binance.com"]
+                    and provenance.get("sequence_id") == str(latest_book.last_update_id)
+                    and provenance.get("observed_at") == latest_book.observed_at.isoformat()
+                    and received_at is not None
+                    and -1 <= (now - received_at).total_seconds() <= 30
+                    and payload_hash_valid
+                )
                 sample_status = (
                     "stale" if sample_age < -1 or sample_age > 30
-                    else "healthy" if latest_book.data_status == "sequence_synchronised"
+                    else "healthy" if latest_book.data_status == "sequence_synchronised" and provenance_valid
                     else "degraded"
                 )
-                levels = latest_book.payload if isinstance(latest_book.payload, dict) else {}
-                bids = levels.get("bids")
-                asks = levels.get("asks")
-                best_bid = bids[0][0] if isinstance(bids, list) and bids and isinstance(bids[0], (list, tuple)) and bids[0] else None
-                best_ask = asks[0][0] if isinstance(asks, list) and asks and isinstance(asks[0], (list, tuple)) and asks[0] else None
+                # Persisted order-book samples store normalized top-of-book fields,
+                # not the raw bid/ask level arrays.
+                best_bid = levels.get("best_bid")
+                best_ask = levels.get("best_ask")
+                quote_currency = levels.get("quote_currency")
                 exchange_time_ms = levels.get("last_exchange_event_time_ms")
                 exchange_event_time = None
                 if isinstance(exchange_time_ms, int) and not isinstance(exchange_time_ms, bool) and exchange_time_ms > 0:
@@ -895,10 +1084,21 @@ def create_app(
                     "age_seconds": round(max(0, sample_age), 3),
                     "last_observed_at": sample_time.isoformat(),
                     "symbol": normalized,
-                    "venue": "binance",
-                    "source": "binance_spot_diff_depth",
+                    "venue": provenance.get("venue") if provenance_valid else None,
+                    "provider": provenance.get("provider") if provenance_valid else None,
+                    "source_id": provenance.get("source_id") if provenance_valid else None,
+                    "source": "binance_spot_diff_depth" if provenance_valid else None,
+                    "market_type": provenance.get("market_type") if provenance_valid else None,
+                    "endpoint_id": provenance.get("endpoint_id") if provenance_valid else None,
+                    "upstream_roots": provenance.get("upstream_roots") if provenance_valid else None,
+                    "payload_sha256": provenance.get("payload_sha256") if provenance_valid else None,
+                    "provenance_sha256": provenance.get("provenance_sha256") if provenance_valid else None,
+                    "sequence_id": provenance.get("sequence_id") if provenance_valid else None,
+                    "received_at": provenance.get("received_at") if provenance_valid else None,
+                    "provenance_valid": provenance_valid,
                     "best_bid": str(best_bid) if best_bid is not None else None,
                     "best_ask": str(best_ask) if best_ask is not None else None,
+                    "quote_currency": quote_currency,
                     "last_update_id": latest_book.last_update_id if type(latest_book.last_update_id) is int and latest_book.last_update_id >= 0 else None,
                     "exchange_event_time": exchange_event_time,
                 }
@@ -916,6 +1116,14 @@ def create_app(
                     "trade_age_seconds": trade_health["age_seconds"],
                     "last_trade_time": trade_health["last_trade_time"],
                     "coverage": result["trade_coverage"],
+                    "source_id": "binance_spot_aggtrade" if trade_provenance_valid else None,
+                    "provider": "binance" if trade_provenance_valid else None,
+                    "market_type": "spot" if trade_provenance_valid else None,
+                    "endpoint_ids": sorted({item[2] for item in trade_provenance_rows}) if trade_provenance_valid else None,
+                    "upstream_roots": ["binance.com"] if trade_provenance_valid else None,
+                    "payload_sha256": trade_window_hash,
+                    "ingested_at": latest_trade_ingested_at.isoformat() if trade_provenance_valid else None,
+                    "provenance_valid": trade_provenance_valid,
                     "gap_count": result["trade_id_gap_count"],
                     "duplicate_trade_id_count": result["duplicate_trade_id_count"],
                     "trades_truncated": result["trades_truncated"],
@@ -1072,7 +1280,8 @@ def create_app(
                     "last_update_id": row.last_update_id,
                     "data_status": row.data_status,
                     "spread_bps": row.payload.get("spread_bps"),
-                    "depth_usd": row.payload.get("depth_usd"),
+                    "depth_quote": row.payload.get("depth_quote"),
+                    "quote_currency": row.payload.get("quote_currency"),
                     "visible_large_orders": row.payload.get("visible_large_orders", []),
                 }
                 for row in rows
@@ -1156,15 +1365,16 @@ def create_app(
                     }
                 else:
                     book_payload = orderbook_latest.payload
-                    depth_half = book_payload.get("depth_usd", {}).get("0.5", {})
+                    depth_half = book_payload.get("depth_quote", {}).get("0.5", {})
                     sell_10k = book_payload.get("simulated_execution", {}).get("10000", {}).get("sell", {})
                     orderbook_metrics = {
                         "status": "healthy",
                         "symbol": "BTCUSDT",
                         "age_seconds": book_age,
                         "spread_bps": book_payload.get("spread_bps"),
-                        "bid_depth_0_5pct_usd": depth_half.get("bid_usd"),
-                        "ask_depth_0_5pct_usd": depth_half.get("ask_usd"),
+                        "quote_currency": book_payload.get("quote_currency"),
+                        "bid_depth_0_5pct_quote": depth_half.get("bid_quote"),
+                        "ask_depth_0_5pct_quote": depth_half.get("ask_quote"),
                         "depth_imbalance_0_5pct": depth_half.get("imbalance"),
                         "simulated_10k_sell_slippage_pct": sell_10k.get("estimated_slippage_pct"),
                         "simulated_10k_sell_fill_ratio_pct": sell_10k.get("fill_ratio_pct"),

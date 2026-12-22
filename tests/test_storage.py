@@ -268,6 +268,20 @@ async def test_pool_snapshot_query_can_separate_historical_buckets_from_live_sna
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("invalid_sequence", [True, 987.5, " 987 ", "+987", "-1"])
+async def test_order_book_storage_rejects_noncanonical_sequence_id(invalid_sequence):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    with pytest.raises(ValueError, match="sequence ID"):
+        await store.save_order_book_sample("BTCUSDT", {
+            "sampled_at": datetime.now(UTC).isoformat(),
+            "lastUpdateId": invalid_sequence,
+        })
+    assert await store.get_order_book_samples("BTCUSDT", hours=1) == []
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_order_book_sample_round_trip_and_history():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
@@ -278,6 +292,33 @@ async def test_order_book_sample_round_trip_and_history():
         "data_status": "sequence_synchronised",
         "spread_bps": 2.5,
         "depth_usd": {"0.5": {"bid_usd": 100000, "ask_usd": 90000}},
+        "l2_observation": {
+            "schema_version": 2,
+            "source_id": "binance_spot_l2",
+            "provider_id": "binance",
+            "upstream_ids": ["exchange:binance"],
+            "instrument": "BTCUSDT",
+            "market_type": "spot",
+            "endpoint": "binance_spot_ws_diff_depth+rest_depth_snapshot",
+            "base_asset": "BTC",
+            "quote_asset": "USDT",
+            "event_time": now.isoformat(),
+            "received_at": now.isoformat(),
+            "sequence_id": "987",
+            "bids": [["100", "2.5"], ["99", "4"]],
+            "asks": [["101", "3"], ["102", "5"]],
+            "raw_payload_sha256": "a" * 64,
+            "evidence_sha256": "d0dbe7683efc21aeb2196b2e6af019fedbcb58b78ebbca5927d5b1cb731a59ce",
+            "evidence_hash_semantics": "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3",
+            "snapshot_payload_sha256": "c" * 64,
+            "normalized_book_sha256": "ecbb3c342a362977b7487bc511139eb67a38a62b4ef995e4cf68f6bd69e0a57b",
+            "previous_evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
+            "event_payload_sha256": ["a" * 64],
+            "snapshot_update_id": 986,
+            "first_update_id": 987,
+            "latest_update_id": 987,
+            "applied_event_count": 1,
+        },
     }
     await store.save_order_book_sample("BTCUSDT", payload)
     latest = await store.get_latest_order_book_sample("BTCUSDT")
@@ -286,10 +327,127 @@ async def test_order_book_sample_round_trip_and_history():
     assert latest.last_update_id == 987
     assert latest.data_status == "sequence_synchronised"
     assert latest.payload["spread_bps"] == 2.5
+    restored = latest.payload["l2_observation"]
+    assert restored["source_id"] == "binance_spot_l2"
+    assert restored["instrument"] == "BTCUSDT"
+    assert restored["sequence_id"] == "987"
+    assert restored["bids"] == [["100", "2.5"], ["99", "4"]]
+    assert restored["asks"] == [["101", "3"], ["102", "5"]]
+    assert restored["raw_payload_sha256"] == "a" * 64
+    assert restored["evidence_sha256"] == (
+        "d0dbe7683efc21aeb2196b2e6af019fedbcb58b78ebbca5927d5b1cb731a59ce"
+    )
+    assert restored["evidence_hash_semantics"] == (
+        "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3"
+    )
     assert len(history) == 1
+    assert history[0].payload["l2_observation"] == restored
     assert await store.prune_order_book_samples(retention_days=30) == 0
     await store.close()
 
+
+
+@pytest.mark.asyncio
+async def test_order_book_storage_links_consecutive_l2_evidence_checkpoints():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    now = datetime.now(UTC)
+    first_digest = "d55f62247ac3f6884f02c71a90d3209412ecd82dee84e6de85157f1736bf36ca"
+    second_digest = "d195595fcb3a9f71f5837c94a42182bef1a2a3bf4086ee84a31ad85666b1ba4d"
+    seed = "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c"
+    first = {
+        "sampled_at": now.isoformat(), "lastUpdateId": 987,
+        "l2_observation": {
+            "schema_version": 2, "source_id": "binance_spot_l2",
+            "provider_id": "binance", "upstream_ids": ["exchange:binance"],
+            "instrument": "BTCUSDT", "market_type": "spot",
+            "endpoint": "binance_spot_ws_diff_depth+rest_depth_snapshot",
+            "base_asset": "BTC", "quote_asset": "USDT",
+            "event_time": now.isoformat(), "received_at": now.isoformat(),
+            "sequence_id": "987", "bids": [["100", "2"], ["99", "4"]],
+            "asks": [["101", "3"], ["102", "5"]],
+            "raw_payload_sha256": "a" * 64, "evidence_sha256": first_digest,
+            "evidence_hash_semantics": "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3",
+            "snapshot_payload_sha256": "c" * 64,
+            "normalized_book_sha256": "15c9314dbcaaf1af60aab695eda80c55a875a944b2cf8929eeee64c66354f6d1",
+            "previous_evidence_sha256": seed,
+            "event_payload_sha256": ["a" * 64], "snapshot_update_id": 986,
+            "first_update_id": 987, "latest_update_id": 987, "applied_event_count": 1,
+        },
+    }
+    await store.save_order_book_sample("BTCUSDT", first)
+    second_time = now + timedelta(seconds=1)
+    second = {
+        "sampled_at": second_time.isoformat(), "lastUpdateId": 988,
+        "l2_observation": {
+            **first["l2_observation"],
+            "event_time": second_time.isoformat(), "received_at": second_time.isoformat(),
+            "normalized_book_sha256": "411d87bfcf6e0dedaf8ddf778030c6caf6f7a788f9a96a154e1e7b623f65a1c3",
+            "sequence_id": "988", "raw_payload_sha256": "d" * 64,
+            "evidence_sha256": second_digest, "previous_evidence_sha256": first_digest,
+            "event_payload_sha256": ["d" * 64], "latest_update_id": 988,
+            "applied_event_count": 2,
+        },
+    }
+    await store.save_order_book_sample("BTCUSDT", second)
+    history = await store.get_order_book_samples("BTCUSDT", hours=1)
+    assert len(history) == 2
+    assert history[1].payload["l2_observation"]["previous_evidence_sha256"] == first_digest
+    await store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda item: item.update(sequence_id="988"),
+        lambda item: item.update(raw_payload_sha256="not-a-digest"),
+        lambda item: item.update(received_at="2026-12-20T00:00:00+00:00"),
+        lambda item: item.update(bids=[["100", "2"], ["101", "1"]]),
+        lambda item: item.update(asks=[["100", "2"]]),
+        lambda item: item.update(upstream_ids=[]),
+        lambda item: item.update(provider_id="unknown"),
+        lambda item: item.update(upstream_ids=["exchange:other"]),
+        lambda item: item.update(base_asset="ETH"),
+        lambda item: item.update(sequence_id="+987"),
+        lambda item: item.update(event_payload_sha256=["d" * 64]),
+        lambda item: item.update(normalized_book_sha256="d" * 64),
+        lambda item: item.update(previous_evidence_sha256="d" * 64),
+        lambda item: item.update(applied_event_count=True),
+        lambda item: item.update(bids=[[100, "2"]]),
+    ],
+)
+async def test_order_book_storage_rejects_invalid_typed_l2_evidence(mutate):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    now = datetime.now(UTC)
+    observation = {
+        "schema_version": 2, "source_id": "binance_spot_l2",
+        "provider_id": "binance", "upstream_ids": ["exchange:binance"],
+        "instrument": "BTCUSDT", "market_type": "spot",
+        "endpoint": "binance_spot_ws_diff_depth+rest_depth_snapshot",
+        "base_asset": "BTC", "quote_asset": "USDT",
+        "event_time": now.isoformat(), "received_at": now.isoformat(),
+        "sequence_id": "987", "bids": [["100", "2.5"], ["99", "4"]],
+        "asks": [["101", "3"], ["102", "5"]],
+        "raw_payload_sha256": "a" * 64,
+        "evidence_sha256": "d0dbe7683efc21aeb2196b2e6af019fedbcb58b78ebbca5927d5b1cb731a59ce",
+        "evidence_hash_semantics": "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3",
+        "snapshot_payload_sha256": "c" * 64,
+        "normalized_book_sha256": "ecbb3c342a362977b7487bc511139eb67a38a62b4ef995e4cf68f6bd69e0a57b",
+        "previous_evidence_sha256": "21eb245820997c5170a5a6ec08f850e5651d6b5feefbd12efed70f3b2a644f6c",
+        "event_payload_sha256": ["a" * 64], "snapshot_update_id": 986,
+        "first_update_id": 987, "latest_update_id": 987,
+        "applied_event_count": 1,
+    }
+    mutate(observation)
+    with pytest.raises(ValueError):
+        await store.save_order_book_sample("BTCUSDT", {
+            "sampled_at": now.isoformat(), "lastUpdateId": 987,
+            "data_status": "sequence_synchronised", "l2_observation": observation,
+        })
+    assert await store.get_order_book_samples("BTCUSDT", hours=1) == []
+    await store.close()
 
 @pytest.mark.asyncio
 async def test_copy_trader_profile_snapshot_is_append_only_and_forced_unverified():

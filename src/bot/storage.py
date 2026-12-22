@@ -1,26 +1,50 @@
 """Async SQLAlchemy storage for BTC candles and THORChain pool snapshots."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import math
 import os
 import re
 import uuid
+from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Integer, Numeric, String, Text, UniqueConstraint, delete, func, inspect, select, text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Index, Integer, Numeric, String, Text, UniqueConstraint, delete, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
+
+from bot.paper_intent import fingerprint_paper_intent, paper_intent_fill_mismatches
 
 
 class Base(DeclarativeBase):
     pass
+
+
+class ExactDecimalText(TypeDecorator[Decimal]):
+    """Store Decimal values as canonical text to avoid SQLite REAL precision loss."""
+
+    impl = String(80)
+    cache_ok = True
+
+    def process_bind_param(self, value: Decimal | str | None, dialect) -> str | None:
+        if value is None:
+            return None
+        amount = Decimal(str(value))
+        text_value = format(amount, "f")
+        if "." in text_value:
+            text_value = text_value.rstrip("0").rstrip(".")
+        return text_value or "0"
+
+    def process_result_value(self, value: str | None, dialect) -> Decimal | None:
+        return Decimal(value) if value is not None else None
 
 
 class BTCCandle(Base):
@@ -154,6 +178,155 @@ class NotificationOutbox(Base):
     last_error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 
+_L2_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+_L2_DECIMAL_RE = re.compile(r"^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
+
+
+def _validate_persisted_l2_observation(
+    symbol: str, last_update_id: int, observation: Any
+) -> None:
+    """Fail closed on malformed typed L2 evidence before it enters JSON history."""
+    required = {
+        "schema_version", "source_id", "provider_id", "upstream_ids",
+        "instrument", "market_type", "endpoint", "base_asset", "quote_asset",
+        "event_time", "received_at", "sequence_id", "bids", "asks",
+        "raw_payload_sha256", "evidence_sha256", "evidence_hash_semantics",
+        "snapshot_payload_sha256", "normalized_book_sha256", "previous_evidence_sha256",
+        "event_payload_sha256", "snapshot_update_id", "first_update_id",
+        "latest_update_id", "applied_event_count",
+    }
+    if not isinstance(observation, dict) or set(observation) != required:
+        raise ValueError("Typed L2 observation has an invalid schema")
+    if observation["schema_version"] != 2:
+        raise ValueError("Unsupported typed L2 observation schema")
+    normalized_symbol = symbol.strip().upper()
+    if (
+        observation["instrument"] != normalized_symbol
+        or observation["market_type"] != "spot"
+        or not all(isinstance(observation.get(key), str) and observation[key].strip()
+                   for key in ("source_id", "provider_id", "instrument", "endpoint",
+                               "base_asset", "quote_asset", "sequence_id",
+                               "evidence_hash_semantics"))
+    ):
+        raise ValueError("Typed L2 observation identity is inconsistent")
+    # This persisted path currently accepts only the Binance Spot adapter. Do not
+    # let caller-supplied labels disguise another venue or an unknown lineage.
+    if (
+        observation["source_id"] != "binance_spot_l2"
+        or observation["provider_id"] != "binance"
+        or observation["endpoint"] != "binance_spot_ws_diff_depth+rest_depth_snapshot"
+        or observation["upstream_ids"] != ["exchange:binance"]
+        or observation["base_asset"] + observation["quote_asset"] != normalized_symbol
+    ):
+        raise ValueError("Typed L2 provider lineage or asset identity is inconsistent")
+    if (
+        not isinstance(observation["sequence_id"], str)
+        or not re.fullmatch(r"[0-9]+", observation["sequence_id"])
+        or observation["sequence_id"] != str(last_update_id)
+    ):
+        raise ValueError("Typed L2 sequence does not match stored sample")
+    roots = observation["upstream_ids"]
+    if not isinstance(roots, list) or not roots or any(
+        not isinstance(root, str) or not root.strip() for root in roots
+    ) or len(set(roots)) != len(roots):
+        raise ValueError("Typed L2 upstream lineage is invalid")
+    for field in (
+        "raw_payload_sha256", "evidence_sha256", "snapshot_payload_sha256",
+        "normalized_book_sha256", "previous_evidence_sha256",
+    ):
+        if not isinstance(observation[field], str) or not _L2_DIGEST_RE.fullmatch(observation[field]):
+            raise ValueError(f"Typed L2 {field} is invalid")
+    event_hashes = observation["event_payload_sha256"]
+    if (
+        not isinstance(event_hashes, list) or len(event_hashes) > 5000
+        or any(not isinstance(item, str) or not _L2_DIGEST_RE.fullmatch(item) for item in event_hashes)
+    ):
+        raise ValueError("Typed L2 event evidence list is invalid")
+    if (
+        isinstance(observation["applied_event_count"], bool)
+        or not isinstance(observation["applied_event_count"], int)
+        or observation["applied_event_count"] < max(1, len(event_hashes))
+        or isinstance(observation["snapshot_update_id"], bool)
+        or not isinstance(observation["snapshot_update_id"], int)
+        or observation["snapshot_update_id"] < 0
+        or observation["first_update_id"] is None
+        or isinstance(observation["latest_update_id"], bool)
+        or not isinstance(observation["latest_update_id"], int)
+        or observation["latest_update_id"] != last_update_id
+        or observation["latest_update_id"] < observation["snapshot_update_id"]
+        or observation["first_update_id"] is not None
+           and (isinstance(observation["first_update_id"], bool)
+                or not isinstance(observation["first_update_id"], int)
+                or observation["first_update_id"] < 0
+                or observation["first_update_id"] > observation["latest_update_id"])
+    ):
+        raise ValueError("Typed L2 bridge sequence metadata is invalid")
+    if event_hashes and observation["raw_payload_sha256"] != event_hashes[-1]:
+        raise ValueError("Typed L2 latest raw event hash does not match bridge segment")
+    seed = hashlib.sha256(
+        b"binance-spot-l2-snapshot-v1:" + bytes.fromhex(observation["snapshot_payload_sha256"])
+    ).hexdigest()
+    chain = observation["previous_evidence_sha256"]
+    if chain == seed:
+        pass
+    for event_hash in event_hashes:
+        chain = hashlib.sha256(
+            b"binance-spot-l2-bridge-v1:"
+            + bytes.fromhex(chain) + bytes.fromhex(event_hash)
+        ).hexdigest()
+    normalized_book = {
+        "symbol": normalized_symbol,
+        "last_update_id": last_update_id,
+        "bids": observation["bids"],
+        "asks": observation["asks"],
+    }
+    normalized_bytes = json.dumps(
+        normalized_book, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
+    ).encode("utf-8")
+    normalized_digest = hashlib.sha256(normalized_bytes).hexdigest()
+    if normalized_digest != observation["normalized_book_sha256"]:
+        raise ValueError("Typed L2 normalized book digest does not match stored levels")
+    checkpoint_digest = hashlib.sha256(
+        b"binance-spot-l2-checkpoint-v1:"
+        + bytes.fromhex(chain) + bytes.fromhex(normalized_digest)
+    ).hexdigest()
+    if checkpoint_digest != observation["evidence_sha256"]:
+        raise ValueError("Typed L2 evidence checkpoint digest does not match event segment and book")
+    try:
+        event_time = datetime.fromisoformat(observation["event_time"].replace("Z", "+00:00"))
+        received_at = datetime.fromisoformat(observation["received_at"].replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise ValueError("Typed L2 timestamps are invalid") from exc
+    if (
+        event_time.tzinfo is None or event_time.utcoffset() is None
+        or received_at.tzinfo is None or received_at.utcoffset() is None
+        or received_at < event_time
+    ):
+        raise ValueError("Typed L2 timestamps must be aware and ordered")
+
+    def validate_side(levels: Any, *, bids: bool) -> None:
+        if not isinstance(levels, list) or not levels or len(levels) > 5000:
+            raise ValueError("Typed L2 book side must contain between 1 and 5000 levels")
+        previous: Decimal | None = None
+        for level in levels:
+            if not isinstance(level, list) or len(level) != 2:
+                raise ValueError("Typed L2 level must contain price and quantity")
+            if any(not isinstance(value, str) or not _L2_DECIMAL_RE.fullmatch(value) for value in level):
+                raise ValueError("Typed L2 levels must use canonical decimal strings")
+            price, quantity = (Decimal(value) for value in level)
+            if not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity <= 0:
+                raise ValueError("Typed L2 levels must be positive finite decimals")
+            if previous is not None and ((bids and price >= previous) or (not bids and price <= previous)):
+                raise ValueError("Typed L2 levels are not strictly price sorted")
+            previous = price
+
+    validate_side(observation["bids"], bids=True)
+    validate_side(observation["asks"], bids=False)
+    if Decimal(observation["bids"][0][0]) >= Decimal(observation["asks"][0][0]):
+        raise ValueError("Typed L2 book is crossed")
+
+
 class OrderBookSample(Base):
     __tablename__ = "order_book_samples"
     __table_args__ = (UniqueConstraint("symbol", "observed_at", name="uq_order_book_samples_symbol_observed_at"),)
@@ -164,6 +337,29 @@ class OrderBookSample(Base):
     last_update_id: Mapped[int] = mapped_column(BigInteger)
     data_status: Mapped[str] = mapped_column(String(40))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class OKXSpotBookObservation(Base):
+    """Provider-isolated immutable OKX Spot L2 observations; never a Binance quality input."""
+    __tablename__ = "okx_spot_book_observations"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider_id", "instrument", "sequence_id",
+            name="uq_okx_spot_book_provider_instrument_sequence",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider_id: Mapped[str] = mapped_column(String(40), default="okx")
+    source_id: Mapped[str] = mapped_column(String(80))
+    instrument: Mapped[str] = mapped_column(String(30), index=True)
+    endpoint: Mapped[str] = mapped_column(String(120))
+    sequence_id: Mapped[str] = mapped_column(String(40))
+    event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    raw_payload_sha256: Mapped[str] = mapped_column(String(64))
+    normalized_book_sha256: Mapped[str] = mapped_column(String(64))
+    observation_payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
 class AggregateTradeRecord(Base):
@@ -184,6 +380,13 @@ class AggregateTradeRecord(Base):
     aggressor_side: Mapped[str] = mapped_column(String(4))
     source: Mapped[str] = mapped_column(String(40))
     payload_hash: Mapped[str] = mapped_column(String(64))
+    source_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    market_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    endpoint_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    upstream_roots: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    provenance_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class StablecoinPriceObservation(Base):
@@ -211,6 +414,31 @@ def _utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
+
+
+def _validate_btc_quote_event_time(
+    event_time: datetime, observed_at: datetime, max_quote_age_seconds: int,
+    max_future_skew_seconds: int = 0,
+) -> None:
+    if (
+        not isinstance(event_time, datetime)
+        or event_time.tzinfo is None
+        or event_time.utcoffset() is None
+        or not isinstance(observed_at, datetime)
+        or observed_at.tzinfo is None
+        or observed_at.utcoffset() is None
+        or type(max_quote_age_seconds) is not int
+        or max_quote_age_seconds < 1
+        or type(max_future_skew_seconds) is not int
+        or max_future_skew_seconds < 0
+    ):
+        raise ValueError("BTC quote freshness policy or timestamps are invalid")
+    age = _utc(observed_at) - _utc(event_time)
+    if (
+        age < -timedelta(seconds=max_future_skew_seconds)
+        or age > timedelta(seconds=max_quote_age_seconds)
+    ):
+        raise ValueError("BTC quote event time is outside the configured freshness window")
 
 
 def _hyperliquid_snapshot_json_value(value: Any) -> Any:
@@ -567,8 +795,8 @@ class PaperPosition(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     strategy_id: Mapped[str] = mapped_column(String(80), index=True)
     asset: Mapped[str] = mapped_column(String(40), index=True)
-    quantity: Mapped[Decimal] = mapped_column(Numeric(28, 10))
-    average_cost: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    quantity: Mapped[Decimal] = mapped_column(ExactDecimalText())
+    average_cost: Mapped[Decimal] = mapped_column(ExactDecimalText())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -578,6 +806,13 @@ class PaperLedgerEvent(Base):
     __tablename__ = "paper_ledger_events"
     __table_args__ = (
         UniqueConstraint("event_key", name="uq_paper_ledger_events_event_key"),
+        Index(
+            "uq_paper_ledger_events_risk_event_id",
+            "risk_event_id",
+            unique=True,
+            sqlite_where=text("risk_event_id IS NOT NULL"),
+            postgresql_where=text("risk_event_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -587,8 +822,8 @@ class PaperLedgerEvent(Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     asset: Mapped[str | None] = mapped_column(String(40), nullable=True)
     side: Mapped[str | None] = mapped_column(String(8), nullable=True)
-    quantity: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
-    price: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
+    quantity: Mapped[Decimal | None] = mapped_column(ExactDecimalText(), nullable=True)
+    price: Mapped[Decimal | None] = mapped_column(ExactDecimalText(), nullable=True)
     fee: Mapped[Decimal] = mapped_column(Numeric(28, 10), default=Decimal("0"))
     cash_delta: Mapped[Decimal] = mapped_column(Numeric(28, 10))
     realized_pnl: Mapped[Decimal] = mapped_column(Numeric(28, 10), default=Decimal("0"))
@@ -614,6 +849,27 @@ class PaperEquitySnapshot(Base):
     cash_balance_usd: Mapped[Decimal] = mapped_column(Numeric(28, 10))
     market_value_usd: Mapped[Decimal] = mapped_column(Numeric(28, 10))
     unrealized_pnl_usd: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class PaperPortfolioValuationSnapshot(Base):
+    """Append-only complete valuation snapshot in the portfolio's declared base currency."""
+
+    __tablename__ = "paper_portfolio_valuation_snapshots"
+    __table_args__ = (
+        UniqueConstraint("snapshot_key", name="uq_paper_portfolio_valuation_snapshot_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    snapshot_key: Mapped[str] = mapped_column(String(64), index=True)
+    strategy_id: Mapped[str] = mapped_column(String(80), index=True)
+    base_currency: Mapped[str] = mapped_column(String(3), index=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    equity: Mapped[Decimal] = mapped_column(Numeric(38, 18))
+    cash_balance: Mapped[Decimal] = mapped_column(Numeric(38, 18))
+    market_value: Mapped[Decimal] = mapped_column(Numeric(38, 18))
+    unrealized_pnl: Mapped[Decimal] = mapped_column(Numeric(38, 18))
     payload_hash: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
@@ -652,6 +908,7 @@ class PaperRunObservation(Base):
     status: Mapped[str] = mapped_column(String(16), index=True)
     reconciliation_status: Mapped[str] = mapped_column(String(16))
     equity_snapshot_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    btc_valuation_snapshot_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     payload_hash: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
@@ -720,6 +977,9 @@ class MarketStore:
             url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
         self.engine = create_async_engine(url, pool_pre_ping=True)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+        # SQLite has no SELECT FOR UPDATE; serialize paper fills within this store instance.
+        # PostgreSQL keeps using database row locks for cross-process serialization.
+        self._paper_fill_lock = asyncio.Lock()
 
     @asynccontextmanager
     async def aggregate_trade_id_snapshot(self):
@@ -765,6 +1025,11 @@ class MarketStore:
         if not self.is_sqlite:
             raise RuntimeError("Production schema must be managed by Alembic migrations.")
         from bot import market_research_storage  # noqa: F401 — register append-only research tables
+        from bot import btc_quorum_policy_storage  # noqa: F401 — register immutable BTC risk policy tables
+        from bot import btc_policy_approval_storage  # noqa: F401 — register signed BTC approval tables
+        from bot import btc_security_storage  # noqa: F401 — register BTC security role events
+        from bot import btc_security_sessions  # noqa: F401 — register BTC admin sessions
+        from bot import btc_security_oidc_transactions  # noqa: F401 — register BTC OIDC transactions
         async with self.engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
 
@@ -787,7 +1052,13 @@ class MarketStore:
             "hyperliquid_collection_source_snapshots", "hyperliquid_collection_cycles",
             "watchdog_alert_state", "notification_outbox", "risk_audit_events",
             "paper_portfolios", "paper_positions", "paper_ledger_events", "paper_equity_snapshots",
+            "paper_portfolio_valuation_snapshots",
             "aggregate_trade_records", "market_source_versions", "raw_spot_observations",
+            "canonical_root_registry_snapshots", "canonical_source_version_pins",
+            "btc_quorum_risk_policy_snapshots", "btc_quorum_risk_policy_pins",
+            "btc_policy_reviewer_keys", "btc_policy_reviewer_key_events",
+            "btc_policy_approval_decisions", "btc_security_role_events",
+            "btc_admin_sessions", "btc_oidc_login_transactions",
             "market_anomaly_events", "market_anomaly_reviews", "research_evidence_records",
         }
         missing = required - tables
@@ -1171,14 +1442,190 @@ class MarketStore:
                     last_update_id = payload.get("last_update_id")
                 if last_update_id is None:
                     raise ValueError("Order-book sample is missing its update sequence ID")
+                if (
+                    isinstance(last_update_id, bool)
+                    or not (
+                        isinstance(last_update_id, int)
+                        or isinstance(last_update_id, str)
+                        and re.fullmatch(r"[0-9]+", last_update_id) is not None
+                    )
+                ):
+                    raise ValueError("Order-book sample has an invalid update sequence ID")
+                last_update_id = int(last_update_id)
+                if last_update_id < 0:
+                    raise ValueError("Order-book sample has an invalid update sequence ID")
+                if "l2_observation" in payload:
+                    observation = payload["l2_observation"]
+                    _validate_persisted_l2_observation(symbol, last_update_id, observation)
+                    seed = hashlib.sha256(
+                        b"binance-spot-l2-snapshot-v1:"
+                        + bytes.fromhex(observation["snapshot_payload_sha256"])
+                    ).hexdigest()
+                    previous_digest = observation["previous_evidence_sha256"]
+                    if previous_digest != seed:
+                        previous_row = await session.scalar(
+                            select(OrderBookSample)
+                            .where(OrderBookSample.symbol == symbol.upper())
+                            .order_by(OrderBookSample.observed_at.desc(), OrderBookSample.id.desc())
+                            .limit(1)
+                        )
+                        previous_observation = (
+                            previous_row.payload.get("l2_observation", {})
+                            if previous_row is not None and isinstance(previous_row.payload, dict)
+                            else {}
+                        )
+                        if previous_observation.get("evidence_sha256") != previous_digest:
+                            raise ValueError("Typed L2 evidence checkpoint does not link to prior history")
                 session.add(OrderBookSample(
                     symbol=symbol.upper(),
                     observed_at=observed_at,
-                    last_update_id=int(last_update_id),
+                    last_update_id=last_update_id,
                     data_status=str(payload.get("data_status", "sequence_synchronised")),
                     payload=payload,
                 ))
             return 1
+
+    async def save_okx_order_book_observation(self, observation: dict[str, Any]) -> int:
+        """Persist a validated OKX L2 observation in its own provider-isolated table.
+
+        The declared OKX upstream label is retained verbatim; this method does not
+        approve canonical lineage, quorum membership, or Binance quality eligibility.
+        """
+        required = {
+            "schema_version", "source_id", "provider_id", "upstream_ids",
+            "instrument", "market_type", "endpoint", "base_asset", "quote_asset",
+            "event_time", "received_at", "sequence_id", "bids", "asks",
+            "raw_payload_sha256",
+        }
+        if not isinstance(observation, dict) or set(observation) != required:
+            raise ValueError("OKX L2 observation has an invalid schema")
+        if (
+            observation["schema_version"] != 1
+            or observation["source_id"] != "okx_spot_l2"
+            or observation["provider_id"] != "okx"
+            or observation["upstream_ids"] != ["okx.com"]
+            or observation["instrument"] != "BTC-USDT"
+            or observation["market_type"] != "spot"
+            or observation["endpoint"] != "/ws/v5/public#books"
+            or observation["base_asset"] != "BTC"
+            or observation["quote_asset"] != "USDT"
+        ):
+            raise ValueError("OKX L2 provider lineage or instrument identity is inconsistent")
+        sequence_id = observation["sequence_id"]
+        if not isinstance(sequence_id, str) or re.fullmatch(r"[0-9]{1,40}", sequence_id) is None:
+            raise ValueError("OKX L2 sequence ID is invalid")
+        digest = observation["raw_payload_sha256"]
+        if not isinstance(digest, str) or not _L2_DIGEST_RE.fullmatch(digest):
+            raise ValueError("OKX L2 raw payload digest is invalid")
+        try:
+            event_time = datetime.fromisoformat(str(observation["event_time"]).replace("Z", "+00:00"))
+            received_at = datetime.fromisoformat(str(observation["received_at"]).replace("Z", "+00:00"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("OKX L2 timestamps are invalid") from exc
+        if (
+            event_time.tzinfo is None or event_time.utcoffset() is None
+            or received_at.tzinfo is None or received_at.utcoffset() is None
+            or received_at < event_time
+        ):
+            raise ValueError("OKX L2 timestamps must be aware and ordered")
+
+        def validate_side(levels: Any, *, bids: bool) -> list[list[str]]:
+            if not isinstance(levels, (list, tuple)) or not levels or len(levels) > 400:
+                raise ValueError("OKX L2 side must contain between 1 and 400 levels")
+            normalized: list[list[str]] = []
+            previous: Decimal | None = None
+            for level in levels:
+                if not isinstance(level, (list, tuple)) or len(level) != 2:
+                    raise ValueError("OKX L2 level must contain price and quantity")
+                price, quantity = (Decimal(str(value)) for value in level)
+                if (
+                    not price.is_finite() or not quantity.is_finite()
+                    or price <= 0 or quantity <= 0
+                ):
+                    raise ValueError("OKX L2 levels must be positive finite decimals")
+                if previous is not None and ((bids and price >= previous) or (not bids and price <= previous)):
+                    raise ValueError("OKX L2 levels are not strictly price sorted")
+                normalized.append([format(price, "f"), format(quantity, "f")])
+                previous = price
+            return normalized
+
+        bids = validate_side(observation["bids"], bids=True)
+        asks = validate_side(observation["asks"], bids=False)
+        if Decimal(bids[0][0]) >= Decimal(asks[0][0]):
+            raise ValueError("OKX L2 book is crossed")
+        normalized_book = {
+            "instrument": "BTC-USDT", "sequence_id": sequence_id,
+            "bids": bids, "asks": asks,
+        }
+        normalized_bytes = json.dumps(
+            normalized_book, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        ).encode("utf-8")
+        normalized_digest = hashlib.sha256(normalized_bytes).hexdigest()
+        payload = {
+            **observation,
+            "event_time": _utc(event_time).isoformat(),
+            "received_at": _utc(received_at).isoformat(),
+            "bids": bids,
+            "asks": asks,
+            "normalized_book_sha256": normalized_digest,
+        }
+        try:
+            async with self.sessions() as session:
+                async with session.begin():
+                    existing = await session.scalar(
+                        select(OKXSpotBookObservation).where(
+                            OKXSpotBookObservation.provider_id == "okx",
+                            OKXSpotBookObservation.instrument == "BTC-USDT",
+                            OKXSpotBookObservation.sequence_id == sequence_id,
+                        )
+                    )
+                    if existing is not None:
+                        if (
+                            existing.raw_payload_sha256 != digest
+                            or existing.normalized_book_sha256 != normalized_digest
+                        ):
+                            raise ValueError("Conflicting OKX L2 observation for an existing sequence")
+                        return int(existing.id)
+                    row = OKXSpotBookObservation(
+                        provider_id="okx", source_id="okx_spot_l2",
+                        instrument="BTC-USDT", endpoint="/ws/v5/public#books",
+                        sequence_id=sequence_id, event_time=_utc(event_time),
+                        received_at=_utc(received_at), raw_payload_sha256=digest,
+                        normalized_book_sha256=normalized_digest,
+                        observation_payload=payload,
+                    )
+                    session.add(row)
+                    await session.flush()
+                    return int(row.id)
+        except IntegrityError:
+            async with self.sessions() as session:
+                existing = await session.scalar(
+                    select(OKXSpotBookObservation).where(
+                        OKXSpotBookObservation.provider_id == "okx",
+                        OKXSpotBookObservation.instrument == "BTC-USDT",
+                        OKXSpotBookObservation.sequence_id == sequence_id,
+                    )
+                )
+                if existing is not None:
+                    if (
+                        existing.raw_payload_sha256 == digest
+                        and existing.normalized_book_sha256 == normalized_digest
+                    ):
+                        return int(existing.id)
+                    raise ValueError(
+                        "Conflicting OKX L2 observation for an existing sequence"
+                    ) from None
+            raise
+
+    async def get_latest_okx_order_book_observation(self) -> OKXSpotBookObservation | None:
+        async with self.sessions() as session:
+            return await session.scalar(
+                select(OKXSpotBookObservation)
+                .where(OKXSpotBookObservation.provider_id == "okx")
+                .order_by(OKXSpotBookObservation.received_at.desc(), OKXSpotBookObservation.id.desc())
+                .limit(1)
+            )
 
     async def get_latest_order_book_sample(self, symbol: str) -> OrderBookSample | None:
         async with self.sessions() as session:
@@ -1291,12 +1738,80 @@ class MarketStore:
                             raise ValueError("Aggregate trade ID replay has conflicting payload")
                         # Prefer the live WS event timestamp/source over the REST
                         # fallback when both transports deliver the same trade.
-                        if existing.source == "binance_spot_aggtrade_rest" and source == "binance_spot_aggtrade":
+                        upgraded_to_websocket = (
+                            existing.source == "binance_spot_aggtrade_rest"
+                            and source == "binance_spot_aggtrade"
+                        )
+                        if upgraded_to_websocket:
                             existing.event_time = event_time
                             existing.source = source
+                        # Backfill provenance only when a legacy row is replayed
+                        # after deployment; do not rewrite already verified lineage
+                        # on every duplicate delivery.
+                        if (existing.source_id is None or upgraded_to_websocket) and existing.source in {
+                            "binance_spot_aggtrade", "binance_spot_aggtrade_rest"
+                        }:
+                            existing.source_id = "binance_spot_aggtrade"
+                            existing.provider = "binance"
+                            existing.market_type = "spot"
+                            existing.endpoint_id = (
+                                "binance_spot_ws_aggtrade"
+                                if existing.source == "binance_spot_aggtrade"
+                                else "binance_spot_rest_aggtrades"
+                            )
+                            existing.upstream_roots = ["binance.com"]
+                            existing.ingested_at = datetime.now(UTC)
+                            provenance_identity = {
+                                "source_id": existing.source_id,
+                                "provider": existing.provider,
+                                "market_type": existing.market_type,
+                                "endpoint_id": existing.endpoint_id,
+                                "upstream_roots": existing.upstream_roots,
+                                "ingested_at": existing.ingested_at.isoformat(),
+                                "payload_hash": existing.payload_hash,
+                            }
+                            existing.provenance_hash = hashlib.sha256(json.dumps(
+                                provenance_identity, sort_keys=True, separators=(",", ":"),
+                                ensure_ascii=False, allow_nan=False,
+                            ).encode("utf-8")).hexdigest()
                         continue
                     if quote_quantity != price * quantity:
                         raise ValueError("Invalid normalized aggregate trade")
+                    ingested_at = datetime.now(UTC)
+                    source_id = (
+                        "binance_spot_aggtrade"
+                        if source in {"binance_spot_aggtrade", "binance_spot_aggtrade_rest"}
+                        else None
+                    )
+                    provider = "binance" if source_id is not None else None
+                    market_type = "spot" if source_id is not None else None
+                    endpoint_id = (
+                        "binance_spot_ws_aggtrade"
+                        if source == "binance_spot_aggtrade"
+                        else "binance_spot_rest_aggtrades"
+                        if source == "binance_spot_aggtrade_rest"
+                        else None
+                    )
+                    upstream_roots = ["binance.com"] if source_id is not None else None
+                    provenance_identity = (
+                        {
+                            "source_id": source_id,
+                            "provider": provider,
+                            "market_type": market_type,
+                            "endpoint_id": endpoint_id,
+                            "upstream_roots": upstream_roots,
+                            "ingested_at": ingested_at.isoformat(),
+                            "payload_hash": digest,
+                        }
+                        if source_id is not None else None
+                    )
+                    provenance_hash = (
+                        hashlib.sha256(json.dumps(
+                            provenance_identity, sort_keys=True, separators=(",", ":"),
+                            ensure_ascii=False, allow_nan=False,
+                        ).encode("utf-8")).hexdigest()
+                        if provenance_identity is not None else None
+                    )
                     session.add(AggregateTradeRecord(
                         symbol=symbol,
                         aggregate_trade_id=trade_id,
@@ -1308,6 +1823,13 @@ class MarketStore:
                         quantity=quantity,
                         quote_quantity=quote_quantity,
                         payload_hash=digest,
+                        source_id=source_id,
+                        provider=provider,
+                        market_type=market_type,
+                        endpoint_id=endpoint_id,
+                        upstream_roots=upstream_roots,
+                        ingested_at=ingested_at,
+                        provenance_hash=provenance_hash,
                     ))
                     saved += 1
         return saved
@@ -1384,6 +1906,8 @@ class MarketStore:
             for row in rows:
                 row.trade_time = _utc(row.trade_time)
                 row.event_time = _utc(row.event_time)
+                if row.ingested_at is not None:
+                    row.ingested_at = _utc(row.ingested_at)
             return rows
 
     async def get_service_heartbeat(self, service_name: str) -> ServiceHeartbeat | None:
@@ -3103,7 +3627,11 @@ class MarketStore:
     @staticmethod
     def _paper_signed_amount(value: Decimal) -> Decimal:
         try:
-            rounded = value.quantize(Decimal("0.0000000001"))
+            with localcontext() as context:
+                context.prec = 80
+                rounded = value.quantize(
+                    Decimal("0.0000000001"), rounding=ROUND_HALF_EVEN
+                )
         except InvalidOperation as exc:
             raise ValueError("paper ledger result exceeds supported precision") from exc
         if not rounded.is_finite() or (rounded != 0 and rounded.adjusted() > 17):
@@ -3111,8 +3639,55 @@ class MarketStore:
         return rounded
 
     @staticmethod
+    def _paper_unit_amount(value: Any, *, allow_zero: bool = False) -> Decimal:
+        try:
+            amount = Decimal(str(value))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("paper unit amounts must be valid decimals") from exc
+        if not amount.is_finite() or amount.adjusted() > 19:
+            raise ValueError("paper unit amount is non-finite or exceeds storage precision")
+        if max(0, -amount.as_tuple().exponent) > 18:
+            raise ValueError("paper unit amounts support at most 18 decimal places")
+        if amount < 0 or (amount == 0 and not allow_zero):
+            raise ValueError("paper unit amount must be positive")
+        return amount
+
+    @staticmethod
+    def _paper_unit_signed_amount(value: Decimal) -> Decimal:
+        try:
+            with localcontext() as context:
+                context.prec = 80
+                rounded = value.quantize(
+                    Decimal("0.000000000000000001"), rounding=ROUND_HALF_EVEN
+                )
+        except InvalidOperation as exc:
+            raise ValueError("paper unit result exceeds supported precision") from exc
+        if not rounded.is_finite() or (rounded != 0 and rounded.adjusted() > 19):
+            raise ValueError("paper unit result exceeds supported precision")
+        return rounded
+
+    @classmethod
+    def _paper_notional(cls, quantity: Decimal, price: Decimal) -> Decimal:
+        with localcontext() as context:
+            context.prec = 80
+            value = quantity * price
+        rounded = cls._paper_signed_amount(value)
+        if rounded <= 0:
+            raise ValueError("paper notional is below supported quote-currency precision")
+        return rounded
+
+    @staticmethod
     def _paper_decimal_string(value: Decimal) -> str:
-        return format(value.normalize(), "f")
+        text_value = format(value, "f")
+        if "." in text_value:
+            text_value = text_value.rstrip("0").rstrip(".")
+        return text_value or "0"
+
+    @staticmethod
+    def _paper_exact_product(left: Decimal, right: Decimal) -> Decimal:
+        with localcontext() as context:
+            context.prec = 80
+            return left * right
 
     @staticmethod
     def _paper_event_hash(payload: dict[str, Any]) -> str:
@@ -3147,45 +3722,118 @@ class MarketStore:
             "initial_cash": self._paper_decimal_string(cash),
         }
         payload_hash = self._paper_event_hash(payload)
-        async with self.sessions() as session:
-            async with session.begin():
+        try:
+            async with self.sessions() as session:
+                async with session.begin():
+                    # Serialize initializers for the same strategy on PostgreSQL.
+                    # Without this transaction-scoped lock, a concurrent request can
+                    # observe the portfolio row after the winner commits while its
+                    # earlier event lookup still saw no opening-deposit event.
+                    bind = session.get_bind()
+                    if bind.dialect.name == "postgresql":
+                        await session.execute(
+                            select(func.pg_advisory_xact_lock(func.hashtextextended(strategy, 0)))
+                        )
+                    existing_event = await session.scalar(
+                        select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
+                    )
+                    if existing_event is not None:
+                        if (
+                            existing_event.event_type != "INITIAL_DEPOSIT"
+                            or existing_event.strategy_id != strategy
+                            or existing_event.asset != currency
+                            or existing_event.side != "DEPOSIT"
+                            or Decimal(str(existing_event.quantity)) != cash
+                            or Decimal(str(existing_event.price)) != Decimal("1")
+                            or Decimal(str(existing_event.fee)) != Decimal("0")
+                            or Decimal(str(existing_event.cash_delta)) != cash
+                            or Decimal(str(existing_event.realized_pnl)) != Decimal("0")
+                            or not isinstance(existing_event.payload, dict)
+                            or existing_event.payload != payload
+                            or existing_event.payload_hash != payload_hash
+                            or self._paper_event_hash(existing_event.payload) != existing_event.payload_hash
+                        ):
+                            raise ValueError("stored paper deposit replay integrity check failed")
+                        existing_portfolio = await session.get(PaperPortfolio, strategy)
+                        if (
+                            existing_portfolio is None
+                            or existing_portfolio.base_currency != currency
+                            or Decimal(str(existing_portfolio.initial_cash)) != cash
+                            or _utc(existing_portfolio.created_at) != _utc(existing_event.occurred_at)
+                        ):
+                            raise ValueError(
+                                "stored paper deposit replay integrity check failed: "
+                                "portfolio opening identity is missing or inconsistent"
+                            )
+                        return existing_event.id
+                    existing_portfolio = await session.get(PaperPortfolio, strategy)
+                    if existing_portfolio is not None:
+                        raise ValueError("paper portfolio already exists for this strategy")
+                    session.add(PaperPortfolio(
+                        strategy_id=strategy,
+                        base_currency=currency,
+                        initial_cash=cash,
+                        cash_balance=cash,
+                        status="ACTIVE",
+                        created_at=timestamp,
+                        updated_at=timestamp,
+                    ))
+                    event = PaperLedgerEvent(
+                        event_key=key,
+                        strategy_id=strategy,
+                        event_type="INITIAL_DEPOSIT",
+                        occurred_at=timestamp,
+                        asset=currency,
+                        side="DEPOSIT",
+                        quantity=cash,
+                        price=Decimal("1"),
+                        fee=Decimal("0"),
+                        cash_delta=cash,
+                        realized_pnl=Decimal("0"),
+                        payload_hash=payload_hash,
+                        payload=payload,
+                    )
+                    session.add(event)
+                    await session.flush()
+                    return event.id
+        except IntegrityError:
+            # Concurrent initializers can both observe an empty strategy. The
+            # primary key and global event-key constraint choose one winner;
+            # only an exact persisted winner is an idempotent replay.
+            async with self.sessions() as session:
                 existing_event = await session.scalar(
                     select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
                 )
                 if existing_event is not None:
-                    if existing_event.payload_hash != payload_hash:
-                        raise ValueError("paper event_key already exists with different content")
+                    if (
+                        existing_event.event_type != "INITIAL_DEPOSIT"
+                        or existing_event.strategy_id != strategy
+                        or existing_event.asset != currency
+                        or existing_event.side != "DEPOSIT"
+                        or Decimal(str(existing_event.quantity)) != cash
+                        or Decimal(str(existing_event.price)) != Decimal("1")
+                        or Decimal(str(existing_event.fee)) != Decimal("0")
+                        or Decimal(str(existing_event.cash_delta)) != cash
+                        or Decimal(str(existing_event.realized_pnl)) != Decimal("0")
+                        or not isinstance(existing_event.payload, dict)
+                        or existing_event.payload != payload
+                        or existing_event.payload_hash != payload_hash
+                        or self._paper_event_hash(existing_event.payload) != existing_event.payload_hash
+                    ):
+                        raise ValueError("paper deposit event_key already exists with different content")
+                    existing_portfolio = await session.get(PaperPortfolio, strategy)
+                    if (
+                        existing_portfolio is None
+                        or existing_portfolio.base_currency != currency
+                        or Decimal(str(existing_portfolio.initial_cash)) != cash
+                        or _utc(existing_portfolio.created_at) != _utc(existing_event.occurred_at)
+                    ):
+                        raise ValueError("stored paper deposit replay integrity check failed")
                     return existing_event.id
                 existing_portfolio = await session.get(PaperPortfolio, strategy)
                 if existing_portfolio is not None:
                     raise ValueError("paper portfolio already exists for this strategy")
-                session.add(PaperPortfolio(
-                    strategy_id=strategy,
-                    base_currency=currency,
-                    initial_cash=cash,
-                    cash_balance=cash,
-                    status="ACTIVE",
-                    created_at=timestamp,
-                    updated_at=timestamp,
-                ))
-                event = PaperLedgerEvent(
-                    event_key=key,
-                    strategy_id=strategy,
-                    event_type="INITIAL_DEPOSIT",
-                    occurred_at=timestamp,
-                    asset=currency,
-                    side="DEPOSIT",
-                    quantity=cash,
-                    price=Decimal("1"),
-                    fee=Decimal("0"),
-                    cash_delta=cash,
-                    realized_pnl=Decimal("0"),
-                    payload_hash=payload_hash,
-                    payload=payload,
-                )
-                session.add(event)
-                await session.flush()
-                return event.id
+            raise
 
     async def record_paper_fill(
         self,
@@ -3194,6 +3842,54 @@ class MarketStore:
         event_key: str,
         risk_event_key: str,
         risk_event_id: int,
+        intent_fingerprint: str,
+        asset: str,
+        side: str,
+        quantity: Decimal | str,
+        price: Decimal | str,
+        fee: Decimal | str = Decimal("0"),
+        quote_currency: str = "USD",
+        occurred_at: datetime | None = None,
+    ) -> int:
+        if self.is_sqlite:
+            async with self._paper_fill_lock:
+                return await self._record_paper_fill_unlocked(
+                    strategy_id=strategy_id,
+                    event_key=event_key,
+                    risk_event_key=risk_event_key,
+                    risk_event_id=risk_event_id,
+                    intent_fingerprint=intent_fingerprint,
+                    asset=asset,
+                    side=side,
+                    quantity=quantity,
+                    price=price,
+                    fee=fee,
+                    quote_currency=quote_currency,
+                    occurred_at=occurred_at,
+                )
+        return await self._record_paper_fill_unlocked(
+            strategy_id=strategy_id,
+            event_key=event_key,
+            risk_event_key=risk_event_key,
+            risk_event_id=risk_event_id,
+            intent_fingerprint=intent_fingerprint,
+            asset=asset,
+            side=side,
+            quantity=quantity,
+            price=price,
+            fee=fee,
+            quote_currency=quote_currency,
+            occurred_at=occurred_at,
+        )
+
+    async def _record_paper_fill_unlocked(
+        self,
+        *,
+        strategy_id: str,
+        event_key: str,
+        risk_event_key: str,
+        risk_event_id: int,
+        intent_fingerprint: str,
         asset: str,
         side: str,
         quantity: Decimal | str,
@@ -3209,8 +3905,8 @@ class MarketStore:
         symbol = str(asset or "").strip().upper()
         quote = str(quote_currency or "").strip().upper()
         direction = str(side or "").strip().upper()
-        qty = self._paper_amount(quantity)
-        fill_price = self._paper_amount(price)
+        qty = self._paper_unit_amount(quantity)
+        fill_price = self._paper_unit_amount(price)
         fill_fee = self._paper_amount(fee, allow_zero=True)
         if not strategy or len(strategy) > 80:
             raise ValueError("strategy_id must contain 1 to 80 characters")
@@ -3222,7 +3918,13 @@ class MarketStore:
             raise ValueError("invalid paper quote currency")
         if isinstance(risk_event_id, bool) or not isinstance(risk_event_id, int) or risk_event_id <= 0:
             raise ValueError("risk_event_id must be a positive integer")
-        notional = self._paper_amount(qty * fill_price)
+        if (
+            not isinstance(intent_fingerprint, str)
+            or len(intent_fingerprint) != 64
+            or any(char not in "0123456789abcdef" for char in intent_fingerprint)
+        ):
+            raise ValueError("a lowercase SHA-256 paper intent fingerprint is required")
+        notional = self._paper_notional(qty, fill_price)
         timestamp = _utc(occurred_at or datetime.now(UTC))
         payload = {
             "event_type": "FILL",
@@ -3233,110 +3935,288 @@ class MarketStore:
             "quantity": self._paper_decimal_string(qty),
             "price": self._paper_decimal_string(fill_price),
             "fee": self._paper_decimal_string(fill_fee),
+            "accounting_version": 2,
             "risk_event_key": risk_key,
             "risk_event_id": risk_event_id,
+            "intent_fingerprint": intent_fingerprint,
         }
         payload_hash = self._paper_event_hash(payload)
-        async with self.sessions() as session:
-            async with session.begin():
-                existing_event = await session.scalar(
+        try:
+            async with self.sessions() as session:
+                async with session.begin():
+                    existing_event = await session.scalar(
+                        select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
+                    )
+                    if existing_event is not None:
+                        if (
+                            existing_event.event_type != "FILL"
+                            or existing_event.strategy_id != strategy
+                            or existing_event.asset != symbol
+                            or existing_event.side != direction
+                            or Decimal(str(existing_event.quantity)) != qty
+                            or Decimal(str(existing_event.price)) != fill_price
+                            or Decimal(str(existing_event.fee)) != fill_fee
+                            or existing_event.risk_event_id != risk_event_id
+                            or existing_event.risk_event_key != risk_key
+                            or not isinstance(existing_event.payload, dict)
+                            or existing_event.payload != payload
+                            or existing_event.payload_hash != payload_hash
+                            or self._paper_event_hash(existing_event.payload) != existing_event.payload_hash
+                        ):
+                            raise ValueError("paper event_key already exists with different content; stored paper fill replay integrity check failed")
+                        return existing_event.id
+    
+                    risk_event = await session.scalar(
+                        select(RiskAuditEvent).where(
+                            RiskAuditEvent.id == risk_event_id,
+                            RiskAuditEvent.event_key == risk_key,
+                        )
+                    )
+                    if (
+                        risk_event is None
+                        or risk_event.state != "NORMAL"
+                        or risk_event.payload.get("strategy_id") != strategy
+                        or risk_event.payload.get("decision", {}).get("state") != "NORMAL"
+                        or risk_event.payload.get("decision", {}).get("allow_new_simulated_entries") is not True
+                        or risk_event.payload.get("decision", {}).get("stop_strategy") is not False
+                        or risk_event.payload.get("decision", {}).get("require_human_review") is not False
+                    ):
+                        raise ValueError("matching persisted NORMAL risk authorization is required")
+                    # Storage is the final accounting boundary. Do not accept a
+                    # permissive-looking event whose own persisted health evidence
+                    # says that any prerequisite was missing or degraded.
+                    health = risk_event.payload.get("health")
+                    evidence = health.get("market_data_evidence") if isinstance(health, dict) else None
+                    if (
+                        not isinstance(health, dict)
+                        or health.get("market_data_fresh") is not True
+                        or health.get("market_observation_binding_valid") is not True
+                        or health.get("risk_gateway_healthy") is not True
+                        or health.get("event_journal_healthy") is not True
+                        or health.get("accounting_reconciled") is not True
+                        or not isinstance(evidence, dict)
+                        or evidence.get("status") != "healthy"
+                        or evidence.get("execution_authorized") is not False
+                    ):
+                        raise ValueError("persisted risk authorization health evidence is not fully healthy")
+    
+                    # Defer the consumed-authorization check until after the
+                    # portfolio row lock and exact event-key replay check. Otherwise
+                    # a concurrent retry can observe the first commit here and be
+                    # rejected before it gets a chance to return the existing fill.
+    
+                    authorized_intent = risk_event.payload.get("intent_payload")
+                    authorized_fingerprint = risk_event.payload.get("intent_fingerprint")
+                    if not isinstance(authorized_intent, dict):
+                        raise ValueError("persisted risk authorization has no canonical intent payload")
+                    if authorized_fingerprint != intent_fingerprint:
+                        raise ValueError("paper fill intent fingerprint differs from persisted authorization")
+                    if fingerprint_paper_intent(authorized_intent) != intent_fingerprint:
+                        raise ValueError("persisted paper intent payload fingerprint is invalid")
+    
+                    # Serialize all fills for one strategy. Without a row lock,
+                    # concurrent, separately authorized buys can both observe the
+                    # same cash balance and overwrite each other's updates.
+                    portfolio = await session.scalar(
+                        select(PaperPortfolio)
+                        .where(PaperPortfolio.strategy_id == strategy)
+                        .with_for_update()
+                    )
+                    if portfolio is None or portfolio.status != "ACTIVE":
+                        raise ValueError("active paper portfolio is required")
+                    if quote != portfolio.base_currency:
+                        raise ValueError("paper fill quote currency must match portfolio base currency")
+    
+                    # A concurrent retry may have passed the first idempotency
+                    # lookup before another worker committed the same fill. The
+                    # portfolio row lock serializes same-strategy writers, so
+                    # recheck the global event key after acquiring it and before
+                    # touching balances or positions.
+                    locked_existing_event = await session.scalar(
+                        select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
+                    )
+                    if locked_existing_event is not None:
+                        if (
+                            locked_existing_event.event_type != "FILL"
+                            or locked_existing_event.strategy_id != strategy
+                            or locked_existing_event.asset != symbol
+                            or locked_existing_event.side != direction
+                            or Decimal(str(locked_existing_event.quantity)) != qty
+                            or Decimal(str(locked_existing_event.price)) != fill_price
+                            or Decimal(str(locked_existing_event.fee)) != fill_fee
+                            or locked_existing_event.risk_event_id != risk_event_id
+                            or locked_existing_event.risk_event_key != risk_key
+                            or not isinstance(locked_existing_event.payload, dict)
+                            or locked_existing_event.payload != payload
+                            or locked_existing_event.payload_hash != payload_hash
+                            or self._paper_event_hash(locked_existing_event.payload)
+                            != locked_existing_event.payload_hash
+                        ):
+                            raise ValueError(
+                                "paper event_key already exists with different content; "
+                                "stored paper fill replay integrity check failed"
+                            )
+                        return locked_existing_event.id
+                    # Risk authorization is single-use. The earlier lookup occurs
+                    # before the portfolio lock, so another writer may consume the
+                    # same authorization while this transaction waits for the lock.
+                    # Recheck under the lock before changing cash or positions.
+                    locked_consumed_risk_event = await session.scalar(
+                        select(PaperLedgerEvent.id).where(
+                            PaperLedgerEvent.risk_event_id == risk_event_id
+                        )
+                    )
+                    if locked_consumed_risk_event is not None:
+                        raise ValueError(
+                            "risk authorization has already been consumed by a paper fill"
+                        )
+
+                    # A different fill key cannot consume the same authorization.
+                    # Check single-use first so a replay under a substituted key is
+                    # reported as consumed; the exact intent is still validated
+                    # before any portfolio mutation.
+                    intent_mismatches = paper_intent_fill_mismatches(
+                        authorized_intent,
+                        strategy_id=strategy,
+                        event_key=key,
+                        risk_event_key=risk_key,
+                        asset=symbol,
+                        quote_currency=quote,
+                        side=direction,
+                        quantity=qty,
+                        price=fill_price,
+                        fee=fill_fee,
+                    )
+                    if intent_mismatches:
+                        raise ValueError(
+                            "paper fill does not match the persisted authorized intent: "
+                            + ",".join(intent_mismatches)
+                        )
+    
+    
+                    position = await session.scalar(
+                        select(PaperPosition)
+                        .where(
+                            PaperPosition.strategy_id == strategy,
+                            PaperPosition.asset == symbol,
+                        )
+                        .with_for_update()
+                    )
+                    realized_pnl = Decimal("0")
+                    if direction == "BUY":
+                        total_cost = notional + fill_fee
+                        if portfolio.cash_balance < total_cost:
+                            raise ValueError("insufficient virtual cash for paper buy")
+                        with localcontext() as context:
+                            context.prec = 80
+                            old_qty = position.quantity if position is not None else Decimal("0")
+                            old_cost = (
+                                old_qty * position.average_cost
+                                if position is not None else Decimal("0")
+                            )
+                            new_qty = self._paper_unit_amount(old_qty + qty)
+                            average_cost = self._paper_unit_signed_amount(
+                                (old_cost + total_cost) / new_qty
+                            )
+                        if average_cost <= 0:
+                            raise ValueError("paper average cost must remain positive")
+                        if position is None:
+                            session.add(PaperPosition(
+                                strategy_id=strategy,
+                                asset=symbol,
+                                quantity=new_qty,
+                                average_cost=average_cost,
+                                updated_at=timestamp,
+                            ))
+                        else:
+                            position.quantity = new_qty
+                            position.average_cost = average_cost
+                            position.updated_at = timestamp
+                        cash_delta = -total_cost
+                    else:
+                        if position is None or position.quantity < qty:
+                            raise ValueError("paper sell exceeds available virtual position")
+                        if fill_fee > notional:
+                            raise ValueError("paper sell fee cannot exceed proceeds")
+                        with localcontext() as context:
+                            context.prec = 80
+                            realized_pnl = self._paper_signed_amount(
+                                notional - position.average_cost * qty - fill_fee
+                            )
+                            remaining = self._paper_unit_amount(
+                                position.quantity - qty, allow_zero=True
+                            )
+                        cash_delta = notional - fill_fee
+                        if remaining == 0:
+                            await session.delete(position)
+                        else:
+                            position.quantity = remaining
+                            position.updated_at = timestamp
+    
+                    portfolio.cash_balance += cash_delta
+                    if portfolio.cash_balance < 0:
+                        raise ValueError("paper portfolio cash balance cannot be negative")
+                    portfolio.updated_at = timestamp
+                    event = PaperLedgerEvent(
+                        event_key=key,
+                        strategy_id=strategy,
+                        event_type="FILL",
+                        occurred_at=timestamp,
+                        asset=symbol,
+                        side=direction,
+                        quantity=qty,
+                        price=fill_price,
+                        fee=fill_fee,
+                        cash_delta=cash_delta,
+                        realized_pnl=realized_pnl,
+                        risk_event_id=risk_event_id,
+                        risk_event_key=risk_key,
+                        payload_hash=payload_hash,
+                        payload=payload,
+                    )
+                    session.add(event)
+                    await session.flush()
+                    return event.id
+        except IntegrityError:
+            # A concurrent retry can pass the pre-insert reads in SQLite, where
+            # SELECT FOR UPDATE is not a row lock. The unique risk-event index
+            # remains the final single-use guard. After rollback, accept only an
+            # exact persisted fill with this same event key and full payload.
+            async with self.sessions() as replay_session:
+                existing_event = await replay_session.scalar(
                     select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
                 )
                 if existing_event is not None:
-                    if existing_event.payload_hash != payload_hash:
-                        raise ValueError("paper event_key already exists with different content")
+                    if (
+                        existing_event.event_type != "FILL"
+                        or existing_event.strategy_id != strategy
+                        or existing_event.asset != symbol
+                        or existing_event.side != direction
+                        or Decimal(str(existing_event.quantity)) != qty
+                        or Decimal(str(existing_event.price)) != fill_price
+                        or Decimal(str(existing_event.fee)) != fill_fee
+                        or existing_event.risk_event_id != risk_event_id
+                        or existing_event.risk_event_key != risk_key
+                        or not isinstance(existing_event.payload, dict)
+                        or existing_event.payload != payload
+                        or existing_event.payload_hash != payload_hash
+                        or self._paper_event_hash(existing_event.payload) != existing_event.payload_hash
+                    ):
+                        raise ValueError(
+                            "paper event_key already exists with different content; "
+                            "stored paper fill replay integrity check failed"
+                        ) from None
                     return existing_event.id
-
-                risk_event = await session.scalar(
-                    select(RiskAuditEvent).where(
-                        RiskAuditEvent.id == risk_event_id,
-                        RiskAuditEvent.event_key == risk_key,
+                consumed = await replay_session.scalar(
+                    select(PaperLedgerEvent.id).where(
+                        PaperLedgerEvent.risk_event_id == risk_event_id
                     )
                 )
-                if (
-                    risk_event is None
-                    or risk_event.state != "NORMAL"
-                    or risk_event.payload.get("strategy_id") != strategy
-                    or risk_event.payload.get("decision", {}).get("allow_new_simulated_entries") is not True
-                ):
-                    raise ValueError("matching persisted NORMAL risk authorization is required")
-
-                portfolio = await session.get(PaperPortfolio, strategy)
-                if portfolio is None or portfolio.status != "ACTIVE":
-                    raise ValueError("active paper portfolio is required")
-                if quote != portfolio.base_currency:
-                    raise ValueError("paper fill quote currency must match portfolio base currency")
-                position = await session.scalar(
-                    select(PaperPosition).where(
-                        PaperPosition.strategy_id == strategy,
-                        PaperPosition.asset == symbol,
-                    )
-                )
-                realized_pnl = Decimal("0")
-                if direction == "BUY":
-                    total_cost = notional + fill_fee
-                    if portfolio.cash_balance < total_cost:
-                        raise ValueError("insufficient virtual cash for paper buy")
-                    old_qty = position.quantity if position is not None else Decimal("0")
-                    old_cost = old_qty * position.average_cost if position is not None else Decimal("0")
-                    new_qty = old_qty + qty
-                    average_cost = self._paper_signed_amount((old_cost + total_cost) / new_qty)
-                    if average_cost <= 0:
-                        raise ValueError("paper average cost must remain positive")
-                    if position is None:
-                        session.add(PaperPosition(
-                            strategy_id=strategy,
-                            asset=symbol,
-                            quantity=new_qty,
-                            average_cost=average_cost,
-                            updated_at=timestamp,
-                        ))
-                    else:
-                        position.quantity = new_qty
-                        position.average_cost = average_cost
-                        position.updated_at = timestamp
-                    cash_delta = -total_cost
-                else:
-                    if position is None or position.quantity < qty:
-                        raise ValueError("paper sell exceeds available virtual position")
-                    if fill_fee > notional:
-                        raise ValueError("paper sell fee cannot exceed proceeds")
-                    realized_pnl = self._paper_signed_amount(
-                        (fill_price - position.average_cost) * qty - fill_fee
-                    )
-                    cash_delta = notional - fill_fee
-                    remaining = position.quantity - qty
-                    if remaining == 0:
-                        await session.delete(position)
-                    else:
-                        position.quantity = remaining
-                        position.updated_at = timestamp
-
-                portfolio.cash_balance += cash_delta
-                if portfolio.cash_balance < 0:
-                    raise ValueError("paper portfolio cash balance cannot be negative")
-                portfolio.updated_at = timestamp
-                session.add(PaperLedgerEvent(
-                    event_key=key,
-                    strategy_id=strategy,
-                    event_type="FILL",
-                    occurred_at=timestamp,
-                    asset=symbol,
-                    side=direction,
-                    quantity=qty,
-                    price=fill_price,
-                    fee=fill_fee,
-                    cash_delta=cash_delta,
-                    realized_pnl=realized_pnl,
-                    risk_event_id=risk_event_id,
-                    risk_event_key=risk_key,
-                    payload_hash=payload_hash,
-                    payload=payload,
-                ))
-                await session.flush()
-                return (await session.scalar(
-                    select(PaperLedgerEvent.id).where(PaperLedgerEvent.event_key == key)
-                ))
+                if consumed is not None:
+                    raise ValueError(
+                        "risk authorization has already been consumed by a paper fill"
+                    ) from None
+            raise
 
     async def get_paper_portfolio(self, strategy_id: str, *, event_limit: int = 100) -> dict[str, Any] | None:
         """Return virtual cash, open average-cost positions and recent immutable events."""
@@ -3371,7 +4251,7 @@ class MarketStore:
                         "asset": item.asset,
                         "quantity": str(item.quantity),
                         "average_cost": str(item.average_cost),
-                        "cost_basis": str(item.quantity * item.average_cost),
+                        "cost_basis": str(self._paper_exact_product(item.quantity, item.average_cost)),
                     }
                     for item in positions
                 ],
@@ -3391,6 +4271,7 @@ class MarketStore:
                         "realized_pnl": str(item.realized_pnl),
                         "risk_event_id": item.risk_event_id,
                         "risk_event_key": item.risk_event_key,
+                        "accounting_version": item.payload.get("accounting_version", 1),
                     }
                     for item in events
                 ],
@@ -3398,6 +4279,1012 @@ class MarketStore:
                 "live_execution_enabled": False,
             }
 
+
+    async def record_paper_portfolio_valuation_snapshot(
+        self, *, strategy_id: str, snapshot_key: str, valuation: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Persist a complete immutable valuation in the portfolio's own base currency."""
+        strategy = str(strategy_id or "").strip()
+        key = str(snapshot_key or "").strip()
+        currency = str(valuation.get("base_currency") or "").strip().upper()
+        if not strategy or len(strategy) > 80 or not key or len(key) > 64:
+            raise ValueError("strategy_id and snapshot_key must contain 1 to 64/80 characters")
+        if not re.fullmatch(r"[A-Z]{3}", currency):
+            raise ValueError("valuation base_currency must be a three-letter code")
+        if valuation.get("status") != "complete" or valuation.get("live_execution_enabled") is not False:
+            raise ValueError("only complete paper-only valuations can be persisted")
+        observed_at = _utc(datetime.fromisoformat(str(valuation["observed_at"]).replace("Z", "+00:00")))
+        values: dict[str, Decimal] = {}
+        for field in ("equity", "cash_balance", "market_value", "unrealized_pnl"):
+            amount = Decimal(str(valuation[field]))
+            if not amount.is_finite():
+                raise ValueError("valuation amounts must be finite")
+            if field != "unrealized_pnl" and amount < 0:
+                raise ValueError("equity, cash and market value cannot be negative")
+            values[field] = amount
+        if values["equity"] != values["cash_balance"] + values["market_value"]:
+            raise ValueError("equity must equal cash plus market value")
+        payload = {
+            "strategy_id": strategy, "snapshot_key": key, "base_currency": currency,
+            "observed_at": observed_at.isoformat(),
+            **{name: self._paper_decimal_string(value) for name, value in values.items()},
+            "valuation": valuation,
+        }
+        payload_hash = self._paper_event_hash(payload)
+        async with self.sessions() as session:
+            async with session.begin():
+                valued_positions = valuation.get("valued_positions")
+                position_count = valuation.get("position_count")
+                persisted_positions = None
+                if currency == "BTC":
+                    # The submitted valuation must describe the actual paper ledger,
+                    # not merely a self-consistent caller-supplied position list.
+                    portfolio = await session.scalar(
+                        select(PaperPortfolio).where(
+                            PaperPortfolio.strategy_id == strategy,
+                        ).with_for_update()
+                    )
+                    if portfolio is None:
+                        raise ValueError("paper portfolio does not exist")
+                    if portfolio.status != "ACTIVE" or portfolio.base_currency != "BTC":
+                        raise ValueError("BTC valuation base currency does not match an active BTC paper portfolio")
+                    if Decimal(str(portfolio.cash_balance)) != values["cash_balance"]:
+                        raise ValueError("BTC valuation cash balance does not match paper portfolio ledger")
+                    persisted_positions = list((await session.scalars(
+                        select(PaperPosition).where(
+                            PaperPosition.strategy_id == strategy,
+                        ).order_by(PaperPosition.asset)
+                    )).all())
+                    ledger_by_asset = {}
+                    for ledger_position in persisted_positions:
+                        asset = str(ledger_position.asset or "").strip().upper()
+                        quantity = Decimal(str(ledger_position.quantity))
+                        average_cost = Decimal(str(ledger_position.average_cost))
+                        if (
+                            not asset or asset in ledger_by_asset
+                            or not quantity.is_finite() or quantity <= 0
+                            or not average_cost.is_finite() or average_cost <= 0
+                        ):
+                            raise ValueError("BTC paper portfolio ledger contains an invalid position")
+                        ledger_by_asset[asset] = (quantity, quantity * average_cost)
+                    if not isinstance(valued_positions, list):
+                        raise ValueError("BTC valuation positions must be a list")
+                    submitted_by_asset = {
+                        str(item.get("asset") or "").strip().upper(): item
+                        for item in valued_positions if isinstance(item, dict)
+                    }
+                    if (
+                        len(submitted_by_asset) != len(valued_positions)
+                        or set(submitted_by_asset) != set(ledger_by_asset)
+                    ):
+                        raise ValueError("BTC valuation positions do not match paper portfolio ledger")
+                    for asset, (ledger_quantity, ledger_cost_basis) in ledger_by_asset.items():
+                        item = submitted_by_asset[asset]
+                        try:
+                            submitted_quantity = Decimal(str(item["quantity"]))
+                            submitted_cost_basis = Decimal(str(item["cost_basis_btc"]))
+                        except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+                            raise ValueError("BTC valuation position does not match paper portfolio ledger") from exc
+                        if (
+                            not submitted_quantity.is_finite()
+                            or not submitted_cost_basis.is_finite()
+                            or submitted_quantity != ledger_quantity
+                            or submitted_cost_basis != ledger_cost_basis
+                        ):
+                            raise ValueError("BTC valuation position does not match paper portfolio ledger")
+                has_positions = (
+                    bool(persisted_positions) if currency == "BTC"
+                    else (
+                        type(position_count) is int and position_count > 0
+                        or isinstance(valued_positions, list) and bool(valued_positions)
+                        or values["market_value"] > 0
+                    )
+                )
+                if currency == "BTC" and not has_positions:
+                    # An empty ledger is a cash-only portfolio, not permission to
+                    # accept caller-supplied market value or unrealized P&L.
+                    if (
+                        type(position_count) is not int
+                        or position_count != 0
+                        or type(valuation.get("valued_position_count")) is not int
+                        or valuation["valued_position_count"] != 0
+                        or not isinstance(valued_positions, list)
+                        or valued_positions
+                        or values["market_value"] != 0
+                        or values["unrealized_pnl"] != 0
+                    ):
+                        raise ValueError(
+                            "cash-only BTC valuation must have zero positions, market value, and unrealized P&L"
+                        )
+                risk_policy_ref = None
+                if currency == "BTC" and has_positions:
+                    from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+
+                    risk_policy_ref = valuation.get("btc_quorum_policy")
+                    expected_policy_fields = {
+                        "policy_id", "policy_version", "policy_sha256", "policy_scope",
+                        "required_sources", "max_quote_age_seconds",
+                        "max_future_skew_seconds", "max_deviation_bps",
+                    }
+                    if (
+                        not isinstance(risk_policy_ref, dict)
+                        or set(risk_policy_ref) != expected_policy_fields
+                        or risk_policy_ref.get("policy_scope") != "production"
+                        or type(risk_policy_ref.get("policy_version")) is not int
+                        or type(risk_policy_ref.get("required_sources")) is not int
+                        or type(risk_policy_ref.get("max_quote_age_seconds")) is not int
+                        or type(risk_policy_ref.get("max_future_skew_seconds")) is not int
+                        or not isinstance(risk_policy_ref.get("policy_id"), str)
+                        or not isinstance(risk_policy_ref.get("policy_sha256"), str)
+                        or not isinstance(risk_policy_ref.get("max_deviation_bps"), str)
+                    ):
+                        raise ValueError("BTC position valuation lacks an exact approved quorum policy reference")
+                    risk_policy = await BtcQuorumRiskPolicyStore.verify_policy_in_session(
+                        session,
+                        policy_id=risk_policy_ref["policy_id"],
+                        policy_version=risk_policy_ref["policy_version"],
+                        policy_sha256=risk_policy_ref["policy_sha256"],
+                        require_production=True,
+                        deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
+                    )
+                    if (
+                        risk_policy is None
+                        or risk_policy.policy_scope != risk_policy_ref["policy_scope"]
+                        or risk_policy.required_sources != risk_policy_ref["required_sources"]
+                        or risk_policy.max_quote_age_seconds != risk_policy_ref["max_quote_age_seconds"]
+                        or risk_policy.max_future_skew_seconds != risk_policy_ref["max_future_skew_seconds"]
+                        or risk_policy.max_deviation_bps != risk_policy_ref["max_deviation_bps"]
+                        or valuation.get("max_quote_age_seconds") != risk_policy.max_quote_age_seconds
+                        or valuation.get("max_future_skew_seconds") != risk_policy.max_future_skew_seconds
+                    ):
+                        raise ValueError("BTC valuation risk policy is missing, unapproved, or inconsistent")
+                    max_quote_age_seconds = risk_policy.max_quote_age_seconds
+                    # Final guard: pin verification and snapshot insertion share this
+                    # transaction. FOR UPDATE locks the pin/source/registry rows on
+                    # databases that support row locks, closing the collector-level
+                    # check-to-write window.
+                    from bot.canonical_registry_storage import CanonicalRegistryStore
+                    from bot.market_research_storage import MarketResearchStore
+
+                    if (
+                        not isinstance(valued_positions, list)
+                        or type(position_count) is not int
+                        or position_count != len(valued_positions)
+                        or valuation.get("valued_position_count") != len(valued_positions)
+                    ):
+                        raise ValueError("BTC position valuation position metadata is inconsistent")
+                    if (
+                        type(valuation.get("valued_position_count")) is not int
+                        or valuation["valued_position_count"] != len(valued_positions)
+                    ):
+                        raise ValueError("BTC valuation valued_position_count is inconsistent")
+                    # Recompute the position ledger independently at the persistence
+                    # boundary; do not trust aggregate totals supplied by the caller.
+                    recomputed_market_value = Decimal("0")
+                    recomputed_unrealized_pnl = Decimal("0")
+                    recomputed_assets: set[str] = set()
+                    with localcontext() as accounting_context:
+                        accounting_context.prec = 80
+                        for item in valued_positions:
+                            if not isinstance(item, dict):
+                                raise ValueError("BTC valued position is malformed")
+                            asset = str(item.get("asset") or "").strip().upper()
+                            if not asset or asset in recomputed_assets:
+                                raise ValueError("BTC valued position assets are empty or duplicated")
+                            recomputed_assets.add(asset)
+                            try:
+                                quantity = Decimal(str(item["quantity"]))
+                                price = Decimal(str(item["price_btc"]))
+                                market_value_item = Decimal(str(item["market_value_btc"]))
+                                cost_basis = Decimal(str(item["cost_basis_btc"]))
+                                pnl_item = Decimal(str(item["unrealized_pnl_btc"]))
+                            except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+                                raise ValueError("BTC valued position accounting fields are invalid") from exc
+                            if any(not amount.is_finite() for amount in (
+                                quantity, price, market_value_item, cost_basis, pnl_item
+                            )) or min(quantity, price, market_value_item, cost_basis) <= 0:
+                                raise ValueError("BTC valued position amounts must be finite and positive")
+                            if quantity * price != market_value_item:
+                                raise ValueError("BTC valued position market value does not reconcile")
+                            if market_value_item - cost_basis != pnl_item:
+                                raise ValueError("BTC valued position unrealized P&L does not reconcile")
+                            recomputed_market_value += market_value_item
+                            recomputed_unrealized_pnl += pnl_item
+                    if (
+                        recomputed_market_value != values["market_value"]
+                        or recomputed_unrealized_pnl != values["unrealized_pnl"]
+                        or recomputed_market_value + values["cash_balance"] != values["equity"]
+                    ):
+                        raise ValueError("BTC portfolio totals do not reconcile with valued positions")
+                    market_evidence = valuation.get("market_evidence")
+                    reports = market_evidence.get("reports") if isinstance(market_evidence, dict) else None
+                    if not isinstance(reports, dict) or not reports:
+                        raise ValueError("BTC position valuation is missing canonical market evidence")
+                    expected_assets = {
+                        str(item.get("asset") or "").strip().upper()
+                        for item in valued_positions if isinstance(item, dict)
+                    }
+                    if (
+                        len(expected_assets) != len(valued_positions)
+                        or not expected_assets
+                        or set(reports) != expected_assets
+                    ):
+                        raise ValueError("BTC position valuation assets do not match market evidence")
+                    expected_pins: dict[tuple[str, int], dict[str, Any]] = {}
+                    expected_observations: dict[str, dict[str, Any]] = {}
+                    positions_by_asset = {
+                        str(item.get("asset") or "").strip().upper(): item
+                        for item in valued_positions if isinstance(item, dict)
+                    }
+                    for asset, report in reports.items():
+                        selected = report.get("selected_evidence") if isinstance(report, dict) else None
+                        position = positions_by_asset.get(asset)
+                        if (
+                            not isinstance(selected, list) or not selected
+                            or position is None
+                            or position.get("quorum_evidence") != selected
+                        ):
+                            raise ValueError("BTC position and selected source evidence do not match")
+
+                        # Recompute the quorum price at the persistence boundary.
+                        # A caller must not be able to keep valid source evidence
+                        # while changing the mark price and balancing the totals.
+                        source_ids = [
+                            item.get("source_id") for item in selected
+                            if isinstance(item, dict)
+                        ]
+                        if (
+                            report.get("required_sources") != risk_policy.required_sources
+                            or report.get("max_quote_age_seconds") != risk_policy.max_quote_age_seconds
+                            or report.get("max_future_skew_seconds") != risk_policy.max_future_skew_seconds
+                            or report.get("max_allowed_deviation_bps") != risk_policy.max_deviation_bps
+                            or len(source_ids) != len(selected)
+                            or any(not isinstance(item, str) or not item for item in source_ids)
+                            or len(set(source_ids)) != len(source_ids)
+                            or report.get("status") != "eligible"
+                            or not isinstance(report.get("selected_source_ids"), list)
+                            or len(report["selected_source_ids"]) != len(source_ids)
+                            or set(report["selected_source_ids"]) != set(source_ids)
+                            or type(report.get("independent_source_count")) is not int
+                            or report["independent_source_count"] != len(selected)
+                            or type(report.get("required_sources")) is not int
+                            or report["required_sources"] < 1
+                            or len(selected) < report["required_sources"]
+                        ):
+                            raise ValueError("BTC quorum report source counts or identities are inconsistent")
+                        try:
+                            selected_prices = sorted(
+                                Decimal(str(item["price_btc"])) for item in selected
+                            )
+                            if any(not price.is_finite() or price <= 0 for price in selected_prices):
+                                raise ValueError("selected source price must be positive and finite")
+                            middle = len(selected_prices) // 2
+                            median_price = (
+                                selected_prices[middle] if len(selected_prices) % 2
+                                else (selected_prices[middle - 1] + selected_prices[middle]) / Decimal("2")
+                            )
+                            reported_median = Decimal(str(report["median_price_btc"]))
+                            reported_deviation = Decimal(str(report["max_deviation_bps"]))
+                            allowed_deviation = Decimal(str(report["max_allowed_deviation_bps"]))
+                            calculated_deviation = max(
+                                abs(price - median_price) / median_price * Decimal("10000")
+                                for price in selected_prices
+                            )
+                            position_price = Decimal(str(position["price_btc"]))
+                        except (KeyError, TypeError, ValueError, InvalidOperation, ZeroDivisionError) as exc:
+                            raise ValueError("BTC quorum price evidence is invalid") from exc
+                        if (
+                            not reported_median.is_finite() or reported_median <= 0
+                            or not reported_deviation.is_finite() or reported_deviation < 0
+                            or not allowed_deviation.is_finite() or allowed_deviation <= 0
+                            or allowed_deviation > Decimal("10000")
+                            or reported_median != median_price
+                            or reported_deviation != calculated_deviation
+                            or calculated_deviation > allowed_deviation
+                            or position_price != median_price
+                        ):
+                            raise ValueError(
+                                "BTC position price does not match the independently evidenced quorum median"
+                            )
+                        for item in selected:
+                            if not isinstance(item, dict):
+                                raise ValueError("BTC source evidence is malformed")
+                            source_id = item.get("source_id")
+                            source_version = item.get("source_version")
+                            if not isinstance(source_id, str) or not source_id or type(source_version) is not int or source_version < 1:
+                                raise ValueError("BTC source evidence identity is invalid")
+                            pin_key = (source_id, source_version)
+                            pin_fields = {
+                                name: item.get(name) for name in (
+                                    "canonical_source_version_pin_sha256",
+                                    "canonical_root_registry_version",
+                                    "canonical_root_registry_sha256",
+                                    "declared_upstream_ids",
+                                    "upstream_ids",
+                                )
+                            }
+                            prior = expected_pins.get(pin_key)
+                            if prior is not None and prior != pin_fields:
+                                raise ValueError("BTC source pin evidence conflicts across assets")
+                            expected_pins[pin_key] = pin_fields
+
+                            event_key = item.get("event_key")
+                            instrument = item.get("instrument")
+                            payload_sha256 = item.get("payload_sha256")
+                            event_time_raw = item.get("event_time")
+                            price_btc = item.get("price_btc")
+                            if (
+                                not isinstance(event_key, str)
+                                or not re.fullmatch(r"[0-9a-f]{64}", event_key)
+                                or instrument != f"{asset}/BTC"
+                                or not isinstance(payload_sha256, str)
+                                or not re.fullmatch(r"[0-9a-f]{64}", payload_sha256)
+                                or not isinstance(event_time_raw, str)
+                                or not isinstance(price_btc, str)
+                            ):
+                                raise ValueError("BTC source observation evidence identity is invalid")
+                            try:
+                                event_time = datetime.fromisoformat(event_time_raw.replace("Z", "+00:00"))
+                                if event_time.tzinfo is None or event_time.utcoffset() is None:
+                                    raise ValueError("event_time must be timezone-aware")
+                                event_time = _utc(event_time)
+                                _validate_btc_quote_event_time(
+                                    event_time, observed_at, max_quote_age_seconds,
+                                    risk_policy.max_future_skew_seconds,
+                                )
+                                event_time_iso = event_time.isoformat()
+                                observation_price = Decimal(price_btc)
+                                if not observation_price.is_finite() or observation_price <= 0:
+                                    raise ValueError("price_btc must be positive and finite")
+                            except (TypeError, ValueError, InvalidOperation) as exc:
+                                raise ValueError("BTC source observation evidence values are invalid") from exc
+                            observation_fields = {
+                                "source_id": source_id,
+                                "source_version": source_version,
+                                "instrument": instrument,
+                                "event_time": event_time_iso,
+                                "price": format(observation_price, "f"),
+                                "payload_sha256": payload_sha256,
+                            }
+                            prior_observation = expected_observations.get(event_key)
+                            if prior_observation is not None and prior_observation != observation_fields:
+                                raise ValueError("BTC source observation conflicts across assets")
+                            expected_observations[event_key] = observation_fields
+                    if not expected_pins or not expected_observations:
+                        raise ValueError("BTC position valuation contains no pinned source observations")
+                    for (source_id, source_version), expected in expected_pins.items():
+                        pin = await CanonicalRegistryStore.verify_source_version_pin_in_session(
+                            session, source_id=source_id, source_version=source_version,
+                        )
+                        if (
+                            pin is None
+                            or pin.get("pin_sha256") != expected.get("canonical_source_version_pin_sha256")
+                            or pin.get("registry_version") != expected.get("canonical_root_registry_version")
+                            or pin.get("registry_sha256") != expected.get("canonical_root_registry_sha256")
+                            or pin.get("declared_roots") != expected.get("declared_upstream_ids")
+                            or pin.get("canonical_roots") != expected.get("upstream_ids")
+                        ):
+                            raise ValueError("BTC source pin changed or failed verification at snapshot transaction boundary")
+                    for event_key, expected in expected_observations.items():
+                        observation = await MarketResearchStore.verify_spot_observation_in_session(
+                            session, event_key=event_key,
+                        )
+                        if observation is None or any(
+                            observation.get(field) != value
+                            for field, value in expected.items()
+                        ):
+                            raise ValueError(
+                                "BTC source observation changed or failed verification at snapshot transaction boundary"
+                            )
+
+                portfolio = await session.get(PaperPortfolio, strategy)
+                if portfolio is None:
+                    raise ValueError("paper portfolio does not exist")
+                if portfolio.base_currency != currency:
+                    raise ValueError("valuation currency does not match portfolio base_currency")
+                existing = await session.scalar(select(PaperPortfolioValuationSnapshot).where(
+                    PaperPortfolioValuationSnapshot.snapshot_key == key
+                ))
+                if existing is not None:
+                    if existing.payload_hash != payload_hash:
+                        raise ValueError("snapshot_key already exists with different content")
+                    if currency == "BTC" and has_positions:
+                        from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+                        verified_pin = await BtcQuorumRiskPolicyStore.verify_policy_pin_in_session(
+                            session,
+                            snapshot_key=key,
+                            expected_policy_id=risk_policy_ref["policy_id"],
+                            expected_policy_version=risk_policy_ref["policy_version"],
+                            expected_policy_sha256=risk_policy_ref["policy_sha256"],
+                            deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
+                        )
+                        if verified_pin is None:
+                            raise ValueError("BTC valuation policy pin is missing or invalid on snapshot replay")
+                    return {"id": existing.id, "snapshot_key": key, "replayed": True}
+                record = PaperPortfolioValuationSnapshot(
+                    snapshot_key=key, strategy_id=strategy, base_currency=currency,
+                    observed_at=observed_at, equity=values["equity"],
+                    cash_balance=values["cash_balance"], market_value=values["market_value"],
+                    unrealized_pnl=values["unrealized_pnl"], payload_hash=payload_hash,
+                    payload=payload,
+                )
+                session.add(record)
+                await session.flush()
+                if currency == "BTC" and has_positions:
+                    from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+                    policy_pin = await BtcQuorumRiskPolicyStore.pin_policy_in_session(
+                        session,
+                        snapshot_key=key,
+                        policy_id=risk_policy_ref["policy_id"],
+                        policy_version=risk_policy_ref["policy_version"],
+                        policy_sha256=risk_policy_ref["policy_sha256"],
+                        pinned_at=observed_at,
+                        deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
+                    )
+                    if policy_pin is None:
+                        raise ValueError("BTC quorum risk policy could not be pinned atomically to valuation")
+                return {"id": record.id, "snapshot_key": key, "replayed": False}
+
+    async def record_paper_btc_run_observation_atomic(
+        self,
+        *,
+        run_id: str,
+        observation_key: str,
+        strategy_id: str,
+        observed_at: datetime,
+        status: str,
+        reconciliation_status: str,
+        payload_hash: str,
+        payload: dict[str, Any],
+        snapshot_key: str | None = None,
+        valuation: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Atomically append a BTC valuation snapshot and its observer cycle."""
+        run_key = str(run_id or "").strip()
+        key = str(observation_key or "").strip()
+        strategy = str(strategy_id or "").strip()
+        if not run_key or len(run_key) > 64 or not key or len(key) > 64:
+            raise ValueError("run_id and observation_key must contain 1 to 64 characters")
+        if not strategy or len(strategy) > 80:
+            raise ValueError("strategy_id must contain 1 to 80 characters")
+        if status not in {"COMPLETE", "BLOCKED"} or reconciliation_status not in {"RECONCILED", "BLOCKED"}:
+            raise ValueError("BTC observation status is invalid")
+        if not re.fullmatch(r"[0-9a-f]{64}", str(payload_hash or "")) or not isinstance(payload, dict):
+            raise ValueError("BTC observation payload hash or payload is invalid")
+        if observed_at.tzinfo is None or observed_at.utcoffset() is None:
+            raise ValueError("BTC observation timestamp must be timezone-aware")
+        timestamp = _utc(observed_at)
+        if (
+            payload.get("run_id") != run_key
+            or payload.get("observation_key") != key
+            or payload.get("strategy_id") != strategy
+            or payload.get("observed_at") != timestamp.isoformat()
+            or payload.get("status") != status
+            or self._paper_event_hash(payload) != payload_hash
+        ):
+            raise ValueError("BTC observation payload identity or hash is invalid")
+        if status == "COMPLETE":
+            if reconciliation_status != "RECONCILED":
+                raise ValueError("complete BTC observations require reconciled accounting")
+            if not snapshot_key or len(snapshot_key) > 64 or not isinstance(valuation, dict):
+                raise ValueError("complete BTC observations require a valuation snapshot")
+            if valuation.get("status") != "complete" or valuation.get("base_currency") != "BTC":
+                raise ValueError("BTC observation requires a complete BTC valuation")
+            if valuation.get("live_execution_enabled") is not False:
+                raise ValueError("BTC paper valuation must keep live execution disabled")
+            if payload.get("valuation") != valuation:
+                raise ValueError("BTC observation payload valuation does not match snapshot")
+        elif snapshot_key is not None or valuation is not None:
+            raise ValueError("blocked BTC observations cannot persist a valuation snapshot")
+
+        snapshot_values: dict[str, Decimal] = {}
+        snapshot_payload: dict[str, Any] | None = None
+        snapshot_hash: str | None = None
+        if valuation is not None:
+            valuation_time = _utc(datetime.fromisoformat(
+                str(valuation["observed_at"]).replace("Z", "+00:00")
+            ))
+            if valuation_time != timestamp:
+                raise ValueError("BTC valuation timestamp must match observation timestamp")
+            for field in ("equity", "cash_balance", "market_value", "unrealized_pnl"):
+                amount = Decimal(str(valuation[field]))
+                if not amount.is_finite() or (field != "unrealized_pnl" and amount < 0):
+                    raise ValueError("BTC valuation contains invalid amounts")
+                snapshot_values[field] = amount
+            if snapshot_values["equity"] != snapshot_values["cash_balance"] + snapshot_values["market_value"]:
+                raise ValueError("BTC valuation equity must equal cash plus market value")
+            snapshot_payload = {
+                "strategy_id": strategy, "snapshot_key": snapshot_key, "base_currency": "BTC",
+                "observed_at": timestamp.isoformat(),
+                **{name: self._paper_decimal_string(value) for name, value in snapshot_values.items()},
+                "valuation": valuation,
+            }
+            snapshot_hash = self._paper_event_hash(snapshot_payload)
+        snapshot_has_positions = bool(valuation and (
+            isinstance(valuation.get("valued_positions"), list) and valuation["valued_positions"]
+            or type(valuation.get("position_count")) is int and valuation["position_count"] > 0
+            or snapshot_values.get("market_value", Decimal("0")) > 0
+        ))
+        if snapshot_has_positions:
+            raise ValueError(
+                "position-bearing BTC observer snapshots are disabled until the atomic writer "
+                "revalidates the full paper ledger, quorum, source pins, and raw observations"
+            )
+
+        async with self.sessions() as session:
+            async with session.begin():
+                # Serialize observer cycles for one run on databases that support
+                # row-level locks. Without this lock, concurrent calls can both pass
+                # the monotonic timestamp check and commit out of order.
+                run = await session.scalar(
+                    select(PaperTradingRun)
+                    .where(PaperTradingRun.run_id == run_key)
+                    .with_for_update()
+                )
+                if run is None or run.strategy_id != strategy:
+                    raise ValueError("BTC observation run identity does not match")
+                duplicate = await session.scalar(select(PaperRunObservation).where(
+                    PaperRunObservation.run_id == run_key,
+                    PaperRunObservation.observation_key == key,
+                ))
+                if duplicate is not None:
+                    # Idempotent replay is still a trust boundary: do not let a
+                    # matching stored digest field bypass verification of the
+                    # persisted payload or its linked valuation snapshot.
+                    if (
+                        duplicate.payload_hash != payload_hash
+                        or not isinstance(duplicate.payload, dict)
+                        or self._paper_event_hash(duplicate.payload) != duplicate.payload_hash
+                        or duplicate.strategy_id != strategy
+                        or _utc(duplicate.observed_at) != timestamp
+                        or duplicate.status != status
+                        or duplicate.reconciliation_status != reconciliation_status
+                        or duplicate.equity_snapshot_key is not None
+                        or duplicate.payload != payload
+                    ):
+                        raise ValueError("stored BTC observation replay integrity check failed")
+                    if snapshot_payload is None:
+                        if duplicate.btc_valuation_snapshot_key is not None:
+                            raise ValueError("stored BTC blocked observation unexpectedly references a valuation")
+                    else:
+                        if duplicate.btc_valuation_snapshot_key != snapshot_key:
+                            raise ValueError("stored BTC observation valuation reference changed")
+                        linked_snapshot = await session.scalar(
+                            select(PaperPortfolioValuationSnapshot).where(
+                                PaperPortfolioValuationSnapshot.snapshot_key == snapshot_key
+                            )
+                        )
+                        if (
+                            linked_snapshot is None
+                            or linked_snapshot.strategy_id != strategy
+                            or linked_snapshot.base_currency != "BTC"
+                            or _utc(linked_snapshot.observed_at) != timestamp
+                            or linked_snapshot.payload != snapshot_payload
+                            or linked_snapshot.payload_hash != snapshot_hash
+                            or not isinstance(linked_snapshot.payload, dict)
+                            or self._paper_event_hash(linked_snapshot.payload) != linked_snapshot.payload_hash
+                        ):
+                            raise ValueError("stored BTC observation valuation replay integrity check failed")
+                    return {
+                        "run_id": run_key, "observation_key": key,
+                        "status": duplicate.status, "replayed": True,
+                        "payload_hash": duplicate.payload_hash,
+                    }
+                if run.status != "RUNNING":
+                    raise ValueError("BTC paper run is not active")
+                # Serialize cash-only observer snapshots against paper fills. A
+                # pre-transaction reconciliation is not sufficient: a fill could
+                # otherwise land between reconciliation and this commit.
+                portfolio = await session.scalar(
+                    select(PaperPortfolio)
+                    .where(PaperPortfolio.strategy_id == strategy)
+                    .with_for_update()
+                )
+                if portfolio is None or portfolio.status != "ACTIVE" or portfolio.base_currency != "BTC":
+                    raise ValueError("an active BTC-denominated paper portfolio is required")
+                if snapshot_payload is not None:
+                    # This observer writer intentionally supports only the narrow,
+                    # auditable cash-only case: the opening deposit and no fills.
+                    # Position-bearing cycles remain disabled until their full
+                    # ledger/quorum/source-pin verification is implemented here.
+                    ledger_events = list((await session.scalars(
+                        select(PaperLedgerEvent)
+                        .where(PaperLedgerEvent.strategy_id == strategy)
+                        .order_by(PaperLedgerEvent.id.asc())
+                    )).all())
+                    if len(ledger_events) != 1:
+                        raise ValueError(
+                            "cash-only BTC observer snapshots require an opening-deposit-only ledger"
+                        )
+                    opening = ledger_events[0]
+                    opening_cash = Decimal(str(portfolio.initial_cash))
+                    expected_opening_payload = {
+                        "event_type": "INITIAL_DEPOSIT",
+                        "strategy_id": strategy,
+                        "base_currency": "BTC",
+                        "initial_cash": self._paper_decimal_string(opening_cash),
+                    }
+                    if (
+                        opening.event_type != "INITIAL_DEPOSIT"
+                        or opening.asset != "BTC"
+                        or opening.side != "DEPOSIT"
+                        or Decimal(str(opening.quantity)) != opening_cash
+                        or Decimal(str(opening.price)) != Decimal("1")
+                        or Decimal(str(opening.fee)) != Decimal("0")
+                        or Decimal(str(opening.cash_delta)) != opening_cash
+                        or Decimal(str(opening.realized_pnl)) != Decimal("0")
+                        or opening.payload != expected_opening_payload
+                        or opening.payload_hash != self._paper_event_hash(expected_opening_payload)
+                        or Decimal(str(portfolio.cash_balance)) != opening_cash
+                        or snapshot_values["cash_balance"] != opening_cash
+                        or snapshot_values["market_value"] != 0
+                        or snapshot_values["unrealized_pnl"] != 0
+                        or valuation.get("valued_positions") != []
+                        or type(valuation.get("position_count")) is not int
+                        or valuation.get("position_count") != 0
+                        or type(valuation.get("valued_position_count")) is not int
+                        or valuation.get("valued_position_count") != 0
+                    ):
+                        raise ValueError(
+                            "cash-only BTC observer valuation does not match the opening ledger"
+                        )
+                if timestamp < _utc(run.started_at):
+                    raise ValueError("observation timestamp precedes run start")
+                if run.last_observed_at is not None and timestamp <= _utc(run.last_observed_at):
+                    raise ValueError("new observation timestamps must be strictly increasing")
+                if snapshot_payload is not None:
+                    existing_snapshot = await session.scalar(select(PaperPortfolioValuationSnapshot).where(
+                        PaperPortfolioValuationSnapshot.snapshot_key == snapshot_key
+                    ))
+                    if existing_snapshot is None:
+                        session.add(PaperPortfolioValuationSnapshot(
+                            snapshot_key=snapshot_key, strategy_id=strategy, base_currency="BTC",
+                            observed_at=timestamp, equity=snapshot_values["equity"],
+                            cash_balance=snapshot_values["cash_balance"],
+                            market_value=snapshot_values["market_value"],
+                            unrealized_pnl=snapshot_values["unrealized_pnl"],
+                            payload_hash=snapshot_hash, payload=snapshot_payload,
+                        ))
+                    elif (
+                        existing_snapshot.payload_hash != snapshot_hash
+                        or existing_snapshot.strategy_id != strategy
+                        or existing_snapshot.base_currency != "BTC"
+                        or _utc(existing_snapshot.observed_at) != timestamp
+                        or existing_snapshot.payload != snapshot_payload
+                        or not isinstance(existing_snapshot.payload, dict)
+                        or self._paper_event_hash(existing_snapshot.payload)
+                        != existing_snapshot.payload_hash
+                        or Decimal(str(existing_snapshot.equity)) != snapshot_values["equity"]
+                        or Decimal(str(existing_snapshot.cash_balance)) != snapshot_values["cash_balance"]
+                        or Decimal(str(existing_snapshot.market_value)) != snapshot_values["market_value"]
+                        or Decimal(str(existing_snapshot.unrealized_pnl)) != snapshot_values["unrealized_pnl"]
+                    ):
+                        raise ValueError(
+                            "BTC valuation snapshot key already exists with different or invalid content"
+                        )
+                session.add(PaperRunObservation(
+                    run_id=run_key, observation_key=key, strategy_id=strategy,
+                    observed_at=timestamp, status=status,
+                    reconciliation_status=reconciliation_status,
+                    equity_snapshot_key=None,
+                    btc_valuation_snapshot_key=snapshot_key if snapshot_payload is not None else None,
+                    payload_hash=payload_hash, payload=payload,
+                ))
+                run.observations_count += 1
+                if status != "COMPLETE":
+                    run.blocked_count += 1
+                run.last_observed_at = timestamp
+                run.last_reconciliation_status = reconciliation_status
+                await session.flush()
+        return {
+            "run_id": run_key, "observation_key": key, "status": status,
+            "replayed": False, "payload_hash": payload_hash,
+            "btc_valuation_snapshot_key": snapshot_key if valuation is not None else None,
+            "live_execution_enabled": False,
+        }
+
+    async def get_paper_portfolio_valuation_history(
+        self, strategy_id: str, *, limit: int = 500
+    ) -> dict[str, Any] | None:
+        """Return a currency-homogeneous valuation curve and peak-to-trough drawdown."""
+        if not 1 <= limit <= 5000:
+            raise ValueError("limit must be between 1 and 5000")
+        strategy = str(strategy_id or "").strip()
+        async with self.sessions() as session:
+            portfolio = await session.get(PaperPortfolio, strategy)
+            if portfolio is None:
+                return None
+            rows = list(await session.scalars(
+                select(PaperPortfolioValuationSnapshot)
+                .where(PaperPortfolioValuationSnapshot.strategy_id == strategy)
+                .order_by(PaperPortfolioValuationSnapshot.observed_at.asc(),
+                          PaperPortfolioValuationSnapshot.id.asc())
+            ))
+        peak = Decimal("0")
+        max_drawdown = Decimal("0")
+        # Drawdown is a lifetime metric: retain only the requested tail for
+        # presentation, but keep the running peak across the complete history.
+        points = deque(maxlen=limit)
+        for row in rows:
+            if row.base_currency != portfolio.base_currency:
+                raise ValueError("stored valuation currency no longer matches portfolio")
+            # History is a read path, not a trust boundary. Recheck the immutable
+            # payload digest and its binding to the indexed columns before using
+            # any value in equity/drawdown calculations.
+            payload = row.payload
+            if (
+                not isinstance(payload, dict)
+                or not isinstance(row.payload_hash, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", row.payload_hash)
+                or self._paper_event_hash(payload) != row.payload_hash
+            ):
+                raise ValueError("stored valuation snapshot payload integrity check failed")
+            row_observed_at = _utc(row.observed_at).isoformat()
+            if (
+                payload.get("strategy_id") != row.strategy_id
+                or payload.get("snapshot_key") != row.snapshot_key
+                or payload.get("base_currency") != row.base_currency
+                or payload.get("observed_at") != row_observed_at
+            ):
+                raise ValueError("stored valuation snapshot identity does not match its database row")
+            valuation_payload = payload.get("valuation")
+            if (
+                not isinstance(valuation_payload, dict)
+                or valuation_payload.get("status") != "complete"
+                or valuation_payload.get("base_currency") != row.base_currency
+                or valuation_payload.get("live_execution_enabled") is not False
+                or valuation_payload.get("observed_at") != row_observed_at
+            ):
+                raise ValueError("stored valuation snapshot detail is incomplete or inconsistent")
+            try:
+                # SQLite NUMERIC affinity may round high-precision decimals
+                # through binary float. Canonical decimal strings in the
+                # integrity-checked JSON payload remain the accounting source.
+                equity = Decimal(payload["equity"])
+                cash_balance = Decimal(payload["cash_balance"])
+                market_value = Decimal(payload["market_value"])
+                unrealized_pnl = Decimal(payload["unrealized_pnl"])
+                detail_values = {
+                    field: Decimal(str(valuation_payload[field]))
+                    for field in ("equity", "cash_balance", "market_value", "unrealized_pnl")
+                }
+                indexed_values = {
+                    field: Decimal(str(getattr(row, field))).quantize(Decimal("0.000000000000000001"))
+                    for field in ("equity", "cash_balance", "market_value", "unrealized_pnl")
+                }
+                payload_index_values = {
+                    field: value.quantize(Decimal("0.000000000000000001"))
+                    for field, value in {
+                        "equity": equity, "cash_balance": cash_balance,
+                        "market_value": market_value, "unrealized_pnl": unrealized_pnl,
+                    }.items()
+                }
+            except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+                raise ValueError("stored valuation snapshot contains invalid accounting values") from exc
+            if (
+                any(not value.is_finite() for value in (
+                    equity, cash_balance, market_value, unrealized_pnl, *detail_values.values()
+                ))
+                or equity < 0 or cash_balance < 0 or market_value < 0
+                or equity != cash_balance + market_value
+                or detail_values != {
+                    "equity": equity, "cash_balance": cash_balance,
+                    "market_value": market_value, "unrealized_pnl": unrealized_pnl,
+                }
+                or any(
+                    abs(indexed_values[field] - payload_index_values[field])
+                    > max(Decimal("1e-18"), abs(payload_index_values[field]) * Decimal("1e-12"))
+                    for field in payload_index_values
+                )
+            ):
+                raise ValueError("stored valuation snapshot accounting reconciliation failed")
+            if row.base_currency == "BTC":
+                market_evidence = valuation_payload.get("market_evidence")
+                reports = market_evidence.get("reports") if isinstance(market_evidence, dict) else None
+                if not isinstance(reports, dict):
+                    raise ValueError("stored BTC valuation source evidence is missing")
+                valued_positions = valuation_payload.get("valued_positions")
+                if not isinstance(valued_positions, list):
+                    raise ValueError("stored BTC valuation positions are malformed")
+                if valued_positions:
+                    from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+                    policy_ref = valuation_payload.get("btc_quorum_policy")
+                    expected_policy_fields = {
+                        "policy_id", "policy_version", "policy_sha256", "policy_scope",
+                        "required_sources", "max_quote_age_seconds",
+                        "max_future_skew_seconds", "max_deviation_bps",
+                    }
+                    if (
+                        not isinstance(policy_ref, dict)
+                        or set(policy_ref) != expected_policy_fields
+                        or policy_ref.get("policy_scope") != "production"
+                        or type(policy_ref.get("policy_version")) is not int
+                        or type(policy_ref.get("required_sources")) is not int
+                        or type(policy_ref.get("max_quote_age_seconds")) is not int
+                        or type(policy_ref.get("max_future_skew_seconds")) is not int
+                        or valuation_payload.get("max_quote_age_seconds") != policy_ref.get("max_quote_age_seconds")
+                        or valuation_payload.get("max_future_skew_seconds") != policy_ref.get("max_future_skew_seconds")
+                    ):
+                        raise ValueError("stored BTC valuation risk policy attestation is missing or malformed")
+                    max_quote_age_seconds = policy_ref["max_quote_age_seconds"]
+                    snapshot_observed_at = _utc(row.observed_at)
+                    from bot.canonical_registry_storage import CanonicalRegistryStore
+                    from bot.market_research_storage import MarketResearchStore
+
+                    positions_by_asset = {
+                        str(item.get("asset") or "").strip().upper(): item
+                        for item in valued_positions if isinstance(item, dict)
+                    }
+                    if len(positions_by_asset) != len(valued_positions) or set(positions_by_asset) != set(reports):
+                        raise ValueError("stored BTC valuation evidence assets do not match positions")
+                    expected_pins: dict[tuple[str, int], dict[str, Any]] = {}
+                    expected_observations: dict[str, dict[str, Any]] = {}
+                    for asset, report in reports.items():
+                        selected = report.get("selected_evidence") if isinstance(report, dict) else None
+                        position = positions_by_asset.get(asset)
+                        if (
+                            not isinstance(selected, list) or not selected
+                            or position is None or position.get("quorum_evidence") != selected
+                            or report.get("status") != "eligible"
+                            or report.get("required_sources") != policy_ref["required_sources"]
+                            or report.get("max_quote_age_seconds") != policy_ref["max_quote_age_seconds"]
+                            or report.get("max_future_skew_seconds") != policy_ref["max_future_skew_seconds"]
+                            or report.get("max_allowed_deviation_bps") != policy_ref["max_deviation_bps"]
+                        ):
+                            raise ValueError("stored BTC valuation selected evidence is inconsistent")
+                        source_ids = [item.get("source_id") for item in selected if isinstance(item, dict)]
+                        if (
+                            len(source_ids) != len(selected)
+                            or any(not isinstance(item, str) or not item for item in source_ids)
+                            or len(set(source_ids)) != len(source_ids)
+                            or set(report.get("selected_source_ids", [])) != set(source_ids)
+                            or type(report.get("required_sources")) is not int
+                            or report["required_sources"] < 1
+                            or len(selected) < report["required_sources"]
+                            or report.get("independent_source_count") != len(selected)
+                        ):
+                            raise ValueError("stored BTC valuation quorum source identity is invalid")
+                        try:
+                            prices = sorted(Decimal(str(item["price_btc"])) for item in selected)
+                            if any(not value.is_finite() or value <= 0 for value in prices):
+                                raise ValueError("invalid selected quote price")
+                            middle = len(prices) // 2
+                            median = prices[middle] if len(prices) % 2 else (
+                                prices[middle - 1] + prices[middle]
+                            ) / Decimal("2")
+                            deviation = max(abs(value - median) / median * Decimal("10000") for value in prices)
+                            reported_median = Decimal(str(report["median_price_btc"]))
+                            reported_deviation = Decimal(str(report["max_deviation_bps"]))
+                            allowed_deviation = Decimal(str(report["max_allowed_deviation_bps"]))
+                            position_price = Decimal(str(position["price_btc"]))
+                        except (KeyError, TypeError, ValueError, InvalidOperation, ZeroDivisionError) as exc:
+                            raise ValueError("stored BTC valuation quorum prices are invalid") from exc
+                        if (
+                            reported_median != median or position_price != median
+                            or reported_deviation != deviation
+                            or not allowed_deviation.is_finite() or allowed_deviation <= 0
+                            or allowed_deviation > Decimal("10000")
+                            or deviation > allowed_deviation
+                        ):
+                            raise ValueError("stored BTC valuation quorum median or dispersion changed")
+                        seen_roots: set[str] = set()
+                        registry_identity: tuple[int, str] | None = None
+                        for item in selected:
+                            roots = item.get("upstream_ids")
+                            registry_version = item.get("canonical_root_registry_version")
+                            registry_digest = item.get("canonical_root_registry_sha256")
+                            if (
+                                not isinstance(roots, list) or not roots
+                                or any(not isinstance(root, str) or not root for root in roots)
+                                or len(set(roots)) != len(roots)
+                                or not seen_roots.isdisjoint(roots)
+                                or type(registry_version) is not int or registry_version < 1
+                                or not isinstance(registry_digest, str)
+                                or re.fullmatch(r"[0-9a-f]{64}", registry_digest) is None
+                            ):
+                                raise ValueError("stored BTC valuation source independence evidence is invalid")
+                            current_registry = (registry_version, registry_digest)
+                            if registry_identity is not None and registry_identity != current_registry:
+                                raise ValueError("stored BTC valuation mixes canonical registry snapshots")
+                            registry_identity = current_registry
+                            seen_roots.update(roots)
+                            source_id = item.get("source_id")
+                            source_version = item.get("source_version")
+                            event_key = item.get("event_key")
+                            event_time_raw = item.get("event_time")
+                            instrument = item.get("instrument")
+                            payload_hash = item.get("payload_sha256")
+                            if (
+                                not isinstance(source_id, str) or not source_id
+                                or type(source_version) is not int or source_version < 1
+                                or not isinstance(event_key, str) or not re.fullmatch(r"[0-9a-f]{64}", event_key)
+                                or instrument != f"{asset}/BTC"
+                                or not isinstance(payload_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", payload_hash)
+                                or not isinstance(event_time_raw, str)
+                            ):
+                                raise ValueError("stored BTC valuation source observation identity is invalid")
+                            try:
+                                event_time = _utc(datetime.fromisoformat(event_time_raw.replace("Z", "+00:00")))
+                                _validate_btc_quote_event_time(
+                                    event_time, snapshot_observed_at, max_quote_age_seconds,
+                                    policy_ref["max_future_skew_seconds"],
+                                )
+                                price = Decimal(str(item["price_btc"]))
+                            except (TypeError, ValueError, InvalidOperation) as exc:
+                                raise ValueError("stored BTC valuation source observation values are invalid") from exc
+                            if event_time > _utc(row.observed_at) or not price.is_finite() or price <= 0:
+                                raise ValueError("stored BTC valuation source observation timestamp or price is invalid")
+                            pin_key = (source_id, source_version)
+                            pin_fields = {
+                                name: item.get(name) for name in (
+                                    "canonical_source_version_pin_sha256",
+                                    "canonical_root_registry_version",
+                                    "canonical_root_registry_sha256",
+                                    "declared_upstream_ids", "upstream_ids",
+                                )
+                            }
+                            if pin_key in expected_pins and expected_pins[pin_key] != pin_fields:
+                                raise ValueError("stored BTC valuation source pin evidence conflicts")
+                            expected_pins[pin_key] = pin_fields
+                            observation_fields = {
+                                "source_id": source_id, "source_version": source_version,
+                                "instrument": instrument, "event_time": event_time.isoformat(),
+                                "price": format(price, "f"), "payload_sha256": payload_hash,
+                            }
+                            if event_key in expected_observations and expected_observations[event_key] != observation_fields:
+                                raise ValueError("stored BTC valuation observation evidence conflicts")
+                            expected_observations[event_key] = observation_fields
+                    if not expected_pins or not expected_observations:
+                        raise ValueError("stored BTC valuation contains no source evidence")
+                    async with self.sessions() as evidence_session:
+                        async with evidence_session.begin():
+                            policy_pin = await BtcQuorumRiskPolicyStore.verify_policy_pin_in_session(
+                                evidence_session,
+                                snapshot_key=row.snapshot_key,
+                                expected_policy_id=policy_ref["policy_id"],
+                                expected_policy_version=policy_ref["policy_version"],
+                                expected_policy_sha256=policy_ref["policy_sha256"],
+                                deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
+                            )
+                            if policy_pin is None:
+                                raise ValueError("stored BTC valuation risk policy pin no longer verifies")
+                            for (source_id, source_version), expected in expected_pins.items():
+                                pin = await CanonicalRegistryStore.verify_source_version_pin_in_session(
+                                    evidence_session, source_id=source_id, source_version=source_version,
+                                )
+                                if (
+                                    pin is None
+                                    or pin.get("pin_sha256") != expected.get("canonical_source_version_pin_sha256")
+                                    or pin.get("registry_version") != expected.get("canonical_root_registry_version")
+                                    or pin.get("registry_sha256") != expected.get("canonical_root_registry_sha256")
+                                    or pin.get("declared_roots") != expected.get("declared_upstream_ids")
+                                    or pin.get("canonical_roots") != expected.get("upstream_ids")
+                                ):
+                                    raise ValueError("stored BTC valuation source pin no longer verifies")
+                            for event_key, expected in expected_observations.items():
+                                observation = await MarketResearchStore.verify_spot_observation_in_session(
+                                    evidence_session, event_key=event_key,
+                                )
+                                if observation is None or any(
+                                    observation.get(field) != value for field, value in expected.items()
+                                ):
+                                    raise ValueError("stored BTC valuation raw source observation no longer verifies")
+            peak = max(peak, equity)
+            drawdown = (peak - equity) / peak * Decimal("100") if peak > 0 else Decimal("0")
+            max_drawdown = max(max_drawdown, drawdown)
+            points.append({
+                "id": row.id, "snapshot_key": row.snapshot_key,
+                "observed_at": _utc(row.observed_at).isoformat(),
+                "base_currency": row.base_currency, "equity": str(equity),
+                "cash_balance": str(cash_balance), "market_value": str(market_value),
+                "unrealized_pnl": str(unrealized_pnl),
+                "peak_equity": str(peak), "drawdown_pct": str(drawdown),
+            })
+        return {
+            "strategy_id": strategy, "base_currency": portfolio.base_currency,
+            "snapshot_count": len(points), "max_drawdown_pct": str(max_drawdown),
+            "points": list(points), "live_execution_enabled": False,
+        }
 
     async def record_paper_equity_snapshot(
         self,

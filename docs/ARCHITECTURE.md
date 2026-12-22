@@ -22,8 +22,36 @@ The strategy layer must never call an exchange or sign a blockchain transaction 
 ## Persistence
 Start with SQLite for local development. Move to PostgreSQL for multi-user/production. Redis is optional for ephemeral state and distributed locks.
 
+Market-data research storage keeps immutable source-version lineage, raw spot observations, and a request-attempt journal that records successes, partial responses, errors, timeouts, gaps, reconnects, and empty successes. Attempt idempotency keys are bound to a canonical content hash; reusing a caller-supplied key with changed attempt content is rejected. Collection-health aggregates expose bounded sample sizes and must not be interpreted as complete historical totals.
+
+Paper-ledger storage precision, accounting-version replay, booked-notional rounding, and migration safeguards are specified in [Paper Ledger Accounting and Precision](PAPER_LEDGER_ACCOUNTING_AND_PRECISION.md).
+
+The immutable risk-to-paper-fill intent binding, canonical SHA-256 payload, transactional ledger checks, and reconciliation rules are specified in [Paper Intent Authorization and Ledger Binding](PAPER_INTENT_AUTHORIZATION.md).
+
 ## Runtime
 One process is sufficient for the first read-only prototype. Separate ingestion, strategy workers and API only when measured load requires it. Use UTC timestamps everywhere.
+
+### BTC paper valuation worker
+`bot.paper_btc_valuation_scheduler` provides an opt-in, sequential worker that periodically calls the BTC paper valuation collector. It reads persisted spot observations, requires the configured independent-source quorum, and appends a valuation snapshot only when the evidence is complete. It does not create trade proposals, submit orders, sign transactions, or enable live execution. The worker is disabled by default and is a callable runtime component; adding it to an application process requires explicit startup wiring and operational monitoring.
+
+Configuration is supplied through environment variables:
+- `PAPER_BTC_VALUATION_ENABLED` (`false` by default)
+- `PAPER_BTC_VALUATION_STRATEGY_ID`
+- `PAPER_BTC_VALUATION_APPROVED_SOURCE_IDS` (JSON array of registered, approved source IDs)
+- `PAPER_BTC_VALUATION_INTERVAL_SECONDS` (60–86400; default 300)
+- `PAPER_BTC_VALUATION_MAX_QUOTE_AGE_SECONDS` (15–600; default 180)
+- `PAPER_BTC_VALUATION_REQUIRED_SOURCES` (2 through the approved source count; default 3)
+- `PAPER_BTC_VALUATION_MAX_DEVIATION_BPS` (positive decimal up to 10000; default 50)
+
+Invalid enabled settings fail closed. Keep the worker disabled until source IDs, their lineage, runtime startup, monitoring, and persistence behavior have been reviewed in the target environment.
+
+
+### BTC paper observer
+`bot.paper_btc_observer` is a separate observer path for BTC-base paper portfolios. It starts only after ledger reconciliation, rejects non-BTC portfolios, and obtains marks exclusively through the BTC valuation collector's persisted independent-source quorum. It does not reuse USD market marks, USD equity snapshots, or the USD observer's `latest_equity_usd` fields.
+
+A BTC observation is prepared without persisting its valuation first. The storage boundary then writes the immutable BTC valuation snapshot and its `PaperRunObservation` link in one database transaction. A failed observation insert rolls back the valuation snapshot as well. Replays are idempotent by run and observation key; changed payloads are rejected. BTC status reports BTC-denominated equity and drawdown metrics separately. The USD observer remains USD-only.
+
+The observer is callable through `start_paper_btc_run`, `record_paper_btc_observation`, and `get_paper_btc_run_status`. It is not wired into application startup or an automated scheduler yet.
 
 ## Reliability
 - bounded retries with exponential backoff and jitter; respect HTTP 429/503 and provider limits

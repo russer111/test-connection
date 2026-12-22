@@ -1,4 +1,6 @@
 import asyncio
+import hashlib
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from decimal import Decimal
@@ -376,13 +378,13 @@ def test_orderbook_history_endpoint_marks_limited_results_as_truncated():
                     observed_at=now - timedelta(seconds=15),
                     last_update_id=100,
                     data_status="sequence_synchronised",
-                    payload={"spread_bps": 2.0, "depth_usd": {}, "visible_large_orders": []},
+                    payload={"spread_bps": 2.0, "depth_quote": {}, "visible_large_orders": []},
                 ),
                 SimpleNamespace(
                     observed_at=now,
                     last_update_id=101,
                     data_status="sequence_synchronised",
-                    payload={"spread_bps": 2.1, "depth_usd": {}, "visible_large_orders": []},
+                    payload={"spread_bps": 2.1, "depth_quote": {}, "visible_large_orders": []},
                 ),
             ]
 
@@ -408,19 +410,19 @@ def test_orderbook_history_cursor_paginates_without_duplicates_or_gaps():
                     observed_at=now - timedelta(minutes=3),
                     last_update_id=100,
                     data_status="sequence_synchronised",
-                    payload={"spread_bps": 2.0, "depth_usd": {}, "visible_large_orders": []},
+                    payload={"spread_bps": 2.0, "depth_quote": {}, "visible_large_orders": []},
                 ),
                 SimpleNamespace(
                     observed_at=now - timedelta(minutes=2),
                     last_update_id=101,
                     data_status="sequence_synchronised",
-                    payload={"spread_bps": 2.1, "depth_usd": {}, "visible_large_orders": []},
+                    payload={"spread_bps": 2.1, "depth_quote": {}, "visible_large_orders": []},
                 ),
                 SimpleNamespace(
                     observed_at=now - timedelta(minutes=1),
                     last_update_id=102,
                     data_status="sequence_synchronised",
-                    payload={"spread_bps": 2.2, "depth_usd": {}, "visible_large_orders": []},
+                    payload={"spread_bps": 2.2, "depth_quote": {}, "visible_large_orders": []},
                 ),
             ]
             return [row for row in samples if before is None or row.observed_at < before]
@@ -463,17 +465,39 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
     class FakeFlowStore(MarketStore):
         async def get_aggregate_trades(self, symbol, *, start=None, limit=5000):
             now = datetime.now(UTC)
+
+            def trade_row(trade_id, price, side, age_seconds):
+                ingested_at = now
+                payload_hash = hashlib.sha256(f"trade:{trade_id}".encode()).hexdigest()
+                identity = {
+                    "source_id": "binance_spot_aggtrade",
+                    "provider": "binance",
+                    "market_type": "spot",
+                    "endpoint_id": "binance_spot_ws_aggtrade",
+                    "upstream_roots": ["binance.com"],
+                    "ingested_at": ingested_at.isoformat(),
+                    "payload_hash": payload_hash,
+                }
+                provenance_hash = hashlib.sha256(json.dumps(
+                    identity, sort_keys=True, separators=(",", ":"),
+                    ensure_ascii=False, allow_nan=False,
+                ).encode()).hexdigest()
+                return SimpleNamespace(
+                    symbol=symbol,
+                    aggregate_trade_id=trade_id, price=Decimal(price), quantity=Decimal("1"),
+                    quote_quantity=Decimal(price), aggressor_side=side,
+                    trade_time=now - timedelta(seconds=age_seconds),
+                    event_time=now - timedelta(seconds=age_seconds),
+                    source="binance_spot_aggtrade",
+                    source_id="binance_spot_aggtrade", provider="binance",
+                    market_type="spot", endpoint_id="binance_spot_ws_aggtrade",
+                    upstream_roots=["binance.com"], ingested_at=ingested_at,
+                    payload_hash=payload_hash, provenance_hash=provenance_hash,
+                )
+
             return [
-                SimpleNamespace(
-                    aggregate_trade_id=501, price=Decimal("100"), quantity=Decimal("1"),
-                    quote_quantity=Decimal("100"), aggressor_side="buy",
-                    trade_time=now - timedelta(seconds=20), event_time=now - timedelta(seconds=20),
-                ),
-                SimpleNamespace(
-                    aggregate_trade_id=502, price=Decimal("101"), quantity=Decimal("1"),
-                    quote_quantity=Decimal("101"), aggressor_side="sell",
-                    trade_time=now - timedelta(seconds=10), event_time=now - timedelta(seconds=10),
-                ),
+                trade_row(501, "100", "buy", 20),
+                trade_row(502, "101", "sell", 10),
             ][:limit]
 
         async def get_service_heartbeat(self, service_name):
@@ -482,17 +506,44 @@ def test_market_flow_analytics_endpoint_returns_point_in_time_buckets():
         async def get_order_book_samples(self, symbol, hours=24, limit=5000):
             requested_book_history.append((symbol, hours, limit))
             now = datetime.now(UTC)
+            observed_at = now - timedelta(seconds=10)
+            levels = {
+                "spread_bps": 2.0,
+                "depth_imbalance": 0.1,
+                "best_bid": "59999",
+                "best_ask": "60001",
+                "quote_currency": "USDT",
+                "bids": [["59999", "1"]],
+                "asks": [["60001", "1"]],
+                "last_exchange_event_time_ms": int(observed_at.timestamp() * 1000),
+            }
+            payload_hash = hashlib.sha256(json.dumps(
+                levels, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+            ).encode()).hexdigest()
+            provenance = {
+                "schema_version": 1,
+                "source_id": "binance_spot_l2",
+                "provider": "binance",
+                "venue": "binance",
+                "market_type": "spot",
+                "instrument": "BTCUSDT",
+                "quote_currency": "USDT",
+                "endpoint_id": "binance_spot_ws_diff_depth+rest_depth_snapshot",
+                "upstream_roots": ["binance.com"],
+                "observed_at": observed_at.isoformat(),
+                "received_at": now.isoformat(),
+                "sequence_id": "12345",
+                "payload_sha256": payload_hash,
+            }
+            provenance["provenance_sha256"] = hashlib.sha256(json.dumps(
+                provenance, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+            ).encode()).hexdigest()
+            levels["evidence_provenance"] = provenance
             return [SimpleNamespace(
-                observed_at=now - timedelta(seconds=10),
+                observed_at=observed_at,
                 data_status="sequence_synchronised",
                 last_update_id=12345,
-                payload={
-                    "spread_bps": 2.0,
-                    "depth_imbalance": 0.1,
-                    "bids": [["59999", "1"]],
-                    "asks": [["60001", "1"]],
-                    "last_exchange_event_time_ms": int((now - timedelta(seconds=10)).timestamp() * 1000),
-                },
+                payload=levels,
             )]
 
     with make_client(store=FakeFlowStore("sqlite+aiosqlite:///:memory:")) as client:
@@ -1253,7 +1304,9 @@ def test_order_book_endpoint_returns_read_only_liquidity_metrics():
         assert body["symbol"] == "BTCUSDT"
         assert body["data_status"] == "snapshot_only"
         assert body["spread_bps"] == 200
-        assert "0.1" in body["depth_usd"]
+        assert "0.1" in body["depth_quote"]
+        assert body["quote_currency"] == "USDT"
+        assert "depth_usd" not in body
         assert body["simulated_execution"]["10000"]["sell"]["fully_filled"] is True
         assert body["limitations"]
 
@@ -2149,3 +2202,48 @@ def test_system_status_handles_unavailable_storage_for_auxiliary_collectors(monk
     assert auxiliary["okx_copy_trading"]["configured"] is True
     assert auxiliary["hyperliquid"]["status"] == "unavailable"
     assert auxiliary["hyperliquid"]["configured"] is False
+
+
+def test_api_lifespan_wires_opt_in_btc_paper_valuation_scheduler(monkeypatch):
+    captured = []
+
+    async def fake_scheduler(**kwargs):
+        captured.append(kwargs)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("bot.api.run_paper_btc_valuation_scheduler", fake_scheduler)
+    monkeypatch.setenv("PAPER_BTC_VALUATION_ENABLED", "true")
+    monkeypatch.setenv("PAPER_BTC_VALUATION_STRATEGY_ID", "btc-accumulator")
+    monkeypatch.setenv(
+        "PAPER_BTC_VALUATION_APPROVED_SOURCE_IDS",
+        json.dumps(["venue-a", "venue-b", "venue-c"]),
+    )
+    monkeypatch.setenv("PAPER_BTC_VALUATION_INTERVAL_SECONDS", "300")
+    monkeypatch.setenv("PAPER_BTC_VALUATION_REQUIRED_SOURCES", "3")
+    monkeypatch.setenv("PAPER_VALUATION_ENABLED", "false")
+    monkeypatch.setenv("PAPER_OBSERVER_ENABLED", "false")
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    app = create_app(
+        FakeThorchainClient(),
+        FakeBTCClient(),
+        store,
+        FakeOKXCopyTradingClient(),
+        FakeMarketCatalogClient(),
+        FakeDexSearchClient(),
+    )
+
+    async def exercise_lifespan():
+        async with app.router.lifespan_context(app):
+            await asyncio.sleep(0)
+            assert len(captured) == 1
+            kwargs = captured[0]
+            assert kwargs["store"] is store
+            assert kwargs["research_store"].sessions is store.sessions
+            assert kwargs["settings"].enabled is True
+            assert kwargs["settings"].strategy_id == "btc-accumulator"
+            assert kwargs["settings"].approved_source_ids == frozenset({
+                "venue-a", "venue-b", "venue-c",
+            })
+
+    asyncio.run(exercise_lifespan())

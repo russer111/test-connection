@@ -23,6 +23,19 @@ def _aware_utc(value: datetime, field: str) -> datetime:
     return value.astimezone(UTC)
 
 
+def _stored_utc(value: datetime, field: str) -> datetime:
+    """Normalize DB-returned timestamps; SQLite drops timezone metadata on storage.
+
+    Writes are validated and normalized to UTC before persistence, so a naive
+    SQLite round-trip is interpreted as UTC. Other malformed values fail closed.
+    """
+    if not isinstance(value, datetime):
+        raise ValueError(f"{field} must be a datetime")
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
 def _json_text(value: Any) -> str:
     try:
         return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
@@ -46,6 +59,68 @@ def _decimal(value: Any, field: str, *, positive: bool = False) -> Decimal:
     if not result.is_finite() or (positive and result <= 0):
         raise ValueError(f"{field} must be a {'positive ' if positive else ''}finite decimal")
     return result
+
+
+def _source_version_payload(source: Any) -> dict[str, Any]:
+    """Rebuild the exact canonical payload protected by a source-version hash."""
+    return {
+        "source_id": source.source_id,
+        "version": source.version,
+        "provider_id": source.provider_id,
+        "market_type": source.market_type,
+        "upstream_ids": sorted(str(item).strip().lower() for item in source.upstream_ids),
+        "instrument_scope": sorted(str(item).strip().upper() for item in source.instrument_scope),
+        "endpoint": source.endpoint,
+        "methodology_url": source.methodology_url,
+        "terms_url": source.terms_url,
+        "licence_class": source.licence_class,
+        "declared_at": _stored_utc(source.declared_at, "declared_at").isoformat(),
+        "details": _json_copy(source.details),
+    }
+
+
+def _spot_observation_integrity_valid(observation: Any) -> bool:
+    """Verify raw payload digest and deterministic observation identity."""
+    try:
+        instrument = str(observation.instrument).strip().upper()
+        parts = instrument.split("/")
+        if (
+            len(parts) != 2 or not all(parts)
+            or observation.market_type != "spot"
+            or observation.base_asset != parts[0]
+            or observation.quote_asset != parts[1]
+        ):
+            return False
+        raw_payload = _json_copy(observation.raw_payload)
+        if not isinstance(raw_payload, (dict, list)):
+            return False
+        payload_hash = _digest(raw_payload)
+        price_exact = str(observation.price_exact)
+        _decimal(price_exact, "price_exact", positive=True)
+        # Numeric is a query-friendly mirror with fixed scale; price_exact is
+        # the authoritative lossless value included in the observation identity.
+        _decimal(observation.price, "price", positive=True)
+        if payload_hash != observation.payload_hash:
+            return False
+        if type(observation.source_version) is not int or observation.source_version < 1:
+            return False
+        if type(observation.revision) is not int or observation.revision < 0:
+            return False
+        identity = {
+            "source_id": observation.source_id,
+            "source_version": observation.source_version,
+            "instrument": instrument,
+            "market_type": "spot",
+            "event_time": _stored_utc(observation.event_time, "event_time").isoformat(),
+            "sequence_id": observation.sequence_id,
+            "trade_id": observation.trade_id,
+            "revision": observation.revision,
+            "price_exact": price_exact,
+            "payload_hash": payload_hash,
+        }
+        return _digest(identity) == observation.event_key
+    except (AttributeError, TypeError, ValueError, ArithmeticError):
+        return False
 
 
 class MarketSourceVersion(Base):
@@ -102,6 +177,7 @@ class RawSpotObservation(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     persisted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     price: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    price_exact: Mapped[str] = mapped_column(String(80), nullable=False)
     sequence_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     trade_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -131,6 +207,7 @@ class MarketCollectionAttempt(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     attempt_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    attempt_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     source_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     source_version: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -282,7 +359,8 @@ class MarketResearchStore:
         identity = {
             "source_id": source_id, "source_version": source_version, "instrument": instrument,
             "market_type": "spot", "event_time": event.isoformat(), "sequence_id": sequence_id,
-            "trade_id": trade_id, "revision": revision, "payload_hash": payload_hash,
+            "trade_id": trade_id, "revision": revision, "price_exact": format(amount, "f"),
+            "payload_hash": payload_hash,
         }
         event_key = _digest(identity)
         async with self.sessions() as session:
@@ -304,12 +382,106 @@ class MarketResearchStore:
                     event_key=event_key, source_id=source_id, source_version=source_version,
                     instrument=instrument, market_type="spot", base_asset=parts[0], quote_asset=parts[1],
                     event_time=event, received_at=received, persisted_at=datetime.now(UTC),
-                    price=amount, sequence_id=sequence_id, trade_id=trade_id, revision=revision,
+                    price=amount, price_exact=format(amount, "f"), sequence_id=sequence_id, trade_id=trade_id, revision=revision,
                     payload_hash=payload_hash, raw_payload=safe_payload,
                 )
                 session.add(row)
                 await session.flush()
                 return {"id": row.id, "event_key": event_key, "payload_hash": payload_hash, "replayed": False}
+
+    async def get_recent_spot_observations(
+        self, instruments: list[str], *, since: datetime, limit: int = 1000,
+    ) -> list[dict[str, Any]]:
+        """Read bounded raw spot evidence with its immutable source-version lineage.
+
+        Results are ordered oldest-first within the selected newest window. The
+        method never promotes provider labels to independent sources; callers
+        must assess the returned upstream_ids before using a quorum.
+        """
+        normalized = sorted(set(str(item).strip().upper() for item in instruments if str(item).strip()))
+        if not normalized or any(
+            len(item.split("/")) != 2 or not all(item.split("/")) for item in normalized
+        ):
+            raise ValueError("instruments must contain BASE/QUOTE pairs")
+        if type(limit) is not int or not 1 <= limit <= 10000:
+            raise ValueError("limit must be between 1 and 10000")
+        cutoff = _aware_utc(since, "since")
+        async with self.sessions() as session:
+            rows = (await session.execute(
+                select(RawSpotObservation, MarketSourceVersion)
+                .join(
+                    MarketSourceVersion,
+                    (MarketSourceVersion.source_id == RawSpotObservation.source_id)
+                    & (MarketSourceVersion.version == RawSpotObservation.source_version),
+                )
+                .where(
+                    RawSpotObservation.instrument.in_(normalized),
+                    RawSpotObservation.market_type == "spot",
+                    RawSpotObservation.event_time >= cutoff,
+                )
+                .order_by(RawSpotObservation.event_time.desc(), RawSpotObservation.id.desc())
+                .limit(limit)
+            )).all()
+        results: list[dict[str, Any]] = []
+        for observation, source in reversed(rows):
+            # The stored entry hash is an integrity check, not proof that the
+            # original provider declaration was truthful. It does detect
+            # later edits to lineage metadata before it can affect quorum.
+            lineage_integrity_valid = _digest(_source_version_payload(source)) == source.entry_hash
+            observation_integrity_valid = _spot_observation_integrity_valid(observation)
+            results.append({
+                "id": observation.id,
+                "event_key": observation.event_key,
+                "source_id": observation.source_id,
+                "source_version": observation.source_version,
+                "provider_id": source.provider_id,
+                "lineage_integrity_valid": lineage_integrity_valid,
+                "observation_integrity_valid": observation_integrity_valid,
+                "source_entry_hash": source.entry_hash,
+                "instrument": observation.instrument,
+                "market_type": observation.market_type,
+                "base_asset": observation.base_asset,
+                "quote_asset": observation.quote_asset,
+                "event_time": _stored_utc(observation.event_time, "event_time"),
+                "received_at": _stored_utc(observation.received_at, "received_at"),
+                "persisted_at": _stored_utc(observation.persisted_at, "persisted_at"),
+                "price": observation.price_exact,
+                "upstream_ids": list(source.upstream_ids),
+                "instrument_scope": list(source.instrument_scope),
+                "endpoint": source.endpoint,
+                "licence_class": source.licence_class,
+                "payload_hash": observation.payload_hash,
+                "raw_payload": _json_copy(observation.raw_payload),
+                "sequence_id": observation.sequence_id,
+                "trade_id": observation.trade_id,
+                "revision": observation.revision,
+            })
+        return results
+
+    @staticmethod
+    async def verify_spot_observation_in_session(
+        session: Any, *, event_key: str,
+    ) -> dict[str, Any] | None:
+        """Lock and re-verify one raw spot observation in its caller's transaction."""
+        key = str(event_key or "").strip()
+        if len(key) != 64 or any(char not in "0123456789abcdef" for char in key):
+            return None
+        observation = await session.scalar(
+            select(RawSpotObservation)
+            .where(RawSpotObservation.event_key == key)
+            .with_for_update()
+        )
+        if observation is None or not _spot_observation_integrity_valid(observation):
+            return None
+        return {
+            "event_key": observation.event_key,
+            "source_id": observation.source_id,
+            "source_version": observation.source_version,
+            "instrument": observation.instrument,
+            "event_time": _stored_utc(observation.event_time, "event_time").isoformat(),
+            "price": str(observation.price_exact),
+            "payload_sha256": observation.payload_hash,
+        }
 
     async def record_collection_attempt(
         self, *, source_id: str, source_version: int, status: str,
@@ -351,7 +523,8 @@ class MarketResearchStore:
             "error_code": str(error_code).strip() if error_code else None,
             "details": safe_details,
         }
-        key = str(attempt_key).strip() if attempt_key is not None else _digest(identity)
+        attempt_hash = _digest(identity)
+        key = str(attempt_key).strip() if attempt_key is not None else attempt_hash
         if not key or len(key) > 64:
             raise ValueError("attempt_key must contain 1 to 64 characters")
         async with self.sessions() as session:
@@ -368,9 +541,12 @@ class MarketResearchStore:
                 if existing is not None:
                     if existing.source_id != source_id or existing.source_version != source_version:
                         raise ValueError("attempt_key already belongs to another source")
+                    if existing.attempt_hash != attempt_hash:
+                        raise ValueError("attempt_key already exists with different attempt content")
                     return {"id": existing.id, "attempt_key": key, "replayed": True}
                 row = MarketCollectionAttempt(
-                    attempt_key=key, source_id=source_id, source_version=source_version,
+                    attempt_key=key, attempt_hash=attempt_hash,
+                    source_id=source_id, source_version=source_version,
                     status=status, request_started_at=started, completed_at=completed,
                     request_window_start=window_start, request_window_end=window_end,
                     received_items=received_items, gap_count=gap_count,
@@ -385,8 +561,8 @@ class MarketResearchStore:
         self, source_id: str, *, since: datetime | None = None, sample_limit: int = 10000,
     ) -> dict[str, Any]:
         """Return attempt-based health metrics; bounded samples are labelled explicitly."""
-        if not 1 <= sample_limit <= 10000:
-            raise ValueError("sample_limit must be between 1 and 10000")
+        if type(sample_limit) is not int or not 1 <= sample_limit <= 10000:
+            raise ValueError("sample_limit must be an integer between 1 and 10000")
         conditions = [MarketCollectionAttempt.source_id == source_id]
         if since is not None:
             conditions.append(MarketCollectionAttempt.request_started_at >= _aware_utc(since, "since"))
@@ -534,8 +710,8 @@ class MarketResearchStore:
     async def get_source_statistics(
         self, source_id: str, *, since: datetime | None = None, sample_limit: int = 10000,
     ) -> dict[str, Any]:
-        if not 1 <= sample_limit <= 10000:
-            raise ValueError("sample_limit must be between 1 and 10000")
+        if type(sample_limit) is not int or not 1 <= sample_limit <= 10000:
+            raise ValueError("sample_limit must be an integer between 1 and 10000")
         conditions = [RawSpotObservation.source_id == source_id]
         if since is not None:
             conditions.append(RawSpotObservation.event_time >= _aware_utc(since, "since"))

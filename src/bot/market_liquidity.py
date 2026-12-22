@@ -1,13 +1,24 @@
 """Read-only order-book liquidity metrics. Visible depth is indicative, not guaranteed."""
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 from decimal import Decimal
 from statistics import median
 from typing import Any
 
 BANDS = (Decimal("0.001"), Decimal("0.005"), Decimal("0.01"))
-DEFAULT_NOTIONALS_USD = (Decimal("10000"), Decimal("50000"), Decimal("100000"))
+DEFAULT_NOTIONALS_QUOTE = (Decimal("10000"), Decimal("50000"), Decimal("100000"))
+_SUPPORTED_QUOTE_CURRENCIES = ("USDT", "USDC", "FDUSD", "BUSD", "TUSD", "USD", "BTC", "ETH", "BNB", "RUNE")
+
+
+def quote_currency_for_symbol(symbol: str) -> str:
+    """Resolve a known quote-asset suffix; never assume a stablecoin equals USD."""
+    normalized = str(symbol or "").strip().upper()
+    for quote in _SUPPORTED_QUOTE_CURRENCIES:
+        if normalized.endswith(quote) and len(normalized) > len(quote):
+            return quote
+    raise ValueError("Unsupported or ambiguous quote currency in market symbol")
 
 
 def _levels(raw: list[list[Any]], *, descending: bool) -> list[tuple[Decimal, Decimal]]:
@@ -23,7 +34,7 @@ def _levels(raw: list[list[Any]], *, descending: bool) -> list[tuple[Decimal, De
     return levels
 
 
-def _depth_usd(levels: list[tuple[Decimal, Decimal]], mid: Decimal, band: Decimal, side: str) -> Decimal:
+def _depth_quote(levels: list[tuple[Decimal, Decimal]], mid: Decimal, band: Decimal, side: str) -> Decimal:
     edge = mid * (Decimal(1) - band if side == "bid" else Decimal(1) + band)
     selected = (p * q for p, q in levels if (p >= edge if side == "bid" else p <= edge))
     return sum(selected, Decimal(0))
@@ -45,7 +56,6 @@ def _simulate(levels: list[tuple[Decimal, Decimal]], mid: Decimal, notional: Dec
             if remaining_base <= Decimal("0.00000001"):
                 break
         fill_ratio = (base_filled / requested_base * 100) if requested_base else Decimal(0)
-        filled_notional = base_filled * mid
         vwap = quote_used / base_filled if base_filled else None
         impact = (1 - vwap / mid) * 100 if vwap is not None else None
         fully_filled = remaining_base <= Decimal("0.00000001")
@@ -60,15 +70,14 @@ def _simulate(levels: list[tuple[Decimal, Decimal]], mid: Decimal, notional: Dec
             remaining_quote -= take_quote
             if remaining_quote <= Decimal("0.00000001"):
                 break
-        filled_notional = notional - remaining_quote
-        fill_ratio = (filled_notional / notional * 100) if notional else Decimal(0)
+        fill_ratio = (quote_used / notional * 100) if notional else Decimal(0)
         vwap = quote_used / base_filled if base_filled else None
         impact = (vwap / mid - 1) * 100 if vwap is not None else None
         fully_filled = remaining_quote <= Decimal("0.00000001")
     return {
-        "requested_notional_usd": float(notional),
-        "filled_notional_usd": float(filled_notional),
-        "quote_amount_usd": float(quote_used),
+        "requested_notional_quote": float(notional),
+        "filled_notional_quote": float(quote_used),
+        "quote_amount": float(quote_used),
         "base_quantity": float(base_filled),
         "fill_ratio_pct": float(fill_ratio),
         "vwap": float(vwap) if vwap is not None else None,
@@ -79,6 +88,7 @@ def _simulate(levels: list[tuple[Decimal, Decimal]], mid: Decimal, notional: Dec
 def analyze_order_book(payload: dict[str, Any], *, symbol: str, observed_at: str,
                        max_age_seconds: int = 10) -> dict[str, Any]:
     """Calculate spread, banded depth, imbalance, visible walls and indicative exit cost."""
+    quote_currency = quote_currency_for_symbol(symbol)
     bids = _levels(payload.get("bids", []), descending=True)
     asks = _levels(payload.get("asks", []), descending=False)
     if not bids or not asks or bids[0][0] >= asks[0][0]:
@@ -88,44 +98,52 @@ def analyze_order_book(payload: dict[str, Any], *, symbol: str, observed_at: str
     spread_bps = (best_ask - best_bid) / mid * Decimal(10000)
     depth = {}
     for band in BANDS:
-        bid_usd = _depth_usd(bids, mid, band, "bid")
-        ask_usd = _depth_usd(asks, mid, band, "ask")
-        total = bid_usd + ask_usd
+        bid_quote = _depth_quote(bids, mid, band, "bid")
+        ask_quote = _depth_quote(asks, mid, band, "ask")
+        total = bid_quote + ask_quote
         depth[f"{format(band * 100, 'f').rstrip('0').rstrip('.')}"] = {
-            "bid_usd": float(bid_usd),
-            "ask_usd": float(ask_usd),
-            "total_usd": float(total),
-            "imbalance": float((bid_usd - ask_usd) / total) if total else None,
+            "bid_quote": float(bid_quote),
+            "ask_quote": float(ask_quote),
+            "total_quote": float(total),
+            "imbalance": float((bid_quote - ask_quote) / total) if total else None,
         }
     visible = [(p, p * q, side) for side, levels in (("bid", bids), ("ask", asks)) for p, q in levels]
     median_notional = sorted(x[1] for x in visible)[len(visible) // 2]
     walls = [
-        {"side": side, "price": float(price), "notional_usd": float(notional)}
+        {"side": side, "price": float(price), "notional_quote": float(notional)}
         for price, notional, side in visible
         if notional >= median_notional * 5 and notional >= Decimal("10000")
     ]
+    sequence_synchronised = payload.get("sequence_status") == "synchronised"
     simulations = {
         str(int(size)): {
             "buy": _simulate(asks, mid, size, "buy"),
             "sell": _simulate(bids, mid, size, "sell"),
         }
-        for size in DEFAULT_NOTIONALS_USD
+        for size in DEFAULT_NOTIONALS_QUOTE
     }
     return {
         "symbol": symbol.upper(),
-        "source": "Binance Spot public REST depth snapshot",
+        "quote_currency": quote_currency,
+        "source": (
+            "Binance Spot diff-depth WebSocket + REST snapshot bridge"
+            if sequence_synchronised else "Binance Spot public REST depth snapshot"
+        ),
         "observed_at": observed_at,
-        "data_status": "snapshot_only",
+        "data_status": "sequence_synchronised" if sequence_synchronised else "snapshot_only",
         "best_bid": float(best_bid),
         "best_ask": float(best_ask),
         "mid_price": float(mid),
         "spread_bps": float(spread_bps),
-        "depth_usd": depth,
+        "depth_quote": depth,
         "visible_large_orders": walls[:20],
         "simulated_execution": simulations,
         "book_levels": {"bids": len(bids), "asks": len(asks)},
         "limitations": [
-            "REST snapshot, not a sequence-synchronised live order book",
+            (
+                "Sequence-synchronised local book; snapshot bridge and update continuity validated"
+                if sequence_synchronised else "REST snapshot only; no sequence-synchronised stream state"
+            ),
             "Displayed orders can be cancelled or spoofed before execution",
             "Depth and slippage estimates exclude fees, latency and market impact",
             "Not an execution guarantee or a trading instruction",
@@ -150,8 +168,17 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
         return item.get("payload", {}) if isinstance(item, dict) else item.payload
 
     def depth_of(payload: dict[str, Any], side: str) -> float | None:
-        value = payload.get("depth_usd", {}).get("0.5", {}).get(f"{side}_usd")
-        return float(value) if value is not None else None
+        value = payload.get("depth_quote", {}).get("0.5", {}).get(f"{side}_quote")
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            amount = Decimal(str(value))
+        except (ArithmeticError, TypeError, ValueError):
+            return None
+        if not amount.is_finite() or amount < 0:
+            return None
+        numeric = float(amount)
+        return numeric if math.isfinite(numeric) else None
 
     timestamps = []
     for item in selected:
@@ -166,6 +193,13 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
         if isinstance(stamp, datetime):
             stamp = stamp.replace(tzinfo=UTC) if stamp.tzinfo is None else stamp.astimezone(UTC)
             timestamps.append(stamp)
+    complete_depth_samples = sum(
+        1
+        for item in selected
+        if depth_of(payload_of(item), "bid") is not None
+        and depth_of(payload_of(item), "ask") is not None
+    )
+    depth_coverage_pct = complete_depth_samples / len(selected) * 100 if selected else 0.0
     history_quality = {"timestamp_coverage": "missing", "sample_timestamps": 0}
     history_qualified = False
     if len(timestamps) == len(selected) and len(timestamps) >= 2:
@@ -188,6 +222,7 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
             and monotonic
             and max_gap <= 45
             and coverage_pct >= 75
+            and complete_depth_samples == len(selected)
         )
         history_quality = {
             "timestamp_coverage": "checked",
@@ -234,9 +269,9 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
         )
         collapse = collapse or collapsed
         sides[side] = {
-            "latest_depth_usd": current_value,
-            "previous_depth_usd": previous_value,
-            "rolling_median_depth_usd": baseline,
+            "latest_depth_quote": current_value,
+            "previous_depth_quote": previous_value,
+            "rolling_median_depth_quote": baseline,
             "change_since_previous_pct": change,
             "change_vs_rolling_median_pct": baseline_change,
             "depth_collapse_review": collapsed,
@@ -255,7 +290,7 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
         wall for wall in previous_walls
         if not any(same_wall(wall, candidate) for candidate in current_walls)
     ]
-    vanished_notional = sum(float(wall.get("notional_usd", 0)) for wall in vanished)
+    vanished_notional = sum(float(wall.get("notional_quote", 0)) for wall in vanished)
     wall_disappearance_review = vanished_notional >= 50000
     persistence = []
     for wall in current_walls[:20]:
@@ -276,14 +311,17 @@ def analyze_order_book_history(samples: list[Any], *, max_samples: int = 240) ->
         "depth_0_5pct": sides,
         "depth_collapse_detected": collapse,
         "previous_sample_walls_disappeared": vanished[:20],
-        "vanished_wall_notional_usd": vanished_notional,
+        "vanished_wall_notional_quote": vanished_notional,
         "wall_disappearance_review": wall_disappearance_review,
-        "wall_disappearance_review_threshold_usd": 50000,
+        "wall_disappearance_review_threshold_quote": 50000,
         "current_wall_persistence": persistence,
         "wall_match_tolerance_bps": 5,
         "depth_collapse_threshold_vs_rolling_median_pct": -50,
         "thresholds_calibrated": False,
         "history_qualified": history_qualified,
+        "depth_data_status": "complete" if complete_depth_samples == len(selected) else "incomplete",
+        "depth_data_coverage_pct": round(depth_coverage_pct, 2),
+        "depth_data_sample_count": complete_depth_samples,
         "history_quality": history_quality,
         "notice": "Descriptive heuristics only. A vanished visible order is not proof of spoofing or manipulation.",
     }

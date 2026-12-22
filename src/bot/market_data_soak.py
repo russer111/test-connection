@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import re
 import time
@@ -85,12 +86,12 @@ def _validate_limits(cycles: int, interval_seconds: float, request_timeout_secon
         raise ValueError("cycles must be an integer between 1 and 1000")
     if isinstance(interval_seconds, bool) or not isinstance(interval_seconds, (int, float)):
         raise ValueError("interval_seconds must be numeric")
-    if not 0 <= interval_seconds <= 3600:
-        raise ValueError("interval_seconds must be between 0 and 3600")
+    if not math.isfinite(interval_seconds) or not 0 <= interval_seconds <= 3600:
+        raise ValueError("interval_seconds must be finite and between 0 and 3600")
     if isinstance(request_timeout_seconds, bool) or not isinstance(request_timeout_seconds, (int, float)):
         raise ValueError("request_timeout_seconds must be numeric")
-    if not 0.1 <= request_timeout_seconds <= 30:
-        raise ValueError("request_timeout_seconds must be between 0.1 and 30")
+    if not math.isfinite(request_timeout_seconds) or not 0.1 <= request_timeout_seconds <= 30:
+        raise ValueError("request_timeout_seconds must be finite and between 0.1 and 30")
 
 
 def _cycle_status(reasons: tuple[str, ...]) -> str:
@@ -226,8 +227,8 @@ def _env_float(name: str, default: float, minimum: float, maximum: float) -> flo
         value = float(raw)
     except ValueError as exc:
         raise ValueError(f"{name} must be numeric") from exc
-    if not minimum <= value <= maximum:
-        raise ValueError(f"{name} must be between {minimum} and {maximum}")
+    if not math.isfinite(value) or not minimum <= value <= maximum:
+        raise ValueError(f"{name} must be finite and between {minimum} and {maximum}")
     return value
 
 

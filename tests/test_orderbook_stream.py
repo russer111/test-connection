@@ -49,7 +49,7 @@ def test_local_book_rejects_malformed_event_atomically():
     book = LocalOrderBook(make_snapshot())
     before_bids = dict(book.bids)
     before_asks = dict(book.asks)
-    with pytest.raises(ValueError, match="Invalid diff-depth level"):
+    with pytest.raises(ValueError, match="diff-depth quantity"):
         book.apply_event({
             "U": 101, "u": 101,
             "b": [["100", "0"]],
@@ -194,6 +194,58 @@ async def test_websocket_stream_bridges_snapshot_then_samples_synchronised_book(
     assert received[0]["lastUpdateId"] >= 102
     assert ["100", "1.5"] in received[0]["bids"]
     assert ["101", "4"] in received[0]["asks"]
+    from datetime import datetime
+    received_at = datetime.fromisoformat(received[0]["latest_update_received_at"])
+    snapshot_received_at = datetime.fromisoformat(received[0]["snapshot_received_at"])
+    sampled_at = datetime.fromisoformat(received[0]["sampled_at"])
+    assert received_at.tzinfo is not None
+    assert snapshot_received_at.tzinfo is not None
+    assert snapshot_received_at <= sampled_at
+    assert received_at <= sampled_at
+    for digest_field in (
+        "snapshot_payload_sha256",
+        "latest_update_payload_sha256",
+        "bridge_evidence_sha256",
+    ):
+        assert len(received[0][digest_field]) == 64
+        assert all(char in "0123456789abcdef" for char in received[0][digest_field])
+    assert received[0]["bridge_snapshot_update_id"] == 100
+    assert received[0]["bridge_first_update_id"] == 101
+    assert received[0]["bridge_latest_update_id"] == received[0]["lastUpdateId"]
+    assert received[0]["bridge_applied_event_count"] >= 2
+    assert len(received[0]["bridge_event_payload_sha256"]) == (
+        received[0]["bridge_applied_event_count"]
+    )
+    import hashlib
+    seed = hashlib.sha256(
+        b"binance-spot-l2-snapshot-v1:"
+        + bytes.fromhex(received[0]["snapshot_payload_sha256"])
+    ).hexdigest()
+    assert received[0]["bridge_previous_evidence_sha256"] == seed
+    recomputed = seed
+    for event_digest in received[0]["bridge_event_payload_sha256"]:
+        recomputed = hashlib.sha256(
+            b"binance-spot-l2-bridge-v1:"
+            + bytes.fromhex(recomputed) + bytes.fromhex(event_digest)
+        ).hexdigest()
+    normalized_book = {
+        "symbol": "BTCUSDT",
+        "last_update_id": received[0]["lastUpdateId"],
+        "bids": received[0]["bids"],
+        "asks": received[0]["asks"],
+    }
+    normalized_digest = hashlib.sha256(
+        json.dumps(
+            normalized_book, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    assert normalized_digest == received[0]["normalized_book_sha256"]
+    checkpoint = hashlib.sha256(
+        b"binance-spot-l2-checkpoint-v1:"
+        + bytes.fromhex(recomputed) + bytes.fromhex(normalized_digest)
+    ).hexdigest()
+    assert checkpoint == received[0]["bridge_evidence_sha256"]
     assert "Order-book WebSocket connected symbol=BTCUSDT" in caplog.text
     assert "Order-book snapshot bridge synchronized symbol=BTCUSDT" in caplog.text
     assert "Order-book sample callback completed symbol=BTCUSDT" in caplog.text
@@ -385,3 +437,97 @@ def test_orderbook_stream_requires_idle_timeout_not_shorter_than_event_age():
             max_event_age_seconds=5,
             max_idle_seconds=4,
         )
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("max_event_age_seconds", float("nan")),
+        ("max_event_age_seconds", float("inf")),
+        ("max_event_age_seconds", True),
+        ("max_future_skew_seconds", float("nan")),
+        ("max_future_skew_seconds", float("inf")),
+        ("max_future_skew_seconds", True),
+        ("max_idle_seconds", float("nan")),
+        ("max_idle_seconds", float("inf")),
+        ("max_idle_seconds", True),
+    ],
+)
+def test_orderbook_stream_rejects_non_finite_or_non_numeric_freshness_limits(setting, value):
+    from bot.orderbook_stream import BinanceOrderBookStream
+
+    with pytest.raises(ValueError, match="event freshness limits"):
+        BinanceOrderBookStream(FakeSnapshotClient(), **{setting: value})
+
+
+@pytest.mark.parametrize("sample_interval", [float("nan"), float("inf"), True, 0, -1])
+@pytest.mark.asyncio
+async def test_orderbook_stream_rejects_invalid_sample_interval(sample_interval):
+    from bot.orderbook_stream import BinanceOrderBookStream
+
+    stream = BinanceOrderBookStream(FakeSnapshotClient())
+    async def on_sample(_payload):
+        return None
+
+    with pytest.raises(ValueError, match="finite and positive"):
+        await stream.run_once(
+            "BTCUSDT", on_sample, sample_interval_seconds=sample_interval
+        )
+
+
+@pytest.mark.parametrize("snapshot_limit", [True, 1.5, 0, -1, 5001, "100"])
+def test_orderbook_stream_rejects_invalid_snapshot_limit(snapshot_limit):
+    from bot.orderbook_stream import BinanceOrderBookStream
+
+    with pytest.raises(ValueError, match="snapshot_limit"):
+        BinanceOrderBookStream(FakeSnapshotClient(), snapshot_limit=snapshot_limit)
+
+
+@pytest.mark.parametrize("snapshot_limit", [1, 100, 5000])
+def test_orderbook_stream_accepts_bounded_integer_snapshot_limit(snapshot_limit):
+    from bot.orderbook_stream import BinanceOrderBookStream
+
+    stream = BinanceOrderBookStream(FakeSnapshotClient(), snapshot_limit=snapshot_limit)
+    assert stream.snapshot_limit == snapshot_limit
+
+
+@pytest.mark.parametrize(
+    "level",
+    [
+        [100, "2"],
+        ["1e2", "2"],
+        ["+100", "2"],
+        ["١٠٠", "2"],
+        ["100", "NaN"],
+        ["100", "Infinity"],
+    ],
+)
+def test_local_book_rejects_noncanonical_or_non_string_snapshot_decimals(level):
+    snapshot = make_snapshot()
+    snapshot["bids"] = [level]
+    with pytest.raises(ValueError, match="decimal string"):
+        LocalOrderBook(snapshot)
+
+
+@pytest.mark.parametrize("level", [["100", "1", "extra"], ["100"]])
+def test_local_book_rejects_snapshot_levels_with_wrong_arity(level):
+    snapshot = make_snapshot()
+    snapshot["bids"] = [level]
+    with pytest.raises(ValueError, match="Malformed order-book snapshot level"):
+        LocalOrderBook(snapshot)
+
+
+def test_local_book_rejects_non_string_diff_decimal_atomically():
+    book = LocalOrderBook(make_snapshot())
+    original_bids = dict(book.bids)
+    original_asks = dict(book.asks)
+    with pytest.raises(ValueError, match="decimal string"):
+        book.apply_event({
+            "U": 101,
+            "u": 101,
+            "b": [["100", "3"]],
+            "a": [[101, "4"]],
+        })
+    assert book.bids == original_bids
+    assert book.asks == original_asks
+    assert book.last_update_id == 100

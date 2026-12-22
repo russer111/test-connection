@@ -6,6 +6,7 @@ underlying observations.
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -19,6 +20,16 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 def _aware(value: datetime, field: str) -> None:
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"{field} must be timezone-aware")
+
+
+def _finite_nonnegative_seconds(value: float, field: str, *, allow_zero: bool) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} must be a finite number of seconds")
+    numeric = float(value)
+    if not math.isfinite(numeric) or (numeric < 0 if allow_zero else numeric <= 0):
+        qualifier = "non-negative" if allow_zero else "positive"
+        raise ValueError(f"{field} must be finite and {qualifier}")
+    return numeric
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +140,20 @@ def _freshness_reason(
         return "future_dated"
     if age > max_age_seconds:
         return "stale"
+
+    # Event time alone is not enough: a malformed collector clock or a
+    # backdated persistence record must not make an observation look fresh.
+    receive_latency = (observation.received_at - observation.event_time).total_seconds()
+    if receive_latency < -max_future_skew_seconds:
+        return "received_before_event"
+    if (observation.received_at - now).total_seconds() > max_future_skew_seconds:
+        return "received_in_future"
+    if observation.persisted_at is not None:
+        persistence_latency = (observation.persisted_at - observation.received_at).total_seconds()
+        if persistence_latency < -max_future_skew_seconds:
+            return "persisted_before_received"
+        if (observation.persisted_at - now).total_seconds() > max_future_skew_seconds:
+            return "persisted_in_future"
     if not observation.lineage.lineage_known:
         return "lineage_unknown"
     return None
@@ -152,8 +177,12 @@ def assess_independent_quorum(
     _aware(now, "now")
     if type(required_sources) is not int or required_sources < 1:
         raise ValueError("required_sources must be a positive integer")
-    if max_age_seconds <= 0 or max_future_skew_seconds < 0:
-        raise ValueError("invalid freshness limits")
+    max_age_seconds = _finite_nonnegative_seconds(
+        max_age_seconds, "max_age_seconds", allow_zero=False
+    )
+    max_future_skew_seconds = _finite_nonnegative_seconds(
+        max_future_skew_seconds, "max_future_skew_seconds", allow_zero=True
+    )
 
     unique: dict[str, MarketDataObservation] = {}
     for observation in observations:

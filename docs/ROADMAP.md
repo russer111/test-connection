@@ -52,3 +52,21 @@
 - explicit user approval and separate opt-in for any live execution or protective action
 - start with tiny limits and exchange API keys without withdrawal permission
 - live protection remains disabled until operational, security and recovery tests pass
+
+
+## Deferred Phase 9 — DEX Scalping Lab (not active)
+
+**Execution gate:** do not begin implementation until the core trading engine is debugged and accepted, the paused TSG and AIH work have each been explicitly resumed and completed, and the user separately authorizes this module. TSG and AIH remain paused until explicit resumption; this roadmap entry does not resume them.
+
+- DEX spot only; no CEX account/deposit dependency, no leverage/perpetuals, no lending or borrowing.
+- Start with read-only protocol/pool research, then deterministic replay, then paper trading. No wallet signer, transaction signing or broadcasting in the initial scope.
+- Candidate ecosystems: Solana (Jupiter routing with selected Raydium/Orca/Meteora pools); Ethereum/EVM L2s (Uniswap, PancakeSwap, Aerodrome); route/intent research (1inch, UniswapX, CoW); later BTC-native route research through THORChain.
+- Maintain a small allowlist based on rolling volume, executable depth, pool age, contract/token risk, chain reliability, data quality and realized quote quality—not brand popularity alone.
+- Integrate with the central risk engine; require conservative net edge in the pair's quote asset (primarily USDC/USDT) after pool/platform fees, gas/priority fees, price impact, slippage, latency, MEV exposure and failure costs. BTC conversion is optional treasury management, not a strategy requirement.
+- Operate from a separately capped DEX risk sleeve and segregated user-controlled per-chain wallets; never auto-top-up from the BTC reserve or bridge during a trading session.
+- Research priority: Solana, Base and BNB Chain first; TRON secondary; TON observation-only until depth proves adequate; Ethereum mainnet mainly for larger-size route studies. Refresh priorities using rolling DEX volume and executable pool depth.
+- Split assets into liquid-core, liquid-volatile and speculative/new tiers; new/thin/meme assets are excluded from real-capital strategies by default.
+- Treat no-trade as a valid outcome; fail closed on stale/conflicting data, uncertain costs, unsafe token/pool, RPC disagreement or failed simulation.
+- Require historical replay, adversarial tests, paper forward testing, statistical acceptance and independent security review before considering any separately approved live capability.
+
+Blueprint: [DEX Scalping Lab](DEX_SCALPING_LAB_BLUEPRINT.md).

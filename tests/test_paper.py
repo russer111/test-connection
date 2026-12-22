@@ -4,9 +4,10 @@ from decimal import Decimal
 
 import pytest
 
-from bot.market_data_quality import MarketDataQualityReport
+from market_data_fixtures import TestOnlyTrustedMarketDataReport, bind_test_market_observation
 from bot.models import MarketObservation, Side, TradeProposal
 from bot.paper import PaperBroker, PaperOrderRejected
+from bot.paper_intent import build_paper_intent_payload, fingerprint_paper_intent
 from bot.risk_policy import RiskProfile, RiskState
 from bot.risk_runtime import evaluate_and_record_risk_decision
 from bot.storage import MarketStore
@@ -36,10 +37,10 @@ def make_order(now, risk_event_key="paper-order-001", market=None):
         bid=Decimal("59999"),
         ask=Decimal("60001"),
         metadata={
-            "source": "binance_spot_diff_depth",
-            "source_venue": "binance",
-            "source_symbol": "BTCUSDT",
-            "quote_currency": "USDT",
+            "source": "test_usd_spot_depth",
+            "source_venue": "test-usd-venue",
+            "source_symbol": "BTCUSD",
+            "quote_currency": "USD",
             "source_update_id": "12345",
             "exchange_event_time": now.isoformat(),
         },
@@ -50,7 +51,7 @@ def make_order(now, risk_event_key="paper-order-001", market=None):
 
 def healthy_market_data_report(market):
     now = datetime.now(UTC)
-    report = MarketDataQualityReport(
+    report = TestOnlyTrustedMarketDataReport(
         symbol="BTCUSDT",
         checked_at=now,
         status="healthy",
@@ -78,7 +79,7 @@ def healthy_market_data_report(market):
         book_sample_source=market.metadata["source"],
         book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
     )
-    return report.bind_market_observation(market)
+    return bind_test_market_observation(report, market)
 
 
 async def make_risk_result(store, values, market, event_key="paper-order-001"):
@@ -87,6 +88,8 @@ async def make_risk_result(store, values, market, event_key="paper-order-001"):
         EquityPoint(start + timedelta(hours=index), value)
         for index, value in enumerate(values)
     ]
+    proposal, _ = make_order(market.observed_at, risk_event_key=event_key, market=market)
+    intent_payload = build_paper_intent_payload(proposal, market, "paper-fill-001")
     return await evaluate_and_record_risk_decision(
         store=store,
         event_key=event_key,
@@ -100,7 +103,41 @@ async def make_risk_result(store, values, market, event_key="paper-order-001"):
         market_observation=market,
         risk_gateway_healthy=True,
         accounting_reconciled=True,
+        intent_fingerprint=fingerprint_paper_intent(intent_payload),
+        intent_payload=intent_payload,
     )
+
+
+@pytest.mark.asyncio
+async def test_risk_runtime_rejects_intent_with_substituted_market_snapshot():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    proposal, market = make_order(datetime.now(UTC), risk_event_key="paper-order-market-substitution")
+    substituted_market = replace(market, bid=Decimal("59998"))
+    intent_payload = build_paper_intent_payload(
+        proposal, substituted_market, "paper-fill-001"
+    )
+    with pytest.raises(ValueError, match="market snapshot does not match"):
+        await evaluate_and_record_risk_decision(
+            store=store,
+            event_key="paper-order-market-substitution",
+            strategy_id=proposal.strategy,
+            profile_version="capital-first-v1",
+            profile=PROFILE,
+            observations=[
+                EquityPoint(datetime.now(UTC) - timedelta(hours=1), 100.0),
+                EquityPoint(datetime.now(UTC), 101.0),
+            ],
+            daily_loss_pct=0.5,
+            max_asset_exposure_pct=20.0,
+            market_data_evidence=healthy_market_data_report(market),
+            market_observation=market,
+            risk_gateway_healthy=True,
+            accounting_reconciled=True,
+            intent_fingerprint=fingerprint_paper_intent(intent_payload),
+            intent_payload=intent_payload,
+        )
+    await store.close()
 
 
 @pytest.mark.asyncio

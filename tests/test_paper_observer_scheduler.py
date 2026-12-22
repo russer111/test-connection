@@ -6,7 +6,7 @@ import yaml
 
 import pytest
 
-from bot.market_data_quality import MarketDataQualityReport
+from market_data_fixtures import TestOnlyTrustedMarketDataReport, bind_test_market_observation
 from bot.models import MarketObservation
 from bot.paper_controller import (
     DeterministicMockPaperEngine,
@@ -195,7 +195,7 @@ async def test_coingecko_adapter_never_guesses_missing_mapping():
 
 
 def healthy_market_data_report(at, market):
-    report = MarketDataQualityReport(
+    report = TestOnlyTrustedMarketDataReport(
         symbol="BTCUSDT",
         checked_at=at,
         status="healthy",
@@ -223,7 +223,7 @@ def healthy_market_data_report(at, market):
         book_sample_source=market.metadata["source"],
         book_exchange_event_time=datetime.fromisoformat(market.metadata["exchange_event_time"]),
     )
-    return report.bind_market_observation(market)
+    return bind_test_market_observation(report, market)
 
 
 @pytest.mark.asyncio
@@ -247,10 +247,10 @@ async def test_coingecko_paper_observer_cycle_persists_and_recovers_from_databas
         bid=Decimal("64999"),
         ask=Decimal("65001"),
         metadata={
-            "source": "binance_spot_diff_depth",
-            "source_venue": "binance",
-            "source_symbol": "BTCUSDT",
-            "quote_currency": "USDT",
+            "source": "test_usd_spot_depth",
+            "source_venue": "test-usd-venue",
+            "source_symbol": "BTCUSD",
+            "quote_currency": "USD",
             "source_update_id": "12345",
             "exchange_event_time": at.isoformat(),
         },

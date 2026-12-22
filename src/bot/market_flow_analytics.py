@@ -29,7 +29,7 @@ def _decimal(value: Any) -> Decimal:
 
 
 def _get(row: Any, name: str) -> Any:
-    return row.get(name) if isinstance(row, dict) else getattr(row, name)
+    return row.get(name) if isinstance(row, dict) else getattr(row, name, None)
 
 
 def _book_exchange_event_time(sample: Any) -> datetime | None:
@@ -79,12 +79,16 @@ def _book_metrics(payload: Any) -> tuple[str | None, str | None]:
             total = bid_quote + ask_quote
             imbalance = (bid_quote - ask_quote) / total if total > 0 else None
             return str(spread_bps), str(imbalance) if imbalance is not None else None
-        # Preserve explicitly supplied normalized metrics for older stored samples.
+        # New samples store quote-asset depth; legacy imbalance is dimensionless,
+        # so it may be read without reinterpreting legacy notional units.
         spread = payload.get("spread_bps")
         imbalance = payload.get("depth_imbalance")
         if imbalance is None:
-            depth = payload.get("depth_usd")
+            depth = payload.get("depth_quote")
             half_percent = depth.get("0.5") if isinstance(depth, dict) else None
+            if not isinstance(half_percent, dict):
+                legacy_depth = payload.get("depth_usd")
+                half_percent = legacy_depth.get("0.5") if isinstance(legacy_depth, dict) else None
             if isinstance(half_percent, dict):
                 imbalance = half_percent.get("imbalance")
         spread_value = _decimal(spread) if spread is not None else None
@@ -214,6 +218,7 @@ def analyze_flow_liquidity(
             "age_seconds": None,
             "spread_bps": None,
             "depth_imbalance": None,
+            "quote_currency": None,
             "data_status": "unknown",
         }
         if eligible:
@@ -235,6 +240,12 @@ def analyze_flow_liquidity(
                 "age_seconds": round(age, 3),
                 "spread_bps": spread_bps,
                 "depth_imbalance": depth_imbalance,
+                "quote_currency": payload.get("quote_currency") if isinstance(payload, dict) else None,
+                "last_update_id": (
+                    _get(sample, "last_update_id")
+                    if type(_get(sample, "last_update_id")) is int and _get(sample, "last_update_id") >= 0
+                    else None
+                ),
                 "data_status": sample_status,
             }
 

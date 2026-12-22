@@ -13,6 +13,11 @@ import bot.ai_hub_ledger  # noqa: F401 — register AI Hub tables in shared meta
 import bot.identity  # noqa: F401 — register portal identity tables in shared metadata
 import bot.sessions  # noqa: F401 — register portal session tables in shared metadata
 import bot.market_research_storage  # noqa: F401 — register append-only market research evidence tables
+import bot.canonical_registry_storage  # noqa: F401 — register immutable canonical lineage registry tables
+import bot.btc_quorum_policy_storage  # noqa: F401 — register immutable BTC quorum risk policy tables
+import bot.btc_security_storage  # noqa: F401 — register BTC security role event tables
+import bot.btc_security_sessions  # noqa: F401 — register isolated BTC admin session tables
+import bot.btc_security_oidc_transactions  # noqa: F401 — register single-use BTC OIDC transactions
 
 config = context.config
 if config.config_file_name is not None:

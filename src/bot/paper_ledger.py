@@ -42,6 +42,7 @@ async def simulate_and_record_paper_fill(
         event_key=fill_event_key,
         risk_event_key=proposal.risk_event_key or "",
         risk_event_id=fill.risk_event_id,
+        intent_fingerprint=risk_evaluation.intent_fingerprint,
         asset=pair[0],
         side=proposal.side.value,
         quantity=proposal.quantity,

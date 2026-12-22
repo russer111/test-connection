@@ -126,3 +126,57 @@ def test_duplicate_source_ids_do_not_inflate_quorum():
     report = assess_independent_quorum([item, item], now=NOW, required_sources=2)
     assert report.independent_source_count == 1
     assert report.eligible is False
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("max_age_seconds", float("nan")),
+        ("max_age_seconds", float("inf")),
+        ("max_age_seconds", 0),
+        ("max_age_seconds", True),
+        ("max_future_skew_seconds", float("nan")),
+        ("max_future_skew_seconds", float("inf")),
+        ("max_future_skew_seconds", -1),
+        ("max_future_skew_seconds", False),
+    ],
+)
+def test_invalid_freshness_limits_fail_closed(field, value):
+    with pytest.raises(ValueError, match=field):
+        assess_independent_quorum(
+            [observation("source", ["exchange:source"])],
+            now=NOW,
+            **{field: value},
+        )
+
+
+
+@pytest.mark.parametrize(
+    ("received_offset", "persisted_offset", "expected_reason"),
+    [
+        (timedelta(seconds=3), None, "received_in_future"),
+        (timedelta(seconds=-4), None, "received_before_event"),
+        (None, timedelta(seconds=3), "persisted_in_future"),
+        (None, timedelta(seconds=-3), "persisted_before_received"),
+    ],
+)
+def test_inconsistent_receive_or_persistence_timestamps_are_excluded(
+    received_offset, persisted_offset, expected_reason
+):
+    item = observation("clock-skew", ["exchange:clock-skew"])
+    received_at = NOW + received_offset if received_offset is not None else NOW
+    persisted_at = NOW + persisted_offset if persisted_offset is not None else None
+    item = MarketDataObservation(
+        source_id=item.source_id,
+        lineage=item.lineage,
+        event_time=item.event_time,
+        received_at=received_at,
+        persisted_at=persisted_at,
+        price=item.price,
+        raw_payload_sha256=item.raw_payload_sha256,
+    )
+    report = assess_independent_quorum(
+        [item], now=NOW, required_sources=1, max_future_skew_seconds=2
+    )
+    assert report.eligible is False
+    assert dict(report.excluded)["clock-skew"] == expected_reason

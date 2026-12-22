@@ -11,6 +11,7 @@ from typing import Iterable
 
 from bot.market_data_quality import MarketDataQualityReport
 from bot.models import MarketObservation
+from bot.paper_intent import fingerprint_paper_intent, paper_intent_matches_market
 from bot.risk_integration import IntegratedRiskReport, evaluate_equity_risk
 from bot.risk_policy import RiskDecision, RiskProfile, RiskState
 from bot.storage import MarketStore
@@ -28,6 +29,8 @@ class RiskRuntimeResult:
     event_key: str
     strategy_id: str
     market_data_evidence: MarketDataQualityReport | None = None
+    intent_fingerprint: str | None = None
+    intent_payload: dict | None = None
 
 
 def _safe_number(value: object) -> float | None:
@@ -59,6 +62,7 @@ async def evaluate_and_record_risk_decision(
     risk_gateway_healthy: bool,
     accounting_reconciled: bool,
     intent_fingerprint: str | None = None,
+    intent_payload: dict | None = None,
 ) -> RiskRuntimeResult:
     """Evaluate one paper-risk snapshot and durably journal its decision.
 
@@ -84,6 +88,22 @@ async def evaluate_and_record_risk_decision(
         or any(char not in "0123456789abcdef" for char in normalized_fingerprint)
     ):
         raise ValueError("intent_fingerprint must be a lowercase SHA-256 hex digest")
+    if (normalized_fingerprint is None) != (intent_payload is None):
+        raise ValueError("intent fingerprint and canonical payload must be supplied together")
+    normalized_intent_payload = None
+    if intent_payload is not None:
+        if not isinstance(intent_payload, dict):
+            raise ValueError("intent_payload must be an object")
+        normalized_intent_payload = dict(intent_payload)
+        if fingerprint_paper_intent(normalized_intent_payload) != normalized_fingerprint:
+            raise ValueError("intent fingerprint does not match canonical payload")
+        if (
+            normalized_intent_payload.get("strategy") != normalized_strategy
+            or normalized_intent_payload.get("risk_event_key") != normalized_key
+        ):
+            raise ValueError("intent payload identity does not match risk event")
+        if not paper_intent_matches_market(normalized_intent_payload, market_observation):
+            raise ValueError("intent market snapshot does not match risk-evaluated market observation")
 
     journal_healthy = True
     journal_probe_error: str | None = None
@@ -142,6 +162,7 @@ async def evaluate_and_record_risk_decision(
         "schema_version": 1,
         "strategy_id": normalized_strategy,
         "intent_fingerprint": normalized_fingerprint,
+        "intent_payload": normalized_intent_payload,
         "decision": {
             "state": decision.state.value,
             "reasons": list(decision.reasons),
@@ -200,6 +221,8 @@ async def evaluate_and_record_risk_decision(
             event_key=normalized_key,
             strategy_id=normalized_strategy,
             market_data_evidence=market_data_evidence if isinstance(market_data_evidence, MarketDataQualityReport) else None,
+            intent_fingerprint=normalized_fingerprint,
+            intent_payload=normalized_intent_payload,
         )
 
     return RiskRuntimeResult(
@@ -210,4 +233,6 @@ async def evaluate_and_record_risk_decision(
         event_key=normalized_key,
         strategy_id=normalized_strategy,
         market_data_evidence=market_data_evidence if isinstance(market_data_evidence, MarketDataQualityReport) else None,
+        intent_fingerprint=normalized_fingerprint,
+        intent_payload=normalized_intent_payload,
     )

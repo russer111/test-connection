@@ -22,6 +22,7 @@ def book(at, *, status="sequence_synchronised", spread="2.5", imbalance="0.2"):
         observed_at=at,
         data_status=status,
         payload={
+            "quote_currency": "USDT",
             "spread_bps": spread,
             "depth_imbalance": imbalance,
             "last_exchange_event_time_ms": int(at.timestamp() * 1000),
@@ -114,6 +115,7 @@ def test_derives_spread_and_quote_depth_imbalance_from_persisted_l2_levels():
             "bids": [["99.9", "2"], ["99.5", "1"], ["99.4", "1"]],
             "asks": [["100.1", "1"], ["100.5", "1"], ["100.6", "1"]],
             "last_exchange_event_time_ms": int(datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC).timestamp() * 1000),
+            "quote_currency": "USDT",
         },
     )
     result = analyze_flow_liquidity([trade(1, at)], [sample], now=now)
@@ -123,6 +125,7 @@ def test_derives_spread_and_quote_depth_imbalance_from_persisted_l2_levels():
     bid_quote = Decimal("99.9") * 2 + Decimal("99.5")
     ask_quote = Decimal("100.1") + Decimal("100.5")
     assert Decimal(context["depth_imbalance"]) == (bid_quote - ask_quote) / (bid_quote + ask_quote)
+    assert context["quote_currency"] == "USDT"
 
 
 def test_malformed_or_crossed_l2_keeps_derived_metrics_unknown():
@@ -157,7 +160,7 @@ def test_reads_imbalance_from_actual_persisted_orderbook_metrics():
         data_status="sequence_synchronised",
         payload={
             "spread_bps": 3.25,
-            "depth_usd": {"0.5": {"bid_usd": 1200.0, "ask_usd": 800.0, "imbalance": 0.2}},
+            "depth_quote": {"0.5": {"bid_quote": 1200.0, "ask_quote": 800.0, "imbalance": 0.2}},
             "last_exchange_event_time_ms": int(datetime(2026, 12, 18, 12, 0, 58, tzinfo=UTC).timestamp() * 1000),
         },
     )

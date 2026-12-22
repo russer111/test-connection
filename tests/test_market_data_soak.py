@@ -38,6 +38,14 @@ def healthy_payloads():
                 "aggregate_trades": {
                     "status": "fresh",
                     "trade_freshness": "fresh",
+                    "source_id": "binance_spot_aggtrade",
+                    "provider": "binance",
+                    "market_type": "spot",
+                    "endpoint_ids": ["binance_spot_ws_aggtrade"],
+                    "upstream_roots": ["binance.com"],
+                    "payload_sha256": "b" * 64,
+                    "ingested_at": timestamp,
+                    "provenance_valid": True,
                     "heartbeat_future_dated": False,
                     "heartbeat_age_seconds": 1,
                     "trade_age_seconds": 1,
@@ -54,15 +62,32 @@ def healthy_payloads():
                         "last_observed_at": timestamp,
                         "symbol": "BTCUSDT",
                         "venue": "binance",
+                        "provider": "binance",
+                        "source_id": "binance_spot_l2",
                         "source": "binance_spot_diff_depth",
+                        "market_type": "spot",
+                        "endpoint_id": "binance_spot_ws_diff_depth+rest_depth_snapshot",
+                        "upstream_roots": ["binance.com"],
+                        "payload_sha256": "a" * 64,
+                        "provenance_sha256": "c" * 64,
+                        "sequence_id": "12345",
+                        "received_at": timestamp,
+                        "provenance_valid": True,
                         "best_bid": "59999",
                         "best_ask": "60001",
+                        "quote_currency": "USDT",
                         "last_update_id": 12345,
                         "exchange_event_time": timestamp,
                     },
                 },
             },
-            "data": [{"orderbook_context": {"status": "fresh"}}],
+            "data": [{ "orderbook_context": {
+                "status": "fresh",
+                "data_status": "sequence_synchronised",
+                "quote_currency": "USDT",
+                "spread_bps": "0.3333",
+                "depth_imbalance": "0.1",
+            }}],
         },
     }
     return system, flow, now
@@ -244,3 +269,23 @@ def test_soak_cli_is_disabled_by_default(monkeypatch):
 
     monkeypatch.delenv("MARKET_DATA_SOAK_ENABLED", raising=False)
     assert asyncio.run(_run_http_soak()) == 0
+
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_soak_rejects_non_finite_timing_limits(value):
+    from bot.market_data_soak import _validate_limits
+
+    with pytest.raises(ValueError, match="interval_seconds"):
+        _validate_limits(1, value, 5)
+    with pytest.raises(ValueError, match="request_timeout_seconds"):
+        _validate_limits(1, 0, value)
+
+
+@pytest.mark.parametrize("raw", ["nan", "inf", "-inf"])
+def test_soak_environment_float_rejects_non_finite_values(monkeypatch, raw):
+    from bot.market_data_soak import _env_float
+
+    monkeypatch.setenv("TEST_SOAK_FLOAT", raw)
+    with pytest.raises(ValueError, match="finite"):
+        _env_float("TEST_SOAK_FLOAT", 1.0, 0.1, 10.0)

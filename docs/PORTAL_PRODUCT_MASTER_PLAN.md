@@ -525,3 +525,26 @@ AUTH-3 is not complete and does not enable customer login: no identity provider,
 ## Delivery priority update — 2026-12-19
 
 THOR AI HUB is retained as a future portal module but is paused. Current engineering priority is the THORCHAIN BTC ACCUMULATOR core: reliable market-data ingestion and reconciliation, durable historical storage, data-quality observability, analytics, strategy validation, independent risk controls, terminal visibility and extended DEMO/Paper testing. Do not expand AIH, add provider spend, or deploy AI/customer-auth changes until the core work is advanced and the user explicitly reprioritizes it. AIH implementation status and limitations are recorded in `docs/AI_HUB_IMPLEMENTATION_NOTES.md`.
+
+
+## 4.10 DEX Scalping Lab — deferred module
+
+Add a separate DEX-only spot scalping research module for non-custodial, user-wallet-oriented workflows. Its goal is conservative quote-currency-denominated trading returns (primarily USDC/USDT), not mandatory BTC conversion, high trade count or speculative turnover. It operates from a separately capped DEX risk sleeve and remains isolated from the core BTC accumulation allocation. The module must be willing to remain inactive when no opportunity clears all quality and risk gates.
+
+**Deferred execution gate:** implementation must not start until (1) the core trading engine is debugged, integrated and accepted; (2) paused TSG has been explicitly resumed, completed and reviewed; (3) paused AIH has been explicitly resumed, completed and reviewed; and (4) the user explicitly authorizes this module. This roadmap entry does not resume AIH or TSG and does not change their paused status.
+
+Initial product boundaries:
+- Spot DEX only; no CEX deposit/account dependency, no leverage, perpetuals, lending or borrowing.
+- Read-only data collection, historical replay and strategy research first; paper trading only after data qualification.
+- No wallet signer, seed phrase/private-key handling, transaction signing or broadcasting in the initial scope.
+- Candidate venues: Solana Jupiter routing with selected Raydium/Orca/Meteora pools; Uniswap, PancakeSwap and Aerodrome on selected EVM networks; route/intent research through 1inch, UniswapX and CoW Protocol. THORChain is a later BTC-native route study, not presumed suitable for sub-second execution.
+- Keep a small, measured allowlist of established protocols, chains, token contracts and pools. Re-evaluate rolling volume, executable depth, fees, pool age, contract/admin risk, chain reliability and source quality; do not select by name or volume alone.
+- Candidate strategy families (momentum/continuation, liquidity imbalance, mean reversion and cross-pool divergence) remain hypotheses requiring out-of-sample and paper validation.
+- All proposals pass through the existing central deterministic risk engine. Calculate conservative net edge in the pair's quote asset after pool/platform fees, gas/priority fees, price impact, slippage, latency, MEV exposure and failure costs. Maintain USD/BTC-equivalent reporting for portfolio-level risk only; conversion to BTC is optional treasury management, not a trade requirement.
+- Segregate the DEX sleeve in user-controlled per-chain wallets/sub-wallets; never auto-top-up it from the BTC reserve, bridge funds during a trading session or silently refill gas from core assets. Track P&L, gas and drawdown independently by chain and quote asset.
+- Research priority: Solana, Base and BNB Chain first; TRON as secondary; TON initially observation-only until pool-level depth proves sufficient; Ethereum mainnet mainly for larger-size route research due gas economics. These are dynamic priorities, not a permanent allowlist.
+- Token universe: Tier A liquid core, Tier B liquid volatile (smaller limits and higher edge hurdle), Tier C new/thin/meme tokens excluded from real-capital strategies by default.
+- Fail closed on stale/conflicting data, uncertain costs, unsafe token/pool, RPC disagreement, failed simulation or inadequate depth. No-trade is an acceptable result.
+- Any future wallet signing capability requires a separate threat model, transaction decoder, contract/program allowlist, minimal approvals, isolated signer, human-readable transaction review, independent security review and new explicit user authorization.
+
+Detailed design and research sources: [DEX Scalping Lab blueprint](DEX_SCALPING_LAB_BLUEPRINT.md).

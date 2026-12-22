@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
+import math
+import re
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from collections.abc import Awaitable, Callable
 from decimal import Decimal
@@ -15,8 +19,51 @@ import websockets
 logger = logging.getLogger(__name__)
 
 
+_DECIMAL_TEXT = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
+
+
+def _parse_exchange_decimal(value: Any, field: str) -> Decimal:
+    """Parse Binance's documented non-negative decimal-string wire format strictly."""
+    if not isinstance(value, str) or _DECIMAL_TEXT.fullmatch(value) is None:
+        raise ValueError(f"Invalid {field} decimal string")
+    try:
+        parsed = Decimal(value)
+    except ArithmeticError as exc:
+        raise ValueError(f"Invalid {field} decimal string") from exc
+    if not parsed.is_finite():
+        raise ValueError(f"Invalid {field} decimal string")
+    return parsed
+
+
+_MAX_EVIDENCE_EVENTS_PER_SAMPLE = 5000
+
+
 class OrderBookSequenceError(RuntimeError):
     """Raised when a diff-depth update cannot be applied without a sequence gap."""
+
+
+@dataclass(frozen=True, slots=True)
+class _ReceivedDepthEvent:
+    payload: dict[str, Any]
+    received_at: datetime
+    raw_payload_sha256: str
+
+
+def _canonical_payload_sha256(payload: object) -> str:
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _advance_evidence_chain(previous_digest: str, event_digest: str) -> str:
+    """Extend a bounded-memory digest over the snapshot and applied WS events."""
+    return hashlib.sha256(
+        b"binance-spot-l2-bridge-v1:"
+        + bytes.fromhex(previous_digest)
+        + bytes.fromhex(event_digest)
+    ).hexdigest()
 
 
 class LocalOrderBook:
@@ -40,11 +87,14 @@ class LocalOrderBook:
     @staticmethod
     def _parse_side(rows: list[list[Any]]) -> dict[Decimal, Decimal]:
         result: dict[Decimal, Decimal] = {}
+        if not isinstance(rows, list):
+            raise ValueError("Malformed order-book snapshot side")
         for row in rows:
-            if len(row) < 2:
+            if not isinstance(row, (list, tuple)) or len(row) != 2:
                 raise ValueError("Malformed order-book snapshot level")
-            price, quantity = Decimal(str(row[0])), Decimal(str(row[1]))
-            if not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity <= 0:
+            price = _parse_exchange_decimal(row[0], "snapshot price")
+            quantity = _parse_exchange_decimal(row[1], "snapshot quantity")
+            if price <= 0 or quantity <= 0:
                 raise ValueError("Invalid order-book snapshot level")
             result[price] = quantity
         return result
@@ -53,11 +103,14 @@ class LocalOrderBook:
     def _parse_updates(rows: list[list[Any]]) -> list[tuple[Decimal, Decimal]]:
         """Validate an entire side before mutating either side of the local book."""
         parsed: list[tuple[Decimal, Decimal]] = []
+        if not isinstance(rows, list):
+            raise ValueError("Malformed diff-depth side")
         for row in rows:
-            if len(row) < 2:
+            if not isinstance(row, (list, tuple)) or len(row) != 2:
                 raise ValueError("Malformed diff-depth level")
-            price, quantity = Decimal(str(row[0])), Decimal(str(row[1]))
-            if not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity < 0:
+            price = _parse_exchange_decimal(row[0], "diff-depth price")
+            quantity = _parse_exchange_decimal(row[1], "diff-depth quantity")
+            if price <= 0 or quantity < 0:
                 raise ValueError("Invalid diff-depth level")
             parsed.append((price, quantity))
         return parsed
@@ -158,7 +211,24 @@ class BinanceOrderBookStream:
         max_idle_seconds: float = 25.0,
     ) -> None:
         if (
-            max_event_age_seconds <= 0
+            isinstance(snapshot_limit, bool)
+            or not isinstance(snapshot_limit, int)
+            or not 1 <= snapshot_limit <= 5000
+        ):
+            raise ValueError("snapshot_limit must be an integer between 1 and 5000")
+        freshness_limits = (
+            max_event_age_seconds,
+            max_future_skew_seconds,
+            max_idle_seconds,
+        )
+        if (
+            any(
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                for value in freshness_limits
+            )
+            or max_event_age_seconds <= 0
             or max_future_skew_seconds < 0
             or max_idle_seconds < max_event_age_seconds
         ):
@@ -190,8 +260,13 @@ class BinanceOrderBookStream:
         *,
         sample_interval_seconds: float = 15.0,
     ) -> None:
-        if sample_interval_seconds <= 0:
-            raise ValueError("sample_interval_seconds must be positive")
+        if (
+            isinstance(sample_interval_seconds, bool)
+            or not isinstance(sample_interval_seconds, (int, float))
+            or not math.isfinite(sample_interval_seconds)
+            or sample_interval_seconds <= 0
+        ):
+            raise ValueError("sample_interval_seconds must be finite and positive")
         market = symbol.lower()
         if not market.isalnum():
             raise ValueError("Invalid Binance symbol")
@@ -211,10 +286,16 @@ class BinanceOrderBookStream:
                 nonlocal received_events
                 try:
                     async for raw in websocket:
+                        received_at = datetime.now(UTC)
+                        raw_bytes = raw if isinstance(raw, bytes) else str(raw).encode("utf-8")
                         payload = json.loads(raw)
                         if not isinstance(payload, dict) or payload.get("e") != "depthUpdate":
                             continue
-                        await queue.put(payload)
+                        await queue.put(_ReceivedDepthEvent(
+                            payload=payload,
+                            received_at=received_at,
+                            raw_payload_sha256=hashlib.sha256(raw_bytes).hexdigest(),
+                        ))
                         received_events += 1
                 except Exception as exc:
                     await queue.put(exc)
@@ -232,6 +313,13 @@ class BinanceOrderBookStream:
                 snapshot = await self.snapshot_client.get_order_book(
                     symbol=symbol, limit=self.snapshot_limit
                 )
+                snapshot_received_at = datetime.now(UTC)
+                snapshot_payload_sha256 = _canonical_payload_sha256(snapshot)
+                evidence_chain_sha256 = hashlib.sha256(
+                    b"binance-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_payload_sha256)
+                ).hexdigest()
+                evidence_checkpoint_sha256 = evidence_chain_sha256
+                sample_event_payload_sha256: list[str] = []
                 book = LocalOrderBook(snapshot)
                 snapshot_update_id = book.last_update_id
                 logger.info(
@@ -241,8 +329,13 @@ class BinanceOrderBookStream:
                 pending = [first]
                 synced = False
                 last_event_time: int | None = None
+                last_event_received_at: datetime | None = None
+                latest_update_payload_sha256: str | None = None
+                bridge_first_update_id: int | None = None
+                bridge_applied_event_count = 0
                 while not synced:
-                    event = pending.pop(0) if pending else await self._next_event(queue, timeout=10)
+                    received = pending.pop(0) if pending else await self._next_event(queue, timeout=10)
+                    event = received.payload
                     first_id, final_id = LocalOrderBook._depth_update_ids(event)
                     if final_id <= book.last_update_id:
                         continue
@@ -251,6 +344,16 @@ class BinanceOrderBookStream:
                     if first_id <= book.last_update_id + 1 <= final_id:
                         last_event_time = self._validate_event_time(event)
                         book.apply_event(event)
+                        if len(sample_event_payload_sha256) >= _MAX_EVIDENCE_EVENTS_PER_SAMPLE:
+                            raise RuntimeError("L2 evidence checkpoint segment exceeded its event bound")
+                        evidence_chain_sha256 = _advance_evidence_chain(
+                            evidence_chain_sha256, received.raw_payload_sha256
+                        )
+                        sample_event_payload_sha256.append(received.raw_payload_sha256)
+                        latest_update_payload_sha256 = received.raw_payload_sha256
+                        last_event_received_at = received.received_at
+                        bridge_first_update_id = first_id
+                        bridge_applied_event_count += 1
                         applied_events += 1
                         synced = True
                         logger.info(
@@ -276,6 +379,8 @@ class BinanceOrderBookStream:
                     if isinstance(event, Exception):
                         raise ConnectionError("Binance depth stream receiver failed") from event
                     if event is not ...:
+                        received = event
+                        event = received.payload
                         # Fully applied updates can be replayed by the transport.
                         # Ignore them by sequence identity before checking event
                         # age: an old duplicate must not force a needless reconnect.
@@ -290,6 +395,15 @@ class BinanceOrderBookStream:
                             if outcome == "applied":
                                 applied_events += 1
                                 last_event_time = event_time
+                                last_event_received_at = received.received_at
+                                latest_update_payload_sha256 = received.raw_payload_sha256
+                                if len(sample_event_payload_sha256) >= _MAX_EVIDENCE_EVENTS_PER_SAMPLE:
+                                    raise RuntimeError("L2 evidence checkpoint segment exceeded its event bound")
+                                evidence_chain_sha256 = _advance_evidence_chain(
+                                    evidence_chain_sha256, received.raw_payload_sha256
+                                )
+                                sample_event_payload_sha256.append(received.raw_payload_sha256)
+                                bridge_applied_event_count += 1
                                 last_message_monotonic = time.monotonic()
                     # Sampling must continue even when the stream only replays
                     # already-applied sequence updates. A duplicate is not a
@@ -298,8 +412,38 @@ class BinanceOrderBookStream:
                     if now - last_sample >= sample_interval_seconds:
                         payload = book.as_payload(last_event_time)
                         payload["symbol"] = symbol.upper()
+                        normalized_book_sha256 = _canonical_payload_sha256({
+                            "symbol": symbol.upper(),
+                            "last_update_id": book.last_update_id,
+                            "bids": payload["bids"],
+                            "asks": payload["asks"],
+                        })
+                        segment_evidence_sha256 = evidence_chain_sha256
+                        sample_checkpoint_sha256 = hashlib.sha256(
+                            b"binance-spot-l2-checkpoint-v1:"
+                            + bytes.fromhex(segment_evidence_sha256)
+                            + bytes.fromhex(normalized_book_sha256)
+                        ).hexdigest()
                         payload["sampled_at"] = datetime.now(UTC).isoformat()
+                        payload["snapshot_received_at"] = snapshot_received_at.isoformat()
+                        payload["snapshot_payload_sha256"] = snapshot_payload_sha256
+                        payload["latest_update_received_at"] = (
+                            last_event_received_at.isoformat() if last_event_received_at else None
+                        )
+                        payload["latest_update_payload_sha256"] = latest_update_payload_sha256
+                        payload["bridge_evidence_sha256"] = sample_checkpoint_sha256
+                        payload["bridge_previous_evidence_sha256"] = evidence_checkpoint_sha256
+                        payload["bridge_event_payload_sha256"] = list(sample_event_payload_sha256)
+                        payload["normalized_book_sha256"] = normalized_book_sha256
+                        payload["bridge_snapshot_update_id"] = snapshot_update_id
+                        payload["bridge_first_update_id"] = bridge_first_update_id
+                        payload["bridge_latest_update_id"] = book.last_update_id
+                        payload["bridge_applied_event_count"] = bridge_applied_event_count
                         await on_sample(payload)
+                        # Advance the checkpoint only after durable callback success.
+                        evidence_chain_sha256 = sample_checkpoint_sha256
+                        evidence_checkpoint_sha256 = sample_checkpoint_sha256
+                        sample_event_payload_sha256.clear()
                         persisted_samples += 1
                         if persisted_samples == 1 or persisted_samples % 10 == 0:
                             logger.info(
@@ -317,7 +461,7 @@ class BinanceOrderBookStream:
                 await asyncio.gather(receiver, return_exceptions=True)
 
     @staticmethod
-    async def _next_event(queue: asyncio.Queue[Any], timeout: float) -> dict[str, Any]:
+    async def _next_event(queue: asyncio.Queue[Any], timeout: float) -> _ReceivedDepthEvent:
         try:
             item = await asyncio.wait_for(queue.get(), timeout=timeout)
         except asyncio.TimeoutError as exc:
@@ -326,4 +470,6 @@ class BinanceOrderBookStream:
             raise ConnectionError("Binance depth stream closed before snapshot bridge")
         if isinstance(item, Exception):
             raise ConnectionError("Binance depth stream receiver failed") from item
+        if not isinstance(item, _ReceivedDepthEvent):
+            raise ConnectionError("Binance depth receiver produced an invalid event envelope")
         return item

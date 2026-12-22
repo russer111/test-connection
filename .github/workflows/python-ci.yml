@@ -16,6 +16,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
@@ -34,16 +35,16 @@ jobs:
       TEST_DATABASE_URL: postgresql+asyncpg://portal:portal-ci-password@localhost:5432/portal_test
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
           cache: pip
       - name: Install project and development/API dependencies
         run: python -m pip install --upgrade pip && pip install -e ".[dev,api]"
       - name: Run tests (SQLite and PostgreSQL)
-        run: pytest -q
+        run: pytest -vv
       - name: Lint
         run: ruff check .
       - name: Check operational shell script syntax
@@ -72,6 +73,16 @@ jobs:
             chmod +x "$RUNNER_TEMP/pg-bin/$tool"
           done
           export PATH="$RUNNER_TEMP/pg-bin:$PATH"
+          # Seed one deterministic row so the backup/restore smoke test verifies
+          # actual application data rather than depending on unrelated test fixtures.
+          psql --host=127.0.0.1 --username=portal --dbname=portal_test --command="
+            INSERT INTO btc_candles
+              (symbol, interval, open_time, close_time, open, high, low, close, volume, quote_volume, trades, source)
+            VALUES
+              ('BTCUSDT', '1m', '2026-01-01T00:00:00Z', '2026-01-01T00:00:59Z',
+               90000, 90100, 89900, 90050, 1, 90050, 10, 'ci_backup_restore_fixture')
+            ON CONFLICT (symbol, interval, open_time) DO NOTHING
+          "
           mkdir -p "$BACKUP_DIR"
           age-keygen -o "$AGE_IDENTITY_FILE"
           export AGE_RECIPIENT="$(sed -n 's/^# public key: //p' "$AGE_IDENTITY_FILE")"
@@ -84,7 +95,7 @@ jobs:
           restored_rows="$(psql --host=127.0.0.1 --username=portal --dbname=portal_restore --tuples-only --no-align --command='select count(*) from btc_candles')"
           test "$restored_rows" -ge 1
           revision="$(psql --host=127.0.0.1 --username=portal --dbname=portal_restore --tuples-only --no-align --command='select version_num from alembic_version')"
-          test "$revision" = "0027_market_research_evidence"
+          test "$revision" = "0043_btc_oidc_key_version"
       - name: Validate Docker Compose configuration
         env:
           POSTGRES_PASSWORD: ci-url-safe-password
@@ -140,7 +151,7 @@ jobs:
           grep -qx "demo-api" <<< "$running_services"
           ! grep -Eq 'collector|watchdog' <<< "$running_services"
           revision="$(docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml exec -T demo-db psql -U thorchain_demo -d thorchain_demo -Atc 'select version_num from alembic_version')"
-          test "$revision" = "0027_market_research_evidence"
+          test "$revision" = "0043_btc_oidc_key_version"
           test "$(docker volume inspect thorchain-demo-postgres --format '{{.Name}}')" = "thorchain-demo-postgres"
           test "$(docker compose --env-file "$RUNNER_TEMP/demo.env" -p thorchain-demo -f docker-compose.demo.yml exec -T demo-api printenv PAPER_OBSERVER_ENABLED | tr -d '\\r')" = "false"
       - name: Build and smoke-test Docker Compose stack
