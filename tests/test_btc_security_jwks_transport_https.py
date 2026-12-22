@@ -73,6 +73,14 @@ async def _start_tls_server(
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         request = await reader.readuntil(b"\r\n\r\n")
         observed["requests"].append(request)
+        if delay_seconds:
+            await asyncio.sleep(delay_seconds)
+        if raw_response is not None:
+            writer.write(raw_response)
+            await writer.drain()
+            writer.close()
+            await writer.wait_closed()
+            return
         reason = "OK" if status == 200 else "Found"
         headers = [
             f"HTTP/1.1 {status} {reason}",
