@@ -1,8 +1,8 @@
 # BTC Administration OIDC Authorization-Code and Callback Implementation Plan
 
-Status: repository audit and implementation plan only. No login routes, provider network calls, token exchange, cookie issuance, or changes to existing admin authentication are introduced by this document.
+Status: implementation plan plus code audit. The provider-bound token response parser, token-endpoint POST transport, code-exchange adapter and login-completion service now exist and are covered by CI. No HTTP login routes, cookie issuance, production provider profile, or changes to existing admin authentication are mounted.
 
-Audit baseline: branch `feature/btc-paper-valuation-history`, commit `7b6133c7ac085a1244ee15081d161b32778d5082` (2026-12-22).
+Audit baseline: branch `feature/btc-paper-valuation-history`, commit `03b64fa245caf0c45f0d3396e34b160b0be1a0b8` (2026-12-22). CI #2143 passed on this exact commit.
 
 ## 1. Findings from the current application
 
@@ -39,7 +39,7 @@ Proposed routes, subject to a separate route review:
 - `GET /v1/admin/auth/oidc/callback`: strictly parse query parameters; reject duplicate or conflicting parameters; validate optional/required authorization-response issuer; require the browser-binding cookie; atomically consume state + browser binding before any code exchange; exchange the code once using the exact redirect URI and PKCE verifier; verify the ID token and transaction nonce; resolve the pre-provisioned principal; create the admin session; rotate/set the admin session cookie; clear the temporary binding cookie; redirect only to a fixed same-origin destination.
 - `POST /v1/admin/auth/logout`: revoke the current server-side admin session, validate Origin and CSRF, and clear the session cookie.
 
-The exact route prefix, callback method, response mode, redirect destination and cookie names must be fixed in provider/server configuration and documented before implementation. Do not accept provider ID, issuer, authorization endpoint, token endpoint, JWKS URL, callback URI or post-login URL from request parameters.
+The exact route prefix, callback method, response mode, redirect destination and cookie names must be fixed in provider/server configuration and documented before implementation. Do not accept provider ID, issuer, authorization endpoint, token endpoint, JWKS URL, callback URI or post-login URL from request parameters. Important cookie nuance: because the planned callback is a cross-site top-level GET navigation from the identity provider, the short-lived browser-binding cookie cannot simply inherit SameSite=Strict; browsers generally withhold Strict cookies on that navigation. For a query-mode GET callback, evaluate a narrowly scoped SameSite=Lax; Secure; HttpOnly binding cookie and test real browser behavior. The final admin session cookie can use SameSite=Strict. Do not switch to form_post unless its cross-site cookie and CSRF model is separately designed.
 
 ## 4. Callback ordering and failure behavior
 
@@ -67,7 +67,7 @@ Before switching those routes to OIDC sessions:
 - ensure no endpoint accidentally accepts both customer and admin credentials;
 - add tests proving unauthenticated, customer-session-only, revoked-session, suspended-user, unknown-role and CSRF-invalid requests are rejected.
 
-The first OIDC callback milestone must not claim that existing admin endpoints have been migrated. The legacy Bearer-token dependency remains a separate known limitation until explicitly replaced under a reviewed rollout.
+The first OIDC callback milestone must not claim that existing admin endpoints have been migrated. The current audit found eight /v1/admin/* endpoints protected by the nested require_admin_token dependency in create_app: /v1/admin/hyperliquid/collection-cycles, /v1/admin/hyperliquid/accounts/{account}/reconciliation-runs, /v1/admin/notifications/outbox, /v1/admin/risk/events, /v1/admin/paper/portfolios, /v1/admin/paper/portfolios/{strategy_id}, /v1/admin/paper/portfolios/{strategy_id}/equity, and /v1/admin/paper/observer/{run_id}. All eight continue to require ADMIN_API_TOKEN Bearer auth. Do not change them as part of the login-route milestone.
 
 ## 6. Required test matrix before enabling routes
 
@@ -87,9 +87,9 @@ The first OIDC callback milestone must not claim that existing admin endpoints h
 ## 7. Implementation sequence
 
 1. Finish an explicit provider-profile decision: issuer, discovery URL, authorization/token endpoints, callback URI, client-auth method, assurance requirements and secret-manager reference. No production provider is currently selected.
-2. Inspect the complete verifier result contract and session/cookie helper conventions; define missing assurance validation before callback coding.
+2. Completed: inspected the verifier result, transaction repository, session repository and cookie helpers. The verifier exposes validated auth_time, acr and amr; the login-completion service enforces an explicit provider assurance policy. The existing cookie helpers in session_security.py are customer-specific (thor_session, thor_csrf, /v1/customer) and are coupled to PortalSessionRepository; they must not be reused for BTC admin sessions. Implement dedicated admin cookie/dependency helpers.
 3. Implement a bounded trusted metadata/token-endpoint transport. The isolated pinned token-endpoint HTTPS POST transport now exists in `src/bot/btc_security_oidc_token_transport.py`; it is not wired to a provider or login flow. Discovery/metadata transport and strict token-response parsing remain separate work. Do not reuse the legacy `src/bot/oidc.py` HTTPX JWKS fetcher as the new production transport.
-4. Implement and test a provider-neutral authorization-code login service with injected dependencies. The orchestration service now exists in `src/bot/btc_security_oidc_login.py` and has deterministic tests; it still depends on a provider-bound code-exchange adapter that has not been implemented.
+4. Completed: src/bot/btc_security_oidc_login.py implements provider-neutral authorization-code completion with one-time transaction consumption, exactly one code exchange, ID-token/nonce verification, explicit assurance checks, exact existing identity resolution and separate admin session creation. The provider-bound exchanger and strict response parser also exist and are integrated in deterministic tests.
 5. Add start/callback/logout routes behind an explicit disabled-by-default feature gate and fail readiness closed if enabled configuration is incomplete.
 6. Test the routes with deterministic local HTTPS provider fixtures and PostgreSQL concurrency tests.
 7. Separately review and migrate existing `/v1/admin/*` route dependencies; only then consider enabling browser OIDC administration.
@@ -103,7 +103,27 @@ The token-endpoint transport is documented in `docs/BTC_OIDC_TOKEN_ENDPOINT_TRAN
 
 The login orchestration service consumes the transaction once, calls an injected code exchanger exactly once, verifies the ID token and nonce, enforces an explicit provider assurance policy, resolves only an existing exact issuer+subject identity, and creates a separate admin session. It adds no routes and does not change current admin authentication.
 
-Still not implemented: provider discovery/metadata transport, a provider-bound code-exchange adapter, strict token-response JSON parser, provider-specific credential/assertion integration, callback HTTP parameter parsing, start/callback/logout routes, browser cookies, CSRF/Origin middleware, admin-session HTTP dependency, and migration of current Bearer-protected admin endpoints. No production identity provider, live credentials, routes, or authentication are enabled. Existing `ADMIN_API_TOKEN` protection remains unchanged.
+Still not implemented: provider discovery/metadata transport; selection and approval of a real provider profile; callback HTTP parameter parsing; authorization URL construction; start/callback/logout routes; browser cookies; dedicated admin CSRF/Origin middleware and admin-session HTTP dependency; role-based route authorization; and migration of current Bearer-protected admin endpoints. No production identity provider, live credentials, routes, or authentication are enabled. Existing ADMIN_API_TOKEN protection remains unchanged.
 
 
 The provider-bound exchanger now requires the token endpoint URI and host allowlist to be present in the immutable provider profile and exactly match the transport policy. This closes the configuration gap between the provider identity/JWKS profile and the token POST destination. An incomplete provider profile can still be used for validation-only tests but cannot be used for code exchange.
+
+
+## 9. Focused HTTP/API audit (2026-12-22)
+
+- create_app() in src/bot/api.py is the route composition point. Its require_admin_token dependency is nested inside the factory and reads ADMIN_API_TOKEN; it is not an OIDC session dependency.
+- Exactly eight existing admin endpoints were found in the current API source and all still use Depends(require_admin_token). Their paths are enumerated in section 5. No existing endpoint was changed during this audit.
+- BtcAdminSessionRepository.resolve_session() already checks session hash, expiry, revocation, active PortalUser, and the exact persisted issuer+subject binding. verify_csrf() verifies the CSRF token hash. It does not derive effective BTC roles.
+- BtcSecurityRoleRegistry.effective_roles() re-derives the append-only role history and validates its hash chain. A future admin dependency must call this for each request in the first release (no role cache) and enforce an explicit route-to-role matrix. Session validity alone must not imply authorization.
+- BtcSecurityAuthorization.change_role() performs actor/target locking and re-checks the actor's current security_admin role transactionally. Keep this service boundary; HTTP actor IDs must come only from the verified admin session.
+- The existing browser helpers in src/bot/session_security.py are specifically coupled to customer session types, cookie names thor_session / thor_csrf, and path /v1/customer. customer_session_dependency is tenant-scoped. Neither should be reused for the global BTC admin session. A separate admin dependency must read only its dedicated cookie, resolve through BtcAdminSessionRepository, and validate exact HTTPS Origin plus double-submit CSRF on unsafe requests.
+- The admin session repository enforces a 5-minute to 8-hour TTL. The login-completion service currently defaults to 30 minutes, which is within bounds. The HTTP layer must set cookie Max-Age from the returned expiry and use matching secure cookie attributes on set/clear.
+- The proposed OIDC temporary browser-binding cookie needs a distinct policy from the final admin session cookie: for a top-level GET callback, test and use an appropriately scoped Lax cookie rather than assuming Strict will be sent. Final admin session and CSRF cookies can remain Strict. Cookie paths must be deliberately chosen so the temporary binding is available to the callback but not unnecessarily sent to unrelated routes.
+- Before adding any routes, inspect and decide the reverse-proxy HTTPS/Host trust configuration. Never construct callback URLs from arbitrary Host or X-Forwarded-* request headers. All post-login redirects must be fixed same-origin destinations, not request-controlled URLs.
+
+### Next implementation slice
+
+1. Add a dedicated admin HTTP security module with fixed cookie constants/policies, cookie set/clear helpers, exact Origin validation, CSRF validation and a dependency factory over BtcAdminSessionRepository + BtcSecurityRoleRegistry.
+2. Add unit tests for active/revoked/expired/suspended sessions, exact identity-binding removal, role revocation taking effect on the next request, customer-cookie rejection, missing/foreign Origin, CSRF mismatch, and cookie attributes.
+3. Separately implement a strict callback query parser (duplicate-key rejection, parameter count/size caps, mutually exclusive code/error, issuer checks) and a fixed authorization URL builder.
+4. Only after those pieces pass CI, add start/callback/logout routes behind an explicit disabled-by-default feature gate. Do not mount them as an implicit replacement for the existing Bearer-token dependency.
