@@ -3763,6 +3763,38 @@ class MarketStore:
                     raise ValueError("active paper portfolio is required")
                 if quote != portfolio.base_currency:
                     raise ValueError("paper fill quote currency must match portfolio base currency")
+
+                # A concurrent retry may have passed the first idempotency
+                # lookup before another worker committed the same fill. The
+                # portfolio row lock serializes same-strategy writers, so
+                # recheck the global event key after acquiring it and before
+                # touching balances or positions.
+                locked_existing_event = await session.scalar(
+                    select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
+                )
+                if locked_existing_event is not None:
+                    if (
+                        locked_existing_event.event_type != "FILL"
+                        or locked_existing_event.strategy_id != strategy
+                        or locked_existing_event.asset != symbol
+                        or locked_existing_event.side != direction
+                        or Decimal(str(locked_existing_event.quantity)) != qty
+                        or Decimal(str(locked_existing_event.price)) != fill_price
+                        or Decimal(str(locked_existing_event.fee)) != fill_fee
+                        or locked_existing_event.risk_event_id != risk_event_id
+                        or locked_existing_event.risk_event_key != risk_key
+                        or not isinstance(locked_existing_event.payload, dict)
+                        or locked_existing_event.payload != payload
+                        or locked_existing_event.payload_hash != payload_hash
+                        or self._paper_event_hash(locked_existing_event.payload)
+                        != locked_existing_event.payload_hash
+                    ):
+                        raise ValueError(
+                            "paper event_key already exists with different content; "
+                            "stored paper fill replay integrity check failed"
+                        )
+                    return locked_existing_event.id
+
                 position = await session.scalar(
                     select(PaperPosition)
                     .where(
