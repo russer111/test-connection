@@ -1778,6 +1778,97 @@ class MarketStore:
                     ) from None
             raise
 
+    async def save_independent_spot_book_observation(
+        self, observation: L2BookObservation
+    ) -> int:
+        """Persist Coinbase/Kraken L2 evidence separately from sequence-keyed venue books."""
+        payload = _independent_spot_l2_observation_payload(observation)
+        provider_id = observation.lineage.provider_id
+        instrument = observation.instrument
+        evidence_sha256 = observation.evidence_sha256
+        payload_for_compare = {key: value for key, value in payload.items() if key != "persisted_at"}
+
+        def matches(existing: IndependentSpotBookObservation) -> bool:
+            stored = dict(existing.observation_payload)
+            stored.pop("persisted_at", None)
+            return stored == payload_for_compare
+
+        try:
+            async with self.sessions() as session:
+                async with session.begin():
+                    existing = await session.scalar(
+                        select(IndependentSpotBookObservation).where(
+                            IndependentSpotBookObservation.provider_id == provider_id,
+                            IndependentSpotBookObservation.instrument == instrument,
+                            IndependentSpotBookObservation.evidence_sha256 == evidence_sha256,
+                        )
+                    )
+                    if existing is not None:
+                        if not matches(existing):
+                            raise ValueError(
+                                "Conflicting independent Spot L2 observation for an existing evidence chain"
+                            )
+                        return int(existing.id)
+                    row = IndependentSpotBookObservation(
+                        provider_id=provider_id,
+                        source_id=observation.source_id,
+                        instrument=instrument,
+                        market_type=observation.lineage.market_type,
+                        endpoint=observation.lineage.endpoint,
+                        upstream_ids=list(observation.lineage.upstream_ids),
+                        sequence_id=None,
+                        sequence_semantics=observation.sequence_semantics,
+                        event_time=_utc(observation.event_time),
+                        received_at=_utc(observation.received_at),
+                        snapshot_received_at=_utc(observation.snapshot_received_at),
+                        persisted_at=datetime.fromisoformat(payload["persisted_at"]),
+                        raw_payload_sha256=observation.raw_payload_sha256,
+                        snapshot_payload_sha256=observation.snapshot_payload_sha256,
+                        event_payload_sha256=list(observation.event_payload_sha256),
+                        evidence_sha256=evidence_sha256,
+                        evidence_hash_semantics=observation.evidence_hash_semantics,
+                        normalized_book_sha256=observation.normalized_book_sha256,
+                        applied_event_count=observation.applied_event_count,
+                        provider_metadata=dict(observation.provider_metadata),
+                        observation_payload=payload,
+                    )
+                    session.add(row)
+                    await session.flush()
+                    return int(row.id)
+        except IntegrityError:
+            async with self.sessions() as session:
+                existing = await session.scalar(
+                    select(IndependentSpotBookObservation).where(
+                        IndependentSpotBookObservation.provider_id == provider_id,
+                        IndependentSpotBookObservation.instrument == instrument,
+                        IndependentSpotBookObservation.evidence_sha256 == evidence_sha256,
+                    )
+                )
+                if existing is not None:
+                    if matches(existing):
+                        return int(existing.id)
+                    raise ValueError(
+                        "Conflicting independent Spot L2 observation for an existing evidence chain"
+                    ) from None
+            raise
+
+    async def get_latest_independent_spot_book_observation(
+        self, provider_id: str, instrument: str
+    ) -> IndependentSpotBookObservation | None:
+        async with self.sessions() as session:
+            return await session.scalar(
+                select(IndependentSpotBookObservation)
+                .where(
+                    IndependentSpotBookObservation.provider_id == provider_id,
+                    IndependentSpotBookObservation.instrument == instrument,
+                )
+                .order_by(
+                    IndependentSpotBookObservation.event_time.desc(),
+                    IndependentSpotBookObservation.id.desc(),
+                )
+                .limit(1)
+            )
+
     async def get_latest_okx_order_book_observation(self) -> OKXSpotBookObservation | None:
         async with self.sessions() as session:
             return await session.scalar(
