@@ -7,7 +7,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from bot.api import create_app
-
 from bot.btc_security_identity import VerifiedBtcSecurityPrincipal
 from bot.btc_security_jwks import BtcOidcJwksPolicy
 from bot.btc_security_oidc_http import (
@@ -177,6 +176,10 @@ def _dependencies(*, enabled=True):
 
 def _client(dependencies):
     app = FastAPI()
+    @app.middleware("http")
+    async def set_trusted_test_peer(request, call_next):
+        request.scope["client"] = ("127.0.0.1", 12345)
+        return await call_next(request)
     app.include_router(create_btc_oidc_http_router(dependencies))
     return TestClient(app, base_url=ORIGIN)
 
