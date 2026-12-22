@@ -63,7 +63,8 @@ async def test_btc_admin_session_is_hashed_exactly_bound_and_revocable():
         )
         stepped_up = await repository.resolve_session(credentials.session_token, now=now)
         assert stepped_up is not None
-        assert stepped_up.step_up_at == now
+        # SQLite drops timezone metadata on round-trip; compare normalized UTC instants.
+        assert stepped_up.step_up_at.replace(tzinfo=UTC) == now
         assert stepped_up.acr == "urn:example:phishing-resistant"
         assert stepped_up.amr == ("webauthn",)
         with pytest.raises(ValueError, match="no older than 5 minutes"):
