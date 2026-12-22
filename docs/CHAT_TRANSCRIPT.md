@@ -3679,3 +3679,14 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
 ### Repository safety
 - Working branch remains `feature/btc-paper-valuation-history`; PR #34 remains open and Draft, not merged. The PR's large historical diff must be audited separately before any merge decision.
 - No force-push, GitLab backup run, Railway deployment/spending, live trading, exchange credentials, AIH/TSG resumption or DEX Scalping Lab work.
+
+
+## 2026-12-23 — BTC Paper Observer atomicity follow-up
+
+- Rechecked CI run #2301 for commit `6253c9c24b0cc2da9f378e4f46b8ff12ad03f667`: completed successfully (as reported in the session).
+- Continued storage-layer review of `record_paper_portfolio_valuation_snapshot`, `record_paper_btc_run_observation_atomic`, and `record_paper_fill`.
+- Confirmed that paper fills serialize on the `PaperPortfolio` row lock. The observer must acquire the same lock before ledger/position reconciliation. The current observer's run-row -> portfolio-row lock order does not invert with the fill path, which locks the portfolio but not the run.
+- Confirmed the standalone BTC snapshot writer verifies the production-approved policy, canonical source pins and raw spot observations inside the transaction, then pins the exact policy to the snapshot. Exact replay verifies the stored policy pin. These behaviors must be preserved by a shared session-scoped validator and by the atomic observer writer.
+- Updated `docs/BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md` with these lock-order and policy-pin requirements. Documentation commit: `1e9b698fbb8de36d6e23b63454c7bed535fb39d0`.
+- Current branch head and PR #34 head are `1e9b698fbb8de36d6e23b63454c7bed535fb39d0`. PR #34 remains open, Draft, and unmerged. No merge, force-push, deployment, or paid service was used.
+- No Actions run was visible for this documentation-only commit at the time of this note; do not describe it as CI-tested. The position-bearing observer guard remains in place. Next: implement the shared validator and atomic policy-pin/snapshot/observer persistence, then add adversarial SQLite/PostgreSQL tests before removing the guard.
