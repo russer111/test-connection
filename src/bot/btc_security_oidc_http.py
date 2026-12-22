@@ -9,7 +9,6 @@ from dataclasses import dataclass
 import hmac
 import ipaddress
 from typing import Any
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
@@ -82,11 +81,8 @@ class BtcOidcHttpDependencies:
         )
         if any(not callable(getattr(target, method, None)) for target, methods in required_methods for method in methods):
             raise ValueError("OIDC HTTP dependency bundle is incomplete")
-        if not isinstance(self.after_login_path, str) or not self.after_login_path.startswith("/"):
-            raise ValueError("post-login destination must be a fixed local path")
-        parsed = urlsplit(self.after_login_path)
-        if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment or self.after_login_path.startswith("//"):
-            raise ValueError("post-login destination must be a fixed same-origin path")
+        if self.after_login_path != _DEFAULT_AFTER_LOGIN:
+            raise ValueError("post-login destination is fixed to the portal root")
         if self.deployment.enabled:
             callback = self.deployment.callback_uri
             if callback is None or not self.provider.accepts_callback(callback):
