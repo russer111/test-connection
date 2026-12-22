@@ -13,7 +13,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 1. Market data adapters: THORNode/Midgard, exchange WebSockets/REST, DEX and on-chain data.
 2. Normalization and historical store: common instruments, timestamps, OHLCV, order books, pool depth, fees and provenance.
 3. Opportunity scanners: BTC accumulation, volatility/range expansion, cross-venue divergence, DEX LP discovery and position analytics.
-4. Intelligence layer: versioned fundamental knowledge base, historical event/pattern research, chart analytics, continuous news ingestion, source confidence and portal/Telegram event feed.
+4. Intelligence layer: versioned fundamental knowledge base, historical event/pattern research, chart analytics, continuous news ingestion, source confidence and portal/Telegram event feed. Future research module: Whale Intelligence (wallet/position history and predictive-value research), sharing validated wallet-performance infrastructure with the separately planned Copy Trading module.
 5. Risk engine: exposure, liquidity, spread, slippage, loss limits, stale/conflicting data circuit breakers, scoped/global pause and kill switch.
 6. Paper broker and ledger: simulated fills, fees, balances and P&L.
 7. API and portal: market overview, research pages, interactive charts, news/event feed, portfolio risk cockpit, LP intelligence and audit trail.
@@ -35,6 +35,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Roadmap](docs/ROADMAP.md)
 - [DEX LP research and management](docs/LP_RESEARCH_AND_MANAGEMENT.md)
 - [Intelligence, historical research and capital protection](docs/ANALYTICS_INTELLIGENCE_AND_CAPITAL_PROTECTION.md)
+- [Whale Intelligence research plan (future analytics module; not active)](docs/WHALE_INTELLIGENCE_RESEARCH_PLAN.md)
 - [Deterministic capital protection engine](docs/CAPITAL_PROTECTION_ENGINE.md)
 - [Multi-source crypto news intelligence](docs/NEWS_INTELLIGENCE_PIPELINE.md)
 - [Mandatory change preservation and backup policy](docs/BACKUP_AND_CHANGE_POLICY.md)
