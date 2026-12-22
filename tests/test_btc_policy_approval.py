@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import base64
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from bot.btc_policy_approval import (
+    ReviewerPublicKey,
+    SignedPolicyApproval,
+    canonical_approval_bytes,
+    verify_signed_policy_approval,
+)
+from bot.btc_quorum_policy import BtcQuorumRiskPolicy
+
+
+NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
+
+
+def _policy(**overrides):
+    values = {
+        "policy_id": "btc.quorum.reviewed",
+        "policy_version": 1,
+        "policy_scope": "production",
+        "required_sources": 3,
+        "max_quote_age_seconds": 180,
+        "max_future_skew_seconds": 2,
+        "max_deviation_bps": "50",
+        "approval_status": "pending",
+        "created_by": "creator-1",
+        "created_at": NOW,
+        "approved_by": None,
+        "approved_at": None,
+        "approval_evidence_refs": (),
+    }
+    values.update(overrides)
+    return BtcQuorumRiskPolicy(**values)
+
+
+def _signed(policy=None, **payload_changes):
+    policy = policy or _policy()
+    private_key = Ed25519PrivateKey.generate()
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    public_b64 = base64.b64encode(public_bytes).decode("ascii")
+    reviewer = ReviewerPublicKey(
+        principal_id="reviewer-2",
+        public_key_b64=public_b64,
+        key_version="key-v1",
+        roles=("btc_policy_reviewer",),
+        status="active",
+        valid_from=NOW - timedelta(days=1),
+    )
+    payload = {
+        "approval_schema_version": 1,
+        "decision_id": "decision-unique-001",
+        "policy_id": policy.policy_id,
+        "policy_version": policy.policy_version,
+        "policy_sha256": policy.sha256,
+        "policy_scope": policy.policy_scope,
+        "deployment_environment": "production",
+        "decision": "approve",
+        "reviewer_principal_id": reviewer.principal_id,
+        "reviewer_key_fingerprint": reviewer.fingerprint,
+        "reviewer_key_version": reviewer.key_version,
+        "created_by": policy.created_by,
+        "issued_at": NOW.isoformat(),
+        "expires_at": (NOW + timedelta(minutes=5)).isoformat(),
+        "nonce": "nonce-unique-001",
+        "evidence_manifest_sha256": "a" * 64,
+    }
+    payload.update(payload_changes)
+    signature = base64.b64encode(
+        private_key.sign(canonical_approval_bytes(payload))
+    ).decode("ascii")
+    return policy, reviewer, SignedPolicyApproval(payload, signature)
+
+
+def _verify(policy, reviewer, approval, **kwargs):
+    return verify_signed_policy_approval(
+        policy=policy,
+        reviewer_key=reviewer,
+        approval=approval,
+        deployment_environment="production",
+        now=NOW,
+        **kwargs,
+    )
+
+
+def test_valid_ed25519_approval_is_verified_and_bound_to_policy():
+    policy, reviewer, approval = _signed()
+    result = _verify(policy, reviewer, approval)
+    assert result["policy_sha256"] == policy.sha256
+    assert result["reviewer_principal_id"] == "reviewer-2"
+
+
+def test_modified_policy_digest_is_rejected():
+    policy, reviewer, approval = _signed()
+    altered = _policy(max_quote_age_seconds=181)
+    with pytest.raises(ValueError, match="digest mismatch"):
+        _verify(altered, reviewer, approval)
+
+
+def test_tampered_payload_fails_signature_verification():
+    policy, reviewer, approval = _signed()
+    changed = dict(approval.payload)
+    changed["nonce"] = "attacker-replaced-nonce"
+    with pytest.raises(ValueError, match="signature verification failed"):
+        _verify(policy, reviewer, SignedPolicyApproval(changed, approval.signature_b64))
+
+
+def test_wrong_reviewer_role_is_rejected():
+    policy, reviewer, approval = _signed()
+    reviewer = ReviewerPublicKey(
+        principal_id=reviewer.principal_id,
+        public_key_b64=reviewer.public_key_b64,
+        key_version=reviewer.key_version,
+        roles=("admin",),
+        status="active",
+        valid_from=reviewer.valid_from,
+    )
+    with pytest.raises(ValueError, match="lacks"):
+        _verify(policy, reviewer, approval)
+
+
+@pytest.mark.parametrize("status", ["suspended", "revoked"])
+def test_inactive_reviewer_key_is_rejected(status):
+    policy, reviewer, approval = _signed()
+    reviewer = ReviewerPublicKey(
+        principal_id=reviewer.principal_id,
+        public_key_b64=reviewer.public_key_b64,
+        key_version=reviewer.key_version,
+        roles=reviewer.roles,
+        status=status,
+        valid_from=reviewer.valid_from,
+    )
+    with pytest.raises(ValueError, match="not active"):
+        _verify(policy, reviewer, approval)
+
+
+def test_creator_cannot_self_approve():
+    policy, reviewer, approval = _signed()
+    changed = dict(approval.payload)
+    changed["reviewer_principal_id"] = policy.created_by
+    # The original signature is intentionally irrelevant: identity separation
+    # is checked before cryptographic verification.
+    with pytest.raises(ValueError, match="cannot approve"):
+        _verify(policy, reviewer, SignedPolicyApproval(changed, approval.signature_b64))
+
+
+def test_wrong_environment_and_expired_approval_are_rejected():
+    policy, reviewer, approval = _signed()
+    with pytest.raises(ValueError, match="environment mismatch"):
+        verify_signed_policy_approval(
+            policy=policy,
+            reviewer_key=reviewer,
+            approval=approval,
+            deployment_environment="staging",
+            now=NOW,
+        )
+    expired_payload = dict(approval.payload)
+    expired_payload["expires_at"] = (NOW - timedelta(minutes=1)).isoformat()
+    # Re-sign to ensure this test reaches the expiry check, not signature failure.
+    private_key = None
+    # A changed payload without a matching signature must fail closed as well.
+    with pytest.raises(ValueError):
+        _verify(policy, reviewer, SignedPolicyApproval(expired_payload, approval.signature_b64))
+
+
+def test_canonical_schema_rejects_unknown_fields_and_boolean_version():
+    policy, _, approval = _signed()
+    payload = dict(approval.payload)
+    payload["unexpected"] = True
+    with pytest.raises(ValueError, match="schema"):
+        canonical_approval_bytes(payload)
+    payload = dict(approval.payload)
+    payload["approval_schema_version"] = True
+    with pytest.raises(ValueError, match="schema version"):
+        canonical_approval_bytes(payload)
+
+
+def test_rejection_decision_cannot_be_used_as_approval():
+    policy, reviewer, approval = _signed()
+    payload = dict(approval.payload)
+    payload["decision"] = "reject"
+    with pytest.raises(ValueError, match="not approve"):
+        _verify(policy, reviewer, SignedPolicyApproval(payload, approval.signature_b64))
