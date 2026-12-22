@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import hmac
 import ipaddress
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
