@@ -768,7 +768,7 @@ async def test_btc_valuation_history_rejects_raw_quote_mutation_after_snapshot(m
             intent_key="btc-history-raw-quote-risk",
             fill_event_key="btc-history-raw-quote-fill",
         )
-        assert execution.status == "filled"
+        assert execution.status == "filled", execution.rejection_reasons
         research = MarketResearchStore(store.sessions)
         registry_store = CanonicalRegistryStore(store.sessions)
         await research.record_source_version(
