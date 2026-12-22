@@ -59,6 +59,12 @@ class BtcOidcAuthorizationCodeExchanger:
             raise ValueError("OIDC token transport and endpoint policy must match")
         if self.endpoint_policy.client_authentication_method != self.provider.client_authentication_method:
             raise ValueError("OIDC provider and token endpoint authentication policies must match")
+        if (
+            self.provider.token_uri is None
+            or self.endpoint_policy.token_uri != self.provider.token_uri
+            or self.endpoint_policy.allowed_hosts != self.provider.token_endpoint_allowed_hosts
+        ):
+            raise ValueError("OIDC token endpoint policy must exactly match the trusted provider profile")
         if self.provider.client_authentication_method == "private_key_jwt":
             raise ValueError("private_key_jwt requires a separately reviewed assertion signer")
         if self.provider.client_authentication_method == "client_secret_basic":
