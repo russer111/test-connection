@@ -287,3 +287,30 @@ rebinding. No provider has been selected or configured. No OIDC routes, admin
 middleware, or production login are enabled by these primitives.
 
 CI must pass on the exact commit containing these files before further integration.
+
+
+## 15. Implementation status — bounded JWKS cache primitive
+
+The repository now also contains `src/bot/btc_security_jwks_cache.py`, an
+in-memory cache primitive that:
+- uses a bounded configurable freshness TTL (1–3600 seconds);
+- performs single-flight refreshes so concurrent lookups do not create a request
+  stampede;
+- rate-limits refresh attempts triggered by unknown `kid` values;
+- refreshes expired entries before use and fails closed if refresh fails;
+- never serves an expired stale key after a refresh error;
+- parses every fetched response through the strict bounded JWKS parser.
+
+This cache is not a network transport and is not production-ready by itself.
+Its injected fetcher is a security-critical boundary. A future implementation
+must fetch only the exact configured URI, reject redirects, resolve the configured
+DNS hostname and connect to a vetted resolved IP without a second unpinned DNS
+lookup, preserve TLS hostname verification/SNI, enforce bounded connect/read
+timeouts, and enforce response-size limits while streaming. Tests for that
+transport must cover DNS rebinding, mixed public/private DNS answers, redirects,
+timeouts, TLS hostname mismatch, oversized/chunked responses, and connection
+reuse/pooling behavior. Until that transport exists and is independently reviewed,
+the cache must not be wired to a general-purpose HTTP client or exposed through
+OIDC login routes.
+
+No live provider, network fetcher, OIDC route, or admin middleware is enabled.
