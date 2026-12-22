@@ -32,7 +32,7 @@ def _https_url(value: str, name: str, *, allow_root: bool) -> str:
         or parsed.query
         or parsed.fragment
         or port not in (None, 443)
-        or (not allow_root and parsed.path in ("", "/"))
+        or (not allow_root and (parsed.path in ("", "/") or "*" in parsed.path))
     ):
         raise ValueError(f"{name} must be a fixed HTTPS URL without credentials, query, or fragment")
     return value
@@ -70,11 +70,12 @@ class BtcOidcProviderConfig:
             not isinstance(self.callback_uris, tuple)
             or not self.callback_uris
             or len(self.callback_uris) > 16
-            or len(set(self.callback_uris)) != len(self.callback_uris)
         ):
-            raise ValueError("OIDC callback URIs must be a non-empty unique immutable tuple")
+            raise ValueError("OIDC callback URIs must be a non-empty immutable tuple")
         for uri in self.callback_uris:
             _https_url(uri, "OIDC callback URI", allow_root=False)
+        if len(set(self.callback_uris)) != len(self.callback_uris):
+            raise ValueError("OIDC callback URIs must be unique")
         if not isinstance(self.jwks_policy, BtcOidcJwksPolicy):
             raise ValueError("OIDC JWKS policy must be a validated immutable policy")
         if (
@@ -97,11 +98,19 @@ class BtcOidcProviderConfig:
             or "offline_access" in self.required_scopes
         ):
             raise ValueError("OIDC scopes must be a unique immutable list including openid and excluding offline_access")
-        if self.client_authentication_method not in {"none", "client_secret_basic", "private_key_jwt"}:
+        if (
+            not isinstance(self.client_authentication_method, str)
+            or self.client_authentication_method not in {"none", "client_secret_basic", "private_key_jwt"}
+        ):
             raise ValueError("OIDC client authentication method is unsupported")
         if self.client_authentication_method == "client_secret_basic":
-            if not isinstance(self.client_secret_reference, str) or not self.client_secret_reference.strip():
-                raise ValueError("OIDC client secret must be referenced through a secret manager")
+            if (
+                not isinstance(self.client_secret_reference, str)
+                or not self.client_secret_reference.strip()
+                or len(self.client_secret_reference) > 512
+                or self.client_secret_reference != self.client_secret_reference.strip()
+            ):
+                raise ValueError("OIDC client secret must be referenced through a bounded secret-manager reference")
         elif self.client_secret_reference is not None:
             raise ValueError("OIDC client secret reference is not valid for this authentication method")
         for name, value in (
