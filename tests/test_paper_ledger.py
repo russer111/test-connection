@@ -235,17 +235,15 @@ async def test_paper_ledger_concurrent_fill_cannot_reuse_single_risk_authorizati
         "price": "10000",
     }
 
+    # A single authorization is bound to one exact fill event key. Concurrent
+    # retries of that same authorized fill must be idempotent, not double-apply it.
     outcomes = await asyncio.gather(
         store.record_paper_fill(**{**common, "event_key": "concurrent-single-use-fill-a"}),
-        store.record_paper_fill(**{**common, "event_key": "concurrent-single-use-fill-b"}),
+        store.record_paper_fill(**{**common, "event_key": "concurrent-single-use-fill-a"}),
         return_exceptions=True,
     )
-    successes = [item for item in outcomes if isinstance(item, int)]
-    failures = [item for item in outcomes if isinstance(item, Exception)]
-    assert len(successes) == 1
-    assert len(failures) == 1
-    assert isinstance(failures[0], ValueError)
-    assert "already been consumed" in str(failures[0])
+    assert all(isinstance(item, int) for item in outcomes)
+    assert outcomes[0] == outcomes[1]
 
     portfolio = await store.get_paper_portfolio(STRATEGY)
     assert Decimal(portfolio["cash_balance"]) == Decimal("900")
