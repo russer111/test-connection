@@ -3265,3 +3265,35 @@ PR #34 остаётся открытым Draft; merge не выполнялся.
 Коммиты этого этапа находятся в ветке `feature/btc-paper-valuation-history`; CI run `50681303934` на HEAD `dd375b2ebbdfd7a22b707c7634b235a25c6a2b49` был поставлен в очередь. После документальных обновлений требуется дождаться CI на самом новом HEAD и разобрать все ошибки, если они возникнут.
 
 PR #34 остаётся Draft и не слит. Основная ветка не изменялась. Никакие live collectors, сделки, кошельки, подпись, Railway/production или платные ресурсы не запускались. AI Hub и Transaction Security Guard остаются на паузе.
+
+
+## 2026-12-22 — Initial disabled-by-default OIDC HTTP adapter
+
+Продолжена работа над изолированной авторизацией глобальной BTC admin-зоны в PR #34, ветка `feature/btc-paper-valuation-history`.
+
+Добавлен `src/bot/btc_security_oidc_http.py`:
+- immutable dependency bundle с проверкой согласованности provider / assurance / exchanger / verifier и обязательных интерфейсов;
+- `create_btc_oidc_http_router()` возвращает пустой router по умолчанию и при `enabled=False`;
+- `create_app()` принимает OIDC dependencies только как отдельную явную опцию; без передачи bundle OIDC-маршруты не монтируются;
+- добавлены отдельные GET start, GET callback и POST logout маршруты;
+- start использует только заранее настроенный provider и точный callback URI; temporary cookie — Secure, HttpOnly, SameSite=Lax и ограничена callback path;
+- callback передаёт в строгий parser сырые ASGI query bytes, не принимает redirect/endpoint из запроса, требует browser-binding cookie, сжигает транзакцию до code exchange, использует существующую orchestration service и возвращает только фиксированный same-origin redirect на `/`;
+- callback очищает temporary cookie на терминальных путях; если выдача cookie после создания session завершается ошибкой, созданная session отзывается;
+- logout проверяет адрес ASGI peer по injected trusted-proxy CIDR, точный Origin, double-submit CSRF, разрешает серверную session, отзывает её и очищает cookies;
+- adapter не читает произвольные Host/X-Forwarded-* и не включает cookie auth на существующих admin business endpoints.
+
+Добавлены `tests/test_btc_security_oidc_http.py` с fake provider/dependencies. Проверены disabled/default route absence, explicit app injection, фиксированные URL/redirect, duplicate query, provider error, missing/mismatched browser binding, replay, exchange failure, unknown identity, weak assurance, cookie set/clear, logout CSRF/Origin/revocation и untrusted ingress. Тесты не заменяют будущие PostgreSQL integration/concurrency tests с настоящими repositories.
+
+Документация обновлена в `docs/BTC_OIDC_AUTHORIZATION_CODE_CALLBACK_IMPLEMENTATION_PLAN.md` и настоящем transcript.
+
+CI-итерации:
+- CI #2180 (run ID `51150554616`) выявил ошибки тестового harness: HTTPX cookie jar не принимает аргумент `secure`, а новые версии FastAPI используют включённый router wrapper, у которого тест не мог читать `.path`. Исправлены только тесты.
+- CI #2182 (run ID `51151082499`) выявил синтаксическую ошибку в тестовых аргументах после удаления неподдерживаемого cookie-флага. Исправлена тестовая запятая.
+- CI #2183 (run ID `51151298773`) завершился SUCCESS на точном SHA `002d582207f239efe6ec8811aed95d89f32c3201`: **1,474 tests passed**, Ruff passed, shell/portal syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO build/smoke и full Compose build/smoke прошли.
+
+Границы и незавершённые требования:
+- Это только CI и изолированные fake-provider тесты; production provider не выбран, live credentials/secret resolver/keyring не настроены, TLS ingress/reverse proxy не развёрнуты.
+- Перед возможным включением обязательны PostgreSQL concurrency/replay tests через HTTP с реальными transaction/session repositories, production-like TLS/proxy integration, fail-closed readiness при неполной enabled-конфигурации, redaction callback query parameters в ASGI/reverse-proxy access logs и независимый security review.
+- OIDC-маршруты отсутствуют в default app; включение возможно только при явной инъекции полной enabled-конфигурации.
+- Все восемь существующих `/v1/admin/*` business endpoints оставлены на `ADMIN_API_TOKEN` Bearer auth. Cookie authentication к ним не подключалась, роли не выдавались.
+- PR #34 остаётся Draft и не объединён. Основная ветка `foundation/modular-bot` не менялась. Paper Trading, торговое ядро и live execution не затрагивались. Railway/production и платные ресурсы не запускались. AI Hub, Transaction Security Guard и DEX Scalping Lab остаются на паузе.
