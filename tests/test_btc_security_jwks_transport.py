@@ -222,3 +222,16 @@ async def test_transport_enforces_streamed_body_limit(monkeypatch):
     transport = BtcOidcJwksHttpsTransport(policy=policy(max_response_bytes=64))
     with pytest.raises(BtcOidcJwksTransportError, match="size limit"):
         await transport("https://login.example.test/.well-known/jwks.json")
+
+
+
+@pytest.mark.parametrize(
+    "timeout",
+    [float("nan"), float("inf"), float("-inf"), 0, -1, 31],
+)
+def test_transport_rejects_non_finite_or_unbounded_timeouts(timeout):
+    with pytest.raises(ValueError, match="timeouts"):
+        BtcOidcJwksHttpsTransport(
+            policy=policy(),
+            timeout_total_seconds=timeout,
+        )
