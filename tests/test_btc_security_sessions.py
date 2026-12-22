@@ -54,6 +54,27 @@ async def test_btc_admin_session_is_hashed_exactly_bound_and_revocable():
             assert stored.token_hash != credentials.session_token
             assert stored.csrf_hash != credentials.csrf_token
 
+        assert await repository.record_step_up(
+            credentials.session_token,
+            auth_time=now - timedelta(minutes=2),
+            acr="urn:example:phishing-resistant",
+            amr=["webauthn"],
+            now=now,
+        )
+        stepped_up = await repository.resolve_session(credentials.session_token, now=now)
+        assert stepped_up is not None
+        assert stepped_up.step_up_at == now
+        assert stepped_up.acr == "urn:example:phishing-resistant"
+        assert stepped_up.amr == ("webauthn",)
+        with pytest.raises(ValueError, match="no older than 5 minutes"):
+            await repository.record_step_up(
+                credentials.session_token,
+                auth_time=now - timedelta(minutes=6),
+                acr="urn:example:phishing-resistant",
+                amr=["webauthn"],
+                now=now,
+            )
+
         assert await repository.revoke_session(credentials.session_token, now=now)
         assert await repository.resolve_session(credentials.session_token, now=now) is None
         assert not await repository.revoke_session(credentials.session_token, now=now)
