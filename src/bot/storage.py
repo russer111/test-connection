@@ -3974,7 +3974,7 @@ class MarketStore:
                     if portfolio.cash_balance < 0:
                         raise ValueError("paper portfolio cash balance cannot be negative")
                     portfolio.updated_at = timestamp
-                    session.add(PaperLedgerEvent(
+                    event = PaperLedgerEvent(
                         event_key=key,
                         strategy_id=strategy,
                         event_type="FILL",
@@ -3990,7 +3990,8 @@ class MarketStore:
                         risk_event_key=risk_key,
                         payload_hash=payload_hash,
                         payload=payload,
-                    ))
+                    )
+                    session.add(event)
                     await session.flush()
                     return event.id
         except IntegrityError:
