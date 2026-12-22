@@ -1600,11 +1600,15 @@ class MarketStore:
                         OKXSpotBookObservation.sequence_id == sequence_id,
                     )
                 )
-                if existing is not None and (
-                    existing.raw_payload_sha256 == digest
-                    and existing.normalized_book_sha256 == normalized_digest
-                ):
-                    return int(existing.id)
+                if existing is not None:
+                    if (
+                        existing.raw_payload_sha256 == digest
+                        and existing.normalized_book_sha256 == normalized_digest
+                    ):
+                        return int(existing.id)
+                    raise ValueError(
+                        "Conflicting OKX L2 observation for an existing sequence"
+                    ) from None
             raise
 
     async def get_latest_okx_order_book_observation(self) -> OKXSpotBookObservation | None:
