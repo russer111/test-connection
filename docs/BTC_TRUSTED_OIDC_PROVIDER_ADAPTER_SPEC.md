@@ -333,7 +333,31 @@ against the version selected for the project before coding. A DNS preflight foll
 by an ordinary HTTPX request is explicitly not acceptable because it does not prove
 that the connection uses the validated address.
 
-No transport has been implemented or connected to the JWKS cache. The existing
-cache's fetcher remains an untrusted injection boundary until the dedicated
-transport is implemented, adversarially tested, and reviewed. No provider, OIDC
-route, or admin middleware is enabled.
+An isolated HTTPS transport now exists in
+`src/bot/btc_security_jwks_transport.py` and has passed the repository CI suite
+(1300 tests on commit `fa3ac57d436065d2a5a43a1886cc7b28891ba0ea`). It is not
+connected to the JWKS cache or any OIDC login flow. The cache's injected fetcher
+therefore remains an untrusted boundary until the application wiring is restricted
+to this reviewed transport and the complete local-provider integration suite is
+implemented. No provider, OIDC route, or admin middleware is enabled.
+
+
+## 17. Implementation status — isolated JWKS HTTPS transport
+
+The dedicated transport implementation and its current limits are recorded in
+`docs/BTC_OIDC_JWKS_TRANSPORT_SECURITY_DESIGN.md`. It uses a custom aiohttp
+resolver to validate DNS answers and pass vetted numeric destinations to the
+connector, retains TLS hostname verification/SNI, disables redirects, proxies,
+DNS cache and connection reuse, and enforces bounded timeouts and streamed
+response size.
+
+CI run 2076 passed on the exact feature-branch commit
+`fa3ac57d436065d2a5a43a1886cc7b28891ba0ea`: 1300 tests passed and Ruff passed.
+Local TLS tests cover successful hostname verification/SNI, hostname mismatch,
+and redirect rejection.
+
+This is not yet a complete OIDC adapter. The transport is not wired into
+`BtcOidcJwksCache`; there is no configured production provider, discovery/token
+client, callback handler, session middleware, or mounted admin route. Additional
+adversarial tests and independent review remain release gates. The public APK
+remains a thin client, and all authentication trust remains server-side.
