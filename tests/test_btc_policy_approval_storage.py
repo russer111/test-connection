@@ -44,7 +44,7 @@ def _policy():
     )
 
 
-def _signed(policy):
+def _signed(policy, *, issued_at=NOW):
     private = Ed25519PrivateKey.generate()
     public = private.public_key().public_bytes(
         encoding=serialization.Encoding.Raw,
@@ -64,8 +64,8 @@ def _signed(policy):
         "reviewer_key_fingerprint": __import__("hashlib").sha256(public).hexdigest(),
         "reviewer_key_version": "key-v1",
         "created_by": policy.created_by,
-        "issued_at": NOW.isoformat(),
-        "expires_at": (NOW + timedelta(minutes=5)).isoformat(),
+        "issued_at": issued_at.isoformat(),
+        "expires_at": (issued_at + timedelta(minutes=5)).isoformat(),
         "nonce": "nonce-0001",
         "evidence_manifest_sha256": evidence_manifest_sha256(
             policy.approval_evidence_refs
@@ -75,13 +75,13 @@ def _signed(policy):
     return public_b64, SignedPolicyApproval(payload, signature)
 
 
-async def _registry():
+async def _registry(*, approval_issued_at=NOW):
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     registry = BtcPolicyApprovalRegistry(
         store.sessions, deployment_environment="test"
     )
-    public_b64, approval = _signed(_policy())
+    public_b64, approval = _signed(_policy(), issued_at=approval_issued_at)
     await registry.register_reviewer_key(
         principal_id="reviewer-1",
         key_version="key-v1",
@@ -256,5 +256,30 @@ async def test_reviewer_key_roles_are_bound_to_registration_event():
             events = await registry._events(session, "reviewer-1", "key-v1")
             with pytest.raises(ValueError, match="registration event"):
                 registry._derive_status(events, key)
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_approval_issued_before_latest_key_activation_is_rejected():
+    store, registry, approval = await _registry(
+        approval_issued_at=NOW - timedelta(seconds=45)
+    )
+    try:
+        await registry.append_key_event(
+            principal_id="reviewer-1", key_version="key-v1",
+            event_type="activated", actor_principal_id="security-admin",
+            evidence_ref="ticket:activate-after-signature",
+            event_id="event-activate-after-signature",
+            event_at=NOW - timedelta(seconds=30),
+        )
+        policy = _policy()
+        policy_store = BtcQuorumRiskPolicyStore(
+            store.sessions, deployment_environment="test"
+        )
+        with pytest.raises(ValueError, match="not active when approval was issued"):
+            await policy_store.persist_policy(
+                policy, persisted_by="test", persisted_at=NOW, approval=approval,
+            )
     finally:
         await store.close()
