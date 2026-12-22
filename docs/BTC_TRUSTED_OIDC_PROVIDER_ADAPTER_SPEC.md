@@ -258,3 +258,32 @@ Still absent:
 - production provider, production credentials, real admin identities, and independent security review.
 
 Until these gaps are closed, the OIDC and BTC administration security boundary remains closed. This document does not change the project's paper-only and read-only release posture.
+
+
+## 13. Implementation status — strict validation and JWKS parsing primitives
+
+The repository now contains a provider-neutral ID-token validator in
+`src/bot/btc_security_oidc_validation.py` and a bounded JWKS parser / endpoint
+configuration validator in `src/bot/btc_security_jwks.py`.
+
+The JWKS parser currently:
+- accepts only a server-configured HTTPS URI on an exact host allowlist;
+- rejects credentials, query strings, fragments, non-standard ports, and literal
+  non-global IP addresses;
+- bounds response bytes and key count;
+- rejects duplicate JSON members, duplicate `kid` values, malformed key IDs, and
+  private key material;
+- accepts only configured RS256 / ES256-compatible RSA or P-256 EC public keys;
+- filters keys not intended for signature verification and returns PyJWT public-key
+  objects indexed by `kid`.
+
+Important boundary: this is a parsing and configuration-validation primitive, not
+a JWKS network client or cache. It performs no DNS lookup, HTTP request, redirect
+handling, timeout enforcement, cache refresh, stale-key decision, or unknown-`kid`
+refresh throttling. Any future transport must be separately reviewed and must
+validate the resolved destination IP on every connection, reject redirects, enforce
+strict connect/read timeouts and byte limits while streaming, and defend against DNS
+rebinding. No provider has been selected or configured. No OIDC routes, admin
+middleware, or production login are enabled by these primitives.
+
+CI must pass on the exact commit containing these files before further integration.
