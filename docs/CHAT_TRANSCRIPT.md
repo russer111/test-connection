@@ -3470,3 +3470,31 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
 - Parser and isolated transport layer are implemented and CI-verified, but no Coinbase/Kraken collector integration, persistence, health promotion or signal use is enabled.
 - Next: add dedicated transport supervisor/reconnect state and tests for disconnect/resnapshot, backpressure, duplicate/out-of-order updates where applicable, and sustained event freshness. Then create provider-specific collector adapters that preserve venue lineage and separate books. Only after tests should we add PostgreSQL persistence/health and opt-in target-host network preflight.
 - PR #34 remains Draft and unmerged. Do not merge. No GitLab backup was run, no Railway deployment/spend, no live trading, and no credentials were added. AIH, Transaction Security Guard and DEX Scalping Lab remain paused.
+
+
+## 2026-12-22 — Public L2 reconnect supervisor and CI #2232
+
+Продолжена изоляция transport layer без подключения новых источников к collector/storage.
+
+### Reconnect supervisor
+- В `src/bot/independent_orderbook_transports.py` добавлен `supervise_public_transport`.
+- Политика: ограниченный exponential backoff, jitter, верхний предел задержки, сброс backoff после длительной стабильной сессии.
+- Отмена задачи (`asyncio.CancelledError`) распространяется наружу и не превращается в reconnect.
+- Нормальное завершение WebSocket трактуется как неожиданный disconnect.
+- Supervisor сообщает только `starting` и `degraded`; не выставляет `healthy` по факту подключения. Вызывающий collector сможет повысить health только после проверки свежего sample и успешного persistence.
+- Для детерминированных тестов монотонные часы передаются как dependency; тесты не подменяют глобальные часы event loop.
+- Добавлены тесты на экспоненциальную задержку, cap, reset после стабильной сессии, состояния и cancellation.
+- Коммиты: `a0cd61cef5b3c93b79b9ebe5c23979fa79e1cae6`, `a374c9312568e4019c7d0563f2f83e3aa38c8360`, `08acc9913c33fad4a8f8ae546b3b80c77b9714a2`, `4e7b8ee93a7797ef198689ff8924d412aca60ccc`.
+
+### CI #2232
+- Run `51171488684`, exact code SHA `4e7b8ee93a7797ef198689ff8924d412aca60ccc`.
+- Result: **SUCCESS**, **1,500 passed, 2 warnings in 43.98s**, Ruff: `All checks passed!`.
+- Все 14 основных этапов прошли: SQLite/PostgreSQL, lint, shell/portal syntax, encrypted backup/restore, production и DEMO Compose validation, isolated DEMO build/smoke, full Docker Compose build/smoke.
+- Два pytest warnings: Starlette/httpx TestClient deprecation и короткий тестовый HMAC key. Они не повлияли на результат.
+- CI smoke по-прежнему показывает ограничение GitHub runner: Binance WebSocket HTTP 451; эти потоки degraded/unknown, не считаются здоровыми. Это не доказывает доступность/недоступность на целевом хостинге.
+
+### Текущий статус
+- Парсеры, публичные WebSocket transports и изолированный reconnect supervisor реализованы и прошли CI.
+- Интеграции в collector, PostgreSQL persistence, health promotion и signal calculations пока нет.
+- Следующий шаг перед storage integration: усилить доказуемость реконструкции стакана — связать raw digest снимка и каждого delta в непрерывную evidence hash chain, хранить число применённых обновлений, затем тестировать восстановление после disconnect и checksum/continuity failures.
+- PR #34 остаётся Draft и не объединён. Никаких merge, force-push, live trading, Railway расходов или GitLab backup не выполнялось. AIH, Transaction Security Guard и DEX Scalping Lab остаются paused.
