@@ -24,25 +24,24 @@ def _sample(provider: str, instrument: str, *, checksum=None) -> BookTransportSa
         checksum=checksum,
     )
     snapshot_digest = "b" * 64
-    event_digests = ("d" * 64, "e" * 64)
-    chain = hashlib.sha256(
+    event_digest = "e" * 64
+    previous_evidence = hashlib.sha256(
         f"{provider}-spot-l2-snapshot-v1:".encode("ascii")
         + bytes.fromhex(snapshot_digest)
     ).hexdigest()
-    for digest in event_digests:
-        chain = hashlib.sha256(
-            f"{provider}-spot-l2-update-v1:".encode("ascii")
-            + bytes.fromhex(chain) + bytes.fromhex(digest)
-        ).hexdigest()
+    chain = hashlib.sha256(
+        f"{provider}-spot-l2-update-v1:".encode("ascii")
+        + bytes.fromhex(previous_evidence) + bytes.fromhex(event_digest)
+    ).hexdigest()
     return BookTransportSample(
         book=book,
         received_at=NOW + timedelta(seconds=1),
         snapshot_received_at=NOW - timedelta(seconds=1),
-        raw_payload_sha256=event_digests[-1],
+        raw_payload_sha256=event_digest,
         snapshot_payload_sha256=snapshot_digest,
-        event_payload_sha256=event_digests,
+        previous_evidence_sha256=previous_evidence,
         evidence_chain_sha256=chain,
-        update_event_count=len(event_digests),
+        update_event_count=1,
     )
 
 
@@ -60,8 +59,8 @@ def test_coinbase_adapter_preserves_public_channel_lineage_and_no_sequence_seman
     assert observation.sequence_semantics == "venue_protocol_has_no_monotonic_sequence_cursor"
     assert observation.snapshot_payload_sha256 == "b" * 64
     assert observation.snapshot_received_at == NOW - timedelta(seconds=1)
-    assert observation.applied_event_count == 2
-    assert observation.event_payload_sha256 == ("d" * 64, "e" * 64)
+    assert observation.applied_event_count == 1
+    assert observation.previous_evidence_sha256 == sample.previous_evidence_sha256
     assert observation.evidence_sha256 == sample.evidence_chain_sha256
     assert observation.provider_metadata == (("channel", "level2_batch"),)
 
