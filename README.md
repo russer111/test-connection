@@ -21,9 +21,11 @@ An extensible Python platform for market monitoring, research and (initially) pa
 
 ## Documentation
 - [Android thin client and controlled server security architecture](docs/ANDROID_THIN_CLIENT_SERVER_SECURITY_ARCHITECTURE.md)
+- [Trusted BTC admin OIDC provider adapter specification](docs/BTC_TRUSTED_OIDC_PROVIDER_ADAPTER_SPEC.md)
 - [BTC admin OIDC encryption-key operations and rotation runbook](docs/BTC_OIDC_ENCRYPTION_KEY_OPERATIONS.md)
+- [BTC policy identity and authorization technical specification](docs/BTC_POLICY_IDENTITY_AUTH_TECHNICAL_SPEC.md)
 - [DEX Scalping Lab — deferred DEX-only spot scalping module and safety blueprint](docs/DEX_SCALPING_LAB_BLUEPRINT.md)
- - [Verified project status audit and next steps (updated 2026-12-19)](docs/PROJECT_STATUS_AUDIT_2026-12-19.md)
+- [Verified project status audit and next steps (updated 2026-12-19)](docs/PROJECT_STATUS_AUDIT_2026-12-19.md)
 - [Read-only DEMO integration audit (2026-12-19)](docs/DEMO_RUNTIME_INTEGRATION_AUDIT_2026-12-19.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
@@ -57,5 +59,5 @@ A separate Compose file provisions only a dedicated PostgreSQL database, migrati
 ```bash
 cp .env.demo.example .env.demo
 # Edit .env.demo and replace both placeholder secrets.
-docker compose --env-file .env.demo -f docker-compose.demo.yml up -d
+docker compose --env-file .env.demo -p thorchain-demo -f docker-compose.demo.yml up -d
 ```
