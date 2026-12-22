@@ -69,6 +69,30 @@ class BtcOidcJwksCache:
         self._last_refresh_at = -math.inf
         self._lock = asyncio.Lock()
 
+    @classmethod
+    def from_https(
+        cls,
+        *,
+        jwks_policy: BtcOidcJwksPolicy,
+        cache_policy: BtcOidcJwksCachePolicy,
+        monotonic_clock: Callable[[], float] = time.monotonic,
+    ) -> "BtcOidcJwksCache":
+        """Build the production cache with the pinned HTTPS transport.
+
+        Unlike the test-oriented constructor, this factory does not accept an
+        arbitrary fetcher. Production callers should use this entry point so
+        network retrieval always passes through the policy-bound transport.
+        """
+        from bot.btc_security_jwks_transport import BtcOidcJwksHttpsTransport
+
+        transport = BtcOidcJwksHttpsTransport(policy=jwks_policy)
+        return cls(
+            jwks_policy=jwks_policy,
+            cache_policy=cache_policy,
+            fetcher=transport,
+            monotonic_clock=monotonic_clock,
+        )
+
     async def get_signing_key(self, kid: str) -> Any:
         if not isinstance(kid, str) or not kid or len(kid) > 128:
             raise BtcOidcJwksError("Requested JWKS key identifier is invalid")
