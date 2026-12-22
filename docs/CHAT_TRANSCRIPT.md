@@ -3498,3 +3498,33 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
 - Интеграции в collector, PostgreSQL persistence, health promotion и signal calculations пока нет.
 - Следующий шаг перед storage integration: усилить доказуемость реконструкции стакана — связать raw digest снимка и каждого delta в непрерывную evidence hash chain, хранить число применённых обновлений, затем тестировать восстановление после disconnect и checksum/continuity failures.
 - PR #34 остаётся Draft и не объединён. Никаких merge, force-push, live trading, Railway расходов или GitLab backup не выполнялось. AIH, Transaction Security Guard и DEX Scalping Lab остаются paused.
+
+
+## 2026-12-22 — Independent L2 evidence hash chain and CI #2236
+
+До интеграции новых источников с базой добавлен отдельный слой доказуемости реконструкции стакана.
+
+### Evidence chain
+- `BookTransportSample` теперь содержит:
+  - SHA-256 исходного snapshot;
+  - SHA-256 последнего raw WebSocket event;
+  - provider-domain-separated `evidence_chain_sha256`;
+  - `update_event_count` — число применённых update-сообщений после snapshot.
+- Chain seed связывает идентификатор провайдера и snapshot digest; каждый следующий event digest включается в новый хеш с отдельным domain tag.
+- Coinbase: snapshot seed + каждое timestamped `l2update`; новый snapshot сбрасывает цепочку и счётчик.
+- Kraken: snapshot seed + каждый checksum-verified `update`; CRC32 по-прежнему проверяется перед публикацией.
+- Chain фиксирует provenance последовательности raw payloads, но не доказывает правдивость биржи, отсутствие потерь в канале или исполнение сделок.
+- Добавлены тесты для Coinbase snapshot/delta chain, Kraken snapshot/update chain, количества updates и checksum-verified update.
+
+### CI #2236
+- Run `51172317330`, exact code SHA `690377b45e0404fdb960c786958f95acd8c88e1b`.
+- Result: **SUCCESS**, **1,501 passed, 2 warnings in 54.25s**; Ruff: `All checks passed!`.
+- Все 14 основных этапов успешны: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/restore, production/DEMO Compose validation, isolated DEMO build/smoke и full Compose build/smoke.
+- Два warnings без влияния на CI: Starlette/httpx TestClient deprecation и короткий тестовый HMAC key.
+
+### Следующий шаг
+- `docs/INDEPENDENT_MARKET_DATA_PROVIDER_PLAN.md` уточнён: сначала provider collector adapters, использующие существующие `L2BookObservation` и `SourceLineage`; каждая биржа сохраняется отдельным source/book.
+- Collector adapter должен сохранять snapshot digest, последний event digest, rolling evidence chain, update count, instrument, venue, event/receive/persist times и health transitions.
+- Только после mock integration tests — PostgreSQL persistence, restart recovery/idempotency и health promotion. Никакого автоматического quorum promotion или signal use без независимого качества данных и soak testing.
+- Текущий кодовый HEAD прошёл CI. Последующий documentation-only commit обновляет plan и не меняет код.
+- PR #34 остаётся Draft и не объединён. No merge, force-push, GitLab backup, Railway spend, live trading or exchange credentials.
