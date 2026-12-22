@@ -17,7 +17,42 @@ import jwt
 
 
 _KID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+_DNS_LABEL_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _PRIVATE_RSA_FIELDS = frozenset({"d", "p", "q", "dp", "dq", "qi", "oth"})
+
+
+def _normalize_dns_hostname(value: str) -> str:
+    if (
+        not isinstance(value, str)
+        or not value
+        or not value.isascii()
+        or value != value.strip()
+        or len(value) > 253
+        or value.endswith(".")
+    ):
+        raise BtcOidcJwksError("JWKS host allowlist contains an invalid hostname")
+    normalized = value.lower()
+    try:
+        ipaddress.ip_address(normalized)
+    except ValueError:
+        pass
+    else:
+        raise BtcOidcJwksError("JWKS host allowlist must contain DNS names, not IP literals")
+    labels = normalized.split(".")
+    if len(labels) < 2 or any(not _DNS_LABEL_PATTERN.fullmatch(label) for label in labels):
+        raise BtcOidcJwksError("JWKS host allowlist contains an invalid DNS hostname")
+    if normalized == "localhost" or normalized.endswith(".localhost"):
+        raise BtcOidcJwksError("JWKS host allowlist cannot contain local hostnames")
+    return normalized
+
+
+def _normalize_allowed_hosts(allowed_hosts: tuple[str, ...]) -> frozenset[str]:
+    if not isinstance(allowed_hosts, tuple) or not allowed_hosts:
+        raise BtcOidcJwksError("JWKS allowed_hosts must be a non-empty immutable tuple")
+    normalized = tuple(_normalize_dns_hostname(host) for host in allowed_hosts)
+    if len(set(normalized)) != len(normalized):
+        raise BtcOidcJwksError("JWKS allowed_hosts must not contain duplicates")
+    return frozenset(normalized)
 
 
 def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -42,14 +77,17 @@ class BtcOidcJwksPolicy:
     max_keys: int = 32
 
     def __post_init__(self) -> None:
+        try:
+            _normalize_allowed_hosts(self.allowed_hosts)
+        except BtcOidcJwksError as exc:
+            raise ValueError(str(exc)) from exc
         if (
-            not self.allowed_hosts
-            or len(set(self.allowed_hosts)) != len(self.allowed_hosts)
-            or any(not isinstance(host, str) or not host or host != host.strip() for host in self.allowed_hosts)
+            not isinstance(self.allowed_algorithms, tuple)
+            or not self.allowed_algorithms
+            or any(not isinstance(item, str) for item in self.allowed_algorithms)
+            or len(set(self.allowed_algorithms)) != len(self.allowed_algorithms)
         ):
-            raise ValueError("JWKS allowed_hosts must be a non-empty unique allowlist")
-        if not self.allowed_algorithms or len(set(self.allowed_algorithms)) != len(self.allowed_algorithms):
-            raise ValueError("JWKS algorithms must be a non-empty unique allowlist")
+            raise ValueError("JWKS algorithms must be a non-empty unique immutable tuple")
         if any(item not in {"RS256", "ES256"} for item in self.allowed_algorithms):
             raise ValueError("JWKS algorithm is not supported")
         if (
@@ -90,25 +128,13 @@ def validate_btc_oidc_jwks_uri(uri: str, allowed_hosts: tuple[str, ...]) -> str:
         raise BtcOidcJwksError(
             "JWKS URI must be a fixed HTTPS endpoint without credentials, query, or fragment"
         )
-    normalized_host = host.rstrip(".").lower()
-    allowed = {item.rstrip(".").lower() for item in allowed_hosts}
+    normalized_host = _normalize_dns_hostname(host)
+    allowed = _normalize_allowed_hosts(allowed_hosts)
     if normalized_host not in allowed:
         raise BtcOidcJwksError("JWKS host is not in the configured allowlist")
-    # Reject local-name resolution even if an operator accidentally adds such
-    # a name to the allowlist. DNS rebinding/private resolved IPs must still be
-    # blocked by the eventual network transport on every connection.
-    if (
-        normalized_host == "localhost"
-        or normalized_host.endswith(".localhost")
-        or "." not in normalized_host
-    ):
-        raise BtcOidcJwksError("JWKS endpoint cannot use a local hostname")
-    try:
-        address = ipaddress.ip_address(normalized_host)
-    except ValueError:
-        address = None
-    if address is not None and not address.is_global:
-        raise BtcOidcJwksError("JWKS endpoint cannot use a non-public IP address")
+    # This layer validates the configured DNS name only. The future transport
+    # must resolve and reject prohibited IP ranges on every connection and pin
+    # the validated destination to prevent DNS rebinding.
     return uri
 
 
