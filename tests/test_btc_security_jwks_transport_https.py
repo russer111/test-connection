@@ -58,6 +58,8 @@ async def _start_tls_server(
     *,
     status: int = 200,
     body: bytes = b'{"keys":[]}',
+    raw_response: bytes | None = None,
+    delay_seconds: float = 0,
 ):
     server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server_context.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
@@ -219,6 +221,206 @@ async def test_real_https_transport_does_not_follow_redirects(tmp_path: Path, mo
         with pytest.raises(BtcOidcJwksTransportError, match="non-success status"):
             await transport(policy.jwks_uri)
         assert len(observed["requests"]) == 1
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+
+def _chunked_response(chunks: tuple[bytes, ...]) -> bytes:
+    headers = (
+        b"HTTP/1.1 200 OK\\r\\n"
+        b"Content-Type: application/json\\r\\n"
+        b"Transfer-Encoding: chunked\\r\\n"
+        b"Connection: close\\r\\n\\r\\n"
+    )
+    body = b"".join(
+        f"{len(chunk):X}\\r\\n".encode() + chunk + b"\\r\\n"
+        for chunk in chunks
+    )
+    return headers + body + b"0\\r\\n\\r\\n"
+
+
+def _content_length_response(declared_length: int, body: bytes) -> bytes:
+    return (
+        b"HTTP/1.1 200 OK\\r\\n"
+        b"Content-Type: application/json\\r\\n"
+        + f"Content-Length: {declared_length}\\r\\n".encode()
+        + b"Connection: close\\r\\n\\r\\n"
+        + body
+    )
+
+
+@pytest.mark.asyncio
+async def test_real_https_transport_enforces_limit_on_chunked_stream(
+    tmp_path: Path, monkeypatch
+):
+    cert_path, key_path = _make_test_certificate(tmp_path, "login.example.test")
+    oversized_chunks = (b"a" * 40, b"b" * 25)
+    server, port, _observed = await _start_tls_server(
+        cert_path,
+        key_path,
+        raw_response=_chunked_response(oversized_chunks),
+    )
+    client_context = ssl.create_default_context(cafile=str(cert_path))
+    captured_connector = aiohttp.TCPConnector
+
+    def local_connector(**kwargs):
+        class LocalResolver(aiohttp.abc.AbstractResolver):
+            async def resolve(self, host, requested_port=0, family=socket.AF_UNSPEC):
+                return [{
+                    "hostname": host, "host": "127.0.0.1", "port": port,
+                    "family": socket.AF_INET, "proto": socket.IPPROTO_TCP, "flags": 0,
+                }]
+
+            async def close(self):
+                return None
+
+        kwargs["resolver"] = LocalResolver()
+        kwargs["ssl"] = client_context
+        return captured_connector(**kwargs)
+
+    monkeypatch.setattr("bot.btc_security_jwks_transport.aiohttp.TCPConnector", local_connector)
+    policy = BtcOidcJwksPolicy(
+        jwks_uri="https://login.example.test/.well-known/jwks.json",
+        allowed_hosts=("login.example.test",),
+        max_response_bytes=64,
+    )
+    try:
+        transport = BtcOidcJwksHttpsTransport(policy=policy)
+        with pytest.raises(BtcOidcJwksTransportError, match="size limit"):
+            await transport(policy.jwks_uri)
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+@pytest.mark.asyncio
+async def test_real_https_transport_rejects_truncated_content_length(
+    tmp_path: Path, monkeypatch
+):
+    cert_path, key_path = _make_test_certificate(tmp_path, "login.example.test")
+    server, port, _observed = await _start_tls_server(
+        cert_path,
+        key_path,
+        raw_response=_content_length_response(32, b'{"keys":'),
+    )
+    client_context = ssl.create_default_context(cafile=str(cert_path))
+    captured_connector = aiohttp.TCPConnector
+
+    def local_connector(**kwargs):
+        class LocalResolver(aiohttp.abc.AbstractResolver):
+            async def resolve(self, host, requested_port=0, family=socket.AF_UNSPEC):
+                return [{
+                    "hostname": host, "host": "127.0.0.1", "port": port,
+                    "family": socket.AF_INET, "proto": socket.IPPROTO_TCP, "flags": 0,
+                }]
+
+            async def close(self):
+                return None
+
+        kwargs["resolver"] = LocalResolver()
+        kwargs["ssl"] = client_context
+        return captured_connector(**kwargs)
+
+    monkeypatch.setattr("bot.btc_security_jwks_transport.aiohttp.TCPConnector", local_connector)
+    policy = BtcOidcJwksPolicy(
+        jwks_uri="https://login.example.test/.well-known/jwks.json",
+        allowed_hosts=("login.example.test",),
+        max_response_bytes=64,
+    )
+    try:
+        transport = BtcOidcJwksHttpsTransport(policy=policy)
+        with pytest.raises(BtcOidcJwksTransportError, match="request failed"):
+            await transport(policy.jwks_uri)
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+@pytest.mark.asyncio
+async def test_real_https_transport_rejects_untrusted_certificate(
+    tmp_path: Path, monkeypatch
+):
+    cert_path, key_path = _make_test_certificate(tmp_path, "login.example.test")
+    server, port, _observed = await _start_tls_server(cert_path, key_path)
+    captured_connector = aiohttp.TCPConnector
+
+    def local_connector(**kwargs):
+        class LocalResolver(aiohttp.abc.AbstractResolver):
+            async def resolve(self, host, requested_port=0, family=socket.AF_UNSPEC):
+                return [{
+                    "hostname": host, "host": "127.0.0.1", "port": port,
+                    "family": socket.AF_INET, "proto": socket.IPPROTO_TCP, "flags": 0,
+                }]
+
+            async def close(self):
+                return None
+
+        kwargs["resolver"] = LocalResolver()
+        # Deliberately use the platform trust store without trusting our test CA.
+        kwargs["ssl"] = ssl.create_default_context()
+        return captured_connector(**kwargs)
+
+    monkeypatch.setattr("bot.btc_security_jwks_transport.aiohttp.TCPConnector", local_connector)
+    policy = BtcOidcJwksPolicy(
+        jwks_uri="https://login.example.test/.well-known/jwks.json",
+        allowed_hosts=("login.example.test",),
+        max_response_bytes=64,
+    )
+    try:
+        transport = BtcOidcJwksHttpsTransport(policy=policy)
+        with pytest.raises(BtcOidcJwksTransportError, match="request failed"):
+            await transport(policy.jwks_uri)
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+@pytest.mark.asyncio
+async def test_real_https_transport_enforces_socket_read_timeout(
+    tmp_path: Path, monkeypatch
+):
+    cert_path, key_path = _make_test_certificate(tmp_path, "login.example.test")
+    server, port, _observed = await _start_tls_server(
+        cert_path,
+        key_path,
+        delay_seconds=0.15,
+    )
+    client_context = ssl.create_default_context(cafile=str(cert_path))
+    captured_connector = aiohttp.TCPConnector
+
+    def local_connector(**kwargs):
+        class LocalResolver(aiohttp.abc.AbstractResolver):
+            async def resolve(self, host, requested_port=0, family=socket.AF_UNSPEC):
+                return [{
+                    "hostname": host, "host": "127.0.0.1", "port": port,
+                    "family": socket.AF_INET, "proto": socket.IPPROTO_TCP, "flags": 0,
+                }]
+
+            async def close(self):
+                return None
+
+        kwargs["resolver"] = LocalResolver()
+        kwargs["ssl"] = client_context
+        return captured_connector(**kwargs)
+
+    monkeypatch.setattr("bot.btc_security_jwks_transport.aiohttp.TCPConnector", local_connector)
+    policy = BtcOidcJwksPolicy(
+        jwks_uri="https://login.example.test/.well-known/jwks.json",
+        allowed_hosts=("login.example.test",),
+        max_response_bytes=64,
+    )
+    try:
+        transport = BtcOidcJwksHttpsTransport(
+            policy=policy,
+            timeout_total_seconds=1,
+            timeout_connect_seconds=1,
+            timeout_sock_connect_seconds=1,
+            timeout_sock_read_seconds=0.03,
+        )
+        with pytest.raises(BtcOidcJwksTransportError, match="request failed"):
+            await transport(policy.jwks_uri)
     finally:
         server.close()
         await server.wait_closed()
