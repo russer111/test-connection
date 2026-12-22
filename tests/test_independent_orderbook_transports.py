@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -81,6 +82,17 @@ async def test_coinbase_public_batch_transport_subscribes_and_emits_snapshot_bri
     assert sample.snapshot_received_at <= sample.received_at
     assert len(sample.raw_payload_sha256) == 64
     assert len(sample.snapshot_payload_sha256) == 64
+    seed = hashlib.sha256(
+        b"coinbase_exchange-spot-l2-snapshot-v1:"
+        + bytes.fromhex(sample.snapshot_payload_sha256)
+    ).hexdigest()
+    expected_chain = hashlib.sha256(
+        b"coinbase_exchange-spot-l2-update-v1:"
+        + bytes.fromhex(seed)
+        + bytes.fromhex(sample.raw_payload_sha256)
+    ).hexdigest()
+    assert sample.evidence_chain_sha256 == expected_chain
+    assert sample.update_event_count == 1
 
 
 @pytest.mark.asyncio
@@ -160,6 +172,12 @@ async def test_kraken_transport_preserves_decimal_scale_and_emits_checksum_verif
     assert samples[0].book.checksum == checksum
     assert samples[0].book.bids[0] == (Decimal("100.00"), Decimal("2.000"))
     assert len(samples[0].snapshot_payload_sha256) == 64
+    expected_chain = hashlib.sha256(
+        b"kraken_spot-spot-l2-snapshot-v1:"
+        + bytes.fromhex(samples[0].snapshot_payload_sha256)
+    ).hexdigest()
+    assert samples[0].evidence_chain_sha256 == expected_chain
+    assert samples[0].update_event_count == 0
     assert samples[0].snapshot_received_at == samples[0].received_at
 
 
@@ -297,3 +315,58 @@ def test_supervisor_rejects_unbounded_or_inconsistent_backoff_policy():
         asyncio.run(transports.supervise_public_transport(
             run_once, on_state, initial_backoff_seconds=2, max_backoff_seconds=1,
         ))
+
+
+
+@pytest.mark.asyncio
+async def test_kraken_transport_chains_each_checksum_verified_update(monkeypatch):
+    initial_bids = {Decimal("100.00"): Decimal("2.000")}
+    asks = {Decimal("101.00"): Decimal("3.000")}
+    updated_bids = {Decimal("100.00"): Decimal("2.500")}
+    snapshot_checksum = kraken_v2_book_checksum(initial_bids, asks)
+    update_checksum = kraken_v2_book_checksum(updated_bids, asks)
+    snapshot_raw = (
+        '{"channel":"book","type":"snapshot","data":[{"symbol":"BTC/USD",'
+        '"timestamp":"' + _now() + '","bids":[{"price":100.00,"qty":2.000}],'
+        '"asks":[{"price":101.00,"qty":3.000}],"checksum":'
+        + str(snapshot_checksum) + '}]}'
+    )
+    update_raw = (
+        '{"channel":"book","type":"update","data":[{"symbol":"BTC/USD",'
+        '"timestamp":"' + _now() + '","bids":[{"price":100.00,"qty":2.500}],'
+        '"asks":[],"checksum":' + str(update_checksum) + '}]}'
+    )
+    socket = FakeWebSocket([
+        json.dumps({
+            "method": "subscribe", "success": True,
+            "result": {"channel": "book", "symbol": "BTC/USD", "depth": 100},
+            "req_id": 1,
+        }),
+        snapshot_raw,
+        update_raw,
+    ])
+    monkeypatch.setattr(transports.websockets, "connect", lambda *args, **kwargs: socket)
+    samples = []
+
+    async def on_sample(sample):
+        samples.append(sample)
+        if len(samples) == 2:
+            raise StopAfterSample
+
+    with pytest.raises(StopAfterSample):
+        await transports.KrakenSpotV2BookTransport().run_once("BTC/USD", on_sample)
+
+    assert len(samples) == 2
+    assert samples[0].update_event_count == 0
+    assert samples[1].update_event_count == 1
+    assert samples[1].book.bids[0] == (Decimal("100.00"), Decimal("2.500"))
+    seed = hashlib.sha256(
+        b"kraken_spot-spot-l2-snapshot-v1:"
+        + bytes.fromhex(samples[1].snapshot_payload_sha256)
+    ).hexdigest()
+    expected_chain = hashlib.sha256(
+        b"kraken_spot-spot-l2-update-v1:"
+        + bytes.fromhex(seed)
+        + bytes.fromhex(samples[1].raw_payload_sha256)
+    ).hexdigest()
+    assert samples[1].evidence_chain_sha256 == expected_chain
