@@ -99,7 +99,8 @@ jobs:
       - name: Validate Docker Compose configuration
         env:
           POSTGRES_PASSWORD: ci-url-safe-password
-        run: docker compose config --quiet
+        run: |
+          docker compose config --quiet
           docker compose config --format json > "$RUNNER_TEMP/compose.rendered.json"
           python - "$RUNNER_TEMP/compose.rendered.json" <<'PY'
           import json
