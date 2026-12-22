@@ -113,11 +113,16 @@ class BtcAdminSessionRepository:
         if (
             not isinstance(principal.principal_id, str)
             or not principal.principal_id
+            or len(principal.principal_id) > 36
             or not isinstance(principal.issuer, str)
             or not principal.issuer
             or len(principal.issuer) > 512
             or principal.issuer != principal.issuer.strip()
-                    ):
+            or not isinstance(principal.subject, str)
+            or not principal.subject
+            or len(principal.subject) > 255
+            or principal.subject != principal.subject.strip()
+        ):
             raise ValueError("BTC security principal identity is invalid")
         if not isinstance(acr, str) or not acr.strip() or len(acr) > 255:
             raise ValueError("validated OIDC acr is required")
@@ -199,7 +204,7 @@ class BtcAdminSessionRepository:
                         BtcAdminSession.revoked_at.is_(None),
                         BtcAdminSession.expires_at > timestamp,
                         PortalUser.status == "active",
-                                            )
+                    )
                 )
             ).one_or_none()
         if row is None:
