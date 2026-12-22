@@ -174,3 +174,14 @@ Trusted ingress prerequisite: `docs/BTC_OIDC_TRUSTED_PROXY_PUBLIC_ORIGIN_CONTRAC
 ### CI confirmation for the initial adapter
 
 CI #2183 (run ID `51151298773`) completed SUCCESS on exact commit `002d582207f239efe6ec8811aed95d89f32c3201` (2026-12-22). Results: 1,474 tests passed; Ruff passed; shell syntax, portal JavaScript, encrypted backup/isolated restore, Docker Compose validation, isolated DEMO build/smoke and full Compose build/smoke all passed. This is repository CI evidence only. It does not configure or enable a production identity provider, trusted TLS ingress, secrets, or admin business-route cookie authentication.
+
+
+## 13. PostgreSQL-backed HTTP integration coverage (2026-12-22)
+
+- Added `tests/test_btc_security_oidc_http_postgres.py` using isolated per-test PostgreSQL schemas and the real `BtcOidcLoginTransactionRepository`, `BtcAdminSessionRepository`, and `BtcSecurityIdentityResolver` behind the FastAPI OIDC routes.
+- Coverage includes atomic one-winner transaction consumption under concurrent requests, successful HTTP callback through the real SQL repositories, one-time code exchange, session resolution and logout revocation, callback replay rejection, and single-winner concurrent session revocation.
+- CI #2187 (run ID `51152979341`, head `a2b974a423bb6a2c0065a4da3a100106692f76cf`) exposed a PostgreSQL test-fixture defect: SQLAlchemy emitted the external-identity insert before the referenced portal-user insert because the fixture added both rows without an explicit flush. The fixture now flushes the parent user before inserting its identity. The same test now targets the actual mounted logout route `/v1/admin/auth/oidc/logout`.
+- The initial PostgreSQL HTTP tests use a dedicated schema and tear it down in `finally`; they do not run migrations against or mutate a shared application schema. CI provides an isolated PostgreSQL 16 service through `TEST_DATABASE_URL`.
+- The fix is committed in `8eab45d132be58b7735669e0d4eb52939c18fd3f`. A new CI run on the latest branch head must complete successfully before this integration slice is considered verified.
+
+Remaining before any OIDC enablement: real production-like TLS/reverse-proxy tests, access-log redaction verification for callback query parameters, operator-approved provider/key/secret configuration, and independent security review. Default app remains without OIDC routes; existing Bearer admin business endpoints remain unchanged.
