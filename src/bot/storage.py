@@ -3709,9 +3709,245 @@ class MarketStore:
             "intent_fingerprint": intent_fingerprint,
         }
         payload_hash = self._paper_event_hash(payload)
-        async with self.sessions() as session:
-            async with session.begin():
-                existing_event = await session.scalar(
+            async with self.sessions() as session:
+                async with session.begin():
+                    existing_event = await session.scalar(
+                        select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
+                    )
+                    if existing_event is not None:
+                        if (
+                            existing_event.event_type != "FILL"
+                            or existing_event.strategy_id != strategy
+                            or existing_event.asset != symbol
+                            or existing_event.side != direction
+                            or Decimal(str(existing_event.quantity)) != qty
+                            or Decimal(str(existing_event.price)) != fill_price
+                            or Decimal(str(existing_event.fee)) != fill_fee
+                            or existing_event.risk_event_id != risk_event_id
+                            or existing_event.risk_event_key != risk_key
+                            or not isinstance(existing_event.payload, dict)
+                            or existing_event.payload != payload
+                            or existing_event.payload_hash != payload_hash
+                            or self._paper_event_hash(existing_event.payload) != existing_event.payload_hash
+                        ):
+                            raise ValueError("paper event_key already exists with different content; stored paper fill replay integrity check failed")
+                        return existing_event.id
+    
+                    risk_event = await session.scalar(
+                        select(RiskAuditEvent).where(
+                            RiskAuditEvent.id == risk_event_id,
+                            RiskAuditEvent.event_key == risk_key,
+                        )
+                    )
+                    if (
+                        risk_event is None
+                        or risk_event.state != "NORMAL"
+                        or risk_event.payload.get("strategy_id") != strategy
+                        or risk_event.payload.get("decision", {}).get("state") != "NORMAL"
+                        or risk_event.payload.get("decision", {}).get("allow_new_simulated_entries") is not True
+                        or risk_event.payload.get("decision", {}).get("stop_strategy") is not False
+                        or risk_event.payload.get("decision", {}).get("require_human_review") is not False
+                    ):
+                        raise ValueError("matching persisted NORMAL risk authorization is required")
+                    # Storage is the final accounting boundary. Do not accept a
+                    # permissive-looking event whose own persisted health evidence
+                    # says that any prerequisite was missing or degraded.
+                    health = risk_event.payload.get("health")
+                    evidence = health.get("market_data_evidence") if isinstance(health, dict) else None
+                    if (
+                        not isinstance(health, dict)
+                        or health.get("market_data_fresh") is not True
+                        or health.get("market_observation_binding_valid") is not True
+                        or health.get("risk_gateway_healthy") is not True
+                        or health.get("event_journal_healthy") is not True
+                        or health.get("accounting_reconciled") is not True
+                        or not isinstance(evidence, dict)
+                        or evidence.get("status") != "healthy"
+                        or evidence.get("execution_authorized") is not False
+                    ):
+                        raise ValueError("persisted risk authorization health evidence is not fully healthy")
+    
+                    consumed_risk_event = await session.scalar(
+                        select(PaperLedgerEvent.id).where(
+                            PaperLedgerEvent.risk_event_id == risk_event_id
+                        )
+                    )
+                    if consumed_risk_event is not None:
+                        raise ValueError("risk authorization has already been consumed by a paper fill")
+    
+                    authorized_intent = risk_event.payload.get("intent_payload")
+                    authorized_fingerprint = risk_event.payload.get("intent_fingerprint")
+                    if not isinstance(authorized_intent, dict):
+                        raise ValueError("persisted risk authorization has no canonical intent payload")
+                    if authorized_fingerprint != intent_fingerprint:
+                        raise ValueError("paper fill intent fingerprint differs from persisted authorization")
+                    if fingerprint_paper_intent(authorized_intent) != intent_fingerprint:
+                        raise ValueError("persisted paper intent payload fingerprint is invalid")
+                    intent_mismatches = paper_intent_fill_mismatches(
+                        authorized_intent,
+                        strategy_id=strategy,
+                        event_key=key,
+                        risk_event_key=risk_key,
+                        asset=symbol,
+                        quote_currency=quote,
+                        side=direction,
+                        quantity=qty,
+                        price=fill_price,
+                        fee=fill_fee,
+                    )
+                    if intent_mismatches:
+                        raise ValueError(
+                            "paper fill does not match the persisted authorized intent: "
+                            + ",".join(intent_mismatches)
+                        )
+    
+                    # Serialize all fills for one strategy. Without a row lock,
+                    # concurrent, separately authorized buys can both observe the
+                    # same cash balance and overwrite each other's updates.
+                    portfolio = await session.scalar(
+                        select(PaperPortfolio)
+                        .where(PaperPortfolio.strategy_id == strategy)
+                        .with_for_update()
+                    )
+                    if portfolio is None or portfolio.status != "ACTIVE":
+                        raise ValueError("active paper portfolio is required")
+                    if quote != portfolio.base_currency:
+                        raise ValueError("paper fill quote currency must match portfolio base currency")
+    
+                    # A concurrent retry may have passed the first idempotency
+                    # lookup before another worker committed the same fill. The
+                    # portfolio row lock serializes same-strategy writers, so
+                    # recheck the global event key after acquiring it and before
+                    # touching balances or positions.
+                    locked_existing_event = await session.scalar(
+                        select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
+                    )
+                    if locked_existing_event is not None:
+                        if (
+                            locked_existing_event.event_type != "FILL"
+                            or locked_existing_event.strategy_id != strategy
+                            or locked_existing_event.asset != symbol
+                            or locked_existing_event.side != direction
+                            or Decimal(str(locked_existing_event.quantity)) != qty
+                            or Decimal(str(locked_existing_event.price)) != fill_price
+                            or Decimal(str(locked_existing_event.fee)) != fill_fee
+                            or locked_existing_event.risk_event_id != risk_event_id
+                            or locked_existing_event.risk_event_key != risk_key
+                            or not isinstance(locked_existing_event.payload, dict)
+                            or locked_existing_event.payload != payload
+                            or locked_existing_event.payload_hash != payload_hash
+                            or self._paper_event_hash(locked_existing_event.payload)
+                            != locked_existing_event.payload_hash
+                        ):
+                            raise ValueError(
+                                "paper event_key already exists with different content; "
+                                "stored paper fill replay integrity check failed"
+                            )
+                        return locked_existing_event.id
+                    # Risk authorization is single-use. The earlier lookup occurs
+                    # before the portfolio lock, so another writer may consume the
+                    # same authorization while this transaction waits for the lock.
+                    # Recheck under the lock before changing cash or positions.
+                    locked_consumed_risk_event = await session.scalar(
+                        select(PaperLedgerEvent.id).where(
+                            PaperLedgerEvent.risk_event_id == risk_event_id
+                        )
+                    )
+                    if locked_consumed_risk_event is not None:
+                        raise ValueError(
+                            "risk authorization has already been consumed by a paper fill"
+                        )
+    
+    
+                    position = await session.scalar(
+                        select(PaperPosition)
+                        .where(
+                            PaperPosition.strategy_id == strategy,
+                            PaperPosition.asset == symbol,
+                        )
+                        .with_for_update()
+                    )
+                    realized_pnl = Decimal("0")
+                    if direction == "BUY":
+                        total_cost = notional + fill_fee
+                        if portfolio.cash_balance < total_cost:
+                            raise ValueError("insufficient virtual cash for paper buy")
+                        with localcontext() as context:
+                            context.prec = 80
+                            old_qty = position.quantity if position is not None else Decimal("0")
+                            old_cost = (
+                                old_qty * position.average_cost
+                                if position is not None else Decimal("0")
+                            )
+                            new_qty = self._paper_unit_amount(old_qty + qty)
+                            average_cost = self._paper_unit_signed_amount(
+                                (old_cost + total_cost) / new_qty
+                            )
+                        if average_cost <= 0:
+                            raise ValueError("paper average cost must remain positive")
+                        if position is None:
+                            session.add(PaperPosition(
+                                strategy_id=strategy,
+                                asset=symbol,
+                                quantity=new_qty,
+                                average_cost=average_cost,
+                                updated_at=timestamp,
+                            ))
+                        else:
+                            position.quantity = new_qty
+                            position.average_cost = average_cost
+                            position.updated_at = timestamp
+                        cash_delta = -total_cost
+                    else:
+                        if position is None or position.quantity < qty:
+                            raise ValueError("paper sell exceeds available virtual position")
+                        if fill_fee > notional:
+                            raise ValueError("paper sell fee cannot exceed proceeds")
+                        with localcontext() as context:
+                            context.prec = 80
+                            realized_pnl = self._paper_signed_amount(
+                                notional - position.average_cost * qty - fill_fee
+                            )
+                            remaining = self._paper_unit_amount(
+                                position.quantity - qty, allow_zero=True
+                            )
+                        cash_delta = notional - fill_fee
+                        if remaining == 0:
+                            await session.delete(position)
+                        else:
+                            position.quantity = remaining
+                            position.updated_at = timestamp
+    
+                    portfolio.cash_balance += cash_delta
+                    if portfolio.cash_balance < 0:
+                        raise ValueError("paper portfolio cash balance cannot be negative")
+                    portfolio.updated_at = timestamp
+                    session.add(PaperLedgerEvent(
+                        event_key=key,
+                        strategy_id=strategy,
+                        event_type="FILL",
+                        occurred_at=timestamp,
+                        asset=symbol,
+                        side=direction,
+                        quantity=qty,
+                        price=fill_price,
+                        fee=fill_fee,
+                        cash_delta=cash_delta,
+                        realized_pnl=realized_pnl,
+                        risk_event_id=risk_event_id,
+                        risk_event_key=risk_key,
+                        payload_hash=payload_hash,
+                        payload=payload,
+                    ))
+                    await session.flush()
+                    return event.id
+        except IntegrityError:
+            # A concurrent retry can pass the pre-insert reads in SQLite, where
+            # SELECT FOR UPDATE is not a row lock. The unique risk-event index
+            # remains the final single-use guard. After rollback, accept only an
+            # exact persisted fill with this same event key and full payload.
+            async with self.sessions() as replay_session:
+                existing_event = await replay_session.scalar(
                     select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
                 )
                 if existing_event is not None:
@@ -3730,219 +3966,21 @@ class MarketStore:
                         or existing_event.payload_hash != payload_hash
                         or self._paper_event_hash(existing_event.payload) != existing_event.payload_hash
                     ):
-                        raise ValueError("paper event_key already exists with different content; stored paper fill replay integrity check failed")
-                    return existing_event.id
-
-                risk_event = await session.scalar(
-                    select(RiskAuditEvent).where(
-                        RiskAuditEvent.id == risk_event_id,
-                        RiskAuditEvent.event_key == risk_key,
-                    )
-                )
-                if (
-                    risk_event is None
-                    or risk_event.state != "NORMAL"
-                    or risk_event.payload.get("strategy_id") != strategy
-                    or risk_event.payload.get("decision", {}).get("state") != "NORMAL"
-                    or risk_event.payload.get("decision", {}).get("allow_new_simulated_entries") is not True
-                    or risk_event.payload.get("decision", {}).get("stop_strategy") is not False
-                    or risk_event.payload.get("decision", {}).get("require_human_review") is not False
-                ):
-                    raise ValueError("matching persisted NORMAL risk authorization is required")
-                # Storage is the final accounting boundary. Do not accept a
-                # permissive-looking event whose own persisted health evidence
-                # says that any prerequisite was missing or degraded.
-                health = risk_event.payload.get("health")
-                evidence = health.get("market_data_evidence") if isinstance(health, dict) else None
-                if (
-                    not isinstance(health, dict)
-                    or health.get("market_data_fresh") is not True
-                    or health.get("market_observation_binding_valid") is not True
-                    or health.get("risk_gateway_healthy") is not True
-                    or health.get("event_journal_healthy") is not True
-                    or health.get("accounting_reconciled") is not True
-                    or not isinstance(evidence, dict)
-                    or evidence.get("status") != "healthy"
-                    or evidence.get("execution_authorized") is not False
-                ):
-                    raise ValueError("persisted risk authorization health evidence is not fully healthy")
-
-                consumed_risk_event = await session.scalar(
-                    select(PaperLedgerEvent.id).where(
-                        PaperLedgerEvent.risk_event_id == risk_event_id
-                    )
-                )
-                if consumed_risk_event is not None:
-                    raise ValueError("risk authorization has already been consumed by a paper fill")
-
-                authorized_intent = risk_event.payload.get("intent_payload")
-                authorized_fingerprint = risk_event.payload.get("intent_fingerprint")
-                if not isinstance(authorized_intent, dict):
-                    raise ValueError("persisted risk authorization has no canonical intent payload")
-                if authorized_fingerprint != intent_fingerprint:
-                    raise ValueError("paper fill intent fingerprint differs from persisted authorization")
-                if fingerprint_paper_intent(authorized_intent) != intent_fingerprint:
-                    raise ValueError("persisted paper intent payload fingerprint is invalid")
-                intent_mismatches = paper_intent_fill_mismatches(
-                    authorized_intent,
-                    strategy_id=strategy,
-                    event_key=key,
-                    risk_event_key=risk_key,
-                    asset=symbol,
-                    quote_currency=quote,
-                    side=direction,
-                    quantity=qty,
-                    price=fill_price,
-                    fee=fill_fee,
-                )
-                if intent_mismatches:
-                    raise ValueError(
-                        "paper fill does not match the persisted authorized intent: "
-                        + ",".join(intent_mismatches)
-                    )
-
-                # Serialize all fills for one strategy. Without a row lock,
-                # concurrent, separately authorized buys can both observe the
-                # same cash balance and overwrite each other's updates.
-                portfolio = await session.scalar(
-                    select(PaperPortfolio)
-                    .where(PaperPortfolio.strategy_id == strategy)
-                    .with_for_update()
-                )
-                if portfolio is None or portfolio.status != "ACTIVE":
-                    raise ValueError("active paper portfolio is required")
-                if quote != portfolio.base_currency:
-                    raise ValueError("paper fill quote currency must match portfolio base currency")
-
-                # A concurrent retry may have passed the first idempotency
-                # lookup before another worker committed the same fill. The
-                # portfolio row lock serializes same-strategy writers, so
-                # recheck the global event key after acquiring it and before
-                # touching balances or positions.
-                locked_existing_event = await session.scalar(
-                    select(PaperLedgerEvent).where(PaperLedgerEvent.event_key == key)
-                )
-                if locked_existing_event is not None:
-                    if (
-                        locked_existing_event.event_type != "FILL"
-                        or locked_existing_event.strategy_id != strategy
-                        or locked_existing_event.asset != symbol
-                        or locked_existing_event.side != direction
-                        or Decimal(str(locked_existing_event.quantity)) != qty
-                        or Decimal(str(locked_existing_event.price)) != fill_price
-                        or Decimal(str(locked_existing_event.fee)) != fill_fee
-                        or locked_existing_event.risk_event_id != risk_event_id
-                        or locked_existing_event.risk_event_key != risk_key
-                        or not isinstance(locked_existing_event.payload, dict)
-                        or locked_existing_event.payload != payload
-                        or locked_existing_event.payload_hash != payload_hash
-                        or self._paper_event_hash(locked_existing_event.payload)
-                        != locked_existing_event.payload_hash
-                    ):
                         raise ValueError(
                             "paper event_key already exists with different content; "
                             "stored paper fill replay integrity check failed"
-                        )
-                    return locked_existing_event.id
-                # Risk authorization is single-use. The earlier lookup occurs
-                # before the portfolio lock, so another writer may consume the
-                # same authorization while this transaction waits for the lock.
-                # Recheck under the lock before changing cash or positions.
-                locked_consumed_risk_event = await session.scalar(
+                        ) from None
+                    return existing_event.id
+                consumed = await replay_session.scalar(
                     select(PaperLedgerEvent.id).where(
                         PaperLedgerEvent.risk_event_id == risk_event_id
                     )
                 )
-                if locked_consumed_risk_event is not None:
+                if consumed is not None:
                     raise ValueError(
                         "risk authorization has already been consumed by a paper fill"
-                    )
-
-
-                position = await session.scalar(
-                    select(PaperPosition)
-                    .where(
-                        PaperPosition.strategy_id == strategy,
-                        PaperPosition.asset == symbol,
-                    )
-                    .with_for_update()
-                )
-                realized_pnl = Decimal("0")
-                if direction == "BUY":
-                    total_cost = notional + fill_fee
-                    if portfolio.cash_balance < total_cost:
-                        raise ValueError("insufficient virtual cash for paper buy")
-                    with localcontext() as context:
-                        context.prec = 80
-                        old_qty = position.quantity if position is not None else Decimal("0")
-                        old_cost = (
-                            old_qty * position.average_cost
-                            if position is not None else Decimal("0")
-                        )
-                        new_qty = self._paper_unit_amount(old_qty + qty)
-                        average_cost = self._paper_unit_signed_amount(
-                            (old_cost + total_cost) / new_qty
-                        )
-                    if average_cost <= 0:
-                        raise ValueError("paper average cost must remain positive")
-                    if position is None:
-                        session.add(PaperPosition(
-                            strategy_id=strategy,
-                            asset=symbol,
-                            quantity=new_qty,
-                            average_cost=average_cost,
-                            updated_at=timestamp,
-                        ))
-                    else:
-                        position.quantity = new_qty
-                        position.average_cost = average_cost
-                        position.updated_at = timestamp
-                    cash_delta = -total_cost
-                else:
-                    if position is None or position.quantity < qty:
-                        raise ValueError("paper sell exceeds available virtual position")
-                    if fill_fee > notional:
-                        raise ValueError("paper sell fee cannot exceed proceeds")
-                    with localcontext() as context:
-                        context.prec = 80
-                        realized_pnl = self._paper_signed_amount(
-                            notional - position.average_cost * qty - fill_fee
-                        )
-                        remaining = self._paper_unit_amount(
-                            position.quantity - qty, allow_zero=True
-                        )
-                    cash_delta = notional - fill_fee
-                    if remaining == 0:
-                        await session.delete(position)
-                    else:
-                        position.quantity = remaining
-                        position.updated_at = timestamp
-
-                portfolio.cash_balance += cash_delta
-                if portfolio.cash_balance < 0:
-                    raise ValueError("paper portfolio cash balance cannot be negative")
-                portfolio.updated_at = timestamp
-                session.add(PaperLedgerEvent(
-                    event_key=key,
-                    strategy_id=strategy,
-                    event_type="FILL",
-                    occurred_at=timestamp,
-                    asset=symbol,
-                    side=direction,
-                    quantity=qty,
-                    price=fill_price,
-                    fee=fill_fee,
-                    cash_delta=cash_delta,
-                    realized_pnl=realized_pnl,
-                    risk_event_id=risk_event_id,
-                    risk_event_key=risk_key,
-                    payload_hash=payload_hash,
-                    payload=payload,
-                ))
-                await session.flush()
-                return (await session.scalar(
-                    select(PaperLedgerEvent.id).where(PaperLedgerEvent.event_key == key)
-                ))
+                    ) from None
+            raise
 
     async def get_paper_portfolio(self, strategy_id: str, *, event_limit: int = 100) -> dict[str, Any] | None:
         """Return virtual cash, open average-cost positions and recent immutable events."""
