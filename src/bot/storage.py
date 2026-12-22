@@ -3709,6 +3709,7 @@ class MarketStore:
             "intent_fingerprint": intent_fingerprint,
         }
         payload_hash = self._paper_event_hash(payload)
+        try:
             async with self.sessions() as session:
                 async with session.begin():
                     existing_event = await session.scalar(
