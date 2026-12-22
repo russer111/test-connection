@@ -1,6 +1,6 @@
 # BTC OIDC — Secure JWKS Transport Design
 
-Status: isolated HTTPS transport is now bound to the JWKS cache through a dedicated production factory and has integration tests for parsing, key rotation, and stale-key failure. It is not connected to any OIDC login flow and is not enabled in production.
+Status: isolated HTTPS transport is bound to the JWKS cache through a dedicated factory. Both component-level tests and a real local-TLS end-to-end test cover transport → strict parser → cache, key rotation, and fail-closed stale-key behavior. CI run 2089 passed on exact commit `ef27562711b726638fe6ff0f58a6ea92896ae6eb`. It is not connected to any OIDC login flow and is not enabled in production.
 
 ## 1. Objective and boundary
 
@@ -167,8 +167,8 @@ Added `tests/test_btc_security_jwks_integration.py` coverage verifies:
 - a newly rotated `kid` triggers the bounded unknown-key refresh and replaces the prior key set;
 - an expired cached key is not served if the secure transport refresh fails.
 
-The transport itself remains covered by the dedicated local HTTPS/TLS integration tests. The new cache integration tests replace the transport class with a deterministic fake so they do not contact an external identity provider. A further combined local-TLS-server test using the real transport and cache factory remains desirable before production provider integration.
+The transport is also covered by `tests/test_btc_security_jwks_end_to_end.py`, which starts a local TLS server and exercises the real `BtcOidcJwksCache.from_https(...)` factory, real HTTPS transport, strict parser, and cache together. The test verifies initial key retrieval, unknown-`kid` refresh to a rotated key, and fail-closed behavior after the refreshed endpoint returns an error once the cache entry has expired. The test uses a test-only loopback connector override and test CA; production resolver and policy code are not weakened. No public identity provider is contacted.
 
-Latest CI evidence before this integration change: run 2083, exact commit `1bd3c8f0d8975e32bfa85e0f6cab390a1537cf86`, succeeded across SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation, and DEMO/full-stack smoke tests. The new commits still require their own CI run.
+CI run 2089 (`https://github.com/russer111/test-connection/actions/runs/51110608085`) passed on exact commit `ef27562711b726638fe6ff0f58a6ea92896ae6eb`. All 29 workflow steps completed successfully, including SQLite/PostgreSQL tests, Ruff, shell/portal syntax, encrypted backup/restore, Compose validation, and DEMO/full-stack smoke tests. The new commits still require their own CI run.
 
 Production restrictions remain unchanged: no provider configuration, discovery, token exchange, OIDC callback, login/session middleware, admin routes, or live authentication are enabled.
