@@ -1026,6 +1026,7 @@ class MarketStore:
             raise RuntimeError("Production schema must be managed by Alembic migrations.")
         from bot import market_research_storage  # noqa: F401 — register append-only research tables
         from bot import btc_quorum_policy_storage  # noqa: F401 — register immutable BTC risk policy tables
+        from bot import btc_policy_approval_storage  # noqa: F401 — register signed BTC approval tables
         async with self.engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
 
@@ -1052,6 +1053,8 @@ class MarketStore:
             "aggregate_trade_records", "market_source_versions", "raw_spot_observations",
             "canonical_root_registry_snapshots", "canonical_source_version_pins",
             "btc_quorum_risk_policy_snapshots", "btc_quorum_risk_policy_pins",
+            "btc_policy_reviewer_keys", "btc_policy_reviewer_key_events",
+            "btc_policy_approval_decisions",
             "market_anomaly_events", "market_anomaly_reviews", "research_evidence_records",
         }
         missing = required - tables
