@@ -1,6 +1,6 @@
 # THORCHAIN BTC ACCUMULATOR — Chat Archive & Recovery
 
-Last updated: 2026-12-17
+Last updated: 2026-12-22
 Repository: https://github.com/russer111/test-connection
 Working branch: `foundation/modular-bot`
 
@@ -153,3 +153,7 @@ The THORChain provider is read-only: Midgard pool data and THORNode swap quotes.
 **Assistant:** Confirmed the live archive approach with the limitation that each update must be explicitly committed and verified; no automatic ChatGPT-to-GitHub sync is available.
 
 **Assistant action:** Creating this recovery archive as the initial committed snapshot. Historical conversation details above are a structured summary from available project context, not a verbatim export of every prior chat message. Append verbatim messages when available going forward.
+
+## Daily chronology review rule (added 2026-12-22)
+
+At the beginning of each new project-work day, review the available ChatGPT conversation chronology for the previous 2–3 days before continuing implementation. Reconcile user decisions, architecture constraints, paused work, repository changes, CI evidence, open questions and the last verified stopping point. This review is performed when the user returns and work resumes; it is not a background task and must not be described as autonomous monitoring. Record material project decisions and verified changes in `docs/CHAT_TRANSCRIPT.md`, then read the updated file back from GitHub before reporting success.
