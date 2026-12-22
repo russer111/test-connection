@@ -4610,6 +4610,14 @@ class MarketStore:
         payload_hash = self._paper_event_hash(payload)
         async with self.sessions() as session:
             async with session.begin():
+                if self.engine.dialect.name == "sqlite":
+                    # SQLite ignores FOR UPDATE; reserve the writer before
+                    # reading ledger/positions so a fill cannot race this commit.
+                    await session.execute(text("BEGIN IMMEDIATE"))
+                elif self.engine.dialect.name != "postgresql":
+                    raise RuntimeError(
+                        f"BTC valuation persistence is unsupported for {self.engine.dialect.name!r}"
+                    )
                 valued_positions = valuation.get("valued_positions")
                 position_count = valuation.get("position_count")
                 persisted_positions = None
@@ -5121,6 +5129,14 @@ class MarketStore:
 
         async with self.sessions() as session:
             async with session.begin():
+                if self.engine.dialect.name == "sqlite":
+                    # SQLite ignores FOR UPDATE. Reserve the writer before
+                    # reading the run/portfolio so fills and observer cycles serialize.
+                    await session.execute(text("BEGIN IMMEDIATE"))
+                elif self.engine.dialect.name != "postgresql":
+                    raise RuntimeError(
+                        f"BTC observer persistence is unsupported for {self.engine.dialect.name!r}"
+                    )
                 # Serialize observer cycles for one run on databases that support
                 # row-level locks. Without this lock, concurrent calls can both pass
                 # the monotonic timestamp check and commit out of order.
