@@ -38,8 +38,24 @@ BTC_SECURITY_ROLES = frozenset({
 
 
 def _utc(value: datetime, field: str) -> datetime:
+    """Validate an externally supplied timestamp; naive values are never accepted."""
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"{field} must be timezone-aware")
+    return value.astimezone(UTC)
+
+
+def _stored_utc(value: datetime, field: str) -> datetime:
+    """Normalize timestamps read from the DB.
+
+    SQLite drops timezone metadata for DateTime(timezone=True). Values written by
+    this registry are normalized to UTC before persistence, so a naive SQLite
+    round-trip is interpreted as UTC. Caller-supplied timestamps still go through
+    strict _utc validation before insertion.
+    """
+    if not isinstance(value, datetime):
+        raise ValueError(f"{field} must be a datetime")
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
 
 
@@ -91,7 +107,7 @@ class BtcSecurityRoleEvent(Base):
 
 
 def _event_base(event: BtcSecurityRoleEvent) -> dict[str, Any]:
-    timestamp = _utc(event.event_at, "event_at")
+    timestamp = _stored_utc(event.event_at, "event_at")
     return {
         "event_id": event.event_id,
         "principal_id": event.principal_id,
@@ -235,7 +251,7 @@ class BtcSecurityRoleRegistry:
                     raise ValueError("BTC security role is already granted")
                 if event_type == "revoked" and not active:
                     raise ValueError("BTC security role is not currently granted")
-                if events and timestamp < _utc(events[-1].event_at, "event_at"):
+                if events and timestamp < _stored_utc(events[-1].event_at, "event_at"):
                     raise ValueError("BTC security role event time cannot move backwards")
 
                 previous_digest = events[-1].event_sha256 if events else None
