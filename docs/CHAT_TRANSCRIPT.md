@@ -3634,3 +3634,27 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
 - CI #2273 exact PR head `766a8fad93a24510e48c4a953c6faf85448408f5`: **SUCCESS**, **1,510 passed, 2 warnings in 56.02s**, Ruff passed, all 14 primary stages succeeded.
 - Direct PostgreSQL storage is now verified for Coinbase; SQLite storage covers Coinbase and Kraken. Still outstanding: Kraken PostgreSQL round-trip, restart recovery, concurrent duplicate-write test, and actual collector runner health transitions.
 - User's Whale Intelligence direction remains explicitly deferred as a standalone future analytics module; continue the core reliability milestone. Do not begin Whale Intelligence implementation yet.
+
+
+## 2026-12-22 — Persistence-gated independent L2 collector runners and CI #2278
+
+### Collector runners
+- Added `src/bot/independent_orderbook_collector.py` with callable:
+  - `run_coinbase_exchange_l2_collector`
+  - `run_kraken_spot_v2_l2_collector`
+- Each runner uses the existing public transport and reconnect supervisor, maps each sample to typed evidence, and persists through `MarketStore.save_independent_spot_book_observation`.
+- Health callback sequence: `starting` → `healthy` only after successful persistence; on connection or storage failure it reports `degraded`. A failed persistence never reports healthy. Cancellation propagates.
+- Runners are not imported by application startup, no environment switch enables them, and no new provider is added to production signal quorum or trading calculations.
+- Added tests for both provider runners' persistence-before-healthy behavior and storage-failure degradation.
+
+### CI #2278
+- Run `51179264258`, exact code SHA `8df810a965f6bb36e3e9cba8f22513fe90744785`.
+- Result: **SUCCESS**, **1,513 passed, 2 warnings in 47.53s**, Ruff: `All checks passed!`.
+- All 14 primary stages succeeded: SQLite/PostgreSQL tests, lint, shell/portal syntax, encrypted backup/isolated restore, production/DEMO Compose validation, isolated DEMO build/smoke and full Compose build/smoke.
+- Warnings unchanged: Starlette/httpx TestClient deprecation and short test HMAC key.
+
+### Remaining gates
+- PostgreSQL direct persistence currently covers Coinbase; SQLite covers both providers. Still add Kraken PostgreSQL coverage, restart/resnapshot recovery, concurrent duplicate-write test, and sustained mocked/controlled soak.
+- Do not wire runners into application startup or promote either provider to signal quorum until those gates and source-quality reviews pass.
+- Whale Intelligence remains a separate deferred future module per user decision. Continue core reliability work; do not start Whale implementation now.
+- PR #34 remains Draft and unmerged. No GitLab backup, Railway spending, live trading, exchange credentials, merge or force-push.
