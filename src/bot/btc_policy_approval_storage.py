@@ -39,6 +39,15 @@ def _utc(value: datetime, field: str) -> datetime:
     return value.astimezone(UTC)
 
 
+def _stored_utc(value: datetime, field: str) -> datetime:
+    """Normalize database timestamps; SQLite may drop timezone metadata."""
+    if not isinstance(value, datetime):
+        raise ValueError(f"{field} must be a database datetime")
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
 def _canonical_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
@@ -186,7 +195,7 @@ class BtcPolicyApprovalRegistry:
         previous_at: datetime | None = None
         previous_digest = None
         for index, event in enumerate(events):
-            event_at = _utc(event.event_at, "event_at")
+            event_at = _stored_utc(event.event_at, "event_at")
             if previous_at is not None and event_at < previous_at:
                 raise ValueError("reviewer key lifecycle events are out of order")
             if index == 0:
@@ -294,7 +303,7 @@ class BtcPolicyApprovalRegistry:
                 status = self._derive_status(events)
                 if event_type not in self._TRANSITIONS or status not in self._TRANSITIONS[event_type]:
                     raise ValueError("reviewer key lifecycle transition is invalid")
-                if events and when < _utc(events[-1].event_at, "event_at"):
+                if events and when < _stored_utc(events[-1].event_at, "event_at"):
                     raise ValueError("reviewer key lifecycle event time cannot move backwards")
                 previous_digest = events[-1].event_sha256 if events else None
                 payload = {"previous_event_sha256": previous_digest}
@@ -351,7 +360,8 @@ class BtcPolicyApprovalRegistry:
         reviewer = ReviewerPublicKey(
             principal_id=key.principal_id, public_key_b64=key.public_key_b64,
             key_version=key.key_version, roles=tuple(key.roles), status=status,
-            valid_from=key.valid_from, valid_until=key.valid_until,
+            valid_from=_stored_utc(key.valid_from, "valid_from"),
+            valid_until=_stored_utc(key.valid_until, "valid_until") if key.valid_until is not None else None,
         )
         result = verify_signed_policy_approval(
             policy=policy, reviewer_key=reviewer, approval=approval,
@@ -404,8 +414,8 @@ class BtcPolicyApprovalRegistry:
             or payload.get("reviewer_key_fingerprint") != decision.key_fingerprint
             or payload.get("decision") != decision.decision
             or payload.get("deployment_environment") != decision.deployment_environment
-            or payload.get("issued_at") != _utc(decision.issued_at, "issued_at").isoformat()
-            or payload.get("expires_at") != _utc(decision.expires_at, "expires_at").isoformat()
+            or payload.get("issued_at") != _stored_utc(decision.issued_at, "issued_at").isoformat()
+            or payload.get("expires_at") != _stored_utc(decision.expires_at, "expires_at").isoformat()
         ):
             return None
         key = await session.scalar(
@@ -424,7 +434,8 @@ class BtcPolicyApprovalRegistry:
             reviewer = ReviewerPublicKey(
                 principal_id=key.principal_id, public_key_b64=key.public_key_b64,
                 key_version=key.key_version, roles=tuple(key.roles), status=status,
-                valid_from=key.valid_from, valid_until=key.valid_until,
+                valid_from=_stored_utc(key.valid_from, "valid_from"),
+                valid_until=_stored_utc(key.valid_until, "valid_until") if key.valid_until is not None else None,
             )
             approval = SignedPolicyApproval(
                 payload=decision.canonical_payload, signature_b64=decision.signature_b64,
@@ -436,7 +447,7 @@ class BtcPolicyApprovalRegistry:
                 # verification time; its short submission window is not a
                 # recurring policy-expiry timer. Current revocation is checked
                 # independently above.
-                now=_utc(decision.verified_at, "verified_at"),
+                now=_stored_utc(decision.verified_at, "verified_at"),
             )
         except (TypeError, ValueError):
             return None
