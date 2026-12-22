@@ -17,6 +17,11 @@ from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
 from bot.storage import MarketStore, PaperPosition, PaperPortfolioValuationSnapshot
 from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
 from bot.canonical_registry_storage import CanonicalRegistryStore, CanonicalSourceVersionPin
+from market_data_fixtures import TestOnlyTrustedMarketDataReport, bind_test_market_observation
+from bot.models import MarketObservation
+from bot.paper_controller import DeterministicMockPaperEngine, PaperExecutionController, PaperRiskContext
+from bot.risk_policy import RiskProfile
+from bot.strategy_performance import EquityPoint
 
 
 NOW = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
@@ -469,14 +474,14 @@ async def test_btc_snapshot_rejects_observation_mutation_inside_snapshot_transac
 
         valuation = {
             "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
-            "observed_at": NOW.isoformat(), "cash_balance": "0.1",
-            "market_value": "0.02", "unrealized_pnl": "0.01",
-            "equity": "0.12", "live_execution_enabled": False,
+            "observed_at": NOW.isoformat(), "cash_balance": "0.09",
+            "market_value": "0.01", "unrealized_pnl": "0",
+            "equity": "0.1", "live_execution_enabled": False,
             "position_count": 1, "valued_position_count": 1,
             "valued_positions": [{
-                "asset": "ETH", "quantity": "1", "price_btc": "0.02",
-                "market_value_btc": "0.02", "cost_basis_btc": "0.01",
-                "unrealized_pnl_btc": "0.01", "quorum_evidence": [selected],
+                "asset": "ETH", "quantity": "0.5", "price_btc": "0.02",
+                "market_value_btc": "0.01", "cost_basis_btc": "0.01",
+                "unrealized_pnl_btc": "0", "quorum_evidence": [selected],
             }],
             "market_evidence": {"reports": {
                 "ETH": {
@@ -708,7 +713,57 @@ async def test_btc_valuation_history_rejects_raw_quote_mutation_after_snapshot(m
             strategy_id=strategy_id, initial_cash="0.1", base_currency="BTC",
             event_key="btc-history-raw-quote-open", created_at=NOW,
         )
-        await _seed_paper_position(store, strategy_id, "ETH", "1", "0.01")
+        market = MarketObservation(
+            venue="paper", symbol="ETH/BTC", observed_at=NOW,
+            bid=Decimal("0.019999"), ask=Decimal("0.020001"), last=Decimal("0.02"),
+            metadata={
+                "source": "test_eth_btc_spot_depth",
+                "source_venue": "test-eth-btc-venue",
+                "source_symbol": "ETHBTC",
+                "quote_currency": "BTC",
+                "source_update_id": "12345",
+                "exchange_event_time": NOW.isoformat(),
+            },
+        )
+        report = TestOnlyTrustedMarketDataReport(
+            symbol="ETHBTC", checked_at=NOW, status="healthy", reasons=(),
+            candle_status="healthy", candle_history_status="healthy",
+            candle_history_count=5, candle_history_gap_count=0,
+            candle_history_future_dated=False,
+            aggregate_trade_stream_status="healthy", orderbook_stream_status="healthy",
+            flow_trade_status="fresh", flow_orderbook_status="healthy",
+            trade_coverage="contiguous_in_sample", trade_age_seconds=1.0,
+            trade_heartbeat_age_seconds=1.0, book_sample_age_seconds=1.0,
+            book_heartbeat_age_seconds=1.0, book_sample_observed_at=NOW,
+            book_best_bid=str(market.bid), book_best_ask=str(market.ask),
+            book_sample_update_id=12345,
+            book_sample_symbol=market.metadata["source_symbol"],
+            book_sample_venue=market.metadata["source_venue"],
+            book_sample_source=market.metadata["source"],
+            book_exchange_event_time=NOW,
+        )
+        report = bind_test_market_observation(report, market)
+        execution = await PaperExecutionController(store).execute_once(
+            adapter=DeterministicMockPaperEngine(
+                strategy_id=strategy_id, quantity=Decimal("0.5"),
+                estimated_fee=Decimal("0"), estimated_slippage_bps=Decimal("5"),
+            ),
+            market=market,
+            risk_context=PaperRiskContext(
+                profile=RiskProfile(3.0, 6.0, 10.0, 4.0, 35.0),
+                profile_version="btc-history-test-v1",
+                equity_observations=(
+                    EquityPoint(NOW - timedelta(hours=1), 0.1),
+                    EquityPoint(NOW, 0.1),
+                ),
+                daily_loss_pct=0.0, max_asset_exposure_pct=10.0,
+                market_data_quality=report, risk_gateway_healthy=True,
+                accounting_reconciled=True,
+            ),
+            intent_key="btc-history-raw-quote-risk",
+            fill_event_key="btc-history-raw-quote-fill",
+        )
+        assert execution.status == "filled"
         research = MarketResearchStore(store.sessions)
         registry_store = CanonicalRegistryStore(store.sessions)
         await research.record_source_version(
