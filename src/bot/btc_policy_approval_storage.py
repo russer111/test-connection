@@ -16,6 +16,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKeyConstraint,
     Integer,
+    Index,
     JSON,
     String,
     UniqueConstraint,
@@ -90,10 +91,15 @@ class BtcPolicyReviewerKeyEvent(Base):
             name="ck_btc_reviewer_key_event_type",
         ),
         CheckConstraint("length(event_sha256) = 64", name="ck_btc_reviewer_event_digest_length"),
+        UniqueConstraint("event_id", name="uq_btc_reviewer_key_event_id"),
+        Index(
+            "ix_btc_policy_reviewer_key_events_key_time",
+            "principal_id", "key_version", "event_at", "id",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    event_id: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
+    event_id: Mapped[str] = mapped_column(String(120), nullable=False)
     principal_id: Mapped[str] = mapped_column(String(120), nullable=False)
     key_version: Mapped[str] = mapped_column(String(120), nullable=False)
     event_type: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -126,6 +132,10 @@ class BtcPolicyApprovalDecision(Base):
         CheckConstraint("expires_at > issued_at", name="ck_btc_policy_decision_validity"),
         CheckConstraint("length(policy_sha256) = 64", name="ck_btc_policy_decision_policy_digest"),
         CheckConstraint("length(key_fingerprint) = 64", name="ck_btc_policy_decision_key_fingerprint"),
+        Index(
+            "ix_btc_policy_approval_decisions_policy",
+            "policy_id", "policy_version", "policy_sha256",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
