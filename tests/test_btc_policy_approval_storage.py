@@ -152,17 +152,10 @@ async def test_signed_approval_is_persisted_once_and_rechecked_against_active_ke
     store, registry, approval = await _registry()
     try:
         policy = _policy()
-        policy_store = BtcQuorumRiskPolicyStore(store.sessions)
+        policy_store = BtcQuorumRiskPolicyStore(store.sessions, deployment_environment="test")
         await policy_store.persist_policy(
-            policy, persisted_by="test", persisted_at=NOW
+            policy, persisted_by="test", persisted_at=NOW, approval=approval,
         )
-        async with store.sessions() as session:
-            async with session.begin():
-                result = await registry.persist_approval_in_session(
-                    session, policy=policy, approval=approval,
-                    deployment_environment="test", verified_at=NOW,
-                )
-                assert result["decision_id"] == "decision-0001"
         async with store.sessions() as session:
             verified = await registry.verify_approval_in_session(
                 session, policy=policy, deployment_environment="test", now=NOW
@@ -226,16 +219,14 @@ async def test_persisted_approval_requires_matching_deployment_environment():
     store, registry, approval = await _registry()
     try:
         policy = _policy()
-        await BtcQuorumRiskPolicyStore(store.sessions).persist_policy(
-            policy, persisted_by="test", persisted_at=NOW
+        policy_store = BtcQuorumRiskPolicyStore(store.sessions, deployment_environment="test")
+        await policy_store.persist_policy(
+            policy, persisted_by="test", persisted_at=NOW, approval=approval,
         )
         async with store.sessions() as session:
-            async with session.begin():
-                with pytest.raises(ValueError, match="environment mismatch"):
-                    await registry.persist_approval_in_session(
-                        session, policy=policy, approval=approval,
-                        deployment_environment="staging", verified_at=NOW,
-                    )
+            assert await registry.verify_approval_in_session(
+                session, policy=policy, deployment_environment="staging", now=NOW
+            ) is None
     finally:
         await store.close()
 
