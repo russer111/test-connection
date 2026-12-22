@@ -392,7 +392,7 @@ class IndependentSpotBookObservation(Base):
     persisted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     raw_payload_sha256: Mapped[str] = mapped_column(String(64))
     snapshot_payload_sha256: Mapped[str] = mapped_column(String(64))
-    event_payload_sha256: Mapped[list[str]] = mapped_column(JSON)
+    previous_evidence_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     evidence_sha256: Mapped[str] = mapped_column(String(64))
     evidence_hash_semantics: Mapped[str] = mapped_column(String(120))
     normalized_book_sha256: Mapped[str] = mapped_column(String(64))
@@ -1081,10 +1081,37 @@ def _independent_spot_l2_observation_payload(
         or observation.snapshot_received_at is None
         or observation.evidence_sha256 is None
         or observation.normalized_book_sha256 is None
-        or observation.applied_event_count != len(observation.event_payload_sha256)
-        or observation.applied_event_count > 5000
+        or type(observation.applied_event_count) is not int
+        or not 0 <= observation.applied_event_count <= 5000
+        or len(observation.bids) > 5000
+        or len(observation.asks) > 5000
     ):
         raise ValueError("independent Spot L2 evidence bundle is incomplete")
+    seed = hashlib.sha256(
+        f"{provider_id}-spot-l2-snapshot-v1:".encode("ascii")
+        + bytes.fromhex(observation.snapshot_payload_sha256)
+    ).hexdigest()
+    if observation.applied_event_count == 0:
+        if observation.previous_evidence_sha256 is not None:
+            raise ValueError("snapshot checkpoint cannot have a previous evidence hash")
+        if observation.raw_payload_sha256 != observation.snapshot_payload_sha256:
+            raise ValueError("snapshot checkpoint raw digest must match snapshot digest")
+        expected_evidence = seed
+    else:
+        if observation.previous_evidence_sha256 is None:
+            raise ValueError("update checkpoint requires previous evidence hash")
+        if (
+            observation.applied_event_count == 1
+            and observation.previous_evidence_sha256 != seed
+        ):
+            raise ValueError("first update checkpoint must link to snapshot seed")
+        expected_evidence = hashlib.sha256(
+            f"{provider_id}-spot-l2-update-v1:".encode("ascii")
+            + bytes.fromhex(observation.previous_evidence_sha256)
+            + bytes.fromhex(observation.raw_payload_sha256)
+        ).hexdigest()
+    if expected_evidence != observation.evidence_sha256:
+        raise ValueError("independent Spot L2 evidence chain is inconsistent")
 
     bids = [[str(price), str(quantity)] for price, quantity in observation.bids]
     asks = [[str(price), str(quantity)] for price, quantity in observation.asks]
@@ -1118,7 +1145,7 @@ def _independent_spot_l2_observation_payload(
         "asks": asks,
         "raw_payload_sha256": observation.raw_payload_sha256,
         "snapshot_payload_sha256": observation.snapshot_payload_sha256,
-        "event_payload_sha256": list(observation.event_payload_sha256),
+        "previous_evidence_sha256": observation.previous_evidence_sha256,
         "evidence_sha256": observation.evidence_sha256,
         "evidence_hash_semantics": observation.evidence_hash_semantics,
         "normalized_book_sha256": normalized_digest,
@@ -1809,6 +1836,25 @@ class MarketStore:
                                 "Conflicting independent Spot L2 observation for an existing evidence chain"
                             )
                         return int(existing.id)
+                    if observation.applied_event_count > 1:
+                        previous = await session.scalar(
+                            select(IndependentSpotBookObservation).where(
+                                IndependentSpotBookObservation.provider_id == provider_id,
+                                IndependentSpotBookObservation.instrument == instrument,
+                                IndependentSpotBookObservation.evidence_sha256
+                                == observation.previous_evidence_sha256,
+                            )
+                        )
+                        if (
+                            previous is None
+                            or previous.snapshot_payload_sha256
+                            != observation.snapshot_payload_sha256
+                            or previous.applied_event_count
+                            != observation.applied_event_count - 1
+                        ):
+                            raise ValueError(
+                                "Missing or inconsistent previous independent Spot L2 evidence checkpoint"
+                            )
                     row = IndependentSpotBookObservation(
                         provider_id=provider_id,
                         source_id=observation.source_id,
@@ -1824,7 +1870,7 @@ class MarketStore:
                         persisted_at=datetime.fromisoformat(payload["persisted_at"]),
                         raw_payload_sha256=observation.raw_payload_sha256,
                         snapshot_payload_sha256=observation.snapshot_payload_sha256,
-                        event_payload_sha256=list(observation.event_payload_sha256),
+                        previous_evidence_sha256=observation.previous_evidence_sha256,
                         evidence_sha256=evidence_sha256,
                         evidence_hash_semantics=observation.evidence_hash_semantics,
                         normalized_book_sha256=observation.normalized_book_sha256,
