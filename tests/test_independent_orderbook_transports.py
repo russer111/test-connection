@@ -1,0 +1,204 @@
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from bot.independent_orderbook_streams import kraken_v2_book_checksum
+from bot import independent_orderbook_transports as transports
+
+
+class StopAfterSample(Exception):
+    pass
+
+
+class FakeWebSocket:
+    def __init__(self, messages):
+        self.messages = list(messages)
+        self.sent = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return None
+
+    async def send(self, message):
+        self.sent.append(json.loads(message))
+
+    async def recv(self):
+        if not self.messages:
+            raise RuntimeError("no fake messages left")
+        return self.messages.pop(0)
+
+    def __aiter__(self):
+        async def generate():
+            while self.messages:
+                yield self.messages.pop(0)
+        return generate()
+
+
+def _now():
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+@pytest.mark.asyncio
+async def test_coinbase_public_batch_transport_subscribes_and_emits_snapshot_bridged_book(monkeypatch):
+    socket = FakeWebSocket([
+        json.dumps({
+            "type": "subscriptions",
+            "channels": [{"name": "level2_batch", "product_ids": ["BTC-USD"]}],
+        }),
+        json.dumps({
+            "type": "snapshot", "product_id": "BTC-USD",
+            "bids": [["100", "2"]], "asks": [["101", "3"]],
+        }),
+        json.dumps({
+            "type": "l2update", "product_id": "BTC-USD", "time": _now(),
+            "changes": [["buy", "100", "1.5"]],
+        }),
+    ])
+    monkeypatch.setattr(transports.websockets, "connect", lambda *args, **kwargs: socket)
+    samples = []
+
+    async def on_sample(sample):
+        samples.append(sample)
+        raise StopAfterSample
+
+    with pytest.raises(StopAfterSample):
+        await transports.CoinbaseExchangeL2BatchTransport().run_once("BTC-USD", on_sample)
+
+    assert socket.sent == [{
+        "type": "subscribe",
+        "channels": [{"name": "level2_batch", "product_ids": ["BTC-USD"]}],
+    }]
+    assert len(samples) == 1
+    sample = samples[0]
+    assert sample.book.provider == "coinbase_exchange"
+    assert sample.book.instrument == "BTC-USD"
+    assert sample.book.bids[0] == (Decimal("100"), Decimal("1.5"))
+    assert sample.snapshot_received_at <= sample.received_at
+    assert len(sample.raw_payload_sha256) == 64
+
+
+@pytest.mark.asyncio
+async def test_coinbase_transport_rejects_unconfirmed_or_wrong_channel_subscription(monkeypatch):
+    socket = FakeWebSocket([json.dumps({
+        "type": "subscriptions",
+        "channels": [{"name": "ticker", "product_ids": ["BTC-USD"]}],
+    })])
+    monkeypatch.setattr(transports.websockets, "connect", lambda *args, **kwargs: socket)
+    with pytest.raises(ConnectionError, match="did not confirm"):
+        await transports.CoinbaseExchangeL2BatchTransport().run_once("BTC-USD", lambda _: None)
+
+
+@pytest.mark.asyncio
+async def test_coinbase_transport_rejects_stale_event_before_callback(monkeypatch):
+    stale = (datetime.now(UTC) - timedelta(seconds=60)).isoformat().replace("+00:00", "Z")
+    socket = FakeWebSocket([
+        json.dumps({
+            "type": "subscriptions",
+            "channels": [{"name": "level2_batch", "product_ids": ["BTC-USD"]}],
+        }),
+        json.dumps({
+            "type": "snapshot", "product_id": "BTC-USD",
+            "bids": [["100", "2"]], "asks": [["101", "3"]],
+        }),
+        json.dumps({
+            "type": "l2update", "product_id": "BTC-USD", "time": stale,
+            "changes": [],
+        }),
+    ])
+    monkeypatch.setattr(transports.websockets, "connect", lambda *args, **kwargs: socket)
+    called = False
+
+    async def on_sample(_):
+        nonlocal called
+        called = True
+
+    with pytest.raises(ConnectionError, match="stale"):
+        await transports.CoinbaseExchangeL2BatchTransport().run_once("BTC-USD", on_sample)
+    assert not called
+
+
+@pytest.mark.asyncio
+async def test_kraken_transport_preserves_decimal_scale_and_emits_checksum_verified_book(monkeypatch):
+    bids = {Decimal("100.00"): Decimal("2.000")}
+    asks = {Decimal("101.00"): Decimal("3.000")}
+    checksum = kraken_v2_book_checksum(bids, asks)
+    socket = FakeWebSocket([
+        json.dumps({
+            "method": "subscribe", "success": True,
+            "result": {"channel": "book", "symbol": "BTC/USD", "depth": 100},
+            "req_id": 1,
+        }),
+        json.dumps({
+            "channel": "book", "type": "snapshot",
+            "data": [{
+                "symbol": "BTC/USD", "timestamp": _now(),
+                "bids": [{"price": 100.00, "qty": 2.000}],
+                "asks": [{"price": 101.00, "qty": 3.000}],
+                "checksum": checksum,
+            }],
+        }),
+    ])
+    monkeypatch.setattr(transports.websockets, "connect", lambda *args, **kwargs: socket)
+    samples = []
+
+    async def on_sample(sample):
+        samples.append(sample)
+        raise StopAfterSample
+
+    with pytest.raises(StopAfterSample):
+        await transports.KrakenSpotV2BookTransport().run_once("BTC/USD", on_sample)
+
+    assert socket.sent == [{
+        "method": "subscribe",
+        "params": {
+            "channel": "book", "symbol": ["BTC/USD"], "depth": 100, "snapshot": True,
+        },
+        "req_id": 1,
+    }]
+    assert len(samples) == 1
+    assert samples[0].book.provider == "kraken_spot"
+    assert samples[0].book.checksum == checksum
+    assert samples[0].book.bids[0] == (Decimal("100.00"), Decimal("2.000"))
+    assert samples[0].snapshot_received_at == samples[0].received_at
+
+
+@pytest.mark.asyncio
+async def test_kraken_transport_rejects_failed_subscription_ack(monkeypatch):
+    socket = FakeWebSocket([json.dumps({
+        "method": "subscribe", "success": False, "error": "invalid symbol", "req_id": 1,
+    })])
+    monkeypatch.setattr(transports.websockets, "connect", lambda *args, **kwargs: socket)
+    with pytest.raises(ConnectionError, match="rejected"):
+        await transports.KrakenSpotV2BookTransport().run_once("BTC/USD", lambda _: None)
+
+
+@pytest.mark.asyncio
+async def test_kraken_transport_rejects_stale_checksum_valid_snapshot(monkeypatch):
+    stale = (datetime.now(UTC) - timedelta(seconds=60)).isoformat().replace("+00:00", "Z")
+    bids = {Decimal("100.00"): Decimal("2.000")}
+    asks = {Decimal("101.00"): Decimal("3.000")}
+    checksum = kraken_v2_book_checksum(bids, asks)
+    socket = FakeWebSocket([
+        json.dumps({
+            "method": "subscribe", "success": True,
+            "result": {"channel": "book", "symbol": "BTC/USD", "depth": 100},
+            "req_id": 1,
+        }),
+        json.dumps({
+            "channel": "book", "type": "snapshot",
+            "data": [{
+                "symbol": "BTC/USD", "timestamp": stale,
+                "bids": [{"price": 100.00, "qty": 2.000}],
+                "asks": [{"price": 101.00, "qty": 3.000}],
+                "checksum": checksum,
+            }],
+        }),
+    ])
+    monkeypatch.setattr(transports.websockets, "connect", lambda *args, **kwargs: socket)
+    with pytest.raises(ConnectionError, match="stale"):
+        await transports.KrakenSpotV2BookTransport().run_once("BTC/USD", lambda _: None)
