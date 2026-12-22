@@ -46,6 +46,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [THOR AI HUB implementation notes: orchestration, durable usage ledger, OpenAI Responses adapter foundation and validation](docs/AI_HUB_IMPLEMENTATION_NOTES.md)
 - [THOR AI HUB identity, customer authentication and tenant isolation design](docs/AI_HUB_IDENTITY_AND_TENANCY_DESIGN.md)
 - [Market data ingestion and storage](docs/MARKET_DATA_AND_STORAGE.md)
+- [BTC Paper Observer atomic position snapshots — implementation plan and safety gates](docs/BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md)
 - [Independent market-data sources and market-integrity architecture (2026-12-20)](docs/INDEPENDENT_MARKET_DATA_AND_INTEGRITY.md)
 - [Research data and evidence ledger (spot-only, append-only foundation)](docs/RESEARCH_DATA_AND_EVIDENCE_LEDGER.md)
 - [Open-source market terminals and charting architecture audit (2026-12-19)](docs/OPEN_SOURCE_MARKET_TERMINALS_AUDIT_2026-12-19.md)
