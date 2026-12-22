@@ -3297,3 +3297,27 @@ CI-итерации:
 - OIDC-маршруты отсутствуют в default app; включение возможно только при явной инъекции полной enabled-конфигурации.
 - Все восемь существующих `/v1/admin/*` business endpoints оставлены на `ADMIN_API_TOKEN` Bearer auth. Cookie authentication к ним не подключалась, роли не выдавались.
 - PR #34 остаётся Draft и не объединён. Основная ветка `foundation/modular-bot` не менялась. Paper Trading, торговое ядро и live execution не затрагивались. Railway/production и платные ресурсы не запускались. AI Hub, Transaction Security Guard и DEX Scalping Lab остаются на паузе.
+
+
+## 2026-12-22 — PostgreSQL-backed OIDC HTTP integration tests
+
+Продолжена работа по следующему этапу OIDC: проверка HTTP adapter с реальными PostgreSQL-репозиториями, без включения production login.
+
+Добавлен `tests/test_btc_security_oidc_http_postgres.py`:
+- отдельная временная PostgreSQL schema на каждый тест с удалением в `finally`;
+- реальный `BtcOidcLoginTransactionRepository`, `BtcAdminSessionRepository` и `BtcSecurityIdentityResolver` подключены к FastAPI OIDC routes;
+- проверяется атомарное потребление одной транзакции при восьми конкурентных запросах;
+- успешный HTTP callback использует реальные SQL repositories, fake code exchanger и fake ID-token verifier, проверяет выдачу/разрешение admin session, replay rejection, logout и server-side revoke;
+- отдельный тест проверяет, что из восьми одновременных revoke только один возвращает успех.
+
+CI #2187 (run ID `51152979341`, SHA `a2b974a423bb6a2c0065a4da3a100106692f76cf`) завершился FAILURE: 1,475 passed, 2 failed. По логам обе ошибки — fixture ordering: SQLAlchemy вставлял `ExternalIdentity` до родительского `PortalUser`, поскольку fixture не делал явный flush. Обнаружен и исправлен неверный путь logout в интеграционном тесте: правильный путь adapter — `/v1/admin/auth/oidc/logout`.
+
+Исправление:
+- коммит `8eab45d132be58b7735669e0d4eb52939c18fd3f`, `test: fix PostgreSQL OIDC identity fixture and logout path`;
+- добавлен явный `await session.flush()` после вставки PortalUser;
+- интеграционный тест направляет logout на фактический OIDC endpoint.
+- обновлён план `docs/BTC_OIDC_AUTHORIZATION_CODE_CALLBACK_IMPLEMENTATION_PLAN.md` (коммит `bbe64185b20817c90fe349f0a45d64f04551fcde`).
+
+Новый CI требуется проверить на самом последнем HEAD после документального коммита. До успешного прогона PostgreSQL integration slice не считается подтверждённым.
+
+Безопасные границы сохранены: OIDC disabled-by-default, production provider/credentials/TLS ingress не настроены, существующие admin business endpoints остаются на Bearer `ADMIN_API_TOKEN`; PR #34 не объединять. Торговое ядро, Paper Trading, кошельки и live execution не менялись; Railway и платные ресурсы не запускались.
