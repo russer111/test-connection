@@ -110,11 +110,17 @@ def test_rejects_unsupported_curve_and_key_type():
         "https://login.example.test:8443/jwks",
         "https://127.0.0.1/jwks",
         "https://localhost/jwks",
+        "https://metadata.localhost/jwks",
+        "https://intranet/jwks",
     ],
 )
 def test_rejects_untrusted_jwks_urls(uri):
     with pytest.raises(BtcOidcJwksError):
-        validate_btc_oidc_jwks_uri(uri, ("login.example.test", "127.0.0.1", "localhost"))
+        validate_btc_oidc_jwks_uri(
+            uri,
+            ("login.example.test", "127.0.0.1", "localhost",
+             "metadata.localhost", "intranet"),
+        )
 
 
 def test_accepts_exact_configured_https_endpoint():
@@ -131,6 +137,16 @@ def test_policy_bounds_key_count():
             policy=policy(max_keys=1),
         )
 
+
+@pytest.mark.parametrize("field,value", [
+    ("max_keys", 1.5),
+    ("max_response_bytes", 32.5),
+    ("max_keys", True),
+    ("max_response_bytes", False),
+])
+def test_policy_rejects_non_integer_resource_limits(field, value):
+    with pytest.raises(ValueError):
+        policy(**{field: value})
 
 
 def test_rejects_duplicate_json_members_and_duplicate_kid_even_for_ignored_keys():
