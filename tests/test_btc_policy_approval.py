@@ -28,12 +28,12 @@ def _policy(**overrides):
         "max_quote_age_seconds": 180,
         "max_future_skew_seconds": 2,
         "max_deviation_bps": "50",
-        "approval_status": "pending",
+        "approval_status": "approved",
         "created_by": "creator-1",
-        "created_at": NOW,
-        "approved_by": None,
-        "approved_at": None,
-        "approval_evidence_refs": (),
+        "created_at": NOW - timedelta(minutes=1),
+        "approved_by": "reviewer-2",
+        "approved_at": NOW,
+        "approval_evidence_refs": ("review:ticket-123",),
     }
     values.update(overrides)
     return BtcQuorumRiskPolicy(**values)
