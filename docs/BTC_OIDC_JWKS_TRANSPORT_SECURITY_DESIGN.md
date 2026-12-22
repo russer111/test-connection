@@ -1,0 +1,127 @@
+# BTC OIDC — Secure JWKS Transport Design
+
+Status: implementation design only. No HTTP transport is implemented or enabled by this document.
+
+## 1. Objective and boundary
+
+Provide the injected fetcher required by `BtcOidcJwksCache` without allowing a configured OIDC JWKS endpoint to become an SSRF primitive. The fetcher accepts no caller-supplied URL: it receives only the URI held by the immutable server-side `BtcOidcJwksPolicy`.
+
+This component is limited to fetching one configured JWKS document. It does not perform discovery, token exchange, OIDC callback handling, authentication, session creation, or administrative authorization. No provider is selected or enabled.
+
+## 2. Transport choice to validate before coding
+
+The project currently declares `httpx` as a core dependency. A DNS preflight followed by a normal HTTPX request is explicitly rejected: the HTTP stack could perform a second DNS lookup and connect to a different address.
+
+Preferred implementation candidate: an isolated `aiohttp` transport using its documented custom `AbstractResolver` integration with `TCPConnector`. The resolver wrapper will delegate DNS lookup to a controlled resolver, validate every returned address, and return those exact vetted socket addresses to the connector. The URL hostname remains unchanged so TLS certificate validation and SNI use the configured hostname.
+
+This is a design choice, not yet a dependency decision. Before implementation:
+- pin and review a supported `aiohttp` 3.x release range;
+- inspect the exact `AbstractResolver.resolve/close` contract and `ResolveResult` shape for that range;
+- verify connector behavior with an instrumented local test server;
+- add the dependency only to the API extra unless another production use is justified;
+- do not silently replace the existing HTTPX stack for unrelated services.
+
+A transport implementation based on HTTPX is acceptable only if it can prove, with tests, that the socket connects to the exact IP address already validated while retaining TLS hostname verification. A separate DNS lookup followed by a regular HTTPX request does not meet this requirement.
+
+## 3. Fixed destination and request policy
+
+At construction time, validate the exact configured URI using `BtcOidcJwksPolicy`. For every fetch:
+- require the URI to equal the policy's configured `jwks_uri`;
+- require HTTPS, port 443/default only, exact DNS hostname allowlist, fixed path, and no userinfo, query, or fragment;
+- reject request parameters, caller headers, proxy URLs, alternate hosts, and URL overrides;
+- disable environment-derived proxies (`trust_env=False`) and do not support redirects;
+- issue only GET, with a fixed minimal header set and `Accept-Encoding: identity`;
+- require status 200 and an expected JSON media type (allow only explicitly reviewed media-type parameters);
+- never forward cookies, authorization headers, client credentials, or user input;
+- do not follow redirects, including same-host redirects.
+
+The fetcher must not accept a generic URL argument from an API request, JWT header, query parameter, or user configuration endpoint.
+
+## 4. DNS resolution and SSRF controls
+
+The custom resolver must resolve the configured hostname for each new connection. Disable connector DNS caching. Disable connection reuse initially (`force_close=True`) so every fetch obtains a fresh resolution and validated connection; reconsider pooling only after a separate review proves that reuse cannot bypass the intended address-validation lifetime.
+
+For each DNS answer:
+- require at least one usable A/AAAA address;
+- parse every returned address with `ipaddress.ip_address`;
+- reject the entire DNS answer if any address is not globally routable, including loopback, private, link-local, unspecified, multicast, reserved, IPv4-mapped prohibited IPv6, and other non-global ranges;
+- reject malformed, scoped, or unexpected address families;
+- do not merely filter private answers while retaining public ones; mixed public/private answers fail closed;
+- return the exact validated address records to the connector without another hostname lookup;
+- do not resolve CNAME targets through an independent unvalidated path; the resolver's final address set is what must be validated;
+- bound DNS resolution time and the number of returned addresses.
+
+The resolver must not accept an IP literal, localhost, single-label hostname, wildcard, or hostname outside the exact allowlist. The transport must not trust a DNS answer just because the hostname itself passed URI validation.
+
+The TLS connection must still authenticate the original configured DNS hostname (certificate hostname validation and SNI). Never disable TLS verification and never substitute the IP literal as the TLS server name.
+
+## 5. HTTP response and resource bounds
+
+Use finite, separately configured connect, socket-connect, read, and total timeouts. Enforce a maximum response size while streaming, not only from `Content-Length`. Reject:
+- missing, malformed, negative, or over-limit content length where present;
+- streamed bodies exceeding the byte limit, including chunked responses;
+- compressed content encodings unless decompression and both compressed/decompressed bounds are explicitly implemented and tested;
+- unexpected content types, non-200 status, malformed response framing, and incomplete reads.
+
+Request identity encoding and reject any non-identity `Content-Encoding` in the initial implementation. Read in bounded chunks and abort/close immediately when the cap is crossed. Do not call an unbounded convenience method such as `response.read()` before checking the body size.
+
+No automatic retries in the transport. Retry/refresh behavior belongs to the bounded JWKS cache, which already serializes refreshes and rate-limits unknown-`kid` refreshes. Do not retry redirects, TLS failures, certificate errors, oversized responses, or parse failures.
+
+## 6. Cache integration
+
+The transport returns raw bounded response bytes only. The existing `BtcOidcJwksCache` remains responsible for:
+- parsing through `parse_btc_oidc_jwks`;
+- single-flight refresh;
+- TTL and unknown-`kid` refresh throttling;
+- refusing to serve expired stale keys after refresh failure.
+
+The cache must receive only this reviewed transport implementation in any future OIDC integration. Do not expose a generic fetcher injection point to runtime API requests. Keep the provider policy immutable and server-configured.
+
+## 7. Required deterministic and adversarial tests
+
+Use injected DNS answers and a local deterministic HTTPS server; tests must not contact a public identity provider.
+
+DNS and connection:
+- all-public IPv4 and IPv6 answers connect only to one of the returned validated addresses;
+- loopback, private, link-local, multicast, reserved, unspecified, scoped, malformed, and IPv4-mapped prohibited answers are rejected;
+- mixed public/private answer sets are rejected in full;
+- DNS answer changes between fetches are re-resolved and revalidated;
+- a simulated DNS-rebinding answer cannot cause a second unpinned lookup;
+- resolver timeout, excessive answer count, empty answer, and unexpected family fail closed;
+- TLS hostname mismatch and untrusted certificate fail closed;
+- SNI and certificate validation use the configured hostname, not the pinned IP;
+- connection reuse is disabled and verified; if later enabled, tests prove each reused connection's trust lifetime.
+
+HTTP:
+- exact URI only; attempted alternate URL, proxy, environment proxy, credentials, query, fragment, or caller override is rejected;
+- 301/302/303/307/308 redirects are rejected without following;
+- non-200 status and unexpected content type are rejected;
+- connect, socket-connect, read, and total timeouts are enforced;
+- Content-Length above limit is rejected before body consumption;
+- chunked/streamed body crossing the cap is aborted at the cap;
+- compressed response is rejected;
+- malformed framing and truncated response fail closed;
+- no cookies, credentials, tokens, or sensitive response bodies appear in logs.
+
+Integration:
+- valid bounded JWKS bytes are passed to the existing parser and cache;
+- cache refresh failure does not expose expired keys;
+- unknown-`kid` refresh remains bounded under concurrent requests;
+- a malformed or malicious response never replaces the last cache entry as fresh;
+- tests cover SQLite and PostgreSQL only where persistence is involved; this transport/cache layer itself should remain persistence-free.
+
+## 8. Operational constraints
+
+- No live provider configuration or production secret is added.
+- No network fetcher is wired into OIDC login, admin routes, or middleware.
+- No production authentication is enabled.
+- Log only bounded reason codes, provider ID, and correlation ID; never log raw tokens, key material, response bodies, or full secret-bearing URLs.
+- Network egress should additionally be restricted at the deployment layer to the explicitly configured provider host where practical; application checks are not a substitute for infrastructure egress controls.
+- Any change to resolver, connector, TLS, proxy, redirect, decompression, or pooling behavior requires security review and the full adversarial test matrix.
+
+## 9. References
+
+- aiohttp advanced client documentation: custom connectors, DNS cache controls, and TLS configuration.
+- aiohttp client reference: `TCPConnector` custom resolver, DNS cache, TLS, and connection lifecycle options.
+
+The library documentation informs the candidate design only; the exact dependency version and behavior must be verified against the version pinned by the project before implementation.
