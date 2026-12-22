@@ -47,7 +47,7 @@ def provider_and_signing_material():
     return provider, private_key
 
 
-def _token(private_key, *, nonce, **overrides):
+def _token(private_key, *, nonce, headers=None, **overrides):
     now = int(time.time())
     claims = {
         "iss": "https://login.example.test/",
@@ -62,7 +62,7 @@ def _token(private_key, *, nonce, **overrides):
         claims,
         private_key,
         algorithm="RS256",
-        headers={"kid": "trusted-key", "typ": "JWT"},
+        headers=headers or {"kid": "trusted-key", "typ": "JWT"},
     )
 
 
@@ -170,3 +170,64 @@ async def test_verifier_rejects_wrong_audience(provider_and_signing_material):
             _token(private_key, nonce=nonce, aud="another-client"),
             expected_nonce_hash=hashlib.sha256(nonce.encode()).hexdigest(),
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"kid": "trusted-key", "typ": "JWT", "jku": "https://attacker.example/jwks"},
+        {"kid": "trusted-key", "typ": "at+jwt"},
+        {"kid": "bad/key", "typ": "JWT"},
+    ],
+)
+async def test_verifier_rejects_untrusted_jose_header_before_cache_lookup(
+    provider_and_signing_material, headers
+):
+    provider, private_key = provider_and_signing_material
+    cache = _FakeCache(private_key.public_key())
+    verifier = BtcOidcIdTokenVerifier(
+        provider=provider,
+        cache=cache,
+        policy=BtcOidcIdTokenPolicy(
+            issuer=provider.issuer,
+            client_id=provider.client_id,
+            allowed_algorithms=provider.allowed_signing_algorithms,
+        ),
+    )
+    token = _token(private_key, nonce="n" * 48, headers=headers)
+    with pytest.raises(BtcOidcIdTokenVerificationError):
+        await verifier.verify(
+            token,
+            expected_nonce_hash=hashlib.sha256(("n" * 48).encode()).hexdigest(),
+        )
+    assert cache.requested_kids == []
+
+
+@pytest.mark.asyncio
+async def test_verifier_rejects_disallowed_algorithm_before_cache_lookup(
+    provider_and_signing_material,
+):
+    provider, _ = provider_and_signing_material
+    cache = _FakeCache(object())
+    verifier = BtcOidcIdTokenVerifier(
+        provider=provider,
+        cache=cache,
+        policy=BtcOidcIdTokenPolicy(
+            issuer=provider.issuer,
+            client_id=provider.client_id,
+            allowed_algorithms=provider.allowed_signing_algorithms,
+        ),
+    )
+    token = jwt.encode(
+        {"iss": provider.issuer, "sub": "s", "aud": provider.client_id},
+        "untrusted-test-secret",
+        algorithm="HS256",
+        headers={"kid": "trusted-key"},
+    )
+    with pytest.raises(BtcOidcIdTokenVerificationError):
+        await verifier.verify(
+            token,
+            expected_nonce_hash=hashlib.sha256(("n" * 48).encode()).hexdigest(),
+        )
+    assert cache.requested_kids == []
