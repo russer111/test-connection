@@ -66,7 +66,9 @@ def validate_btc_oidc_jwks_uri(uri: str, allowed_hosts: tuple[str, ...]) -> str:
         or port not in (None, 443)
         or parsed.path in ("", "/")
     ):
-        raise BtcOidcJwksError("JWKS URI must be a fixed HTTPS endpoint without credentials, query, or fragment")
+        raise BtcOidcJwksError(
+            "JWKS URI must be a fixed HTTPS endpoint without credentials, query, or fragment"
+        )
     normalized_host = host.rstrip(".").lower()
     allowed = {item.rstrip(".").lower() for item in allowed_hosts}
     if normalized_host not in allowed:
@@ -76,8 +78,12 @@ def validate_btc_oidc_jwks_uri(uri: str, allowed_hosts: tuple[str, ...]) -> str:
     except ValueError:
         address = None
     if address is not None and (
-        address.is_private or address.is_loopback or address.is_link_local
-        or address.is_reserved or address.is_multicast or address.is_unspecified
+        address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_reserved
+        or address.is_multicast
+        or address.is_unspecified
     ):
         raise BtcOidcJwksError("JWKS endpoint cannot use a non-public IP address")
     return uri
@@ -104,21 +110,24 @@ def parse_btc_oidc_jwks(
         raise BtcOidcJwksError("JWKS key array is empty or exceeds configured limit")
 
     result: dict[str, Any] = {}
+    seen_kids: set[str] = set()
     for item in raw_keys:
         if not isinstance(item, Mapping):
             raise BtcOidcJwksError("JWKS key entry must be an object")
         kid = item.get("kid")
         if not isinstance(kid, str) or not _KID_PATTERN.fullmatch(kid):
             raise BtcOidcJwksError("JWKS key identifier is missing or invalid")
-        if kid in result:
+        if kid in seen_kids:
             raise BtcOidcJwksError("JWKS contains a duplicate key identifier")
+        seen_kids.add(kid)
         if _PRIVATE_RSA_FIELDS.intersection(item):
             raise BtcOidcJwksError("JWKS must not contain private key material")
         if item.get("use") not in (None, "sig"):
             continue
         key_ops = item.get("key_ops")
         if key_ops is not None and (
-            not isinstance(key_ops, list) or "verify" not in key_ops
+            not isinstance(key_ops, list)
+            or "verify" not in key_ops
             or any(value != "verify" for value in key_ops)
         ):
             continue
@@ -127,10 +136,16 @@ def parse_btc_oidc_jwks(
             continue
         kty = item.get("kty")
         compatible = (
-            (kty == "RSA" and "RS256" in policy.allowed_algorithms and algorithm in (None, "RS256"))
+            (
+                kty == "RSA"
+                and "RS256" in policy.allowed_algorithms
+                and algorithm in (None, "RS256")
+            )
             or (
-                kty == "EC" and item.get("crv") == "P-256"
-                and "ES256" in policy.allowed_algorithms and algorithm in (None, "ES256")
+                kty == "EC"
+                and item.get("crv") == "P-256"
+                and "ES256" in policy.allowed_algorithms
+                and algorithm in (None, "ES256")
             )
         )
         if not compatible:
