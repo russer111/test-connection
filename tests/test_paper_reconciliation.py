@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm.attributes import flag_modified
 
 from market_data_fixtures import TestOnlyTrustedMarketDataReport, bind_test_market_observation
@@ -211,4 +211,25 @@ async def test_controller_blocks_new_paper_entry_when_independent_reconciliation
     assert report["status"] == "BLOCKED"
     portfolio = await store.get_paper_portfolio(STRATEGY)
     assert len([event for event in portfolio["events"] if event["event_type"] == "FILL"]) == 1
+    await store.close()
+
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_starts_explicit_sqlite_read_snapshot():
+    store = await populated_store()
+    statements = []
+
+    def capture_sql(_connection, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement.strip().upper())
+
+    event.listen(store.engine.sync_engine, "before_cursor_execute", capture_sql)
+    try:
+        report = await reconcile_paper_portfolio(store, STRATEGY)
+    finally:
+        event.remove(store.engine.sync_engine, "before_cursor_execute", capture_sql)
+
+    assert report["status"] == "RECONCILED"
+    assert statements
+    assert statements[0] == "BEGIN"
     await store.close()
