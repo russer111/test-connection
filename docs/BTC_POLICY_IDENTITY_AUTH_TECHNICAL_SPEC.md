@@ -320,3 +320,60 @@ SQLite FOR UPDATE does not provide PostgreSQL-equivalent row-lock guarantees. SQ
 - No arbitrary OIDC issuer/discovery URL supplied by request.
 - No production policy approval while the project has only one verified human operator.
 - No merge of PR #34 without explicit owner approval.
+
+
+## 13. Implementation status — 2026-12-22
+
+This section supersedes any implication in the design sections above that the role registry, identity resolver, and administrative-session storage are still wholly unimplemented. It records the implemented storage/service primitives and their limits. It does not relax the prohibition on mounting administrative API routes or enabling production approval.
+
+### 13.1 Implemented and CI-verified
+
+The following components are present on `feature/btc-paper-valuation-history`:
+
+- `src/bot/btc_security_storage.py` and migration `0040_btc_security_roles`: role-event ORM, grant/revoke registry, effective-role reconstruction, principal activity checks, and hash-chain validation.
+- `src/bot/btc_security_authorization.py`: role mutation service. It locks acting and target PortalUser rows in deterministic order, re-derives the actor's current `security_admin` role after acquiring the actor lock, validates the requested transition, and appends the role event in the same transaction.
+- `src/bot/btc_security_identity.py`: exact `(issuer, subject)` resolver to an existing active PortalUser. It does not auto-provision users, link by email, or require tenant membership.
+- `src/bot/btc_security_sessions.py` and migration `0041_btc_admin_sessions`: separate administrative session storage, opaque random session and CSRF tokens, SHA-256 token hashes at rest, principal/issuer/subject binding, expiry and revocation, active-user and exact-identity rechecks, CSRF comparison, and step-up evidence recording.
+- Session TTL is bounded to 5 minutes through 8 hours. Step-up evidence is accepted only when the verified authentication time is no more than 5 minutes old. The repository records assurance claims; it does not independently prove that provider `acr`/`amr` values represent phishing-resistant authentication.
+- `open_paper_portfolio` uses a PostgreSQL transaction-scoped advisory lock keyed by strategy to serialize concurrent initializations. Preserve this lock; it was added to resolve a PostgreSQL race found by CI.
+
+Relevant focused test modules:
+- `tests/test_btc_security_roles.py`
+- `tests/test_btc_security_authorization.py`
+- `tests/test_btc_security_identity.py`
+- `tests/test_btc_security_sessions.py`
+
+Latest full CI evidence at this update:
+- GitHub Actions run `51060215172`, exact branch head `f92393e721cd492fe989fbd397aa27f3afaf3c97`: SUCCESS.
+- 1,189 tests passed; one non-fatal Starlette/httpx TestClient deprecation warning.
+- Ruff passed.
+- Shell and portal JavaScript syntax checks passed.
+- Encrypted backup/isolated restore passed.
+- Docker Compose and isolated DEMO Compose validation passed.
+- DEMO and full-stack build/smoke tests passed.
+- This is CI evidence only; it is not a production deployment or an external-provider integration test.
+
+### 13.2 Still not implemented — security boundary remains closed
+
+The following are outstanding and must be completed before any administrative API route is mounted:
+
+1. OIDC provider adapter and login transaction lifecycle: one-time state and nonce, browser binding, Authorization Code + PKCE S256, protected/retrievable PKCE verifier, callback validation, trusted JWKS/signature/issuer/audience/expiry/nonce checks, and atomic one-time transaction consumption.
+2. Trusted middleware that creates and resolves the admin session only after complete OIDC validation, applies secure cookie policy, Origin allowlisting, CSRF checks, and derives the actor exclusively from the resolved server-side session.
+3. A documented and tested out-of-band initial `security_admin` bootstrap ceremony. No first-user-wins bootstrap exists.
+4. PostgreSQL concurrency tests for administrator-role revocation racing with role mutation, and reviewer-role/key revocation racing with policy approval. SQLite tests do not establish PostgreSQL row-lock semantics.
+5. Reviewer-key proof-of-possession enrollment, principal binding, separate activation, and lifecycle authorization.
+6. Signed rejection verification/persistence. Current approval verifier and persistence path support approval only; a schema value of `reject` is not a supported workflow.
+7. Rework and verify a single global lock order across principal, role, reviewer key, policy snapshot, and decision. Existing approval persistence lock ordering must be reconciled before the decision endpoint is built.
+8. Database-level append-only permissions/triggers and independently anchored audit export. Application hash chains alone cannot prevent a privileged database owner from rewriting history.
+9. Migration rehearsal, backup/restore assertions for reviewer-key lifecycle and decisions, independent security review, and enrollment of two genuinely independent human reviewers.
+
+The low-level role registry remains a storage primitive and does not authenticate or authorize its `actor_principal_id` argument. The authorization service likewise depends on a future trusted session boundary to supply the actor. Neither primitive may be exposed directly as a public route.
+
+### 13.3 Current release posture
+
+- Public functionality remains read-only market data and Paper Trading.
+- No live trading, wallet signing, transaction broadcast, withdrawal, or exchange order API.
+- No production BTC policy approval.
+- No administrative API routes for role changes, reviewer enrollment, or policy decisions.
+- No production OIDC provider selected.
+- PR #34 remains Draft and must not be merged without explicit owner approval.
