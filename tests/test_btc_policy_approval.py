@@ -129,7 +129,7 @@ def test_wrong_reviewer_role_is_rejected():
 
 @pytest.mark.parametrize("status", ["suspended", "revoked"])
 def test_inactive_reviewer_key_is_rejected(status):
-    policy, reviewer, approval, private_key = _signed()
+    policy, reviewer, approval, _ = _signed()
     reviewer = ReviewerPublicKey(
         principal_id=reviewer.principal_id,
         public_key_b64=reviewer.public_key_b64,
@@ -143,7 +143,7 @@ def test_inactive_reviewer_key_is_rejected(status):
 
 
 def test_creator_cannot_self_approve():
-    policy, reviewer, approval, private_key = _signed()
+    policy, reviewer, approval, _ = _signed()
     changed = dict(approval.payload)
     changed["reviewer_principal_id"] = policy.created_by
     # The original signature is intentionally irrelevant: identity separation
