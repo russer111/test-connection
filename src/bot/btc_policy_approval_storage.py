@@ -390,6 +390,24 @@ class BtcPolicyApprovalRegistry:
         )
         if decision is None:
             return None
+        payload = decision.canonical_payload
+        if (
+            not isinstance(payload, dict)
+            or payload.get("decision_id") != decision.decision_id
+            or payload.get("nonce") != decision.nonce
+            or payload.get("policy_id") != decision.policy_id
+            or payload.get("policy_version") != decision.policy_version
+            or payload.get("policy_sha256") != decision.policy_sha256
+            or payload.get("policy_scope") != decision.policy_scope
+            or payload.get("reviewer_principal_id") != decision.principal_id
+            or payload.get("reviewer_key_version") != decision.key_version
+            or payload.get("reviewer_key_fingerprint") != decision.key_fingerprint
+            or payload.get("decision") != decision.decision
+            or payload.get("deployment_environment") != decision.deployment_environment
+            or payload.get("issued_at") != _utc(decision.issued_at, "issued_at").isoformat()
+            or payload.get("expires_at") != _utc(decision.expires_at, "expires_at").isoformat()
+        ):
+            return None
         key = await session.scalar(
             select(BtcPolicyReviewerKey).where(
                 BtcPolicyReviewerKey.principal_id == decision.principal_id,
