@@ -60,3 +60,8 @@ Before connecting the transport to the login service:
 This transport does not perform OIDC discovery, authorization URL construction, token exchange orchestration, ID-token verification, user lookup, session creation, cookie handling, route mounting, admin authorization, or trading actions. It does not make the project production-ready by itself.
 
 The existing ADMIN_API_TOKEN route protection is unchanged. The public API remains read-only and Paper Trading only.
+
+
+## Provider-profile binding
+
+The immutable provider configuration now carries the exact configured `token_uri` and `token_endpoint_allowed_hosts`. The exchange adapter requires exact equality between these fields and the token transport policy; a different endpoint or host allowlist is rejected during adapter construction. A provider profile without an explicit token endpoint remains validation-only and cannot construct the exchange adapter.
