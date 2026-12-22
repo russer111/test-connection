@@ -45,6 +45,32 @@ Rules:
 4. **Fourth: risk protections.** Evaluate drawdown, stale-data, liquidity-depth, source-divergence and volatility circuit breakers in BTC terms. They must be observable, testable, and fail closed; no thresholds are approved by this document.
 5. **Plugin architecture is not automatically a benefit.** Keep core contracts small and trusted. Any third-party extension must be isolated, pinned, reviewed and unable to access signing or live execution capabilities.
 
+### Deeper findings: order-book recovery and risk protections
+
+#### NautilusTrader — generic book model vs venue adapter recovery
+- Generic order-book docs: https://github.com/nautechsystems/nautilus_trader/blob/develop/docs/concepts/order_book.md
+- Delta contract: https://github.com/nautechsystems/nautilus_trader/blob/develop/docs/concepts/data/order_book_delta.md
+- Binance adapter recovery: https://github.com/nautechsystems/nautilus_trader/blob/develop/docs/integrations/binance.md
+- OKX adapter recovery: https://github.com/nautechsystems/nautilus_trader/blob/develop/docs/integrations/okx.md
+- Important nuance: the generic book model documents that out-of-order deltas may be applied while metadata sequence/time high-water marks do not regress. That behavior must NOT be copied as our trust rule: a stale or reordered delta can still corrupt the economic meaning of a depth snapshot.
+- More useful candidate: the venue-specific Binance recovery procedure buffers deltas, obtains a REST snapshot, discards updates covered by the snapshot, verifies continuity, and restarts recovery on a sequence gap. OKX docs describe suppressing incremental output during recovery and resuming only after an accepted replacement snapshot.
+- Proposed adaptation: our market-data adapter should expose explicit states such as `UNSYNCED`, `BUFFERING`, `SNAPSHOT_PENDING`, `SYNCED`, `GAP_DETECTED`, `STALE`; never publish a tradable/usable depth view unless it is synchronized. Persist gap/recovery counters and source sequence metadata.
+- THORChain caveat: THORChain pool state is not a CEX order book. This pattern is only for external CEX/reference depth feeds used as context, not as the source of truth for pool execution price.
+- Status: CANDIDATE; specific adapter docs reviewed, implementation behavior still requires code inspection and tests.
+
+#### Freqtrade — protections are useful concepts, not drop-in controls
+- Protections docs: https://github.com/freqtrade/freqtrade/blob/develop/docs/includes/protections.md
+- Candidate concepts include stop-loss streak guard, maximum drawdown lockout, cooldown and low-profit-pair lockouts. Docs state that protections require explicit enablement in backtesting; they are not automatically reflected in a backtest by merely defining them.
+- Proposed adaptation: define our own BTC-denominated circuit breakers around portfolio drawdown, stale/failed market evidence, source divergence, low pool depth, abnormal price impact and repeated failed/refunded swap simulations. Each breaker should emit an immutable reason/evidence record and have explicit recovery criteria.
+- Do not copy candle-based thresholds or default percentages. Thresholds must be separately researched, reviewed and tested on our own data; none are approved by this note.
+- Status: CANDIDATE; docs reviewed, exact source implementation/security audit pending.
+
+#### Jesse — multi-timeframe look-ahead control
+- Routing docs: https://docs.jesse.trade/docs/routes.html
+- Candidate: encode data-availability time separately from candle-open/close time; a strategy may consume a higher-timeframe candle only after that candle is complete and available. Add adversarial tests around timeframe boundaries and late-arriving candles.
+- Caveat: any claimed framework guarantee must be tested independently against our own timestamp and replay contracts.
+- Status: CANDIDATE; docs reviewed, source code and license audit pending.
+
 ## Required review record for each candidate
 
 Before accepting an idea, add:
