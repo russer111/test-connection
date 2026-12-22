@@ -11,6 +11,7 @@ from bot.btc_policy_approval import (
     ReviewerPublicKey,
     SignedPolicyApproval,
     canonical_approval_bytes,
+    evidence_manifest_sha256,
     verify_signed_policy_approval,
 )
 from bot.btc_quorum_policy import BtcQuorumRiskPolicy
@@ -71,7 +72,9 @@ def _signed(policy=None, **payload_changes):
         "issued_at": NOW.isoformat(),
         "expires_at": (NOW + timedelta(minutes=5)).isoformat(),
         "nonce": "nonce-unique-001",
-        "evidence_manifest_sha256": "a" * 64,
+        "evidence_manifest_sha256": evidence_manifest_sha256(
+            policy.approval_evidence_refs
+        ),
     }
     payload.update(payload_changes)
     signature = base64.b64encode(
@@ -111,6 +114,62 @@ def test_tampered_payload_fails_signature_verification():
     changed["nonce"] = "attacker-replaced-nonce"
     with pytest.raises(ValueError, match="signature verification failed"):
         _verify(policy, reviewer, SignedPolicyApproval(changed, approval.signature_b64))
+
+
+def test_evidence_manifest_must_match_exact_policy_evidence_references():
+    policy, reviewer, approval, _ = _signed()
+    changed = dict(approval.payload)
+    changed["evidence_manifest_sha256"] = "b" * 64
+    with pytest.raises(ValueError, match="evidence manifest digest mismatch"):
+        _verify(policy, reviewer, SignedPolicyApproval(changed, approval.signature_b64))
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"max_lifetime": timedelta(0)}, "positive timedelta"),
+        ({"max_lifetime": timedelta(seconds=-1)}, "positive timedelta"),
+        ({"max_lifetime": "15 minutes"}, "positive timedelta"),
+        ({"allowed_clock_skew": timedelta(seconds=-1)}, "non-negative timedelta"),
+        ({"allowed_clock_skew": 30}, "non-negative timedelta"),
+    ],
+)
+def test_invalid_approval_time_policy_is_rejected(kwargs, message):
+    policy, reviewer, approval, _ = _signed()
+    with pytest.raises(ValueError, match=message):
+        _verify(policy, reviewer, approval, **kwargs)
+
+
+def test_reviewer_key_record_rejects_empty_or_duplicate_roles():
+    _, reviewer, _, _ = _signed()
+    common = {
+        "principal_id": reviewer.principal_id,
+        "public_key_b64": reviewer.public_key_b64,
+        "key_version": reviewer.key_version,
+        "status": "active",
+        "valid_from": reviewer.valid_from,
+    }
+    for roles in ((), ("btc_policy_reviewer", "btc_policy_reviewer"), (" admin",)):
+        with pytest.raises(ValueError, match="reviewer roles"):
+            ReviewerPublicKey(**common, roles=roles)
+
+
+def test_reviewer_key_record_rejects_noncanonical_identity_fields():
+    _, reviewer, _, _ = _signed()
+    common = {
+        "public_key_b64": reviewer.public_key_b64,
+        "key_version": reviewer.key_version,
+        "roles": ("btc_policy_reviewer",),
+        "status": "active",
+        "valid_from": reviewer.valid_from,
+    }
+    with pytest.raises(ValueError, match="principal_id"):
+        ReviewerPublicKey(principal_id=" reviewer-2", **common)
+    with pytest.raises(ValueError, match="key_version"):
+        ReviewerPublicKey(
+            principal_id=reviewer.principal_id,
+            **{**common, "key_version": " key-v1"},
+        )
 
 
 def test_wrong_reviewer_role_is_rejected():
