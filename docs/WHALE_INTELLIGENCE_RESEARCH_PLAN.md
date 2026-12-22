@@ -159,3 +159,21 @@ These sources informed the initial assessment. Vendor descriptions are treated a
 - Hyperdash, Hyperliquid trader leaderboard and position API overview (third-party provider; validate terms and coverage): https://hyperdash.com/learn/hyperliquid-leaderboard-api
 - Bitquery, perpetual DEX data and field coverage: https://docs.bitquery.io/docs/perpetuals/
 - Deep Blue Alpha, 369-wallet Ethereum PnL snapshot study (independent research; methodology and selection limitations apply): https://deepbluealpha.io/research/ethereum-whale-wallet-profitability-pnl-study
+
+
+## Hyperliquid-first source assessment (23 December 2026)
+
+Official Hyperliquid documentation exposes public read-only account state for perps (`clearinghouseState`), spot balances (`spotClearinghouseState`), user fills/history, funding and non-funding ledger updates through the Info API. WebSocket subscriptions include `userFills`, `userEvents`, `userFundings`, and account/asset state channels. This makes Hyperliquid a practical first venue for a narrowly scoped prototype, subject to endpoint retention and rate-limit tests.
+
+Important history caveat: the official historical-data page says archive uploads are approximately monthly, are not guaranteed timely, and may be missing; it describes node fill datasets separately. Therefore, a new collector should begin recording a point-in-time event history as soon as it is implemented, rather than assuming a complete official archive exists.
+
+Bitquery currently documents roughly 30 days of Hyperliquid trades, candles, funding and liquidations in its GraphQL API, with older data through Parquet/Data Store arrangements. Its stated coverage and retention are vendor claims and need a sample audit, terms review, cost check and independent reconciliation before use. Do not make a paid commitment at this stage.
+
+Hyperliquid official references:
+- Info API perps and account state: https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals
+- Info API spot balances: https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/spot
+- WebSocket subscriptions: https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions
+- Rate limits: https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits
+- Historical data and archive caveats: https://hyperliquid.gitbook.io/hyperliquid-docs/historical-data
+- Bitquery Hyperliquid historical coverage: https://docs.bitquery.io/docs/perpetuals/hyperliquid/hyperliquid-historical-data/
+- Nansen API endpoint overview: https://docs.nansen.ai/api/overview
