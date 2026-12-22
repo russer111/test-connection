@@ -92,3 +92,32 @@ def test_oidc_http_policy_does_not_accept_an_origin_outside_exact_allowlist():
     )
     assert not policy.accepts_origin("https://portal.example.test:443")
     assert not policy.accepts_origin("https://portal.example.test.evil.test")
+
+
+
+@pytest.mark.parametrize("network", ["0.0.0.0/0", "::/0"])
+def test_oidc_http_policy_rejects_default_route_as_trusted_proxy(network):
+    with pytest.raises(ValueError, match="default route"):
+        BtcOidcHttpDeploymentPolicy(
+            public_origin=ORIGIN,
+            allowed_origins=(ORIGIN,),
+            trusted_proxy_networks=(network,),
+        )
+
+
+@pytest.mark.parametrize(
+    "origins, proxies",
+    [
+        ((ORIGIN, ["https://other.example.test"]), ("10.10.0.2/32",)),
+        ((ORIGIN,), ("10.10.0.2/32", ["10.10.0.3/32"])),
+        ((ORIGIN, 7), ("10.10.0.2/32",)),
+        ((ORIGIN,), ("10.10.0.2/32", 7)),
+    ],
+)
+def test_oidc_http_policy_rejects_non_string_allowlist_entries(origins, proxies):
+    with pytest.raises(ValueError):
+        BtcOidcHttpDeploymentPolicy(
+            public_origin=ORIGIN,
+            allowed_origins=origins,
+            trusted_proxy_networks=proxies,
+        )
