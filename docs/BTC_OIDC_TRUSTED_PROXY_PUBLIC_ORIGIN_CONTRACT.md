@@ -4,12 +4,15 @@ Status: deployment contract for a future, disabled-by-default OIDC HTTP adapter.
 
 ## 1. Current deployment finding
 
-At audit commit `0c3d73b30c97889ef4c64e75a9da9b538bd87000`:
+At historical audit commit `0c3d73b30c97889ef4c64e75a9da9b538bd87000`, Compose published the API as `8000:8000`, which could expose it on every host interface.
 
-- `docker-compose.yml` publishes the API as `8000:8000`.
-- The API container runs Uvicorn on `0.0.0.0:8000`.
-- The Compose stack contains no TLS-terminating reverse-proxy service or documented trusted-proxy network.
-- Therefore, the repository does not currently establish a production HTTPS ingress boundary or a trustworthy source for forwarded headers.
+Current repository default:
+
+- The API container still listens on `0.0.0.0:8000) inside its container network.
+- `docker-compose.yml` now publishes that port only as `127.0.0.1:8000:8000`; the host port is not bound to external IPv4 interfaces.
+- The Compose stack still contains no TLS-terminating reverse-proxy service or documented trusted-proxy network.
+- This loopback binding is a safer local-development/default boundary, not a complete production ingress. A host-level reverse proxy can connect to loopback; a proxy running in another container must instead be added to a deliberately isolated Docker network, with no public API host-port publication.
+- Therefore, the repository still does not establish a production HTTPS ingress boundary or a trustworthy source for forwarded headers.
 
 Do not infer that a proxy exists outside this repository. Deployment-specific proxy addresses and hostnames remain operator decisions and must be recorded before enabling browser authentication.
 
@@ -41,7 +44,7 @@ The production ingress must:
 6. Apply request-size and header-size limits; do not log callback query strings or authentication artifacts.
 7. Provide a documented, stable proxy source IP/CIDR or isolated network identity.
 
-The API must not be directly internet-reachable. Replace the current public `8000:8000` mapping with a private service network/appropriate internal exposure when a proxy is introduced. Do not invent a proxy IP or CIDR in repository defaults.
+The API must not be directly internet-reachable. The Compose host binding is restricted to loopback (`127.0.0.1:8000:8000`) and must remain so for a host-level proxy deployment. If the chosen proxy runs in a container, move the API behind a dedicated private Docker network shared only with that proxy and remove host-port publication entirely. Do not invent a proxy IP or CIDR in repository defaults.
 
 If Uvicorn proxy-header support is enabled, its trusted forwarded-allowlist must contain only the exact proxy peer addresses/CIDRs. Never use `*` or trust all networks. If the deployment cannot guarantee that boundary, leave proxy-header support disabled. OIDC URL construction and origin authorization must remain independent of forwarded headers even when Uvicorn trusts them for other framework behavior.
 
