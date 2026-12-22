@@ -1,6 +1,6 @@
 # Trusted BTC Policy Approval Storage Design
 
-Status: implementation plan; not an active approval workflow.
+Status: design specification with additive database schema committed in migration `0039_trusted_btc_approval_registry`; ORM models, transactional storage enforcement, and API integration are not yet implemented. This is not an active approval workflow.
 
 ## Security boundary
 
@@ -21,7 +21,7 @@ The current policy store verifies the policy payload digest and its declarative 
 9. Database constraints provide uniqueness and referential integrity; they do not by themselves protect against a privileged database administrator rewriting the database. Backups and independent audit export remain necessary.
 10. No live trading execution, transaction signing, or transaction submission is introduced.
 
-## Additive persistence model
+## Additive persistence model\n\nMigration `0039_trusted_btc_approval_registry` creates the reviewer-key, key-lifecycle-event, and approval-decision tables with composite foreign keys, uniqueness constraints for decision IDs/nonces, and supporting indexes. The migration alone does not enforce append-only behavior or make the approval flow operational; those guarantees require the application-layer transaction protocol below.
 
 ### Reviewer key versions
 
