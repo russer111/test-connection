@@ -50,6 +50,7 @@ class BtcAdminSession(Base):
         nullable=False, index=True,
     )
     issuer: Mapped[str] = mapped_column(String(512), nullable=False)
+    subject: Mapped[str] = mapped_column(String(255), nullable=False)
     auth_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     acr: Mapped[str] = mapped_column(String(255), nullable=False)
     amr: Mapped[list[str]] = mapped_column(JSON, nullable=False)
@@ -116,8 +117,7 @@ class BtcAdminSessionRepository:
             or not principal.issuer
             or len(principal.issuer) > 512
             or principal.issuer != principal.issuer.strip()
-            or principal.issuer != principal.issuer
-        ):
+                    ):
             raise ValueError("BTC security principal identity is invalid")
         if not isinstance(acr, str) or not acr.strip() or len(acr) > 255:
             raise ValueError("validated OIDC acr is required")
@@ -156,6 +156,7 @@ class BtcAdminSessionRepository:
                     csrf_hash=_token_hash(csrf_token),
                     principal_id=principal.principal_id,
                     issuer=principal.issuer,
+                    subject=principal.subject,
                     auth_time=authenticated_at,
                     acr=acr,
                     amr=methods,
@@ -190,15 +191,15 @@ class BtcAdminSessionRepository:
                     .join(
                         ExternalIdentity,
                         (ExternalIdentity.user_id == BtcAdminSession.principal_id)
-                        & (ExternalIdentity.issuer == BtcAdminSession.issuer),
+                        & (ExternalIdentity.issuer == BtcAdminSession.issuer)
+                        & (ExternalIdentity.subject == BtcAdminSession.subject),
                     )
                     .where(
                         BtcAdminSession.token_hash == _token_hash(session_token),
                         BtcAdminSession.revoked_at.is_(None),
                         BtcAdminSession.expires_at > timestamp,
                         PortalUser.status == "active",
-                        ExternalIdentity.subject.is_not(None),
-                    )
+                                            )
                 )
             ).one_or_none()
         if row is None:
