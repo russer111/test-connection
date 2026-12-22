@@ -54,6 +54,8 @@ class BtcOidcProviderConfig:
     connect_timeout_seconds: float = 3.0
     read_timeout_seconds: float = 5.0
     max_token_response_bytes: int = 65_536
+    token_uri: str | None = None
+    token_endpoint_allowed_hosts: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.provider_id, str) or not _PROVIDER_ID.fullmatch(self.provider_id):
@@ -130,6 +132,31 @@ class BtcOidcProviderConfig:
             or not 1024 <= self.max_token_response_bytes <= 262_144
         ):
             raise ValueError("OIDC token response size limit is invalid")
+        if self.token_uri is None:
+            if self.token_endpoint_allowed_hosts:
+                raise ValueError("OIDC token endpoint allowlist requires a configured token URI")
+        else:
+            _https_url(self.token_uri, "OIDC token endpoint URI", allow_root=False)
+            if (
+                not isinstance(self.token_endpoint_allowed_hosts, tuple)
+                or not self.token_endpoint_allowed_hosts
+                or any(
+                    not isinstance(host, str)
+                    or not host
+                    or not host.isascii()
+                    or host != host.strip()
+                    or len(host) > 253
+                    or host.endswith(".")
+                    for host in self.token_endpoint_allowed_hosts
+                )
+                or len(set(host.lower() for host in self.token_endpoint_allowed_hosts))
+                != len(self.token_endpoint_allowed_hosts)
+            ):
+                raise ValueError("OIDC token endpoint hosts must be a unique immutable allowlist")
+            endpoint_host = urlsplit(self.token_uri).hostname
+            allowed = {host.lower() for host in self.token_endpoint_allowed_hosts}
+            if endpoint_host is None or endpoint_host.lower() not in allowed:
+                raise ValueError("OIDC token endpoint host is not in its configured allowlist")
 
     def accepts_callback(self, callback_uri: str) -> bool:
         """Return true only for a byte-for-byte configured callback URI."""
