@@ -101,7 +101,7 @@ def test_authorization_url_rejects_missing_endpoint_and_unlisted_callback():
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"authorization_endpoint_allowed_hosts": ("login.example.test",)},
+        {"authorization_uri": None, "authorization_endpoint_allowed_hosts": ("login.example.test",)},
         {"authorization_uri": "https://other.example.test/authorize",
          "authorization_endpoint_allowed_hosts": ("login.example.test",)},
         {"authorization_uri": "https://login.example.test/authorize?next=https://evil.test"},
