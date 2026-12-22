@@ -370,3 +370,115 @@ async def test_kraken_transport_chains_each_checksum_verified_update(monkeypatch
         + bytes.fromhex(samples[1].raw_payload_sha256)
     ).hexdigest()
     assert samples[1].evidence_chain_sha256 == expected_chain
+
+
+
+@pytest.mark.asyncio
+async def test_coinbase_reconnect_discards_previous_book_and_requires_new_snapshot(monkeypatch):
+    def message_snapshot(bid, bid_qty, ask, ask_qty):
+        return json.dumps({
+            "type": "snapshot", "product_id": "BTC-USD",
+            "bids": [[bid, bid_qty]], "asks": [[ask, ask_qty]],
+        })
+
+    def message_delta(bid, bid_qty):
+        return json.dumps({
+            "type": "l2update", "product_id": "BTC-USD", "time": _now(),
+            "changes": [["buy", bid, bid_qty]],
+        })
+
+    ack = json.dumps({
+        "type": "subscriptions",
+        "channels": [{"name": "level2_batch", "product_ids": ["BTC-USD"]}],
+    })
+    sockets = [
+        FakeWebSocket([ack, message_snapshot("100", "2", "101", "3"), message_delta("100", "1.5")]),
+        FakeWebSocket([ack, message_snapshot("200", "4", "201", "5"), message_delta("200", "3.5")]),
+    ]
+    monkeypatch.setattr(transports.websockets, "connect", lambda *args, **kwargs: sockets.pop(0))
+    client = transports.CoinbaseExchangeL2BatchTransport()
+    samples = []
+
+    async def on_sample(sample):
+        samples.append(sample)
+
+    with pytest.raises(ConnectionError, match="ended"):
+        await client.run_once("BTC-USD", on_sample)
+    with pytest.raises(ConnectionError, match="ended"):
+        await client.run_once("BTC-USD", on_sample)
+
+    assert len(samples) == 2
+    assert samples[0].book.bids[0] == (Decimal("100"), Decimal("1.5"))
+    assert samples[1].book.bids[0] == (Decimal("200"), Decimal("3.5"))
+    assert samples[0].snapshot_payload_sha256 != samples[1].snapshot_payload_sha256
+    assert samples[1].update_event_count == 1
+    assert samples[1].event_payload_sha256 == (samples[1].raw_payload_sha256,)
+
+
+@pytest.mark.asyncio
+async def test_kraken_reconnect_discards_previous_book_and_requires_new_snapshot(monkeypatch):
+    first_bids = {Decimal("100.00"): Decimal("2.000")}
+    first_asks = {Decimal("101.00"): Decimal("3.000")}
+    first_updated_bids = {Decimal("100.00"): Decimal("2.500")}
+    second_bids = {Decimal("200.00"): Decimal("4.000")}
+    second_asks = {Decimal("201.00"): Decimal("5.000")}
+    second_updated_bids = {Decimal("200.00"): Decimal("4.500")}
+    checksums = [
+        kraken_v2_book_checksum(first_bids, first_asks),
+        kraken_v2_book_checksum(first_updated_bids, first_asks),
+        kraken_v2_book_checksum(second_bids, second_asks),
+        kraken_v2_book_checksum(second_updated_bids, second_asks),
+    ]
+
+    def ack():
+        return json.dumps({
+            "method": "subscribe", "success": True,
+            "result": {"channel": "book", "symbol": "BTC/USD", "depth": 100},
+            "req_id": 1,
+        })
+
+    def snapshot(price, qty, ask_price, ask_qty, checksum):
+        return (
+            '{"channel":"book","type":"snapshot","data":[{"symbol":"BTC/USD",'
+            '"timestamp":"' + _now() + '","bids":[{"price":' + price
+            + ',"qty":' + qty + '}],"asks":[{"price":' + ask_price
+            + ',"qty":' + ask_qty + '}],"checksum":' + str(checksum) + '}]}'
+        )
+
+    def update(price, qty, checksum):
+        return (
+            '{"channel":"book","type":"update","data":[{"symbol":"BTC/USD",'
+            '"timestamp":"' + _now() + '","bids":[{"price":' + price
+            + ',"qty":' + qty + '}],"asks":[],"checksum":' + str(checksum) + '}]}'
+        )
+
+    sockets = [
+        FakeWebSocket([
+            ack(),
+            snapshot("100.00", "2.000", "101.00", "3.000", checksums[0]),
+            update("100.00", "2.500", checksums[1]),
+        ]),
+        FakeWebSocket([
+            ack(),
+            snapshot("200.00", "4.000", "201.00", "5.000", checksums[2]),
+            update("200.00", "4.500", checksums[3]),
+        ]),
+    ]
+    monkeypatch.setattr(transports.websockets, "connect", lambda *args, **kwargs: sockets.pop(0))
+    client = transports.KrakenSpotV2BookTransport()
+    samples = []
+
+    async def on_sample(sample):
+        samples.append(sample)
+
+    with pytest.raises(ConnectionError, match="ended"):
+        await client.run_once("BTC/USD", on_sample)
+    with pytest.raises(ConnectionError, match="ended"):
+        await client.run_once("BTC/USD", on_sample)
+
+    assert len(samples) == 4
+    assert samples[2].book.bids[0] == (Decimal("200.00"), Decimal("4.000"))
+    assert samples[3].book.bids[0] == (Decimal("200.00"), Decimal("4.500"))
+    assert samples[0].snapshot_payload_sha256 != samples[2].snapshot_payload_sha256
+    assert samples[3].update_event_count == 1
+    assert samples[3].event_payload_sha256 == (samples[3].raw_payload_sha256,)
