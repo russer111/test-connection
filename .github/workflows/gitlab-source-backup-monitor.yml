@@ -1,0 +1,65 @@
+name: GitLab backup monitor
+
+on:
+  schedule:
+    - cron: "0 17 * * *"
+  workflow_run:
+    workflows:
+      - Daily GitLab source backup
+    types:
+      - completed
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: gitlab-source-backup-monitor
+  cancel-in-progress: false
+
+jobs:
+  verify-scheduled-backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check completed backup result
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success'
+        env:
+          BACKUP_URL: ${{ github.event.workflow_run.html_url }}
+          BACKUP_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        shell: bash
+        run: |
+          echo "::error::Daily GitLab backup finished with conclusion: ${BACKUP_CONCLUSION}"
+          echo "Backup run: ${BACKUP_URL}"
+          exit 1
+
+      - name: Verify that today's scheduled backup succeeded
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          today="$(date -u +%F)"
+          response="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/gitlab-source-backup.yml/runs?event=schedule&per_page=20")"
+          latest="$(jq -r --arg today "$today" '
+            [.workflow_runs[]
+              | select(.created_at[0:10] == $today)]
+            | sort_by(.created_at)
+            | last
+            | if . == null then empty else [.status, (.conclusion // ""), .html_url] | @tsv end
+          ' <<< "$response")"
+
+          if [[ -z "$latest" ]]; then
+            echo "::error::No scheduled GitLab backup run was recorded today (UTC date: $today)."
+            exit 1
+          fi
+
+          IFS=$'\t' read -r status conclusion url <<< "$latest"
+          if [[ "$status" != "completed" || "$conclusion" != "success" ]]; then
+            echo "::error::Today's scheduled GitLab backup is not successful: status=$status conclusion=${conclusion:-pending}"
+            echo "Backup run: $url"
+            exit 1
+          fi
+
+          echo "Today's scheduled GitLab backup succeeded: $url"
