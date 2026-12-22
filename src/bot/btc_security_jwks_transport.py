@@ -66,6 +66,8 @@ class BtcOidcPinnedResolver(aiohttp.abc.AbstractResolver):
             raise OSError("JWKS resolver received an unexpected hostname")
         if isinstance(port, bool) or not isinstance(port, int) or port != 443:
             raise OSError("JWKS resolver received an unexpected port")
+        if family not in (socket.AF_UNSPEC, socket.AF_INET, socket.AF_INET6):
+            raise OSError("JWKS resolver received an unsupported address family")
         try:
             answers = await self._getaddrinfo(self._hostname, port)
         except Exception as exc:
@@ -137,8 +139,10 @@ class BtcOidcPinnedResolver(aiohttp.abc.AbstractResolver):
                     "flags": 0,
                 }
             )
+        if family != socket.AF_UNSPEC:
+            resolved = [item for item in resolved if item["family"] == family]
         if not resolved:
-            raise OSError("JWKS DNS answer set contains no usable addresses")
+            raise OSError("JWKS DNS answer set contains no usable addresses for requested family")
         return resolved
 
     async def close(self) -> None:
