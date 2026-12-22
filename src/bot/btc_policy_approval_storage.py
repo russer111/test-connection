@@ -344,10 +344,10 @@ class BtcPolicyApprovalRegistry:
                     "evidence_ref": evidence, "event_payload": payload,
                 }
                 session.add(BtcPolicyReviewerKeyEvent(
-                    **{k: base[k] for k in (
-                        "event_id", "principal_id", "key_version", "event_type",
-                        "event_at", "actor_principal_id", "evidence_ref", "event_payload",
-                    )},
+                    event_id=event_id, principal_id=principal_id,
+                    key_version=key_version, event_type=event_type,
+                    event_at=when, actor_principal_id=actor,
+                    evidence_ref=evidence, event_payload=payload,
                     event_sha256=_sha256(base),
                 ))
                 await session.flush()
