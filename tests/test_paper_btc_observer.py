@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import event, select
 
+import bot.paper_btc_observer as btc_observer
 from bot.paper_btc_observer import (
     get_paper_btc_run_status,
     record_paper_btc_observation,
@@ -11,6 +12,7 @@ from bot.paper_btc_observer import (
 )
 from bot.storage import (
     MarketStore,
+    PaperPortfolio,
     PaperPortfolioValuationSnapshot,
     PaperRunObservation,
 )
@@ -949,4 +951,46 @@ async def test_btc_observer_read_paths_reject_tampered_indexed_snapshot_values()
         )
     with pytest.raises(ValueError, match="accounting reconciliation"):
         await store.get_paper_portfolio_valuation_history(strategy)
+    await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_reconciles_inside_portfolio_lock_transaction(monkeypatch):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "btc-observer-locked-reconciliation"
+    started_at = datetime.now(UTC)
+    await store.open_paper_portfolio(
+        strategy_id=strategy,
+        initial_cash="1",
+        event_key="btc-observer-locked-reconciliation-opening",
+        base_currency="BTC",
+        created_at=started_at,
+    )
+    observed = {}
+
+    async def reconcile_in_transaction(store_arg, strategy_id, *, session=None):
+        assert store_arg is store
+        assert strategy_id == strategy
+        assert session is not None
+        assert session.in_transaction()
+        portfolio = await session.get(PaperPortfolio, strategy_id)
+        assert portfolio is not None
+        observed["session"] = session
+        observed["portfolio_status"] = portfolio.status
+        return {"status": "RECONCILED", "issues": []}
+
+    monkeypatch.setattr(
+        btc_observer, "reconcile_paper_portfolio", reconcile_in_transaction
+    )
+    result = await start_paper_btc_run(
+        store,
+        run_id="btc-observer-locked-reconciliation-run",
+        strategy_id=strategy,
+        config={},
+        started_at=started_at,
+    )
+    assert result["status"] == "RUNNING"
+    assert observed["portfolio_status"] == "ACTIVE"
+    assert "session" in observed
     await store.close()
