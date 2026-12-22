@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import socket
 
 import aiohttp
@@ -82,6 +83,44 @@ async def test_pinned_resolver_rejects_unsupported_or_unavailable_address_family
         await resolver.resolve("login.example.test", 443, family=socket.AF_UNIX)
     with pytest.raises(OSError, match="no usable addresses for requested family"):
         await resolver.resolve("login.example.test", 443, family=socket.AF_INET6)
+
+
+@pytest.mark.asyncio
+async def test_pinned_resolver_enforces_independent_dns_timeout():
+    async def stalled_lookup(_host, _port):
+        await asyncio.sleep(1)
+        return [answer("93.184.216.34")]
+
+    resolver = BtcOidcPinnedResolver(
+        hostname="login.example.test",
+        getaddrinfo=stalled_lookup,
+        dns_timeout_seconds=0.01,
+    )
+    with pytest.raises(OSError, match="DNS resolution timed out"):
+        await resolver.resolve("login.example.test", 443)
+
+
+@pytest.mark.asyncio
+async def test_pinned_resolver_revalidates_dns_answers_on_each_resolution():
+    answers = [[answer("93.184.216.34")], [answer("1.1.1.1")]]
+    calls = 0
+
+    async def changing_lookup(_host, _port):
+        nonlocal calls
+        result = answers[calls]
+        calls += 1
+        return result
+
+    resolver = BtcOidcPinnedResolver(
+        hostname="login.example.test",
+        getaddrinfo=changing_lookup,
+    )
+    first = await resolver.resolve("login.example.test", 443)
+    second = await resolver.resolve("login.example.test", 443)
+
+    assert first[0]["host"] == "93.184.216.34"
+    assert second[0]["host"] == "1.1.1.1"
+    assert calls == 2
 
 
 @pytest.mark.parametrize(
