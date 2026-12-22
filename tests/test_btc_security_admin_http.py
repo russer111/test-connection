@@ -43,7 +43,10 @@ def _session():
 
 
 def _request(method="GET", *, cookies=None, headers=None):
-    raw_headers = [(key.lower().encode(), value.encode()) for key, value in (headers or {}).items()]
+    supplied_headers = dict(headers or {})
+    if cookies:
+        supplied_headers["cookie"] = "; ".join(f"{key}={value}" for key, value in cookies.items())
+    raw_headers = [(key.lower().encode(), value.encode()) for key, value in supplied_headers.items()]
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -58,10 +61,7 @@ def _request(method="GET", *, cookies=None, headers=None):
         "client": ("127.0.0.1", 12345),
         "server": ("portal.example.test", 443),
     }
-    request = Request(scope)
-    if cookies:
-        request._cookies = dict(cookies)
-    return request
+    return Request(scope)
 
 
 class _SessionRepository:
