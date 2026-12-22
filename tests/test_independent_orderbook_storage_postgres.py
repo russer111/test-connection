@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -64,8 +65,8 @@ async def test_postgres_independent_spot_l2_persistence_and_idempotency():
             provider="coinbase_exchange",
             instrument=instrument,
             event_time=now,
-            bids=((__import__("decimal").Decimal("100.00"), __import__("decimal").Decimal("2.000")),),
-            asks=((__import__("decimal").Decimal("101.00"), __import__("decimal").Decimal("3.000")),),
+            bids=((Decimal("100.00"), Decimal("2.000")),),
+            asks=((Decimal("101.00"), Decimal("3.000")),),
         )
         sample = BookTransportSample(
             book=book,
