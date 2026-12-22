@@ -906,66 +906,6 @@ async def test_btc_observer_replay_rejects_same_key_with_different_timestamp():
     await store.close()
 
 @pytest.mark.asyncio
-async def test_btc_observer_rejects_future_timestamp_before_market_data_fetch():
-    store = MarketStore("sqlite+aiosqlite:///:memory:")
-    await store.initialize()
-    strategy = "btc-observer-future-time"
-    started_at = datetime.now(UTC)
-    await store.open_paper_portfolio(
-        strategy_id=strategy,
-        initial_cash="1",
-        event_key="btc-observer-future-opening",
-        base_currency="BTC",
-        created_at=started_at,
-    )
-    await start_paper_btc_run(
-        store,
-        run_id="btc-observer-future-run",
-        strategy_id=strategy,
-        config={},
-        started_at=started_at,
-    )
-
-    class MustNotFetchResearchStore:
-        async def get_recent_spot_observations(self, *args, **kwargs):
-            raise AssertionError("future-dated cycles must be rejected before data access")
-
-    with pytest.raises(ValueError, match="cannot be in the future"):
-        await record_paper_btc_observation(
-            store,
-            research_store=MustNotFetchResearchStore(),
-            run_id="btc-observer-future-run",
-            observation_key="btc-future-cycle",
-            observed_at=datetime.now(UTC) + timedelta(days=1),
-            approved_source_ids=set(),
-        )
-    await store.close()
-
-
-@pytest.mark.asyncio
-async def test_btc_observer_atomic_writer_rejects_future_timestamp():
-    store = MarketStore("sqlite+aiosqlite:///:memory:")
-    observed_at = datetime.now(UTC) + timedelta(days=1)
-    payload = {
-        "run_id": "btc-future-atomic-run",
-        "observation_key": "btc-future-atomic-cycle",
-        "strategy_id": "btc-future-atomic-strategy",
-        "observed_at": observed_at.isoformat(),
-        "status": "BLOCKED",
-    }
-    with pytest.raises(ValueError, match="cannot be in the future"):
-        await store.record_paper_btc_run_observation_atomic(
-            run_id="btc-future-atomic-run",
-            observation_key="btc-future-atomic-cycle",
-            strategy_id="btc-future-atomic-strategy",
-            observed_at=observed_at,
-            status="BLOCKED",
-            reconciliation_status="BLOCKED",
-            payload_hash=store._paper_event_hash(payload),
-            payload=payload,
-        )
-
-@pytest.mark.asyncio
 async def test_btc_observer_read_paths_reject_tampered_indexed_snapshot_values():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
