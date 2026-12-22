@@ -60,6 +60,52 @@ Before accepting an idea, add:
 - independent tests, including adversarial/replay/concurrency cases;
 - decision, owner, and follow-up commit/PR.
 
+## Source-backed findings — first documentation pass (2026-12-22)
+
+This is a documentation-level review of official documentation/repository metadata, not a source-code security audit.
+
+### NautilusTrader
+- Official overview: https://nautilustrader.io/docs/latest/concepts/overview/
+- Official architecture: https://nautilustrader.io/docs/latest/concepts/architecture/
+- Confirmed design features: event-driven architecture, message bus, explicit risk/portfolio components, adapters, and shared core concepts across backtest/sandbox/live contexts.
+- Candidate: borrow the discipline of deterministic event ordering and explicit boundaries; test replay determinism in our own code.
+- Caveat: official docs explicitly note that live behavior can differ due to venue, transport, timing, persistence, external activity and reconciliation. Our Paper replay must model those uncertainties rather than claim perfect live parity.
+- License: not verified in this pass. No code reuse until exact repository license and target files are checked.
+- Status: CANDIDATE; docs reviewed, source code and license audit pending.
+
+### Hummingbot
+- Official docs: https://hummingbot.org/docs/
+- Official repository: https://github.com/hummingbot/hummingbot
+- Repository metadata and LICENSE identify Apache-2.0 for the main Hummingbot repository. Confirm again for any companion repository/file before reuse.
+- Current docs distinguish CLOB connectors and AMM DEX connectors and describe Gateway as middleware for DEX connectors.
+- Candidate: inspect connector contracts, order-book lifecycle/recovery, and AMM adapter boundaries separately.
+- Caveat: CLOB order books and order lifecycle are not equivalent to THORChain pool swaps. Gateway/AMM route semantics need independent review; do not infer THORChain support.
+- Status: CANDIDATE; official docs and main-repository license checked, implementation/security review pending.
+
+### Freqtrade
+- Official backtesting docs: https://www.freqtrade.io/en/stable/backtesting/
+- Current repository pyproject identifies `GPL-3.0-only`; LICENSE is GPLv3.
+- Useful documented cautions: backtest fees are included; dynamic pairlists can depend on current conditions and make historical results non-reproducible, so a frozen/static historical universe is preferable for repeatable experiments.
+- Candidate: adopt the reproducibility discipline (freeze universe, data version, fee model and run configuration) and evaluate protection concepts independently.
+- Licensing caveat: GPL-3.0-only is a material copyleft consideration. Prefer independently reimplementing general ideas; do not copy Freqtrade code into our repository without explicit legal compatibility review.
+- THORChain caveat: OHLCV backtests and exchange default fees do not model pool reserve curves, route hops, network/protocol fees or swap finality.
+- Status: CANDIDATE; documentation and current license metadata checked, source-code review pending.
+
+### Jesse
+- Official multi-timeframe routing docs: https://docs.jesse.trade/docs/routes.html
+- Docs explicitly warn that multi-timeframe strategies risk look-ahead bias and describe handling extra candles to avoid it, with a computational cost.
+- Candidate: use strict timestamp/availability alignment and tests that prove a higher-timeframe candle was not visible before it closed.
+- License: not verified in this pass. No code reuse until exact repository license and files are checked.
+- Status: CANDIDATE; docs reviewed, source code and license audit pending.
+
+### OctoBot
+- Official architecture: https://www.octobot.cloud/en/guides/octobot-developers-environment/architecture
+- Official backtesting package docs: https://oss.octobot.online/developers/packages/backtesting
+- Docs describe producer-consumer async channels, event-triggered evaluation, and replaying historical data through the same channel infrastructure with ordered priorities.
+- Candidate: study causal event ordering and deterministic channel draining; test queue bounds, backpressure, duplicate delivery, cancellation and recovery before considering any channel abstraction.
+- License: not verified in this pass. No code reuse until exact repository license and files are checked.
+- Status: CANDIDATE; docs reviewed, source code and license audit pending.
+
 ## Immediate research queue
 
 1. NautilusTrader: inspect message/event contracts, deterministic replay, clock semantics, persistence/recovery and risk boundaries. Extract patterns only; no runtime adoption.
