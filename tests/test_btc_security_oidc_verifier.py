@@ -10,7 +10,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from bot.btc_security_jwks import BtcOidcJwksPolicy
 from bot.btc_security_jwks_cache import BtcOidcJwksCachePolicy
+from bot.btc_security_jwks import BtcOidcJwksError
 from bot.btc_security_oidc_provider import BtcOidcProviderConfig
+from bot.btc_security_oidc_validation import BtcOidcIdTokenPolicy
 from bot.btc_security_oidc_verifier import (
     BtcOidcIdTokenVerificationError,
     BtcOidcIdTokenVerifier,
@@ -25,7 +27,7 @@ class _FakeCache:
     async def get_signing_key(self, kid):
         self.requested_kids.append(kid)
         if kid != "trusted-key":
-            raise ValueError("unknown key")
+            raise BtcOidcJwksError("unknown key")
         return self.key
 
 
@@ -106,10 +108,7 @@ async def test_verifier_rejects_nonce_mismatch(provider_and_signing_material):
     verifier = BtcOidcIdTokenVerifier(
         provider=provider,
         cache=cache,
-        policy=__import__(
-            "bot.btc_security_oidc_validation",
-            fromlist=["BtcOidcIdTokenPolicy"],
-        ).BtcOidcIdTokenPolicy(
+        policy=BtcOidcIdTokenPolicy(
             issuer=provider.issuer,
             client_id=provider.client_id,
             allowed_algorithms=provider.allowed_signing_algorithms,
@@ -129,10 +128,7 @@ async def test_verifier_rejects_unknown_kid(provider_and_signing_material):
     verifier = BtcOidcIdTokenVerifier(
         provider=provider,
         cache=cache,
-        policy=__import__(
-            "bot.btc_security_oidc_validation",
-            fromlist=["BtcOidcIdTokenPolicy"],
-        ).BtcOidcIdTokenPolicy(
+        policy=BtcOidcIdTokenPolicy(
             issuer=provider.issuer,
             client_id=provider.client_id,
             allowed_algorithms=provider.allowed_signing_algorithms,
@@ -166,10 +162,7 @@ async def test_verifier_rejects_wrong_audience(provider_and_signing_material):
     verifier = BtcOidcIdTokenVerifier(
         provider=provider,
         cache=cache,
-        policy=__import__(
-            "bot.btc_security_oidc_validation",
-            fromlist=["BtcOidcIdTokenPolicy"],
-        ).BtcOidcIdTokenPolicy(
+        policy=BtcOidcIdTokenPolicy(
             issuer=provider.issuer,
             client_id=provider.client_id,
             allowed_algorithms=provider.allowed_signing_algorithms,
