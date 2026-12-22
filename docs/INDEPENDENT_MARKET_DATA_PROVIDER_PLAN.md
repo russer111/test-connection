@@ -36,6 +36,24 @@ These are candidates for independent collection, not yet approved production dep
 8. No silent fallback: a provider failure is visible in health and provenance. Another venue may independently continue collecting its own data, but cannot overwrite the failed venue's status.
 9. Keep risk gating fail-closed when required venue coverage or independent-source quorum is missing.
 
+## Protocol-specific implementation notes
+
+### Coinbase Exchange L2
+- Use the public Exchange feed `wss://ws-feed.exchange.coinbase.com` and the `level2` channel (not the Advanced Trade API).
+- Coinbase documents the L2 channel as delivering a full snapshot followed by absolute-size changes; a zero size removes a level.
+- The L2 snapshot/update schema does not expose a per-message sequence field or a snapshot event timestamp. Do not invent either. The parser holds the snapshot as not-yet-publishable evidence until the first timestamped `l2update`; transport receive time must be recorded separately by the future collector.
+- Coinbase documents guaranteed delivery for `level2`. Any disconnect/reconnect still invalidates the local image: discard it and require a new snapshot before publishing again. Do not apply generic sequence-gap logic to this channel.
+- If a future implementation needs explicit sequence continuity, it must be a separately designed Level 3/full-channel reconstruction with the documented REST snapshot bridge, not an assumed property of L2.
+
+### Kraken Spot v2 L2
+- Use `wss://ws.kraken.com/v2`, `book` channel, and explicit native symbols such as `BTC/USD`.
+- Snapshot and update messages carry CRC32 checksums. Verify every received snapshot/update; mismatch invalidates and clears the book.
+- Decode JSON floating-point tokens as `Decimal` (for example `json.loads(..., parse_float=Decimal)`) to preserve the scale required by Kraken's checksum. Binary floats are not acceptable.
+- Apply all changes in message order, including repeated updates to the same level; zero quantity removes a level. Reconnect requires a fresh snapshot and checksum verification.
+- Kraken book messages do not provide a monotonic sequence cursor; checksum validation plus ordered WebSocket processing is the venue-native integrity mechanism. Do not invent sequence IDs.
+
+The first parser-only implementation lives in `src/bot/independent_orderbook_streams.py`. It is deliberately not wired to collectors, storage, health, or signal calculations. Coinbase snapshots are not emitted as timestamped observations until a timestamped delta arrives. Kraken checksum logic is checked against the exchange's published CRC32 test vector. This is a parsing milestone only, not a production-ready feed.
+
 ## Implementation sequence
 
 1. Add provider contracts and typed envelopes for book snapshots, book deltas, and trade events; keep raw payload evidence and lineage.
