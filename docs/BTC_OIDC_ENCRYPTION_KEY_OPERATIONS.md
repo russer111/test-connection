@@ -69,6 +69,8 @@ The cleanup method deletes at most 1,000 rows per call (default 100), using row 
 
 Cleanup is storage maintenance, not a substitute for key lifecycle checks. A zero deletion count means no eligible rows were found in that batch; it does not prove that no row uses an old key unless all eligible batches have been processed and the remaining version counts have been inspected.
 
+**Current wiring limitation:** the cleanup method exists, but this change does not install a periodic scheduler or background worker. Until a separately reviewed maintenance worker is implemented, cleanup must be invoked explicitly by an operator or controlled maintenance job. Do not assume expired rows are automatically removed; monitor invocation results and backlog.
+
 ## Security boundaries and release blockers
 
 The transaction repository validates HTTPS URI syntax but does **not** enforce a provider-specific exact redirect-URI allowlist. That allowlist must be enforced by the trusted OIDC provider adapter before any transaction is created or used. This repository also does not perform OIDC discovery, token exchange, JWT/JWKS/signature/issuer/audience validation, browser-cookie handling, rate limiting, or session authentication.
