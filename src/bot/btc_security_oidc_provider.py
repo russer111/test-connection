@@ -56,6 +56,9 @@ class BtcOidcProviderConfig:
     max_token_response_bytes: int = 65_536
     token_uri: str | None = None
     token_endpoint_allowed_hosts: tuple[str, ...] = ()
+    authorization_uri: str | None = None
+    authorization_endpoint_allowed_hosts: tuple[str, ...] = ()
+    require_authorization_response_iss: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.provider_id, str) or not _PROVIDER_ID.fullmatch(self.provider_id):
@@ -157,6 +160,34 @@ class BtcOidcProviderConfig:
             allowed = {host.lower() for host in self.token_endpoint_allowed_hosts}
             if endpoint_host is None or endpoint_host.lower() not in allowed:
                 raise ValueError("OIDC token endpoint host is not in its configured allowlist")
+
+        if not isinstance(self.require_authorization_response_iss, bool):
+            raise ValueError("OIDC authorization response issuer requirement must be boolean")
+        if self.authorization_uri is None:
+            if self.authorization_endpoint_allowed_hosts:
+                raise ValueError("OIDC authorization endpoint allowlist requires a configured authorization URI")
+        else:
+            _https_url(self.authorization_uri, "OIDC authorization endpoint URI", allow_root=False)
+            if (
+                not isinstance(self.authorization_endpoint_allowed_hosts, tuple)
+                or not self.authorization_endpoint_allowed_hosts
+                or any(
+                    not isinstance(host, str)
+                    or not host
+                    or not host.isascii()
+                    or host != host.strip()
+                    or len(host) > 253
+                    or host.endswith(".")
+                    for host in self.authorization_endpoint_allowed_hosts
+                )
+                or len(set(host.lower() for host in self.authorization_endpoint_allowed_hosts))
+                != len(self.authorization_endpoint_allowed_hosts)
+            ):
+                raise ValueError("OIDC authorization endpoint hosts must be a unique immutable allowlist")
+            endpoint_host = urlsplit(self.authorization_uri).hostname
+            allowed = {host.lower() for host in self.authorization_endpoint_allowed_hosts}
+            if endpoint_host is None or endpoint_host.lower() not in allowed:
+                raise ValueError("OIDC authorization endpoint host is not in its configured allowlist")
 
     def accepts_callback(self, callback_uri: str) -> bool:
         """Return true only for a byte-for-byte configured callback URI."""
