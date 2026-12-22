@@ -7,6 +7,7 @@ handling, identity lookup, session issuance, or HTTP routing.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 import jwt
 
@@ -19,6 +20,10 @@ from bot.btc_security_oidc_validation import (
     VerifiedBtcOidcIdToken,
     validate_btc_oidc_id_token,
 )
+
+
+_KID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+_ALLOWED_JOSE_HEADERS = frozenset({"alg", "kid", "typ"})
 
 
 class BtcOidcIdTokenVerificationError(ValueError):
@@ -69,9 +74,16 @@ class BtcOidcIdTokenVerifier:
             header = jwt.get_unverified_header(token)
         except jwt.PyJWTError as exc:
             raise BtcOidcIdTokenVerificationError("OIDC ID token header is malformed") from exc
+        algorithm = header.get("alg")
         kid = header.get("kid")
-        if not isinstance(kid, str) or not kid or len(kid) > 128:
+        if not isinstance(algorithm, str) or algorithm not in self.policy.allowed_algorithms:
+            raise BtcOidcIdTokenVerificationError("OIDC ID token signing algorithm is not allowed")
+        if not isinstance(kid, str) or not _KID_PATTERN.fullmatch(kid):
             raise BtcOidcIdTokenVerificationError("OIDC ID token key identifier is invalid")
+        if set(header) - _ALLOWED_JOSE_HEADERS:
+            raise BtcOidcIdTokenVerificationError("OIDC ID token contains unsupported JOSE headers")
+        if "typ" in header and header["typ"] != "JWT":
+            raise BtcOidcIdTokenVerificationError("OIDC ID token typ header is invalid")
         try:
             signing_key = await self.cache.get_signing_key(kid)
             return validate_btc_oidc_id_token(
