@@ -275,5 +275,46 @@ async def test_postgres_okx_l2_adapter_persistence_replay_conflict_and_race():
         conflict = {**payload, "raw_payload_sha256": "f" * 64}
         with pytest.raises(ValueError, match="Conflicting OKX L2"):
             await store.save_okx_order_book_observation(conflict)
+
+        # Race two different payloads for a fresh sequence. Exactly one may win;
+        # the losing unique-key insert must surface the same domain conflict,
+        # not leak a backend-specific IntegrityError.
+        race_sequence_id = str(int(uuid4().hex, 16))
+        race_payload_a = {**payload, "sequence_id": race_sequence_id}
+        race_payload_b = {
+            **race_payload_a,
+            "raw_payload_sha256": "e" * 64,
+        }
+        barrier = asyncio.Barrier(2)
+
+        async def persist_conflicting(candidate):
+            await barrier.wait()
+            return await store.save_okx_order_book_observation(candidate)
+
+        outcomes = await asyncio.gather(
+            persist_conflicting(race_payload_a),
+            persist_conflicting(race_payload_b),
+            return_exceptions=True,
+        )
+        successes = [item for item in outcomes if isinstance(item, int)]
+        failures = [item for item in outcomes if isinstance(item, Exception)]
+        assert len(successes) == 1, outcomes
+        assert len(failures) == 1, outcomes
+        assert isinstance(failures[0], ValueError), outcomes
+        assert "Conflicting OKX L2" in str(failures[0])
+
+        async with store.sessions() as session:
+            raced_row = await session.scalar(
+                select(OKXSpotBookObservation).where(
+                    OKXSpotBookObservation.provider_id == "okx",
+                    OKXSpotBookObservation.instrument == "BTC-USDT",
+                    OKXSpotBookObservation.sequence_id == race_sequence_id,
+                )
+            )
+        assert raced_row is not None
+        assert raced_row.raw_payload_sha256 in {
+            race_payload_a["raw_payload_sha256"],
+            race_payload_b["raw_payload_sha256"],
+        }
     finally:
         await store.close()
