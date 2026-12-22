@@ -402,9 +402,9 @@ async def test_coinbase_reconnect_discards_previous_book_and_requires_new_snapsh
     async def on_sample(sample):
         samples.append(sample)
 
-    with pytest.raises(ConnectionError, match="ended"):
+    with pytest.raises(ConnectionError, match="closed"):
         await client.run_once("BTC-USD", on_sample)
-    with pytest.raises(ConnectionError, match="ended"):
+    with pytest.raises(ConnectionError, match="closed"):
         await client.run_once("BTC-USD", on_sample)
 
     assert len(samples) == 2
@@ -471,9 +471,9 @@ async def test_kraken_reconnect_discards_previous_book_and_requires_new_snapshot
     async def on_sample(sample):
         samples.append(sample)
 
-    with pytest.raises(ConnectionError, match="ended"):
+    with pytest.raises(ConnectionError, match="closed"):
         await client.run_once("BTC/USD", on_sample)
-    with pytest.raises(ConnectionError, match="ended"):
+    with pytest.raises(ConnectionError, match="closed"):
         await client.run_once("BTC/USD", on_sample)
 
     assert len(samples) == 4
