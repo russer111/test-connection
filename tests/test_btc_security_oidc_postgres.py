@@ -5,8 +5,12 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 
-from bot.btc_security_oidc_transactions import BtcOidcLoginTransactionRepository
+from bot.btc_security_oidc_transactions import (
+    BtcOidcLoginTransaction,
+    BtcOidcLoginTransactionRepository,
+)
 from bot.storage import MarketStore
 
 
@@ -78,6 +82,7 @@ async def test_postgres_concurrent_oidc_transaction_consumption_has_one_winner()
         await store_b.close()
         await store_a.close()
 
+
 @pytest.mark.asyncio
 async def test_postgres_oidc_cleanup_deletes_bounded_old_batch_and_preserves_live_rows():
     database_url = os.getenv("TEST_DATABASE_URL")
@@ -135,9 +140,6 @@ async def test_postgres_oidc_cleanup_deletes_bounded_old_batch_and_preserves_liv
         assert deleted_first == 1
         assert deleted_second == 1
         async with store.sessions() as session:
-            from sqlalchemy import select
-            from bot.btc_security_oidc_transactions import BtcOidcLoginTransaction
-
             remaining = set((await session.scalars(
                 select(BtcOidcLoginTransaction.id)
             )).all())
