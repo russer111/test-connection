@@ -1,0 +1,76 @@
+# Open-source trading systems research ledger
+
+Status: active research; no third-party engine is approved for adoption.
+Last reviewed: 2026-12-22
+Project branch: `feature/btc-paper-valuation-history`
+
+## Purpose and hard boundaries
+
+This ledger records engineering ideas that may help our own THORChain-focused BTC accumulation and Paper Trading system. It is not a plan to replace our architecture with another bot.
+
+Rules:
+- Do not transplant a whole project, strategy, connector, or execution stack.
+- Treat upstream documentation and marketing claims as leads, not proof.
+- Before code reuse, inspect the exact upstream repository, commit/tag, license, dependency tree, security posture, and relevant implementation/tests.
+- Reimplement small ideas behind our own contracts where that is safer than importing code.
+- Evaluate every idea against THORChain mechanics: AMM pool reserves and nonlinear price impact, route hops, protocol/network fees, swap latency/finality, failed/refunded swaps, and final BTC-denominated outcome.
+- Research and Paper environments only. No wallet keys, signing, transaction broadcast, live orders, or live execution.
+- A candidate is not "adopted" until an independent project test demonstrates its value and failure behavior.
+
+## Evaluation statuses
+
+- `UNREVIEWED`: identified, not yet assessed.
+- `CANDIDATE`: plausible fit; needs deeper source/code inspection.
+- `TESTING`: isolated implementation or experiment underway.
+- `ACCEPTED`: design decision approved for our codebase, not necessarily implemented.
+- `INTEGRATED`: implemented in our code and independently tested.
+- `REJECTED`: not suitable; retain rationale.
+- `DEFERRED`: potentially useful but lower priority than core reliability.
+
+## Initial candidate register
+
+| Upstream | Idea to investigate | Potential fit in our system | Main caveat / validation required | Initial status |
+|---|---|---|---|---|
+| NautilusTrader | Deterministic event-driven core; explicit message/event contracts; separation of data, risk, portfolio and execution boundaries; consistent event ordering between historical replay and simulation | Improve reproducibility of BTC evidence, Paper observations, recovery and future historical replay | Its general venue/order model is not a THORChain swap model. Preserve provider-specific sequence, timestamps, lineage and AMM route semantics. Do not import its runtime. | CANDIDATE |
+| Hummingbot | Connector boundary contracts; order-book snapshot/delta lifecycle; stream recovery and state handling; modular executors | Strengthen market-data adapters and stream health for order-book depth and trades; possibly later evaluate isolated DEX connector concepts | CLOB order lifecycle is not equivalent to THORChain AMM swaps. Inspect Gateway/connector code separately; verify current license, dependencies and security. | CANDIDATE |
+| Freqtrade | DataProvider and caching; reproducible backtesting/dry-run; explicit protections such as drawdown/stop guards; strategy result analytics | Research data cache, deterministic historical experiments, drawdown controls and paper-only strategy evaluation | Candle-based assumptions may hide intrabar path, liquidity and AMM price impact. Rebuild protections against our BTC-denominated ledger and THORChain costs. | CANDIDATE |
+| OctoBot | Typed async producer-consumer channels; event-triggered evaluation; modular plugin/tentacle contracts; deterministic channel draining in backtests | Reduce polling where event streams exist; isolate source adapters/evaluators; preserve causal order in replay | Async scheduling can create nondeterminism if ordering/backpressure is undefined. Validate bounded queues, cancellation, duplicate delivery and recovery. | CANDIDATE |
+| Jesse | Multi-timeframe strategy research and trade analytics | Explore research notebooks/analytics and consistent multi-timeframe feature alignment | Verify exact current APIs and source implementation; avoid look-ahead bias, candle alignment errors and assumptions that omit pool depth/fees. | UNREVIEWED |
+
+## First-pass architecture conclusions
+
+1. **Highest-priority idea to study: deterministic event/replay contracts.** We already persist observations and harden idempotency/reconciliation. The next useful step is to define an explicit event envelope (source identity, upstream lineage, event time, receive time, sequence/cursor, schema version, payload digest) and replay rules. Do not add a new bus until the current data flow proves it needs one.
+2. **Second: market-data stream recovery.** Study snapshot/delta reconciliation, sequence-gap detection, bounded buffering, stale-stream state, and recovery barriers. Our system must never silently bridge an order-book gap or treat a recovered stream as continuous without proof.
+3. **Third: reproducible simulation.** Historical replay and Paper mode should share valuation and cost semantics. A THORChain simulator must model pool reserve changes, route hops, slip/fees, latency/finality and failed/refunded swaps—not merely candle close prices.
+4. **Fourth: risk protections.** Evaluate drawdown, stale-data, liquidity-depth, source-divergence and volatility circuit breakers in BTC terms. They must be observable, testable, and fail closed; no thresholds are approved by this document.
+5. **Plugin architecture is not automatically a benefit.** Keep core contracts small and trusted. Any third-party extension must be isolated, pinned, reviewed and unable to access signing or live execution capabilities.
+
+## Required review record for each candidate
+
+Before accepting an idea, add:
+- upstream canonical repository and exact source URL;
+- reviewed tag/commit and review date;
+- license and attribution obligations;
+- relevant source files and tests inspected;
+- dependency/security findings (including transitive dependencies);
+- the specific problem in our code that it addresses;
+- THORChain-specific semantic differences;
+- failure modes and threat model;
+- small isolated experiment and expected measurable result;
+- independent tests, including adversarial/replay/concurrency cases;
+- decision, owner, and follow-up commit/PR.
+
+## Immediate research queue
+
+1. NautilusTrader: inspect message/event contracts, deterministic replay, clock semantics, persistence/recovery and risk boundaries. Extract patterns only; no runtime adoption.
+2. Hummingbot: inspect order-book snapshot/delta synchronization, sequence-gap recovery, connector data contracts and Gateway's AMM boundary. Keep CLOB and AMM semantics separate.
+3. OctoBot: inspect async channel ordering, bounded queue/backpressure, cancellation and deterministic backtest scheduling.
+4. Freqtrade: inspect DataProvider caching, dry-run accounting, backtest data integrity and protection implementation.
+5. Jesse: inspect multi-timeframe alignment, data leakage prevention and analytics/statistics.
+6. Compare each candidate against our existing code before proposing duplicate abstractions.
+
+## Current implementation boundary
+
+Our existing codebase remains authoritative. Recent work has focused on BTC Paper observer/portfolio consistency, replay integrity, idempotency, concurrency, immutable policy evidence and CI. This ledger does not claim that any upstream idea has already been implemented.
+
+PR #34 must remain Draft and unmerged unless the user explicitly authorizes otherwise. AIH and TSG remain paused. No Railway spend or live execution is authorized.
