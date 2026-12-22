@@ -467,7 +467,7 @@ class BtcPolicyApprovalRegistry:
             return None
         events = await cls._events(session, key.principal_id, key.key_version)
         try:
-            status = cls._derive_status(events)
+            status = cls._derive_status(events, key)
             if status != "active":
                 return None
             reviewer = ReviewerPublicKey(
