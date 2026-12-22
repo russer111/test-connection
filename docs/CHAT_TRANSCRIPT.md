@@ -3690,3 +3690,14 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
 - Updated `docs/BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md` with these lock-order and policy-pin requirements. Documentation commit: `1e9b698fbb8de36d6e23b63454c7bed535fb39d0`.
 - Current branch head and PR #34 head are `1e9b698fbb8de36d6e23b63454c7bed535fb39d0`. PR #34 remains open, Draft, and unmerged. No merge, force-push, deployment, or paid service was used.
 - No Actions run was visible for this documentation-only commit at the time of this note; do not describe it as CI-tested. The position-bearing observer guard remains in place. Next: implement the shared validator and atomic policy-pin/snapshot/observer persistence, then add adversarial SQLite/PostgreSQL tests before removing the guard.
+
+## 2026-12-23 — BTC Paper Observer replay/ledger audit
+
+- Rechecked the working branch and PR #34. PR #34 remains open, Draft, and unmerged; the current branch is `feature/btc-paper-valuation-history`. No merge, force-push, deployment, Railway action, or paid spend was performed.
+- Re-read the complete BTC standalone snapshot validation tail and the atomic observer writer, plus the focused tests in `tests/test_paper_btc_observer.py`, `tests/test_paper_btc_valuation.py`, and `tests/test_postgres_btc_observer_concurrency.py`.
+- Found three additional requirements before position-bearing observer snapshots can be enabled:
+  1. Standalone snapshot replay currently checks the expected digest and policy pin but does not fully re-hash/compare the stored payload and indexed accounting columns before returning replay success.
+  2. Atomic observer replay verifies the linked snapshot payload/hash but must also verify the exact quorum-policy pin for a position-bearing snapshot.
+  3. Standalone BTC validation compares submitted positions with persisted `PaperPosition` rows, but must also reconcile the complete append-only `PaperLedgerEvent` history under the same locked portfolio transaction and ensure ledger, positions, cash, quantities and cost basis agree.
+- Updated `docs/BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md` with these findings and the corresponding test requirements. Documentation commit: `877f70c4738f18575c6bac7718b2445004f1d6f6`.
+- No writer code changed in this audit. The position-bearing guard remains active. CI status for this documentation commit has not yet been checked; do not treat it as tested. Next implementation must share one session-scoped ledger/quorum/provenance validator, harden both replay paths, and add adversarial SQLite/PostgreSQL tests before relaxing either guard.
