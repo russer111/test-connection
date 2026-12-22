@@ -3528,3 +3528,30 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
 - Только после mock integration tests — PostgreSQL persistence, restart recovery/idempotency и health promotion. Никакого автоматического quorum promotion или signal use без независимого качества данных и soak testing.
 - Текущий кодовый HEAD прошёл CI. Последующий documentation-only commit обновляет plan и не меняет код.
 - PR #34 остаётся Draft и не объединён. No merge, force-push, GitLab backup, Railway spend, live trading or exchange credentials.
+
+
+## 2026-12-22 — Sequence-less venue evidence adapters and CI #2242
+
+### Typed evidence adapters
+- Added `src/bot/independent_orderbook_observations.py`:
+  - `coinbase_exchange_l2_observation` maps Coinbase `BTC-USD`-style products.
+  - `kraken_spot_v2_l2_observation` maps Kraken `BTC/USD`-style instruments.
+- Both map transport samples into the existing provider-neutral `L2BookObservation` and `SourceLineage` contracts.
+- `L2BookObservation.sequence_id` is now optional only when `sequence_semantics` explicitly explains that the venue protocol has no monotonic sequence cursor. No fabricated sequence ID is introduced.
+- The typed observation carries snapshot digest/time, latest raw event digest, rolling evidence chain, update count, normalized book digest and provider metadata. Kraken CRC32 is preserved as provider metadata.
+- Added tests for adapter lineage, native instrument mapping, explicit no-sequence semantics, and rejection of provider/instrument/checksum mismatches.
+
+### Storage architecture finding
+- Existing `MarketStore.save_order_book_sample` and typed L2 validation are Binance-specific: they require numeric `last_update_id`, Binance provider labels and Binance snapshot/update bridge semantics.
+- Existing `OKXSpotBookObservation` is also sequence-keyed.
+- Do not force Coinbase/Kraken through either path and do not synthesize sequence numbers. The next storage stage must add a separate append-only provider-neutral table with provider/instrument/evidence-chain idempotency, explicit nullable sequence semantics, source lineage, timestamps, snapshot/event/evidence hashes and normalized book payload. Then add a dedicated Alembic migration and SQLite/PostgreSQL tests.
+
+### CI #2242
+- Run `51173366115`, exact code SHA `78e05c2ff53743fb7bbb9e4b2f959c0f6a285940`.
+- Result: **SUCCESS**, **1,506 passed, 2 warnings in 76.22s**, Ruff: `All checks passed!`.
+- All 14 primary stages succeeded, including SQLite/PostgreSQL, encrypted backup/restore, Compose validation, isolated DEMO build/smoke and full Compose build/smoke.
+- Warnings unchanged: Starlette/httpx TestClient deprecation and short test HMAC key.
+
+### Safety state
+- Coinbase/Kraken adapters remain isolated and not integrated with collectors, persistence, health promotion or signal calculations.
+- PR #34 remains Draft and unmerged. No GitLab backup, Railway spending, live trading, exchange credentials, merge or force-push.
