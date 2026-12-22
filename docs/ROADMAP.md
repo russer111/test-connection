@@ -70,3 +70,19 @@
 - Require historical replay, adversarial tests, paper forward testing, statistical acceptance and independent security review before considering any separately approved live capability.
 
 Blueprint: [DEX Scalping Lab](DEX_SCALPING_LAB_BLUEPRINT.md).
+
+
+## Deferred Phase 4.5 — Whale Intelligence (future analytics research; not active)
+
+**Execution gate:** defer implementation until the core trading engine and current market-data reliability/storage milestones are completed and the user explicitly prioritizes this module. This roadmap entry records scope only; it does not authorize parallel implementation or paid data services.
+
+- Discover public wallets/accounts and maintain provenance, label confidence and entity-clustering evidence.
+- Reconstruct positions and performance separately for on-chain spot/DeFi and venue-native derivatives; never infer a complete portfolio from one address or venue.
+- Rank by risk-adjusted net performance, expectancy, drawdown, consistency, sample size and data confidence. A 75–90% win rate is only a candidate-discovery clue.
+- Measure whether current position changes and independent cohort consensus add out-of-sample predictive value to the existing market-analysis baseline.
+- Preserve point-in-time snapshots, unsuccessful/inactive candidates and raw evidence; control look-ahead, survivorship and multiple-testing bias.
+- First venue candidate: Hyperliquid public read-only data, subject to historical coverage, semantics, rate-limit and independent reconciliation tests.
+- Reuse the wallet registry, entity evidence and performance ledger as shared foundations with the future Copy Trading module, while keeping Whale Intelligence analytics and Copy Trading eligibility/execution logic strictly separate.
+- No trade copying, signing, order placement, paid data provider, or production signal is enabled by this phase.
+
+Detailed design: [WHALE_INTELLIGENCE_RESEARCH_PLAN.md](WHALE_INTELLIGENCE_RESEARCH_PLAN.md).
