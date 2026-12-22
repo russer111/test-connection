@@ -318,6 +318,7 @@ async def supervise_public_transport(
     max_backoff_seconds: float = 30.0,
     jitter_ratio: float = 0.2,
     stable_session_seconds: float = 60.0,
+    clock: Callable[[], float] = time.monotonic,
 ) -> None:
     """Retry a public read-only transport with bounded jittered backoff.
 
@@ -345,20 +346,21 @@ async def supervise_public_transport(
         or stable_session_seconds <= 0
         or not callable(run_once)
         or not callable(on_state)
+        or not callable(clock)
     ):
         raise ValueError("invalid public transport supervisor policy")
 
     backoff = initial_backoff_seconds
     while True:
         await on_state("starting", "connecting")
-        started_at = time.monotonic()
+        started_at = clock()
         try:
             await run_once()
             raise ConnectionError("public market-data WebSocket ended unexpectedly")
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            elapsed = max(0.0, time.monotonic() - started_at)
+            elapsed = max(0.0, clock() - started_at)
             error = f"{type(exc).__name__}: {exc}"
             await on_state("degraded", error)
             if elapsed >= stable_session_seconds:
