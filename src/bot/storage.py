@@ -3568,6 +3568,21 @@ class MarketStore:
                         or self._paper_event_hash(existing_event.payload) != existing_event.payload_hash
                     ):
                         raise ValueError("stored paper deposit replay integrity check failed")
+
+                    # The opening event and its portfolio row form one logical
+                    # creation record. Never acknowledge a replay if the row
+                    # is missing or its immutable opening identity diverged.
+                    existing_portfolio = await session.get(PaperPortfolio, strategy)
+                    if (
+                        existing_portfolio is None
+                        or existing_portfolio.base_currency != currency
+                        or Decimal(str(existing_portfolio.initial_cash)) != cash
+                        or _utc(existing_portfolio.created_at) != _utc(existing_event.occurred_at)
+                    ):
+                        raise ValueError(
+                            "stored paper deposit replay integrity check failed: "
+                            "portfolio opening identity is missing or inconsistent"
+                        )
                     return existing_event.id
                 existing_portfolio = await session.get(PaperPortfolio, strategy)
                 if existing_portfolio is not None:
