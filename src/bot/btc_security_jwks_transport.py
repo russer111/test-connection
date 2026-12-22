@@ -100,8 +100,25 @@ class BtcOidcPinnedResolver(aiohttp.abc.AbstractResolver):
                 raise OSError("JWKS DNS answer contains a malformed IP address") from exc
             if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
                 raise OSError("JWKS DNS answer contains an IPv4-mapped IPv6 address")
-            if not address.is_global:
-                raise OSError("JWKS DNS answer contains a non-public IP address")
+            special_purpose_networks = (
+                (
+                    ipaddress.ip_network("192.0.0.0/24"),
+                    ipaddress.ip_network("192.88.99.0/24"),
+                )
+                if address.version == 4
+                else (ipaddress.ip_network("2001::/23"),)
+            )
+            if (
+                not address.is_global
+                or address.is_private
+                or address.is_loopback
+                or address.is_link_local
+                or address.is_multicast
+                or address.is_reserved
+                or address.is_unspecified
+                or any(address in network for network in special_purpose_networks)
+            ):
+                raise OSError("JWKS DNS answer contains a non-public or special-purpose IP address")
             expected_family = socket.AF_INET if address.version == 4 else socket.AF_INET6
             if answer_family != expected_family:
                 raise OSError("JWKS DNS answer family does not match its IP address")
