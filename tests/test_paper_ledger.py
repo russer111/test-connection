@@ -211,6 +211,49 @@ async def test_paper_ledger_allows_only_one_fill_per_risk_authorization():
 
 
 @pytest.mark.asyncio
+async def test_paper_ledger_concurrent_fill_cannot_reuse_single_risk_authorization():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    await store.open_paper_portfolio(
+        strategy_id=STRATEGY,
+        initial_cash="1000",
+        event_key="opening-concurrent-single-use-risk",
+    )
+    risk = await make_authorized_risk_event(
+        store,
+        "concurrent-single-use-risk",
+        fill_event_key="concurrent-single-use-fill-a",
+    )
+    common = {
+        "strategy_id": STRATEGY,
+        "risk_event_key": risk.event_key,
+        "risk_event_id": risk.audit_event_id,
+        "intent_fingerprint": risk.intent_fingerprint,
+        "asset": "BTC",
+        "side": "BUY",
+        "quantity": "0.01",
+        "price": "10000",
+    }
+
+    outcomes = await asyncio.gather(
+        store.record_paper_fill(**{**common, "event_key": "concurrent-single-use-fill-a"}),
+        store.record_paper_fill(**{**common, "event_key": "concurrent-single-use-fill-b"}),
+        return_exceptions=True,
+    )
+    successes = [item for item in outcomes if isinstance(item, int)]
+    failures = [item for item in outcomes if isinstance(item, Exception)]
+    assert len(successes) == 1
+    assert len(failures) == 1
+    assert isinstance(failures[0], ValueError)
+    assert "already been consumed" in str(failures[0])
+
+    portfolio = await store.get_paper_portfolio(STRATEGY)
+    assert Decimal(portfolio["cash_balance"]) == Decimal("900")
+    assert len([event for event in portfolio["events"] if event["event_type"] == "FILL"]) == 1
+    await store.close()
+
+
+@pytest.mark.asyncio
 async def test_paper_ledger_rejects_direct_fill_parameter_substitution():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
