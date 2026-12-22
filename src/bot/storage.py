@@ -4409,6 +4409,7 @@ class MarketStore:
                         policy_version=risk_policy_ref["policy_version"],
                         policy_sha256=risk_policy_ref["policy_sha256"],
                         require_production=True,
+                        deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
                     )
                     if (
                         risk_policy is None
