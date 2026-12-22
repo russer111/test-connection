@@ -242,8 +242,8 @@ async def test_paper_ledger_concurrent_fill_cannot_reuse_single_risk_authorizati
         store.record_paper_fill(**{**common, "event_key": "concurrent-single-use-fill-a"}),
         return_exceptions=True,
     )
-    assert all(isinstance(item, int) for item in outcomes)
-    assert outcomes[0] == outcomes[1]
+    assert all(isinstance(item, int) for item in outcomes), repr(outcomes)
+    assert outcomes[0] == outcomes[1], repr(outcomes)
 
     portfolio = await store.get_paper_portfolio(STRATEGY)
     assert Decimal(portfolio["cash_balance"]) == Decimal("900")
