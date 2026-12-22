@@ -326,7 +326,7 @@ async def test_collector_rejects_inactive_portfolio_without_persisting():
 
 
 @pytest.mark.asyncio
-async def test_collector_integrates_real_paper_and_research_stores(monkeypatch):
+async def test_collector_rejects_unjournaled_paper_position_in_real_store(monkeypatch):
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     try:
@@ -391,24 +391,23 @@ async def test_collector_integrates_real_paper_and_research_stores(monkeypatch):
                 raw_payload={"price": price},
             )
 
-        result = await collect_paper_btc_valuation_snapshot(
-            store=store,
-            research_store=research,
-            strategy_id=strategy_id,
-            canonical_root_registry=registry,
-            risk_policy=risk_policy,
-            risk_policy_store=risk_policy_store,
-            approved_source_ids={"venue-a", "venue-b", "venue-c"},
-            observed_at=datetime.now(UTC),
-        )
-        assert result["persisted"] is True
-        assert result["valuation"]["status"] == "complete"
-        assert Decimal(result["valuation"]["market_value"]) == Decimal("0.05000")
-        assert Decimal(result["valuation"]["equity"]) == Decimal("0.15000")
+        with pytest.raises(
+            ValueError, match="BTC paper ledger reconciliation failed: position_presence_mismatch:ETH"
+        ):
+            await collect_paper_btc_valuation_snapshot(
+                store=store,
+                research_store=research,
+                strategy_id=strategy_id,
+                canonical_root_registry=registry,
+                risk_policy=risk_policy,
+                risk_policy_store=risk_policy_store,
+                approved_source_ids={"venue-a", "venue-b", "venue-c"},
+                observed_at=datetime.now(UTC),
+            )
+        # A manually inserted materialized position without its immutable
+        # risk-authorized fill event must never be treated as a valid portfolio.
         history = await store.get_paper_portfolio_valuation_history(strategy_id)
-        assert history is not None
-        assert history["snapshot_count"] == 1
-        assert Decimal(history["points"][0]["equity"]) == Decimal("0.15000")
+        assert history is None or history["snapshot_count"] == 0
     finally:
         await store.close()
 
