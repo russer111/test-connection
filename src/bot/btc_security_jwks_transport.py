@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import math
 import socket
 import ssl
 from collections.abc import Awaitable, Callable
@@ -171,6 +172,7 @@ class BtcOidcJwksHttpsTransport:
         if any(
             isinstance(value, bool)
             or not isinstance(value, (int, float))
+            or not math.isfinite(value)
             or value <= 0
             or value > 30
             for value in limits
