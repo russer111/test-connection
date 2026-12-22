@@ -228,7 +228,7 @@ def test_enabled_oidc_start_uses_fixed_provider_url_and_sets_binding_cookie():
 def test_callback_rejects_duplicate_query_and_clears_binding_cookie():
     deps, _, exchanger, _ = _dependencies()
     with _client(deps) as client:
-        client.cookies.set("btc_admin_oidc_binding", "b" * 48, domain="portal.example.test", path="/v1/admin/auth/oidc/callback", secure=True)
+        client.cookies.set("btc_admin_oidc_binding", "b" * 48, domain="portal.example.test", path="/v1/admin/auth/oidc/callback")
         response = client.get(
             "/v1/admin/auth/oidc/callback",
             params=[("state", "s" * 43), ("state", "s" * 43), ("code", "one-time"), ("iss", ISSUER)],
