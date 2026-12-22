@@ -42,17 +42,27 @@ class BtcOidcIdTokenPolicy:
             raise ValueError("OIDC client_id must be a non-empty exact string")
         if len(self.client_id) > 512:
             raise ValueError("OIDC client_id is too long")
-        if not self.allowed_algorithms or len(set(self.allowed_algorithms)) != len(self.allowed_algorithms):
-            raise ValueError("OIDC algorithms must be a non-empty unique allowlist")
+        if (
+            not isinstance(self.allowed_algorithms, tuple)
+            or not self.allowed_algorithms
+            or any(not isinstance(item, str) for item in self.allowed_algorithms)
+            or len(set(self.allowed_algorithms)) != len(self.allowed_algorithms)
+        ):
+            raise ValueError("OIDC algorithms must be a non-empty unique immutable allowlist")
         if any(algorithm not in _SUPPORTED_ALGORITHMS for algorithm in self.allowed_algorithms):
             raise ValueError("OIDC algorithm is not supported by this validator")
-        if isinstance(self.clock_skew_seconds, bool) or not 0 <= self.clock_skew_seconds <= 120:
-            raise ValueError("OIDC clock skew must be between 0 and 120 seconds")
+        if (
+            isinstance(self.clock_skew_seconds, bool)
+            or not isinstance(self.clock_skew_seconds, int)
+            or not 0 <= self.clock_skew_seconds <= 120
+        ):
+            raise ValueError("OIDC clock skew must be an integer from 0 to 120 seconds")
         if (
             isinstance(self.max_token_age_seconds, bool)
+            or not isinstance(self.max_token_age_seconds, int)
             or not 1 <= self.max_token_age_seconds <= 3600
         ):
-            raise ValueError("OIDC maximum token age must be between 1 and 3600 seconds")
+            raise ValueError("OIDC maximum token age must be an integer from 1 to 3600 seconds")
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +143,12 @@ def validate_btc_oidc_id_token(
         raise BtcOidcTokenValidationError("OIDC token key identifier does not match trusted key")
     if any(name in header for name in ("jku", "x5u", "jwk")):
         raise BtcOidcTokenValidationError("OIDC token-controlled key references are forbidden")
+    if "crit" in header or "b64" in header:
+        raise BtcOidcTokenValidationError("OIDC critical or unencoded-payload headers are unsupported")
+    if set(header) - {"alg", "kid", "typ"}:
+        raise BtcOidcTokenValidationError("OIDC JWT contains unsupported JOSE header parameters")
+    if "typ" in header and header["typ"] != "JWT":
+        raise BtcOidcTokenValidationError("OIDC JWT typ header is invalid")
 
     try:
         claims = jwt.decode(
