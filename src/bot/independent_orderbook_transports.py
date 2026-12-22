@@ -37,7 +37,7 @@ class BookTransportSample:
     snapshot_received_at: datetime
     raw_payload_sha256: str
     snapshot_payload_sha256: str
-    event_payload_sha256: tuple[str, ...]
+    previous_evidence_sha256: str | None
     evidence_chain_sha256: str
     update_event_count: int
 
@@ -52,28 +52,32 @@ class BookTransportSample:
         ):
             if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
                 raise ValueError("payload digests must be lowercase SHA-256 hex")
-        if not isinstance(self.event_payload_sha256, tuple) or len(self.event_payload_sha256) > 5000:
-            raise ValueError("event_payload_sha256 must be a bounded immutable tuple")
-        for digest in self.event_payload_sha256:
-            if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
-                raise ValueError("event payload digests must be lowercase SHA-256 hex")
-        if type(self.update_event_count) is not int or self.update_event_count != len(self.event_payload_sha256):
-            raise ValueError("update_event_count must match event payload digest count")
-        expected_chain = _seed_evidence_chain(
-            self.book.provider, self.snapshot_payload_sha256
-        )
-        for digest in self.event_payload_sha256:
+        if self.previous_evidence_sha256 is not None and (
+            len(self.previous_evidence_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in self.previous_evidence_sha256)
+        ):
+            raise ValueError("previous_evidence_sha256 must be lowercase SHA-256 hex")
+        if type(self.update_event_count) is not int or not 0 <= self.update_event_count <= 5000:
+            raise ValueError("update_event_count must be between zero and 5000")
+        seed = _seed_evidence_chain(self.book.provider, self.snapshot_payload_sha256)
+        if self.update_event_count == 0:
+            if self.previous_evidence_sha256 is not None:
+                raise ValueError("snapshot checkpoint cannot have a previous evidence hash")
+            if self.raw_payload_sha256 != self.snapshot_payload_sha256:
+                raise ValueError("snapshot checkpoint raw digest must match snapshot digest")
+            expected_chain = seed
+        else:
+            if self.previous_evidence_sha256 is None:
+                raise ValueError("update checkpoint requires previous evidence hash")
+            if self.update_event_count == 1 and self.previous_evidence_sha256 != seed:
+                raise ValueError("first update checkpoint must link to snapshot seed")
             expected_chain = _advance_evidence_chain(
-                self.book.provider, expected_chain, digest
+                self.book.provider,
+                self.previous_evidence_sha256,
+                self.raw_payload_sha256,
             )
         if expected_chain != self.evidence_chain_sha256:
-            raise ValueError("evidence chain does not match snapshot and event digest list")
-        expected_latest = (
-            self.event_payload_sha256[-1]
-            if self.event_payload_sha256 else self.snapshot_payload_sha256
-        )
-        if self.raw_payload_sha256 != expected_latest:
-            raise ValueError("latest raw payload digest does not match evidence chain tail")
+            raise ValueError("evidence chain does not match previous checkpoint and raw event")
 
 
 BookCallback = Callable[[BookTransportSample], Awaitable[None]]
@@ -170,7 +174,7 @@ class CoinbaseExchangeL2BatchTransport:
         snapshot_received_at: datetime | None = None
         snapshot_payload_sha256: str | None = None
         evidence_chain_sha256: str | None = None
-        event_payload_sha256: list[str] = []
+        previous_evidence_sha256: str | None = None
         update_event_count = 0
 
         async with websockets.connect(
@@ -227,7 +231,7 @@ class CoinbaseExchangeL2BatchTransport:
                     evidence_chain_sha256 = _seed_evidence_chain(
                         "coinbase_exchange", snapshot_payload_sha256
                     )
-                    event_payload_sha256 = []
+                    previous_evidence_sha256 = None
                     update_event_count = 0
                 parsed = book.apply(message)
                 if parsed is None:
@@ -245,12 +249,12 @@ class CoinbaseExchangeL2BatchTransport:
                     max_event_age_seconds=self.max_event_age_seconds,
                     max_future_skew_seconds=self.max_future_skew_seconds,
                 )
-                if len(event_payload_sha256) >= 5000:
+                if update_event_count >= 5000:
                     raise ConnectionError("Coinbase evidence segment reached 5000 updates; resnapshot required")
                 event_digest = _raw_digest(raw)
-                event_payload_sha256.append(event_digest)
+                previous_evidence_sha256 = evidence_chain_sha256
                 evidence_chain_sha256 = _advance_evidence_chain(
-                    "coinbase_exchange", evidence_chain_sha256, event_digest
+                    "coinbase_exchange", previous_evidence_sha256, event_digest
                 )
                 update_event_count += 1
                 sample = BookTransportSample(
@@ -259,7 +263,7 @@ class CoinbaseExchangeL2BatchTransport:
                     snapshot_received_at=snapshot_received_at,
                     raw_payload_sha256=event_digest,
                     snapshot_payload_sha256=snapshot_payload_sha256,
-                    event_payload_sha256=tuple(event_payload_sha256),
+                    previous_evidence_sha256=previous_evidence_sha256,
                     evidence_chain_sha256=evidence_chain_sha256,
                     update_event_count=update_event_count,
                 )
@@ -300,7 +304,7 @@ class KrakenSpotV2BookTransport:
         snapshot_received_at: datetime | None = None
         snapshot_payload_sha256: str | None = None
         evidence_chain_sha256: str | None = None
-        event_payload_sha256: list[str] = []
+        previous_evidence_sha256: str | None = None
         update_event_count = 0
 
         async with websockets.connect(
@@ -358,7 +362,7 @@ class KrakenSpotV2BookTransport:
                     evidence_chain_sha256 = _seed_evidence_chain(
                         "kraken_spot", snapshot_payload_sha256
                     )
-                    event_payload_sha256 = []
+                    previous_evidence_sha256 = None
                     update_event_count = 0
                 parsed = book.apply(message)
                 if parsed is None:
@@ -378,11 +382,11 @@ class KrakenSpotV2BookTransport:
                 )
                 event_digest = _raw_digest(raw)
                 if message.get("type") == "update":
-                    if len(event_payload_sha256) >= 5000:
+                    if update_event_count >= 5000:
                         raise ConnectionError("Kraken evidence segment reached 5000 updates; resnapshot required")
-                    event_payload_sha256.append(event_digest)
+                    previous_evidence_sha256 = evidence_chain_sha256
                     evidence_chain_sha256 = _advance_evidence_chain(
-                        "kraken_spot", evidence_chain_sha256, event_digest
+                        "kraken_spot", previous_evidence_sha256, event_digest
                     )
                     update_event_count += 1
                 sample = BookTransportSample(
@@ -391,7 +395,7 @@ class KrakenSpotV2BookTransport:
                     snapshot_received_at=snapshot_received_at,
                     raw_payload_sha256=event_digest,
                     snapshot_payload_sha256=snapshot_payload_sha256,
-                    event_payload_sha256=tuple(event_payload_sha256),
+                    previous_evidence_sha256=previous_evidence_sha256,
                     evidence_chain_sha256=evidence_chain_sha256,
                     update_event_count=update_event_count,
                 )
