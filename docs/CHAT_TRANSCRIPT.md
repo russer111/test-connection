@@ -3396,3 +3396,11 @@ CI #2196 (run `51155956148`, HEAD `b7b7069`) завершился FAILURE: **1,4
 - обновлён `docs/BTC_OIDC_TRUSTED_PROXY_PUBLIC_ORIGIN_CONTRACT.md`: loopback — безопасный default, но не полноценный production ingress; proxy в отдельном контейнере потребует отдельной изолированной сети и полного отказа от host-port публикации API.
 
 Это не включает TLS, reverse proxy, OIDC или production login. Внешняя IPv6-публикация, firewall и фактическая конфигурация хостинга ещё должны быть проверены на выбранной инфраструктуре. Следующий обязательный шаг — CI на новом HEAD и проверка его rendered Compose assertion. PR #34 остаётся Draft и не объединён; live execution и платные ресурсы не запускались.
+
+
+
+### CI workflow syntax correction — 2026-12-22
+
+Первый запуск после localhost-binding hardening — CI #2207 (run `51161675159`) завершился FAILURE до создания job: GitHub Actions не смог разобрать step `Validate Docker Compose configuration`, потому что дополнительные команды были добавлены под однострочный `run:` вместо block scalar. Это ошибка YAML workflow, не приложения и не тестов; GitHub API показал `total_count=0` jobs.
+
+Исправлено: step переведён на `run: |`, исходная команда `docker compose config --quiet` сохранена первой, затем выполняется JSON render и проверка, что API host mapping строго `127.0.0.1:8000 -> 8000`. Исправление — отдельный commit; необходим новый CI на актуальном HEAD. Не считать localhost hardening проверенным до полного успешного CI.
