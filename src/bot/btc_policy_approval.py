@@ -179,15 +179,14 @@ def verify_signed_policy_approval(
         raise ValueError("approval deployment environment mismatch")
     if payload["created_by"] != policy.created_by:
         raise ValueError("approval creator mismatch")
+    if payload["reviewer_principal_id"] == payload["created_by"]:
+        raise ValueError("policy creator cannot approve their own policy")
     if payload["reviewer_principal_id"] != reviewer_key.principal_id:
         raise ValueError("approval reviewer principal mismatch")
     if payload["reviewer_key_version"] != reviewer_key.key_version:
         raise ValueError("approval reviewer key version mismatch")
     if payload["reviewer_key_fingerprint"] != reviewer_key.fingerprint:
         raise ValueError("approval reviewer key fingerprint mismatch")
-    if payload["reviewer_principal_id"] == payload["created_by"]:
-        raise ValueError("policy creator cannot approve their own policy")
-
     issued_at = _parse_utc(payload["issued_at"], "issued_at")
     expires_at = _parse_utc(payload["expires_at"], "expires_at")
     observed_now = _utc(now, "now")
@@ -198,9 +197,11 @@ def verify_signed_policy_approval(
     if expires_at < observed_now - allowed_clock_skew:
         raise ValueError("approval has expired")
     if issued_at < reviewer_key.valid_from or (
-        reviewer_key.valid_until is not None and issued_at >= reviewer_key.valid_until
+        reviewer_key.valid_until is not None and (
+            issued_at >= reviewer_key.valid_until or observed_now >= reviewer_key.valid_until
+        )
     ):
-        raise ValueError("reviewer key was not valid at approval issue time")
+        raise ValueError("reviewer key was not valid at approval verification time")
 
     try:
         signature = base64.b64decode(approval.signature_b64, validate=True)
