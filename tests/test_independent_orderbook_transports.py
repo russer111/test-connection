@@ -254,7 +254,6 @@ async def test_supervisor_resets_backoff_after_a_stable_session(monkeypatch):
     async def fake_sleep(delay):
         delays.append(delay)
 
-    monkeypatch.setattr(transports.time, "monotonic", lambda: next(clock))
     monkeypatch.setattr(transports.asyncio, "sleep", fake_sleep)
 
     with pytest.raises(asyncio.CancelledError):
@@ -265,6 +264,7 @@ async def test_supervisor_resets_backoff_after_a_stable_session(monkeypatch):
             max_backoff_seconds=8,
             jitter_ratio=0,
             stable_session_seconds=60,
+            clock=lambda: next(clock),
         )
 
     assert delays == [1, 1]
