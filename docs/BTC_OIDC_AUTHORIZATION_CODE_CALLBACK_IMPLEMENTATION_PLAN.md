@@ -104,3 +104,6 @@ The token-endpoint transport is documented in `docs/BTC_OIDC_TOKEN_ENDPOINT_TRAN
 The login orchestration service consumes the transaction once, calls an injected code exchanger exactly once, verifies the ID token and nonce, enforces an explicit provider assurance policy, resolves only an existing exact issuer+subject identity, and creates a separate admin session. It adds no routes and does not change current admin authentication.
 
 Still not implemented: provider discovery/metadata transport, a provider-bound code-exchange adapter, strict token-response JSON parser, provider-specific credential/assertion integration, callback HTTP parameter parsing, start/callback/logout routes, browser cookies, CSRF/Origin middleware, admin-session HTTP dependency, and migration of current Bearer-protected admin endpoints. No production identity provider, live credentials, routes, or authentication are enabled. Existing `ADMIN_API_TOKEN` protection remains unchanged.
+
+
+The provider-bound exchanger now requires the token endpoint URI and host allowlist to be present in the immutable provider profile and exactly match the transport policy. This closes the configuration gap between the provider identity/JWKS profile and the token POST destination. An incomplete provider profile can still be used for validation-only tests but cannot be used for code exchange.
