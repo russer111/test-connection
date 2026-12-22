@@ -3993,23 +3993,6 @@ class MarketStore:
                         raise ValueError("paper fill intent fingerprint differs from persisted authorization")
                     if fingerprint_paper_intent(authorized_intent) != intent_fingerprint:
                         raise ValueError("persisted paper intent payload fingerprint is invalid")
-                    intent_mismatches = paper_intent_fill_mismatches(
-                        authorized_intent,
-                        strategy_id=strategy,
-                        event_key=key,
-                        risk_event_key=risk_key,
-                        asset=symbol,
-                        quote_currency=quote,
-                        side=direction,
-                        quantity=qty,
-                        price=fill_price,
-                        fee=fill_fee,
-                    )
-                    if intent_mismatches:
-                        raise ValueError(
-                            "paper fill does not match the persisted authorized intent: "
-                            + ",".join(intent_mismatches)
-                        )
     
                     # Serialize all fills for one strategy. Without a row lock,
                     # concurrent, separately authorized buys can both observe the
@@ -4066,6 +4049,28 @@ class MarketStore:
                     if locked_consumed_risk_event is not None:
                         raise ValueError(
                             "risk authorization has already been consumed by a paper fill"
+                        )
+
+                    # A different fill key cannot consume the same authorization.
+                    # Check single-use first so a replay under a substituted key is
+                    # reported as consumed; the exact intent is still validated
+                    # before any portfolio mutation.
+                    intent_mismatches = paper_intent_fill_mismatches(
+                        authorized_intent,
+                        strategy_id=strategy,
+                        event_key=key,
+                        risk_event_key=risk_key,
+                        asset=symbol,
+                        quote_currency=quote,
+                        side=direction,
+                        quantity=qty,
+                        price=fill_price,
+                        fee=fill_fee,
+                    )
+                    if intent_mismatches:
+                        raise ValueError(
+                            "paper fill does not match the persisted authorized intent: "
+                            + ",".join(intent_mismatches)
                         )
     
     
