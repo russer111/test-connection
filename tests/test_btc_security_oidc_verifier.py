@@ -1,16 +1,14 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import time
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from bot.btc_security_jwks import BtcOidcJwksPolicy
+from bot.btc_security_jwks import BtcOidcJwksError, BtcOidcJwksPolicy
 from bot.btc_security_jwks_cache import BtcOidcJwksCachePolicy
-from bot.btc_security_jwks import BtcOidcJwksError
 from bot.btc_security_oidc_provider import BtcOidcProviderConfig
 from bot.btc_security_oidc_validation import BtcOidcIdTokenPolicy
 from bot.btc_security_oidc_verifier import (
@@ -34,8 +32,6 @@ class _FakeCache:
 @pytest.fixture
 def provider_and_signing_material():
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    public_jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key()))
-    public_jwk.update({"kid": "trusted-key", "use": "sig", "alg": "RS256"})
     jwks_policy = BtcOidcJwksPolicy(
         jwks_uri="https://login.example.test/.well-known/jwks.json",
         allowed_hosts=("login.example.test",),
