@@ -82,24 +82,54 @@ class L2BookObservation:
     quote_asset: str
     event_time: datetime
     received_at: datetime
-    sequence_id: str
+    sequence_id: str | None
     bids: tuple[BookLevel, ...]
     asks: tuple[BookLevel, ...]
     raw_payload_sha256: str
+    sequence_semantics: str | None = None
+    snapshot_payload_sha256: str | None = None
+    snapshot_received_at: datetime | None = None
+    applied_event_count: int | None = None
+    provider_metadata: tuple[tuple[str, str], ...] = ()
     evidence_sha256: str | None = None
     evidence_hash_semantics: str | None = None
     persisted_at: datetime | None = None
     normalized_book_sha256: str | None = None
 
     def __post_init__(self) -> None:
-        for name in ("source_id", "instrument", "base_asset", "quote_asset", "sequence_id"):
+        for name in ("source_id", "instrument", "base_asset", "quote_asset"):
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be non-empty")
+        if self.sequence_id is not None and (
+            not isinstance(self.sequence_id, str) or not self.sequence_id.strip()
+        ):
+            raise ValueError("sequence_id must be non-empty when supplied")
+        if self.sequence_id is None and (
+            not isinstance(self.sequence_semantics, str) or not self.sequence_semantics.strip()
+        ):
+            raise ValueError("sequence-less venue observations require explicit sequence_semantics")
+        if self.sequence_semantics is not None and (
+            not isinstance(self.sequence_semantics, str) or not self.sequence_semantics.strip()
+        ):
+            raise ValueError("sequence_semantics must be non-empty when supplied")
         if not isinstance(self.lineage, SourceLineage):
             raise ValueError("lineage must be SourceLineage")
         _aware(self.event_time, "event_time")
         _aware(self.received_at, "received_at")
+        if self.snapshot_received_at is not None:
+            _aware(self.snapshot_received_at, "snapshot_received_at")
+            if self.snapshot_received_at > self.received_at:
+                raise ValueError("snapshot_received_at cannot follow received_at")
+        if self.sequence_id is None:
+            if self.snapshot_payload_sha256 is None or self.snapshot_received_at is None:
+                raise ValueError("sequence-less venue observations require snapshot evidence")
+            if type(self.applied_event_count) is not int or self.applied_event_count < 0:
+                raise ValueError("sequence-less venue observations require a non-negative applied_event_count")
+        elif self.applied_event_count is not None and (
+            type(self.applied_event_count) is not int or self.applied_event_count < 0
+        ):
+            raise ValueError("applied_event_count must be a non-negative integer")
         if self.persisted_at is not None:
             _aware(self.persisted_at, "persisted_at")
             if self.persisted_at < self.received_at:
@@ -113,6 +143,21 @@ class L2BookObservation:
         if bids[0][0] >= asks[0][0]:
             raise ValueError("L2 book must not be crossed")
         _digest(self.raw_payload_sha256, "raw_payload_sha256")
+        if self.snapshot_payload_sha256 is not None:
+            _digest(self.snapshot_payload_sha256, "snapshot_payload_sha256")
+        if not isinstance(self.provider_metadata, tuple):
+            raise ValueError("provider_metadata must be an immutable tuple")
+        metadata_keys: set[str] = set()
+        for item in self.provider_metadata:
+            if (
+                not isinstance(item, tuple) or len(item) != 2
+                or not isinstance(item[0], str) or not item[0].strip()
+                or not isinstance(item[1], str)
+            ):
+                raise ValueError("provider_metadata entries must be (non-empty key, string value) tuples")
+            if item[0] in metadata_keys:
+                raise ValueError("provider_metadata keys must be unique")
+            metadata_keys.add(item[0])
         if self.evidence_sha256 is not None:
             _digest(self.evidence_sha256, "evidence_sha256")
         if self.normalized_book_sha256 is not None:
