@@ -404,3 +404,22 @@ def test_dependency_bundle_rejects_request_like_external_redirect_targets():
     deps, *_ = _dependencies()
     with pytest.raises(ValueError, match="fixed to the portal root"):
         replace(deps, after_login_path="//attacker.example")
+
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/v1/admin/auth/oidc/start"),
+        ("GET", "/v1/admin/auth/oidc/callback?state=" + "s" * 43 + "&error=access_denied&iss=" + ISSUER),
+        ("POST", "/v1/admin/auth/oidc/logout"),
+    ],
+)
+def test_oidc_routes_reject_host_not_matching_configured_public_origin(method, path):
+    deps, transactions, exchanger, sessions = _dependencies()
+    with _client(deps) as client:
+        response = client.request(method, path, headers={"Host": "attacker.example"})
+    assert response.status_code == 403
+    assert transactions.create_calls == []
+    assert exchanger.calls == []
+    assert sessions.revoked == []
