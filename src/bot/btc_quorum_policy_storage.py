@@ -291,6 +291,7 @@ class BtcQuorumRiskPolicyStore:
             session, policy_id=expected_policy_id,
             policy_version=expected_policy_version,
             policy_sha256=expected_policy_sha256, require_production=True,
+            deployment_environment=deployment_environment,
         )
         if policy is None:
             return None
