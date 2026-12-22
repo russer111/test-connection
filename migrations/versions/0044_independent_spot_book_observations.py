@@ -2,7 +2,7 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0044_independent_spot_book_observations"
+revision = "0044_ind_l2_books"
 down_revision = "0043_btc_oidc_key_version"
 branch_labels = None
 depends_on = None
