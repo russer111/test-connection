@@ -213,6 +213,15 @@ class BtcPolicyApprovalRegistry:
         return list(result.all())
 
     @classmethod
+    def _active_at(cls, events: list[BtcPolicyReviewerKeyEvent], issued_at: datetime) -> bool:
+        """Require the latest activation to precede the signed decision time."""
+        if not events or events[-1].event_type != "activated":
+            return False
+        return _stored_utc(events[-1].event_at, "event_at") <= _utc(
+            issued_at, "approval issued_at"
+        )
+
+    @classmethod
     def _derive_status(
         cls, events: list[BtcPolicyReviewerKeyEvent], key: BtcPolicyReviewerKey,
     ) -> str:
@@ -404,6 +413,11 @@ class BtcPolicyApprovalRegistry:
             raise ValueError("approval reviewer key is not registered")
         events = await cls._events(session, principal_id, key_version)
         status = cls._derive_status(events, key)
+        issued_at = _utc(
+            datetime.fromisoformat(payload["issued_at"]), "approval issued_at"
+        )
+        if status != "active" or not cls._active_at(events, issued_at):
+            raise ValueError("reviewer key was not active when approval was issued")
         reviewer = ReviewerPublicKey(
             principal_id=key.principal_id, public_key_b64=key.public_key_b64,
             key_version=key.key_version, roles=tuple(key.roles), status=status,
@@ -475,7 +489,8 @@ class BtcPolicyApprovalRegistry:
         events = await cls._events(session, key.principal_id, key.key_version)
         try:
             status = cls._derive_status(events, key)
-            if status != "active":
+            issued_at = datetime.fromisoformat(payload["issued_at"])
+            if status != "active" or not cls._active_at(events, issued_at):
                 return None
             reviewer = ReviewerPublicKey(
                 principal_id=key.principal_id, public_key_b64=key.public_key_b64,
