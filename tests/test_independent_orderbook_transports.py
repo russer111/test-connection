@@ -80,6 +80,7 @@ async def test_coinbase_public_batch_transport_subscribes_and_emits_snapshot_bri
     assert sample.book.bids[0] == (Decimal("100"), Decimal("1.5"))
     assert sample.snapshot_received_at <= sample.received_at
     assert len(sample.raw_payload_sha256) == 64
+    assert len(sample.snapshot_payload_sha256) == 64
 
 
 @pytest.mark.asyncio
@@ -137,8 +138,8 @@ async def test_kraken_transport_preserves_decimal_scale_and_emits_checksum_verif
             "channel": "book", "type": "snapshot",
             "data": [{
                 "symbol": "BTC/USD", "timestamp": _now(),
-                "bids": [{"price": 100.00, "qty": 2.000}],
-                "asks": [{"price": 101.00, "qty": 3.000}],
+                "bids": [{"price": "100.00", "qty": "2.000"}],
+                "asks": [{"price": "101.00", "qty": "3.000"}],
                 "checksum": checksum,
             }],
         }),
@@ -164,6 +165,7 @@ async def test_kraken_transport_preserves_decimal_scale_and_emits_checksum_verif
     assert samples[0].book.provider == "kraken_spot"
     assert samples[0].book.checksum == checksum
     assert samples[0].book.bids[0] == (Decimal("100.00"), Decimal("2.000"))
+    assert len(samples[0].snapshot_payload_sha256) == 64
     assert samples[0].snapshot_received_at == samples[0].received_at
 
 
@@ -193,8 +195,8 @@ async def test_kraken_transport_rejects_stale_checksum_valid_snapshot(monkeypatc
             "channel": "book", "type": "snapshot",
             "data": [{
                 "symbol": "BTC/USD", "timestamp": stale,
-                "bids": [{"price": 100.00, "qty": 2.000}],
-                "asks": [{"price": 101.00, "qty": 3.000}],
+                "bids": [{"price": "100.00", "qty": "2.000"}],
+                "asks": [{"price": "101.00", "qty": "3.000"}],
                 "checksum": checksum,
             }],
         }),
