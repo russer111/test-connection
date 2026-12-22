@@ -56,10 +56,6 @@ class BtcSecurityRoleEvent(Base):
 
     __tablename__ = "btc_security_role_events"
     __table_args__ = (
-        ForeignKey(
-            "portal_users.id", name="fk_btc_security_role_principal",
-            ondelete="RESTRICT",
-        ),
         CheckConstraint(
             "role IN ('policy_author', 'btc_policy_reviewer', 'security_admin', 'audit_reader')",
             name="ck_btc_security_role_name",
