@@ -196,3 +196,29 @@ Acceptance criteria:
 - News sentiment and AI summaries can be wrong, delayed, manipulated or spoofed.
 - Alerts cannot guarantee capital preservation; gaps, illiquidity, chain failures and protocol exploits can make exits impossible.
 - This module is decision support and risk containment, not a promise of profit or loss prevention.
+
+
+## 9. Future research module: Whale Intelligence (deferred)
+
+**Status: planned for a later phase; not part of the current core-engine implementation.** This module will study publicly observable large-wallet and venue-account behaviour as an additional evidence source for market analysis. It is not a standalone trading strategy and must not independently authorize risk or simulated/real orders.
+
+Planned capabilities:
+- Discover and maintain a provenance-backed registry of candidate wallets/accounts across supported chains and venues.
+- Reconstruct observable spot, DeFi and derivatives positions only where source data supports it; keep these exposure types separate.
+- Measure realized and unrealized PnL, net ROI, win rate, expectancy, profit factor, drawdown, leverage, funding, holding time, concentration and sample size.
+- Track current long/short exposure and changes in positions, distinguishing new entries, additions, reductions and exits.
+- Evaluate groups of independently evidenced entities, synchronized activity and concentration without assuming that linked addresses are necessarily one owner.
+- Test whether wallet cohorts add out-of-sample predictive value at defined horizons after fees, funding, slippage, latency and data-coverage limitations.
+- Preserve inactive and unsuccessful candidates and apply point-in-time ranking, look-ahead/survivorship/multiple-testing controls.
+
+A 75–90% historical win rate may be used as an initial discovery filter only. It is not a qualification rule or proof of skill. Ranking must emphasize risk-adjusted net performance, persistence, drawdown, sample size and independently validated data quality. The system must not infer or claim insider information or real-world identity from wallet activity.
+
+### Relationship to Copy Trading
+
+Keep **Whale Intelligence as a distinct analytics module**, but design its wallet registry, entity-resolution evidence, position reconstruction and performance ledger as reusable foundations for the future Copy Trading module. The two modules have different purposes:
+- Whale Intelligence asks whether observed wallet behaviour contains reliable, incremental information for market analysis. Its outputs are evidence/features with confidence and freshness, not instructions to copy trades.
+- Copy Trading, if resumed in a later phase, evaluates whether a user could safely and realistically follow a trader, including execution delay, capacity, slippage, fees, funding, drawdown, risk limits and operational constraints.
+
+A high Whale Intelligence score must never automatically make an account eligible for Copy Trading. Copy Trading requires its own independent suitability, risk and execution validation. No wallet tracking collector, copy execution, paid provider or subscription is authorized by this roadmap entry.
+
+Detailed research design and source assessment: [Whale Intelligence research plan](WHALE_INTELLIGENCE_RESEARCH_PLAN.md).
