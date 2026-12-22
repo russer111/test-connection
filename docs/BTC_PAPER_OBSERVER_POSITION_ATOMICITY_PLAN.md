@@ -103,3 +103,15 @@ A follow-up review of the current storage implementation confirms several detail
 - Lock order for the intended observer writer is: run row -> portfolio row -> ledger/position rows -> approved policy record -> canonical source pins and raw observations -> snapshot/policy pin/observer inserts. Confirm backend-specific behavior with PostgreSQL concurrency tests; SQLite continues to require the existing explicit write reservation/serialization strategy.
 
 These notes refine the implementation contract; they do not authorize removal of the current position-bearing guard. The feature remains blocked until the shared validator, policy-pin semantics, lock-order review, and adversarial SQLite/PostgreSQL tests are implemented and pass.
+
+## 8. Additional replay and ledger findings (23 Dec 2026)
+
+A focused review of the complete writer tails and existing observer tests found three details that must be included in the shared-helper implementation and replay contract:
+
+- The standalone BTC snapshot writer currently compares a replay's stored `payload_hash` with the newly computed hash and verifies the policy pin, but it does not fully revalidate the stored payload against that hash and the indexed snapshot columns before returning replay success. Harden this replay path: require the stored payload to be a dictionary, recompute its digest, compare the complete payload and immutable identity fields, and reconcile indexed accounting columns using the same precision/tolerance rules used by the history reader.
+- The atomic observer replay verifies the stored observer payload and linked snapshot payload/hash, but its BTC position-bearing replay path must also verify the exact quorum-policy pin for the linked snapshot. A matching snapshot digest alone is not proof that the required policy pin exists or is valid.
+- The standalone BTC snapshot writer currently matches submitted positions to persisted `PaperPosition` rows and portfolio cash, but this is not a substitute for replaying and reconciling the complete append-only `PaperLedgerEvent` history. The shared session-scoped validator used by both writers must reconcile the full ledger under the locked portfolio row and compare the resulting cash, quantities and cost basis with the persisted position rows and submitted valuation. It must not trust a potentially inconsistent position table as the ledger's source of truth.
+
+Existing tests in `tests/test_paper_btc_observer.py` already cover cash-only rollback, duplicate-cycle replay, tampered observation/snapshot payloads, snapshot-key reuse, and in-transaction reconciliation. Extend this suite with position-bearing success and rejection cases, exact policy-pin replay verification, standalone snapshot replay tampering, full-ledger-versus-position-table mismatch, and injected failure after snapshot/policy-pin creation but before observer-row insertion. Mirror concurrency and atomic rollback coverage in `tests/test_postgres_btc_observer_concurrency.py` and the relevant PostgreSQL integration suite.
+
+These findings are audit results only. No writer code changed in this review, and both position-bearing guards remain active.
