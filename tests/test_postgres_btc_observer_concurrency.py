@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select
 
 from bot.paper_btc_observer import start_paper_btc_run
-from bot.storage import MarketStore, PaperRunObservation, PaperTradingRun
+from bot.storage import MarketStore, PaperLedgerEvent, PaperPortfolio, PaperRunObservation, PaperTradingRun
 
 
 @pytest.mark.asyncio
@@ -178,5 +178,57 @@ async def test_postgres_btc_observer_concurrent_same_run_start_is_idempotent():
         assert rows[0].config_hash == store._paper_event_hash(
             {"interval_seconds": 60, "observer_base_currency": "BTC"}
         )
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_postgres_concurrent_paper_portfolio_creation_is_idempotent():
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("TEST_DATABASE_URL is not configured")
+
+    subprocess.run(
+        ["alembic", "upgrade", "head"],
+        check=True,
+        env={**os.environ, "DATABASE_URL": database_url},
+    )
+    store = MarketStore(database_url)
+    await store.check_ready()
+    suffix = uuid4().hex[:12]
+    strategy_id = f"pg-paper-create-{suffix}"
+    event_key = f"pg-paper-deposit-{suffix}"
+    created_at = datetime.now(UTC)
+    try:
+        async def create_once():
+            return await store.open_paper_portfolio(
+                strategy_id=strategy_id,
+                initial_cash="1000",
+                event_key=event_key,
+                base_currency="USD",
+                created_at=created_at,
+            )
+
+        outcomes = await asyncio.gather(create_once(), create_once())
+        assert len(outcomes) == 2
+        assert outcomes[0] == outcomes[1]
+
+        async with store.sessions() as session:
+            portfolio = await session.get(PaperPortfolio, strategy_id)
+            events = list(
+                (
+                    await session.scalars(
+                        select(PaperLedgerEvent).where(
+                            PaperLedgerEvent.strategy_id == strategy_id
+                        )
+                    )
+                ).all()
+            )
+        assert portfolio is not None
+        assert portfolio.initial_cash == Decimal("1000")
+        assert portfolio.cash_balance == Decimal("1000")
+        assert len(events) == 1
+        assert events[0].event_key == event_key
+        assert events[0].event_type == "INITIAL_DEPOSIT"
     finally:
         await store.close()
