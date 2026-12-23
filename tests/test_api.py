@@ -2247,3 +2247,30 @@ def test_api_lifespan_wires_opt_in_btc_paper_valuation_scheduler(monkeypatch):
             })
 
     asyncio.run(exercise_lifespan())
+
+
+def test_venue_selection_endpoint_fails_closed_without_persisted_evidence():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    app = create_app(FakeThorchainClient(), FakeBTCClient(), store)
+    with TestClient(app) as client:
+        response = client.get(
+            "/v1/market/venue-selection/BTCUSDT"
+            "?base_asset=BTC&quote_asset=USDT"
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["active_provider"] is None
+        assert body["selection_reason"] == "no_eligible_venue_fail_closed"
+        assert body["execution_enabled"] is False
+        assert body["market_type"] == "spot"
+
+
+def test_venue_selection_endpoint_rejects_mismatched_market_identity():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    app = create_app(FakeThorchainClient(), FakeBTCClient(), store)
+    with TestClient(app) as client:
+        response = client.get(
+            "/v1/market/venue-selection/BTCUSDT"
+            "?base_asset=BTC&quote_asset=USD"
+        )
+        assert response.status_code == 400
