@@ -3948,3 +3948,21 @@ CI: run `51379599950` для промежуточного source commit был c
 - `4ccea80e01eab129a19fe474a7fbf4b6c487a683` — документация контракта.
 
 Проверка реального публичного THORNode quote endpoint через доступный web reader не удалась: endpoint не открылся. Это не является доказательством недоступности THORNode в runtime и не заменяет прямой HTTP smoke test из среды проекта. Live quote не подтверждён; транзакции, кошельки, signing и deployment не использовались. Требуется CI на новом HEAD и отдельный runtime smoke test через Python/httpx в контролируемой среде.
+
+
+## 2026-12-23 — Free cloud primary and independent recovery architecture
+
+Пользователь предложил перейти на Oracle Cloud и найти независимый дублирующий облачный сервис, по возможности без обязательных ежемесячных расходов. Проведено сравнение официальных условий Oracle OCI, Google Cloud, Cloudflare R2, Northflank, AWS и Azure.
+
+Зафиксировано архитектурное решение в `docs/FREE_CLOUD_HA_INFRASTRUCTURE_PLAN.md`:
+- OCI Ampere A1 — основной compute-кандидат (до 2 OCPU / 12 GB RAM в совокупном Always Free пуле, в home region).
+- Google Cloud e2-micro — ограниченный независимый watchdog/recovery coordinator, не полноценный hot standby (1 GB RAM class, только три US региона, 1 GB/month egress; требуется активный billing account).
+- Cloudflare R2 Standard — независимое off-site хранилище зашифрованных резервных копий (free allowance 10 GB-month, 1M Class A, 10M Class B; бесплатный egress).
+- Northflank Sandbox — always-on/no-sleep preview/test, но официально не для production.
+- AWS Free plan и Azure VM free allowance не подходят как бессрочная основа из-за ограниченного срока.
+- Keep-Alive не должен имитировать нагрузку или обходить idle reclamation. Oracle может reclaim A1 VM при низких CPU/network/memory показателях в течение 7 дней; простой HTTP ping не гарантирует сохранение VM.
+- Начальная схема — primary OCI + off-site R2 backups + lightweight GCP monitoring, cold/warm standby с ручным failover и защитой от split-brain. Полноценный автоматический active-active failover не обещается на бесплатных ограничениях.
+
+Добавлен документ и ссылка из README на ветке `feature/btc-paper-valuation-history`. Commit документа: `746cd8b4e3af25ca2a90cc26d0a9807147998481`. Последующее обновление README выполнено отдельным коммитом. Workflow runs для pull_request на commit документа не обнаружены при первой проверке; CI нельзя объявлять успешным до отдельной проверки актуального branch head.
+
+Никаких облачных аккаунтов, VM, buckets, API tokens, SSH keys, платежей или production deployments не создавалось. Следующий шаг требует пользователя: открыть/создать Oracle Cloud account, выбрать home region и сообщить доступные Always Free shapes/ошибки без передачи секретов или платёжных реквизитов. Не включать Pay As You Go и не создавать ресурсы, не отмеченные Always Free Eligible, без отдельного согласия.
