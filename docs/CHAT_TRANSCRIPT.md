@@ -3858,3 +3858,14 @@ No claim of live runtime readiness or profitability. No signing, wallet custody,
 ### Inventory correction — existing THORChain pool collection
 
 A follow-up source inspection found that `collector.py::collect_once` already calls `ThorchainClient.get_pools(status="available")` and persists the result through `MarketStore.save_pool_snapshots`. The inventory document was corrected: THORChain pool snapshot collection exists and is integrated into the existing general collector. The missing pieces are quote-evidence collection/persistence, recurring depth-history ingestion in that collector path, full quote-cost/net-edge calculation, richer pool provenance/collection-attempt evidence, and a THORChain strategy adapter. This correction supersedes the earlier wording that implied no THORChain market collector existed.
+
+
+## 2026-12-23 — THORChain destination-free read-only quote support
+
+- Re-checked the current feature branch head and PR #34 before making changes. The PR remains open, Draft, unmerged, and GitHub reports mergeable=false; no merge or deployment was attempted.
+- Added optional `destination` support to `ThorchainClient.quote_swap`. Read-only quote requests can now omit a destination address; when supplied, it is still validated and passed through. This follows the THORNode API contract that destination is optional and is needed to generate a transaction memo, not to calculate indicative quote output.
+- Added HTTP-mock coverage proving the request omits the destination query parameter when absent, and rejects a blank explicitly supplied destination.
+- Updated `docs/THORCHAIN_QUOTE_VALIDATION.md` to record the behavior and distinguish mock coverage from a future live endpoint smoke check.
+- Commits: `d80e5a0a54d72b1f432295317b546fb5031f602a` (provider), `8ad9258fccda18e03746adf6e325fe3fab87e4ef` (tests), `af7f660bd4f567672ce2f00236134aa784f0bd5a` (documentation).
+- The prior CI run `51369358317` succeeded on the earlier exact head `04f5740593a7b4966a6371fe04fe2744ce3da967`. At the time this entry was written, no workflow run had yet appeared for the new head `af7f660bd4f567672ce2f00236134aa784f0bd5a`; therefore the new commits are not yet CI-verified.
+- Scope remains read-only and Paper-only: no wallet address is required for quote research, no signing/broadcasting/live trade path was added, and no Railway deployment or paid provider was used.
