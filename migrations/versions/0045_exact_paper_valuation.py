@@ -68,7 +68,7 @@ def upgrade() -> None:
             "SELECT id, payload, payload_hash "
             "FROM paper_portfolio_valuation_snapshots ORDER BY id"
         )
-    ).mappings()
+    ).mappings().all()
     for row in rows:
         payload = row["payload"]
         if isinstance(payload, str):
