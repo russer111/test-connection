@@ -3912,3 +3912,21 @@ A follow-up source inspection found that `collector.py::collect_once` already ca
 CI: run `51379599950` для промежуточного source commit был cancelled после следующего push; run `51379609786` для промежуточного test commit был queued при последней проверке. Эти статусы не подтверждают прохождение тестов. Требуется проверить CI на актуальном HEAD после записи этой заметки. Локальный pytest/lint в этой сессии не запускался.
 
 Изменения остаются read-only: нет подключения кошелька, подписи, подготовки/отправки транзакций, live trading, Railway deployment или расходов на платные источники.
+
+
+## 2026-12-23 — THORChain two-leg round-trip valuation
+
+Добавлен первый изолированный read-only расчёт экономики двух последовательных THORChain quote:
+- `src/bot/thorchain_round_trip.py`: оценивает обе ноги маршрута и считает net P&L в исходном активе и его base units, без принудительного пересчёта результата в BTC/USD.
+- Forward quote сначала очищается от дополнительных известных затрат; reverse quote обязан быть получен на точную сумму forward net output. Котировка обратной ноги на gross output отклоняется.
+- Для обеих котировок обязательны source ID, timezone-aware observation timestamp, свежесть, срок действия и ограниченный временной разрыв между наблюдениями.
+- Дополнительные затраты каждой ноги оцениваются отдельно в валюте output этой ноги через ранее добавленный multi-asset cost primitive. UNKNOWN на любой ноге блокирует итоговый P&L.
+- Добавлены тесты на прибыль/убыток в исходном активе, exact reverse sizing, комиссии первой ноги, неизвестную комиссию, устаревшие наблюдения, временной разрыв и неверное направление активов.
+- Документ `docs/THORCHAIN_ROUND_TRIP_ECONOMICS.md` описывает контракт и ограничения.
+
+Коммиты:
+- `c17dfd68276bbd2df008a88b5a0c1ef48dddfd22` — round-trip evaluator.
+- `14539ddc1cfd73ccee9744da75a1896b5fe83529` — tests.
+- `03d2c4ea8f960c7de9561a8cce363ccc73dc472e` — contract documentation.
+
+Ограничения: расчёт quote-based и не гарантирует fill или прибыль. Он пока не подключён к источникам/collector, risk gate, persistent evidence journal или Paper broker; source lineage/independence caller-supplied и не доказывается этим модулем. Нет live endpoint smoke test, кошелька, signing, transaction preparation/broadcast, deployment или реальной торговли. CI на новые коммиты требуется проверить отдельно; локальные pytest/lint в этой сессии не запускались.
