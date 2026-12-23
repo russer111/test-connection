@@ -33,6 +33,17 @@ Research methods:
 
 Do not label a chart shape as a reliable pattern unless it survives out-of-sample testing and costs. Preserve raw observations and data-quality flags so derived metrics can be recomputed.
 
+### Technical Market Intelligence (TMI) — dedicated submodule
+
+TMI formalizes the technical-analysis part of this layer: live and historical multi-timeframe candles, trend/momentum/volatility/volume features, market structure, Fibonacci candidate zones, candlestick/chart patterns, relative strength versus BTC, and chart annotations. It is a research and evidence service, not an independent execution strategy.
+
+The feature engine must calculate indicators from server-side canonical data and attach source, venue, pair, timeframe, event/receive timestamps, closed/partial state, calculation version, input coverage and quality. The portal may render those values and overlay controls, but must not calculate authoritative strategy signals from unverified browser data. Correlated indicators are grouped into independent evidence families to avoid false multi-vote confirmation.
+
+Fibonacci and visually identified chart patterns remain hypotheses: use deterministic, time-confirmed pivots, volatility-aware zones, explicit invalidation and comparisons against random/non-Fibonacci baselines. Only point-in-time, out-of-sample results after realistic execution costs may justify a Paper Trading candidate.
+
+The dedicated specification, indicator catalogue, source architecture, chart-renderer evaluation, BTC-accumulation integration and staged acceptance gates are documented in [Technical Market Intelligence plan](TECHNICAL_MARKET_INTELLIGENCE_PLAN.md). Implementation remains deferred until the current core persistence and market-data reliability gates are complete.
+
+
 ## 3. Continuous news and event intelligence
 Use a pluggable source registry, not one news API. Source classes:
 1. Primary: official protocol blogs/docs, governance forums, GitHub releases/security advisories, exchange listing/status/maintenance notices, chain foundation announcements, regulator and central-bank publications.
