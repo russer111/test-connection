@@ -14,16 +14,18 @@ An extensible, multi-asset and multi-currency platform for market monitoring, re
 2. Normalization and historical store: common instruments, timestamps, OHLCV, order books, pool depth, fees and provenance.
 3. Opportunity scanners: THORChain BTC accumulation plus independent multi-asset/multi-quote opportunity discovery, volatility/range expansion, cross-venue divergence, spot/DEX strategies, LP discovery and position analytics.
 4. Intelligence layer: versioned fundamental knowledge base, historical event/pattern research, chart analytics, continuous news ingestion, source confidence and portal/Telegram event feed. Future research module: Whale Intelligence (wallet/position history and predictive-value research), sharing validated wallet-performance infrastructure with the separately planned Copy Trading module.
-5. Risk engine: exposure, liquidity, spread, slippage, loss limits, stale/conflicting data circuit breakers, scoped/global pause and kill switch.
+5. Risk engine: exposure, liquidity, spread, slippage, loss limits, stale/conflicting-data circuit breakers, scoped/global pause and kill switch.
 6. Paper broker and ledger: simulated fills, fees, balances and P&L.
 7. API and portal: market overview, research pages, interactive charts, news/event feed, portfolio risk cockpit, LP intelligence and audit trail.
 8. Research validation: historical replay, event studies, walk-forward tests and live dry-run comparison.
+9. AI Model Intelligence & Orchestration: future internal research/engineering capability to benchmark multiple AI providers, prepare task-specific prompts, delegate bounded work where supported, cross-check results and preserve an audit trail. Separate from paused customer-facing AIH; no model authority over risk gates, live trading, repository merges or production deployment.
 
 ## Project-wide trading objective
 
 - [Capital growth and multi-currency trading objective](docs/CAPITAL_GROWTH_AND_MULTI_CURRENCY_TRADING_OBJECTIVE.md) — binding distinction between the THORChain BTC-specific objective and the platform-wide multi-asset, multi-quote profit objective.
 
 ## Documentation
+- [AI Model Intelligence & Orchestration — multi-model research, evaluation, safe delegation and audit](docs/AI_MODEL_INTELLIGENCE_AND_ORCHESTRATION.md)
 - [Android thin client and controlled server security architecture](docs/ANDROID_THIN_CLIENT_SERVER_SECURITY_ARCHITECTURE.md)
 - [Trusted BTC admin OIDC provider adapter specification](docs/BTC_TRUSTED_OIDC_PROVIDER_ADAPTER_SPEC.md)
 - [BTC admin OIDC authorization-code and callback implementation plan](docs/BTC_OIDC_AUTHORIZATION_CODE_CALLBACK_IMPLEMENTATION_PLAN.md)
@@ -40,7 +42,7 @@ An extensible, multi-asset and multi-currency platform for market monitoring, re
 - [DEX LP research and management](docs/LP_RESEARCH_AND_MANAGEMENT.md)
 - [Intelligence, historical research and capital protection](docs/ANALYTICS_INTELLIGENCE_AND_CAPITAL_PROTECTION.md)
 - [Technical Market Intelligence: indicators, Fibonacci, live charts and validation plan](docs/TECHNICAL_MARKET_INTELLIGENCE_PLAN.md)
-- [Whale Intelligence research plan (future analytics module; not active)](docs/WHALE_INTELLIGENCE_RESEARCH_PLAN.md)
+- [Whale Intelligence research plan (future analytics research; not active)](docs/WHALE_INTELLIGENCE_RESEARCH_PLAN.md)
 - [Deterministic capital protection engine](docs/CAPITAL_PROTECTION_ENGINE.md)
 - [Multi-source crypto news intelligence](docs/NEWS_INTELLIGENCE_PIPELINE.md)
 - [Mandatory change preservation and backup policy](docs/BACKUP_AND_CHANGE_POLICY.md)
