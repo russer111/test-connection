@@ -52,6 +52,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y age rclone postgresql-client-16
           export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          # Persist the pinned PostgreSQL 16 client for later steps, including pytest.
           # These binaries must exist before pytest; restore integration tests are mandatory.
           age --version
           pg_dump --version
