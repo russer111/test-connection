@@ -148,17 +148,8 @@ def test_sqlite_valuation_migration_restores_exact_payload_decimals(tmp_path):
 def test_sqlite_valuation_migration_fails_closed_and_rolls_back(
     tmp_path, corruption
 ):
-    payload, digest = _payload()
-    if corruption == "hash":
-        digest = "0" * 64
-    elif corruption == "malformed-json":
-        # The fixture helper accepts the row payload as a mapping; replace the
-        # stored JSON after creating the otherwise valid legacy database.
-        pass
-    elif corruption == "missing-payload":
-        payload = None
-
     safe_payload, safe_digest = _payload()
+    invalid_digest = "0" * 64
     engine = _legacy_database(
         tmp_path,
         [(safe_payload, safe_digest)],
@@ -171,7 +162,7 @@ def test_sqlite_valuation_migration_fails_closed_and_rolls_back(
                         "UPDATE paper_portfolio_valuation_snapshots "
                         "SET payload_hash = :digest"
                     ),
-                    {"digest": digest},
+                    {"digest": invalid_digest},
                 )
         elif corruption == "malformed-json":
             with engine.begin() as connection:
@@ -213,7 +204,7 @@ def test_sqlite_valuation_migration_fails_closed_and_rolls_back(
         assert "NUMERIC" in columns["equity"].upper()
         assert row["equity"] == pytest.approx(0.135)
         if corruption == "hash":
-            assert row["payload_hash"] == "0" * 64
+            assert row["payload_hash"] == invalid_digest
         elif corruption == "malformed-json":
             assert row["payload"] == "{not-json"
         else:
