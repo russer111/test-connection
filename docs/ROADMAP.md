@@ -33,6 +33,20 @@ The BTC-denominated observer currently supports cash-only persisted cycles. Posi
 - sample counts, uncertainty, realistic fees/slippage and walk-forward validation
 - store forecasts, evidence, invalidation conditions and outcomes for calibration
 
+## Deferred Phase 4.4 — Technical Market Intelligence (TMI)
+
+**Status:** design documented; implementation is deferred until the current BTC Paper Observer atomicity gate and the relevant market-data reliability/storage gates are complete. This entry does not authorize parallel collectors, paid data subscriptions or strategy activation.
+
+- Build a versioned technical-feature engine for trend/moving averages, momentum, volatility, volume/participation, market structure, Fibonacci zones and objectively defined chart patterns.
+- Provide multi-timeframe chart analysis with source provenance, live-vs-closed candle state, freshness, gaps, venue and estimated-data labels.
+- Use TradingView Lightweight Charts as the initial renderer candidate; calculate indicators on the controlled server and feed charts only through our API. Recheck licensing before adopting any proprietary chart library.
+- Treat Fibonacci, candlestick and chart patterns as hypotheses; compare them with non-Fibonacci/random baselines and require objective pivot confirmation timestamps.
+- Combine independent evidence families without double-counting correlated indicators; include relative strength versus BTC, order-flow quality and THORChain quote/pool execution economics.
+- Validate all strategies with point-in-time data, chronological holdouts, walk-forward tests, multiple-testing controls, realistic fees/slippage/latency and BTC-denominated benchmarks.
+- Send only explainable candidates into the existing risk-gated Paper Trading pipeline. No live execution, leverage or automated transaction signing.
+
+Detailed specification: [Technical Market Intelligence plan](TECHNICAL_MARKET_INTELLIGENCE_PLAN.md).
+
 ## Phase 5 — central capital-protection layer
 - independent deterministic risk engine shared by all strategies and LP managers
 - stale/conflicting-data circuit breakers, exposure/liquidity limits, scoped/global pause and kill switch
