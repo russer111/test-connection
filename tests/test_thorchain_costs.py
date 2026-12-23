@@ -117,3 +117,19 @@ def test_refund_probability_is_included_in_expected_cost():
     assert result.status == "complete"
     assert result.net_output_base_units == 99_999_750
     assert result.worst_case_net_output_base_units == 99_999_300
+
+
+def test_rejects_duplicate_fx_rates_instead_of_silently_using_last():
+    rate = FxRate("BTC.BTC", "ETH.ETH", Decimal("2"), NOW, "feed-a")
+    with pytest.raises(ValueError, match="duplicate FX rate"):
+        evaluate(fx_rates=(rate, FxRate("BTC.BTC", "ETH.ETH", Decimal("3"), NOW, "feed-b")))
+
+
+def test_rejects_duplicate_asset_metadata():
+    with pytest.raises(ValueError, match="duplicate asset metadata"):
+        evaluate(asset_metadata=(Asset("BTC.BTC", 8), Asset("BTC.BTC", 9)))
+
+
+def test_rejects_refund_probability_without_refund_fee():
+    with pytest.raises(ValueError, match="requires conditional_refund_fee"):
+        evaluate(refund_probability=Decimal("0.1"))
