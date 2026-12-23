@@ -267,6 +267,8 @@ async def test_postgres_position_bearing_observer_races_independent_paper_fill()
 
     suffix = uuid4().hex[:12]
     strategy = "thorchain-btc-accumulator"
+    previous_policy_env = os.environ.get("BTC_POLICY_DEPLOYMENT_ENV")
+    os.environ["BTC_POLICY_DEPLOYMENT_ENV"] = "test"
     store_observer = MarketStore(database_url)
     store_filler = MarketStore(database_url)
     await store_observer.check_ready()
@@ -478,3 +480,7 @@ async def test_postgres_position_bearing_observer_races_independent_paper_fill()
     finally:
         await store_filler.close()
         await store_observer.close()
+        if previous_policy_env is None:
+            os.environ.pop("BTC_POLICY_DEPLOYMENT_ENV", None)
+        else:
+            os.environ["BTC_POLICY_DEPLOYMENT_ENV"] = previous_policy_env
