@@ -1,7 +1,7 @@
 # Intelligence, Research & Capital Protection Layer
 
 ## Purpose
-The intelligence layer is the system-wide research and situational-awareness service. It supplies evidence and risk events to every strategy: BTC accumulation, volatility, arbitrage, DEX liquidity/LP management and future modules. It is not an autonomous portfolio manager and does not replace deterministic risk controls.
+The intelligence layer is the system-wide research and situational-awareness service. It supplies evidence and risk events to every strategy: THORChain BTC accumulation, multi-asset spot trading, stablecoin-quoted strategies, volatility, arbitrage, DEX liquidity/LP management and future modules. The platform-wide objective is risk-controlled growth of the initial capital, not BTC accumulation alone. Only the THORChain BTC accumulator has a dedicated BTC/satoshi accumulation objective. Other strategies retain native quote-currency accounting (for example USDC or USDT), while portfolio-level reference-currency views remain separate. Evidence-based temporary rotation between BTC and stablecoins is permitted when total conversion costs and risks are justified. See [Capital Growth and Multi-Currency Trading Objective](CAPITAL_GROWTH_AND_MULTI_CURRENCY_TRADING_OBJECTIVE.md). It is not an autonomous portfolio manager and does not replace deterministic risk controls.
 
 Core rule: AI may interpret and explain; deterministic policy code decides whether an action is permitted. A model-generated summary, sentiment score or single indicator must never directly authorize a trade, transfer, withdrawal or LP rebalance.
 
@@ -35,13 +35,13 @@ Do not label a chart shape as a reliable pattern unless it survives out-of-sampl
 
 ### Technical Market Intelligence (TMI) — dedicated submodule
 
-TMI formalizes the technical-analysis part of this layer: live and historical multi-timeframe candles, trend/momentum/volatility/volume features, market structure, Fibonacci candidate zones, candlestick/chart patterns, relative strength versus BTC, and chart annotations. It is a research and evidence service, not an independent execution strategy.
+TMI formalizes the technical-analysis part of this layer: live and historical multi-timeframe candles, trend/momentum/volatility/volume features, market structure, Fibonacci candidate zones, candlestick/chart patterns, relative strength across selected assets (including versus BTC where useful), and chart annotations. It is a shared research and evidence service for all eligible strategy modules, not an independent execution strategy. No asset—including BTC—is the universal target or mandatory quote currency.
 
 The feature engine must calculate indicators from server-side canonical data and attach source, venue, pair, timeframe, event/receive timestamps, closed/partial state, calculation version, input coverage and quality. The portal may render those values and overlay controls, but must not calculate authoritative strategy signals from unverified browser data. Correlated indicators are grouped into independent evidence families to avoid false multi-vote confirmation.
 
 Fibonacci and visually identified chart patterns remain hypotheses: use deterministic, time-confirmed pivots, volatility-aware zones, explicit invalidation and comparisons against random/non-Fibonacci baselines. Only point-in-time, out-of-sample results after realistic execution costs may justify a Paper Trading candidate.
 
-The dedicated specification, indicator catalogue, source architecture, chart-renderer evaluation, BTC-accumulation integration and staged acceptance gates are documented in [Technical Market Intelligence plan](TECHNICAL_MARKET_INTELLIGENCE_PLAN.md). Implementation remains deferred until the current core persistence and market-data reliability gates are complete.
+The dedicated specification, indicator catalogue, source architecture, chart-renderer evaluation, multi-strategy integration and staged acceptance gates are documented in [Technical Market Intelligence plan](TECHNICAL_MARKET_INTELLIGENCE_PLAN.md). A strategy is evaluated in its own quote/settlement currency; BTC-relative strength is an optional analytical feature, not a required conversion or universal benchmark. Implementation remains deferred until the current core persistence and market-data reliability gates are complete.
 
 
 ## 3. Continuous news and event intelligence
