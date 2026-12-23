@@ -9,9 +9,13 @@ The platform-wide objective is to grow the initial capital through sufficiently 
 - tests for configuration, stale-data rejection and risk limits
 - no private keys, deposits, withdrawals or live order placement
 
-## Current core engineering gate — BTC Paper Observer atomicity
+## Current core engineering gate — BTC Paper Observer integrity hardening
 
-The BTC-denominated observer currently supports cash-only persisted cycles. Position-bearing BTC valuation cycles remain blocked until the paper ledger, quorum policy, canonical source pins and raw observations are revalidated inside the same transaction that writes both the valuation snapshot and observer-cycle record. The implementation plan is [BTC Paper Observer Position Atomicity](BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md). This is a persistence-integrity milestone, not permission to start an observer or enable a strategy.
+**Position-bearing atomic persistence is implemented and CI-verified; production activation remains disabled.** The observer now validates journaled positions, the approved quorum policy, canonical source pins and raw observations inside the same transaction that writes the valuation snapshot, exact policy pin and observer-cycle row. SQLite rollback/replay coverage and a targeted PostgreSQL position-bearing observer-versus-fill concurrency test have passed CI.
+
+The remaining core work is adversarial hardening: complete replay-payload and indexed-field verification for the standalone BTC snapshot writer, add tests for full-ledger/position-table mismatch and policy-pin replay tampering, and complete an independent lock-order/deadlock review. Preserve the existing fail-closed behavior and Paper Trading only; do not activate production scheduling, live execution or deployment as part of this milestone.
+
+Implementation evidence and the historical audit trail are recorded in [BTC Paper Observer Position Atomicity](BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md).
 
 ## Phase 1 — THORChain data MVP
 - Midgard: pools, pool stats, swap history and actions for analytics
