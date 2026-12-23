@@ -1,5 +1,9 @@
 # Roadmap
 
+## Project-wide economic objective and currency model
+
+The platform-wide objective is to grow the initial capital through sufficiently researched, risk-controlled opportunities across assets, pairs, venues and quote currencies. BTC accumulation is the dedicated objective of the THORChain BTC Accumulator module only; it is not a universal objective for all strategies. Other modules may trade and account in USDC, USDT or other approved native quote/settlement assets. The platform may evaluate temporary rotation between BTC and stablecoins in either direction when the complete expected benefit exceeds conversion costs and risks. Strategy P&L and drawdown remain in native accounting currency; consolidated USD/BTC-equivalent views are a separate reporting/risk layer. No forced BTC conversion is assumed. See [Capital Growth and Multi-Currency Trading Objective](CAPITAL_GROWTH_AND_MULTI_CURRENCY_TRADING_OBJECTIVE.md).
+
 ## Phase 0 — foundation
 - modular package layout, typed contracts, configuration and paper-only risk gate
 - tests for configuration, stale-data rejection and risk limits
@@ -41,8 +45,8 @@ The BTC-denominated observer currently supports cash-only persisted cycles. Posi
 - Provide multi-timeframe chart analysis with source provenance, live-vs-closed candle state, freshness, gaps, venue and estimated-data labels.
 - Use TradingView Lightweight Charts as the initial renderer candidate; calculate indicators on the controlled server and feed charts only through our API. Recheck licensing before adopting any proprietary chart library.
 - Treat Fibonacci, candlestick and chart patterns as hypotheses; compare them with non-Fibonacci/random baselines and require objective pivot confirmation timestamps.
-- Combine independent evidence families without double-counting correlated indicators; include relative strength versus BTC, order-flow quality and THORChain quote/pool execution economics.
-- Validate all strategies with point-in-time data, chronological holdouts, walk-forward tests, multiple-testing controls, realistic fees/slippage/latency and BTC-denominated benchmarks.
+- Combine independent evidence families without double-counting correlated indicators; relative strength versus BTC is optional context, alongside order-flow quality and venue-specific execution economics.
+- Validate each strategy in its native quote/accounting currency with point-in-time data, chronological holdouts, walk-forward tests, multiple-testing controls and realistic fees/slippage/latency. Use BTC-denominated benchmarks for the THORChain accumulator only; use quote-asset-appropriate baselines for other strategies.
 - Send only explainable candidates into the existing risk-gated Paper Trading pipeline. No live execution, leverage or automated transaction signing.
 
 Detailed specification: [Technical Market Intelligence plan](TECHNICAL_MARKET_INTELLIGENCE_PLAN.md).
