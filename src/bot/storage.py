@@ -5032,13 +5032,21 @@ class MarketStore:
                         self._paper_event_hash(existing.payload) != existing.payload_hash
                     ):
                         replay_integrity_failures.append("payload_hash_content")
+                    indexed_value_mismatches = {}
                     for field in ("equity", "cash_balance", "market_value", "unrealized_pnl"):
-                        if Decimal(str(getattr(existing, field))) != values[field]:
+                        stored_value = Decimal(str(getattr(existing, field)))
+                        if stored_value != values[field]:
                             replay_integrity_failures.append(field)
+                            indexed_value_mismatches[field] = {
+                                "stored": str(stored_value),
+                                "expected": str(values[field]),
+                            }
                     if replay_integrity_failures:
                         raise ValueError(
                             "stored BTC valuation snapshot replay integrity check failed: "
                             + ",".join(replay_integrity_failures)
+                            + "; indexed_values="
+                            + json.dumps(indexed_value_mismatches, sort_keys=True)
                         )
                     if currency == "BTC" and has_positions:
                         from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
