@@ -25,6 +25,8 @@ An extensible, multi-asset and multi-currency platform for market monitoring, re
 - [Capital growth and multi-currency trading objective](docs/CAPITAL_GROWTH_AND_MULTI_CURRENCY_TRADING_OBJECTIVE.md) — binding distinction between the THORChain BTC-specific objective and the platform-wide multi-asset, multi-quote profit objective.
 
 ## Documentation
+- [Trading-first internal system plan — private trading lab, multi-chain Paper Trading and guarded live-pilot gates](docs/TRADING_FIRST_INTERNAL_SYSTEM_PLAN.md)
+
 - [Accelerated portal MVP delivery plan — scope, workstreams, timeline and release gates](docs/ACCELERATED_PORTAL_MVP_DELIVERY_PLAN.md)
 
 - [AI Model Intelligence & Orchestration — multi-model research, evaluation, safe delegation and audit](docs/AI_MODEL_INTELLIGENCE_AND_ORCHESTRATION.md)
