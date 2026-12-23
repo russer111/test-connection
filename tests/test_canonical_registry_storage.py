@@ -639,6 +639,44 @@ async def test_btc_snapshot_rejects_position_price_that_differs_from_quorum_medi
 
 
 @pytest.mark.asyncio
+async def test_btc_valuation_snapshot_replay_rejects_persisted_payload_tampering():
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        strategy_id = "btc-snapshot-replay-integrity"
+        snapshot_key = "btc-snapshot-replay-integrity-key"
+        await store.open_paper_portfolio(
+            strategy_id=strategy_id, initial_cash="0.135", base_currency="BTC",
+            event_key="btc-snapshot-replay-integrity-open", created_at=NOW,
+        )
+        valuation = {
+            "status": "complete", "base_currency": "BTC", "max_quote_age_seconds": 180,
+            "observed_at": NOW.isoformat(), "equity": "0.135",
+            "cash_balance": "0.135", "market_value": "0",
+            "unrealized_pnl": "0", "live_execution_enabled": False,
+            "position_count": 0, "valued_position_count": 0, "valued_positions": [],
+        }
+        first = await store.record_paper_portfolio_valuation_snapshot(
+            strategy_id=strategy_id, snapshot_key=snapshot_key, valuation=valuation,
+        )
+        assert first["replayed"] is False
+        async with store.sessions() as session:
+            async with session.begin():
+                row = await session.scalar(select(PaperPortfolioValuationSnapshot).where(
+                    PaperPortfolioValuationSnapshot.snapshot_key == snapshot_key
+                ))
+                assert row is not None
+                row.payload = {**row.payload, "equity": "9.0"}
+
+        with pytest.raises(ValueError, match="replay integrity"):
+            await store.record_paper_portfolio_valuation_snapshot(
+                strategy_id=strategy_id, snapshot_key=snapshot_key, valuation=valuation,
+            )
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
 async def test_btc_valuation_history_rejects_payload_tampering():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
