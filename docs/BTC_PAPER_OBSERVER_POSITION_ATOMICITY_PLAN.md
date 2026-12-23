@@ -146,3 +146,14 @@ A new integration test, `test_btc_observer_atomically_persists_journaled_positio
 **Remaining gates:** this successful run establishes the current test-suite result, including backend test execution, but does not by itself prove every possible PostgreSQL concurrency interleaving or replace an independent lock-order/deadlock review. Continue targeted adversarial coverage where gaps remain, especially position-bearing PostgreSQL concurrency and simultaneous fill/observer behavior. Keep the observer paper-only and do not activate production scheduling or live execution.
 
 PR #34 remains Draft, open and unmerged. No deployment, live order placement, signing or transaction submission was performed. Historical statements in this document that the guards remain active are superseded by this section.
+
+
+## 11. PostgreSQL position-bearing observer/fill race — CI verified (23 Dec 2026)
+
+Added a PostgreSQL integration test in `tests/test_postgres_btc_observer_concurrency.py` that races a position-bearing BTC Observer cycle against a second Paper BUY fill using two independent `MarketStore` instances connected to the same test database. The test verifies the permitted serialized outcomes: either a complete internally consistent observer snapshot with its exact policy pin and observer row, or a rejected observer write with no orphaned snapshot/pin/observer row. It then verifies the final ledger position quantity.
+
+The test uses isolated, unique risk-event keys and an explicit test deployment-policy environment. Its persisted-position assertion reads the canonical `valuation.valued_positions` payload rather than assuming a non-existent snapshot model field.
+
+**CI evidence:** GitHub Actions run #2359, run ID `51341427413`, tested commit `ba3170ae2e567229f9b5c2df68e2212610f3e60e` and completed SUCCESS. All 14 workflow steps passed, including SQLite/PostgreSQL test suites, lint, shell and portal JavaScript syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO validation, and DEMO/main stack build and smoke tests.
+
+This adds targeted evidence for the tested PostgreSQL fill-versus-position-bearing-observer interleaving; it is not an exhaustive proof of all possible schedules or a substitute for independent lock-order/deadlock review. Continue to keep this path Paper Trading only. PR #34 remains Draft/open/unmerged; no deployment or live execution was performed.
