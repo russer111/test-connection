@@ -66,6 +66,15 @@ def test_bybit_non_advancing_cursor_invalidates_book():
     assert not book.ready
 
 
+def test_bybit_cross_sequence_may_repeat_without_losing_book():
+    book = BybitSpotBookAdapter("BTCUSDT")
+    book.apply(snapshot())
+    updated = book.apply(delta(data={"seq": 100}))
+    assert updated is not None
+    assert updated.cross_sequence == 100
+    assert book.ready
+
+
 def test_bybit_crossed_delta_invalidates_book():
     book = BybitSpotBookAdapter("BTCUSDT")
     book.apply(snapshot())
