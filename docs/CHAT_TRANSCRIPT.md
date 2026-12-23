@@ -3780,3 +3780,19 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
 - Updated `docs/BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md` with the tested concurrency scenario, CI evidence and limitations. Documentation commit: `6f0bb61cc0b6bb4385c874f662ed9e7415a10f74`.
 - This confirms the targeted PostgreSQL fill-versus-position-bearing-observer race test, not every possible concurrency schedule or a completed independent lock-order/deadlock review. Paper Trading only; no live orders, signing, transfers, deployment or Railway activity.
 - PR #34 remains Draft, open and unmerged. No merge, rebase, force-push or history rewrite.
+
+
+## 2026-12-23 — Accelerated working portal and Android delivery plan
+
+User requested an independent review of ways to minimize development time for a genuinely working portal/application. Researched official FastAPI, Android, Railway, GitHub Actions and DORA guidance; audited the active feature branch, current portal/API files, CI and Railway development environment.
+
+Key findings:
+- The existing branch already contains a FastAPI-served portal at `src/bot/static/` (`index.html`, `app.js`, `styles.css`), a substantial API, PostgreSQL/Alembic, Docker Compose/DEMO and CI. The UI already exposes market overview, Top-100/search, THORChain pools, order-book/liquidity, copy-trading overview, news, capital-protection views and paper portfolios. Some navigation items remain explicitly disabled.
+- Do not rebuild the frontend or migrate stacks for the MVP. Keep the existing FastAPI + PostgreSQL modular monolith and close end-to-end integration gaps.
+- The latest checked CI for head `2cf95937a6f741a7691328edeec3a820735d1d72` was run `51353550961`, SUCCESS; its single job took about 2m25s. CI runtime is not currently the main bottleneck.
+- Railway development environment has API and PostgreSQL services; both latest recorded deployments are SUCCESS, but the API deployment has no public URL and this does not prove that the current branch is deployed or that the user workflow is operational. Current-period Railway cost data showed about USD 0.46 at list cost before credits/discounts; no additional infrastructure spend is required to plan the MVP.
+- PR #34 remains Draft/open, 194 changed files, 1,125 commits, and GitHub reports `mergeable=false`. Do not merge, rebase, force-push or rewrite history; first reconcile the branch graph and establish a safe release path.
+- New target: useful internal web MVP in approximately 4–8 weeks of focused engineering; web MVP plus minimal native Android client approximately 6–10 weeks if Android work overlaps. This is a planning estimate, not a guarantee. A mobile-installable PWA may provide earlier phone access but does not replace the required thin Android APK.
+- First release stays multi-asset/multi-currency, read-only and Paper Trading only. BTC accumulation remains one strategy module. No live execution, signing, custody, AIH, AI orchestration, TSG, TMI expansion, Whale Intelligence, DEX Scalping Lab or automated LP management is activated by this plan.
+
+Added `docs/ACCELERATED_PORTAL_MVP_DELIVERY_PLAN.md` and linked it from README. The plan defines the first-release scope, vertical-slice delivery model, parallel workstreams, acceptance criteria, deployment gates and official engineering references. No application code, Railway configuration, deployments, secrets or billing settings were changed.
