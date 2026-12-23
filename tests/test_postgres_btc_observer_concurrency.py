@@ -303,6 +303,7 @@ async def test_postgres_position_bearing_observer_races_independent_paper_fill()
         )
         first_risk = await make_authorized_risk_event(
             store_observer,
+            event_key=f"pg-position-race-first-risk-{suffix}",
             market=first_market,
             fill_event_key=f"pg-position-race-first-fill-{suffix}",
             asset="ETH",
@@ -401,6 +402,7 @@ async def test_postgres_position_bearing_observer_races_independent_paper_fill()
         second_fill_key = f"pg-position-race-second-fill-{suffix}"
         second_risk = await make_authorized_risk_event(
             store_filler,
+            event_key=f"pg-position-race-second-risk-{suffix}",
             market=second_market,
             fill_event_key=second_fill_key,
             asset="ETH",
