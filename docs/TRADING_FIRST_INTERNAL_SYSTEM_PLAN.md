@@ -209,3 +209,33 @@ The calendar estimate must be revised after the code inventory. Strategy validat
 
 ---
 This plan reprioritizes delivery around the owner's private trading system. It does not enable live trading, signing, wallet custody, automatic order placement, paid data plans or additional infrastructure.
+
+## 10. Initial code inventory — 2026-12-23
+
+This is a repository-code inventory of the current Draft PR branch, not a production-runtime health claim.
+
+| Area | Confirmed existing code | Current status against the internal trading path |
+|---|---|---|
+| THORChain market access | `providers/thorchain.py`: read-only Midgard pools/depth history and THORNode swap quote client with transient retry | **Partial.** No integrated THORChain market collector, persistent quote-evidence pipeline, net-edge calculator or strategy adapter was found. |
+| THORChain quote contract | `thorchain_quote.py`: exact integer amount/fee parsing, expiry and minimum-input validation, fee reconciliation, raw response digest; inbound address and memo excluded | **Implemented as a pure primitive.** Not yet wired to strategy, risk, Paper, or evidence storage. CI run 2387 was queued/in progress at inventory time. |
+| Asset/market discovery | CoinGecko catalogue, DEX Screener pair/token search, DeFiLlama stablecoin-price client | **Partial.** Useful discovery/reference inputs; not executable route quotes and not a verified canonical chain+contract token-safety registry. Stale fallback is explicitly marked by discovery clients and must not be used as execution evidence. |
+| Multi-chain quote adapters | THORChain read-only quote client | **Missing for Solana and EVM.** No Jupiter or 0x adapter exists in the provider directory. No EVM network has yet been selected from measured liquidity/gas/coverage evidence. |
+| Spot-price provenance | `market_data_sources.py`, canonical source registry and append-only research storage | **Partial.** Price-source lineage, raw-payload hashes, timestamps and independent-root quorum foundations exist. This does not establish route executability or L2 depth. |
+| L2 order book / trade flow | Binance plus isolated Coinbase Exchange and Kraken Spot v2 evidence/transport adapters | **Partial / runtime gap.** Venue-specific evidence contracts exist. The quality gate documented in the resilience audit remains BTC/Binance-specific; independent venue adapters are not yet wired into signal calculations or the unified runtime. |
+| Paper execution | `PaperExecutionController`, `PaperBroker`, persisted risk audit, append-only ledger, intent fingerprinting and reconciliation | **Existing guarded Paper foundation.** It accepts normalized BASE/QUOTE proposals but does not model THORChain routes, chain fees, quote expiry, partial/refund outcomes or cross-chain settlement. The ledger currently requires the quote currency to match the portfolio's single base-currency cash account. |
+| Paper observers | USD mark observer and BTC-specific valuation observer/schedulers | **Partial.** These are callable/opt-in components; they are not a THORChain strategy worker or a general multi-chain Paper execution loop. |
+| Strategy research | Hard-gate-first strategy eligibility/scoring and performance/evaluation modules | **Partial.** No integrated THORChain route/streaming strategy proposal pipeline was found. Ranking/scoring is not a trading signal and does not authorize a Paper fill. |
+| Central risk | Persisted risk runtime, market quality checks, portfolio limits and accounting reconciliation | **Existing foundation, not quote-aware for THORChain.** Fresh quote, route, inbound/outbound fee conversion and net-edge evidence still need an explicit typed risk contract. |
+| Runtime / deployment | FastAPI API, PostgreSQL, migrations, Compose and isolated DEMO setup | **Partial.** DEMO scaffolding is not a running market observer. The existing BTC observer schedulers are opt-in/disabled by default; no unified market→candidate→risk→Paper worker was confirmed. |
+| CI / branch safety | Python CI workflow; PR #34 | CI for head `03cd875f12bf148ad97114cbedbf518bdafbd14e` was run 2387 and was **in progress** when this inventory was written. PR #34 remains Draft/open/unmerged and GitHub reports `mergeable=false`; do not merge or deploy this branch blindly. |
+
+### Revised implementation order from the inventory
+
+1. Finish and verify the THORChain quote-contract increment.
+2. Add a read-only THORChain pool/quote observer that persists source identity, request parameters, event/receive timestamps, expiry, fee components, raw response digest and explicit quality status. Never persist reusable inbound-address/memo instructions.
+3. Add a separate THORChain cost ledger: quoted output-side fees are already reflected in `expected_amount_out`; estimate inbound and possible refund costs separately, retain their native assets, and convert only through fresh independently sourced rates. Do not emit a net-edge value when any required conversion is unknown.
+4. Add a route-aware candidate/shadow-signal contract; require fresh quotes for both the intended route and the exit/return route where the strategy needs one.
+5. Connect only validated candidates to the existing Paper controller after defining chain-route fill, delay, failure/refund and native-quote accounting semantics. Do not coerce cross-chain fills into the existing single-currency spot ledger.
+6. Only after THORChain evidence and Paper integration are stable, implement Solana/Jupiter quote-only, then select and implement one EVM quote-only adapter based on measured evidence.
+
+This order deliberately closes the first end-to-end THORChain path before broadening chain coverage. No live execution, signing, wallet custody, paid provider or Railway deployment is authorized by the inventory.
