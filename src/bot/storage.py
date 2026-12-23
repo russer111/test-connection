@@ -5011,22 +5011,35 @@ class MarketStore:
                     # A matching digest column alone is not sufficient: verify the
                     # persisted payload and every indexed accounting field before
                     # accepting an idempotent replay.
-                    if (
-                        existing.strategy_id != strategy
-                        or existing.snapshot_key != key
-                        or existing.base_currency != currency
-                        or _utc(existing.observed_at) != observed_at
-                        or not isinstance(existing.payload, dict)
-                        or existing.payload != payload
-                        or not isinstance(existing.payload_hash, str)
-                        or not re.fullmatch(r"[0-9a-f]{64}", existing.payload_hash)
-                        or self._paper_event_hash(existing.payload) != existing.payload_hash
-                        or Decimal(str(existing.equity)) != values["equity"]
-                        or Decimal(str(existing.cash_balance)) != values["cash_balance"]
-                        or Decimal(str(existing.market_value)) != values["market_value"]
-                        or Decimal(str(existing.unrealized_pnl)) != values["unrealized_pnl"]
+                    replay_integrity_failures = []
+                    if existing.strategy_id != strategy:
+                        replay_integrity_failures.append("strategy_id")
+                    if existing.snapshot_key != key:
+                        replay_integrity_failures.append("snapshot_key")
+                    if existing.base_currency != currency:
+                        replay_integrity_failures.append("base_currency")
+                    if _utc(existing.observed_at) != observed_at:
+                        replay_integrity_failures.append("observed_at")
+                    if not isinstance(existing.payload, dict):
+                        replay_integrity_failures.append("payload_type")
+                    elif existing.payload != payload:
+                        replay_integrity_failures.append("payload_content")
+                    if not isinstance(existing.payload_hash, str) or not re.fullmatch(
+                        r"[0-9a-f]{64}", existing.payload_hash
                     ):
-                        raise ValueError("stored BTC valuation snapshot replay integrity check failed")
+                        replay_integrity_failures.append("payload_hash_format")
+                    elif isinstance(existing.payload, dict) and (
+                        self._paper_event_hash(existing.payload) != existing.payload_hash
+                    ):
+                        replay_integrity_failures.append("payload_hash_content")
+                    for field in ("equity", "cash_balance", "market_value", "unrealized_pnl"):
+                        if Decimal(str(getattr(existing, field))) != values[field]:
+                            replay_integrity_failures.append(field)
+                    if replay_integrity_failures:
+                        raise ValueError(
+                            "stored BTC valuation snapshot replay integrity check failed: "
+                            + ",".join(replay_integrity_failures)
+                        )
                     if currency == "BTC" and has_positions:
                         from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
                         verified_pin = await BtcQuorumRiskPolicyStore.verify_policy_pin_in_session(
