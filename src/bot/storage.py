@@ -4604,6 +4604,405 @@ class MarketStore:
             }
 
 
+    async def _validate_btc_position_valuation_in_session(
+        self, *, session, strategy: str, observed_at: datetime,
+        valuation: dict[str, Any], values: dict[str, Decimal], portfolio=None,
+    ) -> dict[str, Any]:
+        """Validate BTC ledger, quorum and source evidence in the caller transaction.
+
+        The caller must hold the portfolio row lock when passing portfolio.
+        This method validates only; snapshot rows and policy pins belong to the writer.
+        """
+        currency = "BTC"
+        valued_positions = valuation.get("valued_positions")
+        position_count = valuation.get("position_count")
+        persisted_positions = None
+        if currency == "BTC":
+            # The submitted valuation must describe the actual paper ledger,
+            # not merely a self-consistent caller-supplied position list.
+            if portfolio is None:
+                portfolio = await session.scalar(
+                    select(PaperPortfolio).where(
+                        PaperPortfolio.strategy_id == strategy,
+                    ).with_for_update()
+                )
+            if portfolio is None:
+                raise ValueError("paper portfolio does not exist")
+            if portfolio.status != "ACTIVE" or portfolio.base_currency != "BTC":
+                raise ValueError("BTC valuation base currency does not match an active BTC paper portfolio")
+            if Decimal(str(portfolio.cash_balance)) != values["cash_balance"]:
+                raise ValueError("BTC valuation cash balance does not match paper portfolio ledger")
+            persisted_positions = list((await session.scalars(
+                select(PaperPosition).where(
+                    PaperPosition.strategy_id == strategy,
+                ).order_by(PaperPosition.asset)
+            )).all())
+            ledger_by_asset = {}
+            for ledger_position in persisted_positions:
+                asset = str(ledger_position.asset or "").strip().upper()
+                quantity = Decimal(str(ledger_position.quantity))
+                average_cost = Decimal(str(ledger_position.average_cost))
+                if (
+                    not asset or asset in ledger_by_asset
+                    or not quantity.is_finite() or quantity <= 0
+                    or not average_cost.is_finite() or average_cost <= 0
+                ):
+                    raise ValueError("BTC paper portfolio ledger contains an invalid position")
+                ledger_by_asset[asset] = (quantity, quantity * average_cost)
+            if not isinstance(valued_positions, list):
+                raise ValueError("BTC valuation positions must be a list")
+            submitted_by_asset = {
+                str(item.get("asset") or "").strip().upper(): item
+                for item in valued_positions if isinstance(item, dict)
+            }
+            if (
+                len(submitted_by_asset) != len(valued_positions)
+                or set(submitted_by_asset) != set(ledger_by_asset)
+            ):
+                raise ValueError("BTC valuation positions do not match paper portfolio ledger")
+            for asset, (ledger_quantity, ledger_cost_basis) in ledger_by_asset.items():
+                item = submitted_by_asset[asset]
+                try:
+                    submitted_quantity = Decimal(str(item["quantity"]))
+                    submitted_cost_basis = Decimal(str(item["cost_basis_btc"]))
+                except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+                    raise ValueError("BTC valuation position does not match paper portfolio ledger") from exc
+                if (
+                    not submitted_quantity.is_finite()
+                    or not submitted_cost_basis.is_finite()
+                    or submitted_quantity != ledger_quantity
+                    or submitted_cost_basis != ledger_cost_basis
+                ):
+                    raise ValueError("BTC valuation position does not match paper portfolio ledger")
+        has_positions = (
+            bool(persisted_positions) if currency == "BTC"
+            else (
+                type(position_count) is int and position_count > 0
+                or isinstance(valued_positions, list) and bool(valued_positions)
+                or values["market_value"] > 0
+            )
+        )
+        if currency == "BTC" and not has_positions:
+            # An empty ledger is a cash-only portfolio, not permission to
+            # accept caller-supplied market value or unrealized P&L.
+            if (
+                type(position_count) is not int
+                or position_count != 0
+                or type(valuation.get("valued_position_count")) is not int
+                or valuation["valued_position_count"] != 0
+                or not isinstance(valued_positions, list)
+                or valued_positions
+                or values["market_value"] != 0
+                or values["unrealized_pnl"] != 0
+            ):
+                raise ValueError(
+                    "cash-only BTC valuation must have zero positions, market value, and unrealized P&L"
+                )
+        risk_policy_ref = None
+        risk_policy = None
+        if currency == "BTC" and has_positions:
+            from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+
+            risk_policy_ref = valuation.get("btc_quorum_policy")
+            expected_policy_fields = {
+                "policy_id", "policy_version", "policy_sha256", "policy_scope",
+                "required_sources", "max_quote_age_seconds",
+                "max_future_skew_seconds", "max_deviation_bps",
+            }
+            if (
+                not isinstance(risk_policy_ref, dict)
+                or set(risk_policy_ref) != expected_policy_fields
+                or risk_policy_ref.get("policy_scope") != "production"
+                or type(risk_policy_ref.get("policy_version")) is not int
+                or type(risk_policy_ref.get("required_sources")) is not int
+                or type(risk_policy_ref.get("max_quote_age_seconds")) is not int
+                or type(risk_policy_ref.get("max_future_skew_seconds")) is not int
+                or not isinstance(risk_policy_ref.get("policy_id"), str)
+                or not isinstance(risk_policy_ref.get("policy_sha256"), str)
+                or not isinstance(risk_policy_ref.get("max_deviation_bps"), str)
+            ):
+                raise ValueError("BTC position valuation lacks an exact approved quorum policy reference")
+            risk_policy = await BtcQuorumRiskPolicyStore.verify_policy_in_session(
+                session,
+                policy_id=risk_policy_ref["policy_id"],
+                policy_version=risk_policy_ref["policy_version"],
+                policy_sha256=risk_policy_ref["policy_sha256"],
+                require_production=True,
+                deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
+            )
+            if (
+                risk_policy is None
+                or risk_policy.policy_scope != risk_policy_ref["policy_scope"]
+                or risk_policy.required_sources != risk_policy_ref["required_sources"]
+                or risk_policy.max_quote_age_seconds != risk_policy_ref["max_quote_age_seconds"]
+                or risk_policy.max_future_skew_seconds != risk_policy_ref["max_future_skew_seconds"]
+                or risk_policy.max_deviation_bps != risk_policy_ref["max_deviation_bps"]
+                or valuation.get("max_quote_age_seconds") != risk_policy.max_quote_age_seconds
+                or valuation.get("max_future_skew_seconds") != risk_policy.max_future_skew_seconds
+            ):
+                raise ValueError("BTC valuation risk policy is missing, unapproved, or inconsistent")
+            max_quote_age_seconds = risk_policy.max_quote_age_seconds
+            # Final guard: pin verification and snapshot insertion share this
+            # transaction. FOR UPDATE locks the pin/source/registry rows on
+            # databases that support row locks, closing the collector-level
+            # check-to-write window.
+            from bot.canonical_registry_storage import CanonicalRegistryStore
+            from bot.market_research_storage import MarketResearchStore
+
+            if (
+                not isinstance(valued_positions, list)
+                or type(position_count) is not int
+                or position_count != len(valued_positions)
+                or valuation.get("valued_position_count") != len(valued_positions)
+            ):
+                raise ValueError("BTC position valuation position metadata is inconsistent")
+            if (
+                type(valuation.get("valued_position_count")) is not int
+                or valuation["valued_position_count"] != len(valued_positions)
+            ):
+                raise ValueError("BTC valuation valued_position_count is inconsistent")
+            # Recompute the position ledger independently at the persistence
+            # boundary; do not trust aggregate totals supplied by the caller.
+            recomputed_market_value = Decimal("0")
+            recomputed_unrealized_pnl = Decimal("0")
+            recomputed_assets: set[str] = set()
+            with localcontext() as accounting_context:
+                accounting_context.prec = 80
+                for item in valued_positions:
+                    if not isinstance(item, dict):
+                        raise ValueError("BTC valued position is malformed")
+                    asset = str(item.get("asset") or "").strip().upper()
+                    if not asset or asset in recomputed_assets:
+                        raise ValueError("BTC valued position assets are empty or duplicated")
+                    recomputed_assets.add(asset)
+                    try:
+                        quantity = Decimal(str(item["quantity"]))
+                        price = Decimal(str(item["price_btc"]))
+                        market_value_item = Decimal(str(item["market_value_btc"]))
+                        cost_basis = Decimal(str(item["cost_basis_btc"]))
+                        pnl_item = Decimal(str(item["unrealized_pnl_btc"]))
+                    except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+                        raise ValueError("BTC valued position accounting fields are invalid") from exc
+                    if any(not amount.is_finite() for amount in (
+                        quantity, price, market_value_item, cost_basis, pnl_item
+                    )) or min(quantity, price, market_value_item, cost_basis) <= 0:
+                        raise ValueError("BTC valued position amounts must be finite and positive")
+                    if quantity * price != market_value_item:
+                        raise ValueError("BTC valued position market value does not reconcile")
+                    if market_value_item - cost_basis != pnl_item:
+                        raise ValueError("BTC valued position unrealized P&L does not reconcile")
+                    recomputed_market_value += market_value_item
+                    recomputed_unrealized_pnl += pnl_item
+            if (
+                recomputed_market_value != values["market_value"]
+                or recomputed_unrealized_pnl != values["unrealized_pnl"]
+                or recomputed_market_value + values["cash_balance"] != values["equity"]
+            ):
+                raise ValueError("BTC portfolio totals do not reconcile with valued positions")
+            market_evidence = valuation.get("market_evidence")
+            reports = market_evidence.get("reports") if isinstance(market_evidence, dict) else None
+            if not isinstance(reports, dict) or not reports:
+                raise ValueError("BTC position valuation is missing canonical market evidence")
+            expected_assets = {
+                str(item.get("asset") or "").strip().upper()
+                for item in valued_positions if isinstance(item, dict)
+            }
+            if (
+                len(expected_assets) != len(valued_positions)
+                or not expected_assets
+                or set(reports) != expected_assets
+            ):
+                raise ValueError("BTC position valuation assets do not match market evidence")
+            expected_pins: dict[tuple[str, int], dict[str, Any]] = {}
+            expected_observations: dict[str, dict[str, Any]] = {}
+            positions_by_asset = {
+                str(item.get("asset") or "").strip().upper(): item
+                for item in valued_positions if isinstance(item, dict)
+            }
+            for asset, report in reports.items():
+                selected = report.get("selected_evidence") if isinstance(report, dict) else None
+                position = positions_by_asset.get(asset)
+                if (
+                    not isinstance(selected, list) or not selected
+                    or position is None
+                    or position.get("quorum_evidence") != selected
+                ):
+                    raise ValueError("BTC position and selected source evidence do not match")
+
+                # Recompute the quorum price at the persistence boundary.
+                # A caller must not be able to keep valid source evidence
+                # while changing the mark price and balancing the totals.
+                source_ids = [
+                    item.get("source_id") for item in selected
+                    if isinstance(item, dict)
+                ]
+                if (
+                    report.get("required_sources") != risk_policy.required_sources
+                    or report.get("max_quote_age_seconds") != risk_policy.max_quote_age_seconds
+                    or report.get("max_future_skew_seconds") != risk_policy.max_future_skew_seconds
+                    or report.get("max_allowed_deviation_bps") != risk_policy.max_deviation_bps
+                    or len(source_ids) != len(selected)
+                    or any(not isinstance(item, str) or not item for item in source_ids)
+                    or len(set(source_ids)) != len(source_ids)
+                    or report.get("status") != "eligible"
+                    or not isinstance(report.get("selected_source_ids"), list)
+                    or len(report["selected_source_ids"]) != len(source_ids)
+                    or set(report["selected_source_ids"]) != set(source_ids)
+                    or type(report.get("independent_source_count")) is not int
+                    or report["independent_source_count"] != len(selected)
+                    or type(report.get("required_sources")) is not int
+                    or report["required_sources"] < 1
+                    or len(selected) < report["required_sources"]
+                ):
+                    raise ValueError("BTC quorum report source counts or identities are inconsistent")
+                try:
+                    selected_prices = sorted(
+                        Decimal(str(item["price_btc"])) for item in selected
+                    )
+                    if any(not price.is_finite() or price <= 0 for price in selected_prices):
+                        raise ValueError("selected source price must be positive and finite")
+                    middle = len(selected_prices) // 2
+                    median_price = (
+                        selected_prices[middle] if len(selected_prices) % 2
+                        else (selected_prices[middle - 1] + selected_prices[middle]) / Decimal("2")
+                    )
+                    reported_median = Decimal(str(report["median_price_btc"]))
+                    reported_deviation = Decimal(str(report["max_deviation_bps"]))
+                    allowed_deviation = Decimal(str(report["max_allowed_deviation_bps"]))
+                    calculated_deviation = max(
+                        abs(price - median_price) / median_price * Decimal("10000")
+                        for price in selected_prices
+                    )
+                    position_price = Decimal(str(position["price_btc"]))
+                except (KeyError, TypeError, ValueError, InvalidOperation, ZeroDivisionError) as exc:
+                    raise ValueError("BTC quorum price evidence is invalid") from exc
+                if (
+                    not reported_median.is_finite() or reported_median <= 0
+                    or not reported_deviation.is_finite() or reported_deviation < 0
+                    or not allowed_deviation.is_finite() or allowed_deviation <= 0
+                    or allowed_deviation > Decimal("10000")
+                    or reported_median != median_price
+                    or reported_deviation != calculated_deviation
+                    or calculated_deviation > allowed_deviation
+                    or position_price != median_price
+                ):
+                    raise ValueError(
+                        "BTC position price does not match the independently evidenced quorum median"
+                    )
+                for item in selected:
+                    if not isinstance(item, dict):
+                        raise ValueError("BTC source evidence is malformed")
+                    source_id = item.get("source_id")
+                    source_version = item.get("source_version")
+                    if not isinstance(source_id, str) or not source_id or type(source_version) is not int or source_version < 1:
+                        raise ValueError("BTC source evidence identity is invalid")
+                    pin_key = (source_id, source_version)
+                    pin_fields = {
+                        name: item.get(name) for name in (
+                            "canonical_source_version_pin_sha256",
+                            "canonical_root_registry_version",
+                            "canonical_root_registry_sha256",
+                            "declared_upstream_ids",
+                            "upstream_ids",
+                        )
+                    }
+                    prior = expected_pins.get(pin_key)
+                    if prior is not None and prior != pin_fields:
+                        raise ValueError("BTC source pin evidence conflicts across assets")
+                    expected_pins[pin_key] = pin_fields
+
+                    event_key = item.get("event_key")
+                    instrument = item.get("instrument")
+                    payload_sha256 = item.get("payload_sha256")
+                    event_time_raw = item.get("event_time")
+                    price_btc = item.get("price_btc")
+                    if (
+                        not isinstance(event_key, str)
+                        or not re.fullmatch(r"[0-9a-f]{64}", event_key)
+                        or instrument != f"{asset}/BTC"
+                        or not isinstance(payload_sha256, str)
+                        or not re.fullmatch(r"[0-9a-f]{64}", payload_sha256)
+                        or not isinstance(event_time_raw, str)
+                        or not isinstance(price_btc, str)
+                    ):
+                        raise ValueError("BTC source observation evidence identity is invalid")
+                    try:
+                        event_time = datetime.fromisoformat(event_time_raw.replace("Z", "+00:00"))
+                        if event_time.tzinfo is None or event_time.utcoffset() is None:
+                            raise ValueError("event_time must be timezone-aware")
+                        event_time = _utc(event_time)
+                        _validate_btc_quote_event_time(
+                            event_time, observed_at, max_quote_age_seconds,
+                            risk_policy.max_future_skew_seconds,
+                        )
+                        event_time_iso = event_time.isoformat()
+                        observation_price = Decimal(price_btc)
+                        if not observation_price.is_finite() or observation_price <= 0:
+                            raise ValueError("price_btc must be positive and finite")
+                    except (TypeError, ValueError, InvalidOperation) as exc:
+                        raise ValueError("BTC source observation evidence values are invalid") from exc
+                    observation_fields = {
+                        "source_id": source_id,
+                        "source_version": source_version,
+                        "instrument": instrument,
+                        "event_time": event_time_iso,
+                        "price": format(observation_price, "f"),
+                        "payload_sha256": payload_sha256,
+                    }
+                    prior_observation = expected_observations.get(event_key)
+                    if prior_observation is not None and prior_observation != observation_fields:
+                        raise ValueError("BTC source observation conflicts across assets")
+                    expected_observations[event_key] = observation_fields
+            if not expected_pins or not expected_observations:
+                raise ValueError("BTC position valuation contains no pinned source observations")
+            for (source_id, source_version), expected in expected_pins.items():
+                pin = await CanonicalRegistryStore.verify_source_version_pin_in_session(
+                    session, source_id=source_id, source_version=source_version,
+                )
+                if (
+                    pin is None
+                    or pin.get("pin_sha256") != expected.get("canonical_source_version_pin_sha256")
+                    or pin.get("registry_version") != expected.get("canonical_root_registry_version")
+                    or pin.get("registry_sha256") != expected.get("canonical_root_registry_sha256")
+                    or pin.get("declared_roots") != expected.get("declared_upstream_ids")
+                    or pin.get("canonical_roots") != expected.get("upstream_ids")
+                ):
+                    raise ValueError("BTC source pin changed or failed verification at snapshot transaction boundary")
+            for event_key, expected in expected_observations.items():
+                observation = await MarketResearchStore.verify_spot_observation_in_session(
+                    session, event_key=event_key,
+                )
+                if observation is None or any(
+                    observation.get(field) != value
+                    for field, value in expected.items()
+                ):
+                    raise ValueError(
+                        "BTC source observation changed or failed verification at snapshot transaction boundary"
+                    )
+
+        # Validate the append-only journal after caller-supplied
+        # valuation and source evidence have passed their own boundary
+        # checks. This preserves precise rejection reasons for malformed
+        # snapshots while still requiring a reconciled ledger before any
+        # replay acceptance or persistence.
+        if currency == "BTC":
+            from bot.paper_reconciliation import reconcile_paper_portfolio
+            ledger_reconciliation = await reconcile_paper_portfolio(
+                self, strategy, session=session,
+            )
+            if ledger_reconciliation.get("status") != "RECONCILED":
+                issues = ",".join(ledger_reconciliation.get("issues", []))
+                raise ValueError(
+                    "BTC paper ledger reconciliation failed: " + issues
+                )
+
+        return {
+            "has_positions": has_positions,
+            "risk_policy_ref": risk_policy_ref,
+            "risk_policy": risk_policy,
+            "portfolio": portfolio,
+        }
+
     async def record_paper_portfolio_valuation_snapshot(
         self, *, strategy_id: str, snapshot_key: str, valuation: dict[str, Any]
     ) -> dict[str, Any]:
@@ -4645,385 +5044,22 @@ class MarketStore:
                     raise RuntimeError(
                         f"BTC valuation persistence is unsupported for {self.engine.dialect.name!r}"
                     )
-                valued_positions = valuation.get("valued_positions")
-                position_count = valuation.get("position_count")
-                persisted_positions = None
                 if currency == "BTC":
-                    # The submitted valuation must describe the actual paper ledger,
-                    # not merely a self-consistent caller-supplied position list.
-                    portfolio = await session.scalar(
-                        select(PaperPortfolio).where(
-                            PaperPortfolio.strategy_id == strategy,
-                        ).with_for_update()
+                    validation = await self._validate_btc_position_valuation_in_session(
+                        session=session, strategy=strategy, observed_at=observed_at,
+                        valuation=valuation, values=values,
                     )
-                    if portfolio is None:
-                        raise ValueError("paper portfolio does not exist")
-                    if portfolio.status != "ACTIVE" or portfolio.base_currency != "BTC":
-                        raise ValueError("BTC valuation base currency does not match an active BTC paper portfolio")
-                    if Decimal(str(portfolio.cash_balance)) != values["cash_balance"]:
-                        raise ValueError("BTC valuation cash balance does not match paper portfolio ledger")
-                    persisted_positions = list((await session.scalars(
-                        select(PaperPosition).where(
-                            PaperPosition.strategy_id == strategy,
-                        ).order_by(PaperPosition.asset)
-                    )).all())
-                    ledger_by_asset = {}
-                    for ledger_position in persisted_positions:
-                        asset = str(ledger_position.asset or "").strip().upper()
-                        quantity = Decimal(str(ledger_position.quantity))
-                        average_cost = Decimal(str(ledger_position.average_cost))
-                        if (
-                            not asset or asset in ledger_by_asset
-                            or not quantity.is_finite() or quantity <= 0
-                            or not average_cost.is_finite() or average_cost <= 0
-                        ):
-                            raise ValueError("BTC paper portfolio ledger contains an invalid position")
-                        ledger_by_asset[asset] = (quantity, quantity * average_cost)
-                    if not isinstance(valued_positions, list):
-                        raise ValueError("BTC valuation positions must be a list")
-                    submitted_by_asset = {
-                        str(item.get("asset") or "").strip().upper(): item
-                        for item in valued_positions if isinstance(item, dict)
-                    }
-                    if (
-                        len(submitted_by_asset) != len(valued_positions)
-                        or set(submitted_by_asset) != set(ledger_by_asset)
-                    ):
-                        raise ValueError("BTC valuation positions do not match paper portfolio ledger")
-                    for asset, (ledger_quantity, ledger_cost_basis) in ledger_by_asset.items():
-                        item = submitted_by_asset[asset]
-                        try:
-                            submitted_quantity = Decimal(str(item["quantity"]))
-                            submitted_cost_basis = Decimal(str(item["cost_basis_btc"]))
-                        except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
-                            raise ValueError("BTC valuation position does not match paper portfolio ledger") from exc
-                        if (
-                            not submitted_quantity.is_finite()
-                            or not submitted_cost_basis.is_finite()
-                            or submitted_quantity != ledger_quantity
-                            or submitted_cost_basis != ledger_cost_basis
-                        ):
-                            raise ValueError("BTC valuation position does not match paper portfolio ledger")
-                has_positions = (
-                    bool(persisted_positions) if currency == "BTC"
-                    else (
+                    has_positions = validation["has_positions"]
+                    risk_policy_ref = validation["risk_policy_ref"]
+                else:
+                    valued_positions = valuation.get("valued_positions")
+                    position_count = valuation.get("position_count")
+                    has_positions = (
                         type(position_count) is int and position_count > 0
                         or isinstance(valued_positions, list) and bool(valued_positions)
                         or values["market_value"] > 0
                     )
-                )
-                if currency == "BTC" and not has_positions:
-                    # An empty ledger is a cash-only portfolio, not permission to
-                    # accept caller-supplied market value or unrealized P&L.
-                    if (
-                        type(position_count) is not int
-                        or position_count != 0
-                        or type(valuation.get("valued_position_count")) is not int
-                        or valuation["valued_position_count"] != 0
-                        or not isinstance(valued_positions, list)
-                        or valued_positions
-                        or values["market_value"] != 0
-                        or values["unrealized_pnl"] != 0
-                    ):
-                        raise ValueError(
-                            "cash-only BTC valuation must have zero positions, market value, and unrealized P&L"
-                        )
-                risk_policy_ref = None
-                if currency == "BTC" and has_positions:
-                    from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
-
-                    risk_policy_ref = valuation.get("btc_quorum_policy")
-                    expected_policy_fields = {
-                        "policy_id", "policy_version", "policy_sha256", "policy_scope",
-                        "required_sources", "max_quote_age_seconds",
-                        "max_future_skew_seconds", "max_deviation_bps",
-                    }
-                    if (
-                        not isinstance(risk_policy_ref, dict)
-                        or set(risk_policy_ref) != expected_policy_fields
-                        or risk_policy_ref.get("policy_scope") != "production"
-                        or type(risk_policy_ref.get("policy_version")) is not int
-                        or type(risk_policy_ref.get("required_sources")) is not int
-                        or type(risk_policy_ref.get("max_quote_age_seconds")) is not int
-                        or type(risk_policy_ref.get("max_future_skew_seconds")) is not int
-                        or not isinstance(risk_policy_ref.get("policy_id"), str)
-                        or not isinstance(risk_policy_ref.get("policy_sha256"), str)
-                        or not isinstance(risk_policy_ref.get("max_deviation_bps"), str)
-                    ):
-                        raise ValueError("BTC position valuation lacks an exact approved quorum policy reference")
-                    risk_policy = await BtcQuorumRiskPolicyStore.verify_policy_in_session(
-                        session,
-                        policy_id=risk_policy_ref["policy_id"],
-                        policy_version=risk_policy_ref["policy_version"],
-                        policy_sha256=risk_policy_ref["policy_sha256"],
-                        require_production=True,
-                        deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
-                    )
-                    if (
-                        risk_policy is None
-                        or risk_policy.policy_scope != risk_policy_ref["policy_scope"]
-                        or risk_policy.required_sources != risk_policy_ref["required_sources"]
-                        or risk_policy.max_quote_age_seconds != risk_policy_ref["max_quote_age_seconds"]
-                        or risk_policy.max_future_skew_seconds != risk_policy_ref["max_future_skew_seconds"]
-                        or risk_policy.max_deviation_bps != risk_policy_ref["max_deviation_bps"]
-                        or valuation.get("max_quote_age_seconds") != risk_policy.max_quote_age_seconds
-                        or valuation.get("max_future_skew_seconds") != risk_policy.max_future_skew_seconds
-                    ):
-                        raise ValueError("BTC valuation risk policy is missing, unapproved, or inconsistent")
-                    max_quote_age_seconds = risk_policy.max_quote_age_seconds
-                    # Final guard: pin verification and snapshot insertion share this
-                    # transaction. FOR UPDATE locks the pin/source/registry rows on
-                    # databases that support row locks, closing the collector-level
-                    # check-to-write window.
-                    from bot.canonical_registry_storage import CanonicalRegistryStore
-                    from bot.market_research_storage import MarketResearchStore
-
-                    if (
-                        not isinstance(valued_positions, list)
-                        or type(position_count) is not int
-                        or position_count != len(valued_positions)
-                        or valuation.get("valued_position_count") != len(valued_positions)
-                    ):
-                        raise ValueError("BTC position valuation position metadata is inconsistent")
-                    if (
-                        type(valuation.get("valued_position_count")) is not int
-                        or valuation["valued_position_count"] != len(valued_positions)
-                    ):
-                        raise ValueError("BTC valuation valued_position_count is inconsistent")
-                    # Recompute the position ledger independently at the persistence
-                    # boundary; do not trust aggregate totals supplied by the caller.
-                    recomputed_market_value = Decimal("0")
-                    recomputed_unrealized_pnl = Decimal("0")
-                    recomputed_assets: set[str] = set()
-                    with localcontext() as accounting_context:
-                        accounting_context.prec = 80
-                        for item in valued_positions:
-                            if not isinstance(item, dict):
-                                raise ValueError("BTC valued position is malformed")
-                            asset = str(item.get("asset") or "").strip().upper()
-                            if not asset or asset in recomputed_assets:
-                                raise ValueError("BTC valued position assets are empty or duplicated")
-                            recomputed_assets.add(asset)
-                            try:
-                                quantity = Decimal(str(item["quantity"]))
-                                price = Decimal(str(item["price_btc"]))
-                                market_value_item = Decimal(str(item["market_value_btc"]))
-                                cost_basis = Decimal(str(item["cost_basis_btc"]))
-                                pnl_item = Decimal(str(item["unrealized_pnl_btc"]))
-                            except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
-                                raise ValueError("BTC valued position accounting fields are invalid") from exc
-                            if any(not amount.is_finite() for amount in (
-                                quantity, price, market_value_item, cost_basis, pnl_item
-                            )) or min(quantity, price, market_value_item, cost_basis) <= 0:
-                                raise ValueError("BTC valued position amounts must be finite and positive")
-                            if quantity * price != market_value_item:
-                                raise ValueError("BTC valued position market value does not reconcile")
-                            if market_value_item - cost_basis != pnl_item:
-                                raise ValueError("BTC valued position unrealized P&L does not reconcile")
-                            recomputed_market_value += market_value_item
-                            recomputed_unrealized_pnl += pnl_item
-                    if (
-                        recomputed_market_value != values["market_value"]
-                        or recomputed_unrealized_pnl != values["unrealized_pnl"]
-                        or recomputed_market_value + values["cash_balance"] != values["equity"]
-                    ):
-                        raise ValueError("BTC portfolio totals do not reconcile with valued positions")
-                    market_evidence = valuation.get("market_evidence")
-                    reports = market_evidence.get("reports") if isinstance(market_evidence, dict) else None
-                    if not isinstance(reports, dict) or not reports:
-                        raise ValueError("BTC position valuation is missing canonical market evidence")
-                    expected_assets = {
-                        str(item.get("asset") or "").strip().upper()
-                        for item in valued_positions if isinstance(item, dict)
-                    }
-                    if (
-                        len(expected_assets) != len(valued_positions)
-                        or not expected_assets
-                        or set(reports) != expected_assets
-                    ):
-                        raise ValueError("BTC position valuation assets do not match market evidence")
-                    expected_pins: dict[tuple[str, int], dict[str, Any]] = {}
-                    expected_observations: dict[str, dict[str, Any]] = {}
-                    positions_by_asset = {
-                        str(item.get("asset") or "").strip().upper(): item
-                        for item in valued_positions if isinstance(item, dict)
-                    }
-                    for asset, report in reports.items():
-                        selected = report.get("selected_evidence") if isinstance(report, dict) else None
-                        position = positions_by_asset.get(asset)
-                        if (
-                            not isinstance(selected, list) or not selected
-                            or position is None
-                            or position.get("quorum_evidence") != selected
-                        ):
-                            raise ValueError("BTC position and selected source evidence do not match")
-
-                        # Recompute the quorum price at the persistence boundary.
-                        # A caller must not be able to keep valid source evidence
-                        # while changing the mark price and balancing the totals.
-                        source_ids = [
-                            item.get("source_id") for item in selected
-                            if isinstance(item, dict)
-                        ]
-                        if (
-                            report.get("required_sources") != risk_policy.required_sources
-                            or report.get("max_quote_age_seconds") != risk_policy.max_quote_age_seconds
-                            or report.get("max_future_skew_seconds") != risk_policy.max_future_skew_seconds
-                            or report.get("max_allowed_deviation_bps") != risk_policy.max_deviation_bps
-                            or len(source_ids) != len(selected)
-                            or any(not isinstance(item, str) or not item for item in source_ids)
-                            or len(set(source_ids)) != len(source_ids)
-                            or report.get("status") != "eligible"
-                            or not isinstance(report.get("selected_source_ids"), list)
-                            or len(report["selected_source_ids"]) != len(source_ids)
-                            or set(report["selected_source_ids"]) != set(source_ids)
-                            or type(report.get("independent_source_count")) is not int
-                            or report["independent_source_count"] != len(selected)
-                            or type(report.get("required_sources")) is not int
-                            or report["required_sources"] < 1
-                            or len(selected) < report["required_sources"]
-                        ):
-                            raise ValueError("BTC quorum report source counts or identities are inconsistent")
-                        try:
-                            selected_prices = sorted(
-                                Decimal(str(item["price_btc"])) for item in selected
-                            )
-                            if any(not price.is_finite() or price <= 0 for price in selected_prices):
-                                raise ValueError("selected source price must be positive and finite")
-                            middle = len(selected_prices) // 2
-                            median_price = (
-                                selected_prices[middle] if len(selected_prices) % 2
-                                else (selected_prices[middle - 1] + selected_prices[middle]) / Decimal("2")
-                            )
-                            reported_median = Decimal(str(report["median_price_btc"]))
-                            reported_deviation = Decimal(str(report["max_deviation_bps"]))
-                            allowed_deviation = Decimal(str(report["max_allowed_deviation_bps"]))
-                            calculated_deviation = max(
-                                abs(price - median_price) / median_price * Decimal("10000")
-                                for price in selected_prices
-                            )
-                            position_price = Decimal(str(position["price_btc"]))
-                        except (KeyError, TypeError, ValueError, InvalidOperation, ZeroDivisionError) as exc:
-                            raise ValueError("BTC quorum price evidence is invalid") from exc
-                        if (
-                            not reported_median.is_finite() or reported_median <= 0
-                            or not reported_deviation.is_finite() or reported_deviation < 0
-                            or not allowed_deviation.is_finite() or allowed_deviation <= 0
-                            or allowed_deviation > Decimal("10000")
-                            or reported_median != median_price
-                            or reported_deviation != calculated_deviation
-                            or calculated_deviation > allowed_deviation
-                            or position_price != median_price
-                        ):
-                            raise ValueError(
-                                "BTC position price does not match the independently evidenced quorum median"
-                            )
-                        for item in selected:
-                            if not isinstance(item, dict):
-                                raise ValueError("BTC source evidence is malformed")
-                            source_id = item.get("source_id")
-                            source_version = item.get("source_version")
-                            if not isinstance(source_id, str) or not source_id or type(source_version) is not int or source_version < 1:
-                                raise ValueError("BTC source evidence identity is invalid")
-                            pin_key = (source_id, source_version)
-                            pin_fields = {
-                                name: item.get(name) for name in (
-                                    "canonical_source_version_pin_sha256",
-                                    "canonical_root_registry_version",
-                                    "canonical_root_registry_sha256",
-                                    "declared_upstream_ids",
-                                    "upstream_ids",
-                                )
-                            }
-                            prior = expected_pins.get(pin_key)
-                            if prior is not None and prior != pin_fields:
-                                raise ValueError("BTC source pin evidence conflicts across assets")
-                            expected_pins[pin_key] = pin_fields
-
-                            event_key = item.get("event_key")
-                            instrument = item.get("instrument")
-                            payload_sha256 = item.get("payload_sha256")
-                            event_time_raw = item.get("event_time")
-                            price_btc = item.get("price_btc")
-                            if (
-                                not isinstance(event_key, str)
-                                or not re.fullmatch(r"[0-9a-f]{64}", event_key)
-                                or instrument != f"{asset}/BTC"
-                                or not isinstance(payload_sha256, str)
-                                or not re.fullmatch(r"[0-9a-f]{64}", payload_sha256)
-                                or not isinstance(event_time_raw, str)
-                                or not isinstance(price_btc, str)
-                            ):
-                                raise ValueError("BTC source observation evidence identity is invalid")
-                            try:
-                                event_time = datetime.fromisoformat(event_time_raw.replace("Z", "+00:00"))
-                                if event_time.tzinfo is None or event_time.utcoffset() is None:
-                                    raise ValueError("event_time must be timezone-aware")
-                                event_time = _utc(event_time)
-                                _validate_btc_quote_event_time(
-                                    event_time, observed_at, max_quote_age_seconds,
-                                    risk_policy.max_future_skew_seconds,
-                                )
-                                event_time_iso = event_time.isoformat()
-                                observation_price = Decimal(price_btc)
-                                if not observation_price.is_finite() or observation_price <= 0:
-                                    raise ValueError("price_btc must be positive and finite")
-                            except (TypeError, ValueError, InvalidOperation) as exc:
-                                raise ValueError("BTC source observation evidence values are invalid") from exc
-                            observation_fields = {
-                                "source_id": source_id,
-                                "source_version": source_version,
-                                "instrument": instrument,
-                                "event_time": event_time_iso,
-                                "price": format(observation_price, "f"),
-                                "payload_sha256": payload_sha256,
-                            }
-                            prior_observation = expected_observations.get(event_key)
-                            if prior_observation is not None and prior_observation != observation_fields:
-                                raise ValueError("BTC source observation conflicts across assets")
-                            expected_observations[event_key] = observation_fields
-                    if not expected_pins or not expected_observations:
-                        raise ValueError("BTC position valuation contains no pinned source observations")
-                    for (source_id, source_version), expected in expected_pins.items():
-                        pin = await CanonicalRegistryStore.verify_source_version_pin_in_session(
-                            session, source_id=source_id, source_version=source_version,
-                        )
-                        if (
-                            pin is None
-                            or pin.get("pin_sha256") != expected.get("canonical_source_version_pin_sha256")
-                            or pin.get("registry_version") != expected.get("canonical_root_registry_version")
-                            or pin.get("registry_sha256") != expected.get("canonical_root_registry_sha256")
-                            or pin.get("declared_roots") != expected.get("declared_upstream_ids")
-                            or pin.get("canonical_roots") != expected.get("upstream_ids")
-                        ):
-                            raise ValueError("BTC source pin changed or failed verification at snapshot transaction boundary")
-                    for event_key, expected in expected_observations.items():
-                        observation = await MarketResearchStore.verify_spot_observation_in_session(
-                            session, event_key=event_key,
-                        )
-                        if observation is None or any(
-                            observation.get(field) != value
-                            for field, value in expected.items()
-                        ):
-                            raise ValueError(
-                                "BTC source observation changed or failed verification at snapshot transaction boundary"
-                            )
-
-                # Validate the append-only journal after caller-supplied
-                # valuation and source evidence have passed their own boundary
-                # checks. This preserves precise rejection reasons for malformed
-                # snapshots while still requiring a reconciled ledger before any
-                # replay acceptance or persistence.
-                if currency == "BTC":
-                    from bot.paper_reconciliation import reconcile_paper_portfolio
-                    ledger_reconciliation = await reconcile_paper_portfolio(
-                        self, strategy, session=session,
-                    )
-                    if ledger_reconciliation.get("status") != "RECONCILED":
-                        issues = ",".join(ledger_reconciliation.get("issues", []))
-                        raise ValueError(
-                            "BTC paper ledger reconciliation failed: " + issues
-                        )
+                    risk_policy_ref = None
                 portfolio = await session.get(PaperPortfolio, strategy)
                 if portfolio is None:
                     raise ValueError("paper portfolio does not exist")
