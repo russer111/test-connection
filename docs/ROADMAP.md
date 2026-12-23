@@ -1,7 +1,6 @@
 # Roadmap
 
 ## Project-wide economic objective and currency model
-
 The platform-wide objective is to grow the initial capital through sufficiently researched, risk-controlled opportunities across assets, pairs, venues and quote currencies. BTC accumulation is the dedicated objective of the THORChain BTC Accumulator module only; it is not a universal objective for all strategies. Other modules may trade and account in USDC, USDT or other approved native quote/settlement assets. The platform may evaluate temporary rotation between BTC and stablecoins in either direction when the complete expected benefit exceeds conversion costs and risks. Strategy P&L and drawdown remain in native accounting currency; consolidated USD/BTC-equivalent views are a separate reporting/risk layer. No forced BTC conversion is assumed. See [Capital Growth and Multi-Currency Trading Objective](CAPITAL_GROWTH_AND_MULTI_CURRENCY_TRADING_OBJECTIVE.md).
 
 ## Phase 0 — foundation
@@ -79,7 +78,6 @@ Detailed specification: [Technical Market Intelligence plan](TECHNICAL_MARKET_IN
 - start with tiny limits and exchange API keys without withdrawal permission
 - live protection remains disabled until operational, security and recovery tests pass
 
-
 ## Deferred Phase 9 — DEX Scalping Lab (not active)
 
 **Execution gate:** do not begin implementation until the core trading engine is debugged and accepted, the paused TSG and AIH work have each been explicitly resumed and completed, and the user separately authorizes this module. TSG and AIH remain paused until explicit resumption; this roadmap entry does not resume them.
@@ -97,7 +95,6 @@ Detailed specification: [Technical Market Intelligence plan](TECHNICAL_MARKET_IN
 
 Blueprint: [DEX Scalping Lab](DEX_SCALPING_LAB_BLUEPRINT.md).
 
-
 ## Deferred Phase 4.5 — Whale Intelligence (future analytics research; not active)
 
 **Execution gate:** defer implementation until the core trading engine and current market-data reliability/storage milestones are completed and the user explicitly prioritizes this module. This roadmap entry records scope only; it does not authorize parallel implementation or paid data services.
@@ -112,3 +109,18 @@ Blueprint: [DEX Scalping Lab](DEX_SCALPING_LAB_BLUEPRINT.md).
 - No trade copying, signing, order placement, paid data provider, or production signal is enabled by this phase.
 
 Detailed design: [WHALE_INTELLIGENCE_RESEARCH_PLAN.md](WHALE_INTELLIGENCE_RESEARCH_PLAN.md).
+
+## Deferred Phase 4.6 — AI Model Intelligence & Orchestration (internal research/engineering capability)
+
+**Status:** design documented; implementation deferred until the BTC Paper Observer integrity gate and relevant market-data/storage reliability gates are accepted. This is not the customer-facing AIH module; AIH remains paused.
+
+- Maintain a dated catalogue of current hosted and open-weight models, exact versions, free quotas, API availability, licences, commercial-use terms, privacy/retention rules and regional availability.
+- Benchmark multiple independent providers on sanitised project tasks: market research, source criticism, Russian-language reasoning, code generation/review, test design, security analysis and structured data extraction.
+- Build reusable task contracts and model-specific prompts with bounded scope, evidence requirements, output schemas and acceptance criteria.
+- Consider controlled, read-only delegation to approved providers only after manual evaluation demonstrates measurable value.
+- Compare outputs and disagreements; do not treat model consensus as proof. Verify facts against primary sources and code through deterministic tests/CI.
+- Keep secrets, exchange credentials, wallet material and production access out of prompts and model tools. Models cannot override risk gates, execute trades, merge changes or deploy.
+- Record model/version, prompt version, data references, results, review, verification and cost/quota usage. Re-evaluate when providers or versions change.
+- No paid API, provider account, autonomous code writes or production integration is authorized by this roadmap entry.
+
+Detailed specification: [AI Model Intelligence & Orchestration](AI_MODEL_INTELLIGENCE_AND_ORCHESTRATION.md).
