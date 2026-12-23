@@ -32,14 +32,13 @@ def quote(**overrides):
     return payload
 
 
-def normalize(payload=None, **kwargs):
+def normalize(payload=None, *, amount_in_base_units=100_000_000):
     return normalize_thorchain_swap_quote(
         quote() if payload is None else payload,
         from_asset="BTC.BTC",
         to_asset="ETH.ETH",
-        amount_in_base_units=100_000_000,
+        amount_in_base_units=amount_in_base_units,
         now=NOW,
-        **kwargs,
     )
 
 
