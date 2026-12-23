@@ -1,0 +1,125 @@
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from bot.storage import MarketStore
+
+
+def _digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _l2(now):
+    book = {"instrument": "BTCUSDT", "sequence_id": "9001",
+            "bids": [["65000", "1"]], "asks": [["65001", "2"]]}
+    normalized = hashlib.sha256(json.dumps(
+        book, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode()).hexdigest()
+    return {
+        "provider_id": "bybit_spot", "source_id": "bybit_spot_l2",
+        "instrument": "BTCUSDT", "base_asset": "BTC", "quote_asset": "USDT",
+        "market_type": "spot", "endpoint_id": "bybit_v5_public_spot_ws",
+        "upstream_ids": ["exchange:bybit"],
+        "sequence_semantics": "bybit_update_id_and_cross_sequence",
+        "sequence_id": "9001",
+        "sequence_metadata": {"update_id": 9001, "cross_sequence": 77},
+        "event_time": now - timedelta(milliseconds=10), "received_at": now,
+        "snapshot_received_at": now - timedelta(seconds=1),
+        "persisted_at": now + timedelta(milliseconds=1),
+        "snapshot_payload_sha256": _digest("snapshot"),
+        "raw_payload_sha256": _digest("raw"),
+        "normalized_book_sha256": normalized,
+        "previous_evidence_sha256": None, "evidence_sha256": _digest("evidence"),
+        "evidence_hash_semantics": "sha256_chain_v1", "applied_event_count": 1,
+        "observation_payload": {"bids": book["bids"], "asks": book["asks"]},
+    }
+
+
+def _trade(now, *, provider="bybit_spot", trade_id="123", price="65000"):
+    source, root = {
+        "bybit_spot": ("bybit_spot_trades", "exchange:bybit"),
+        "okx": ("okx_spot_trades", "okx.com"),
+    }[provider]
+    canonical = {
+        "provider_id": provider, "instrument": "BTC-USDT", "market_type": "spot",
+        "venue_trade_id": trade_id, "side": "buy", "price": price,
+        "base_quantity": "0.001", "quote_quantity": "65",
+        "event_time": now.isoformat(),
+    }
+    normalized = hashlib.sha256(json.dumps(
+        canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode()).hexdigest()
+    return {
+        "provider_id": provider, "source_id": source, "instrument": "BTC-USDT",
+        "base_asset": "BTC", "quote_asset": "USDT", "market_type": "spot",
+        "endpoint_id": f"{provider}_public_spot_ws", "upstream_ids": [root],
+        "venue_trade_id": trade_id, "event_time": now,
+        "received_at": now + timedelta(milliseconds=1),
+        "persisted_at": now + timedelta(milliseconds=2), "side": "buy",
+        "price": price, "base_quantity": "0.001", "quote_quantity": "65",
+        "raw_payload_sha256": _digest("raw-" + provider + trade_id),
+        "normalized_payload_sha256": normalized, "trade_payload": {"trade_id": trade_id},
+    }
+
+
+@pytest.mark.asyncio
+async def test_venue_l2_evidence_is_validated_and_idempotent(tmp_path):
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'venue.db'}")
+    await store.initialize()
+    observation = _l2(datetime.now(UTC))
+    first = await store.save_venue_spot_l2_evidence(observation)
+    assert await store.save_venue_spot_l2_evidence(observation) == first
+    await store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_bybit_l2_rejects_mismatched_update_id(tmp_path):
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'bad-l2.db'}")
+    await store.initialize()
+    observation = _l2(datetime.now(UTC))
+    observation["sequence_metadata"]["update_id"] = 9002
+    with pytest.raises(ValueError, match="Bybit"):
+        await store.save_venue_spot_l2_evidence(observation)
+    await store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_kraken_l2_requires_validated_checksum(tmp_path):
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'kraken.db'}")
+    await store.initialize()
+    observation = _l2(datetime.now(UTC))
+    observation.update({
+        "provider_id": "kraken_spot", "source_id": "kraken_spot_l2",
+        "upstream_ids": ["exchange:kraken"], "sequence_semantics": "kraken_crc32_checksum",
+        "sequence_id": None, "sequence_metadata": {"checksum_valid": False},
+    })
+    with pytest.raises(ValueError, match="checksum"):
+        await store.save_venue_spot_l2_evidence(observation)
+    await store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_trade_ids_are_scoped_by_venue_and_replay_is_idempotent(tmp_path):
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'trades.db'}")
+    await store.initialize()
+    now = datetime.now(UTC)
+    bybit = _trade(now, provider="bybit_spot")
+    okx = _trade(now, provider="okx")
+    first = await store.save_venue_spot_trade_evidence(bybit)
+    assert await store.save_venue_spot_trade_evidence(bybit) == first
+    second = await store.save_venue_spot_trade_evidence(okx)
+    assert second != first
+    await store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_trade_id_conflicting_payload_is_rejected(tmp_path):
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'conflict.db'}")
+    await store.initialize()
+    now = datetime.now(UTC)
+    await store.save_venue_spot_trade_evidence(_trade(now))
+    with pytest.raises(ValueError, match="Conflicting"):
+        await store.save_venue_spot_trade_evidence(_trade(now, price="65001"))
+    await store.engine.dispose()
