@@ -97,3 +97,15 @@ AIH remains paused and separate. The future orchestration capability is an inter
 ChatGPT can help formulate task briefs, prompts, evaluation rubrics, compare outputs that are made available in the conversation, inspect evidence and coordinate supported connected tools. Actual calls to external models require an available connector, provider API integration, or user-provided access/interface. Access to a public website does not guarantee an authenticated model session or an API. Free web-chat access does not automatically provide API access. No unattended background delegation is assumed.
 
 The system must report which model was actually called, what input was sent, what result was received and what verification was performed. If a provider cannot be called from the available tools, the task must be described as a prepared prompt/manual test—not as delegated execution.
+
+## 11. Server-only provider security decision
+
+The user selected a server-only orchestration architecture. Provider credentials, task routing, data policy enforcement, logging and validation must remain on owner-controlled server infrastructure. The Android client must never contain provider API keys or call model providers directly.
+
+Important boundary: a server-side gateway does not prevent a cloud provider from receiving the prompt. Hosted-model requests must contain only explicitly allow-listed, sanitised, minimum-necessary data. Confidential source code, strategies, secrets, wallet/account data, production records and private customer information must remain internal. If a task genuinely requires confidential context, use a self-hosted model on controlled infrastructure or do not delegate it externally.
+
+The preferred initial design is a small first-party Python router with narrow provider adapters, direct provider endpoints, strict egress allow-lists, TLS verification, timeouts, rate/spend limits, secret-manager-backed credentials, response-schema validation and audit metadata. No model tools, shell, database, GitHub, Railway or production permissions are enabled in the first version. Model output remains untrusted and cannot execute commands or change the repository.
+
+LiteLLM Proxy may be evaluated later for virtual keys, spend controls and guardrails, but it is third-party code and must pass the project's source, dependency, licence, security and performance audit before adoption. An aggregator such as OpenRouter is excluded from the initial pilot to avoid another data processor.
+
+Provider-specific retention findings, eligibility caveats, the sanitisation boundary, staged integration gates and official documentation links are recorded in [AI server-only provider security research](AI_SERVER_ONLY_PROVIDER_SECURITY_RESEARCH_2026-12-23.md).
