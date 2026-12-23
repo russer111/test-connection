@@ -25,6 +25,7 @@ An extensible, multi-asset and multi-currency platform for market monitoring, re
 - [Capital growth and multi-currency trading objective](docs/CAPITAL_GROWTH_AND_MULTI_CURRENCY_TRADING_OBJECTIVE.md) — binding distinction between the THORChain BTC-specific objective and the platform-wide multi-asset, multi-quote profit objective.
 
 ## Documentation
+- [Free cloud high-availability infrastructure plan — OCI primary, independent GCP watchdog and Cloudflare R2 backups](docs/FREE_CLOUD_HA_INFRASTRUCTURE_PLAN.md)
 - [Trading-first internal system plan — private trading lab, multi-chain Paper Trading and guarded live-pilot gates](docs/TRADING_FIRST_INTERNAL_SYSTEM_PLAN.md)
 - [THORChain quote validation contract — expiry, fee reconciliation and read-only safety](docs/THORCHAIN_QUOTE_VALIDATION.md)
 
