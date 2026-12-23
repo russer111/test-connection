@@ -471,7 +471,7 @@ async def test_postgres_position_bearing_observer_races_independent_paper_fill()
             assert len(snapshots) == len(pins) == len(observations) == 1
             assert pins[0].snapshot_key == snapshots[0].snapshot_key
             assert observations[0].btc_valuation_snapshot_key == snapshots[0].snapshot_key
-            assert snapshots[0].position_count in (1, 2)
+            assert len(snapshots[0].payload["valuation"]["valued_positions"]) in (1, 2)
         else:
             assert snapshots == []
             assert pins == []
