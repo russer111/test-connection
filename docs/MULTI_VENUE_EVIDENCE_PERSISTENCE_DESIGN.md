@@ -1,0 +1,93 @@
+# Multi-venue evidence persistence design
+
+Status: design checkpoint; implementation not yet enabled.
+
+## Scope and safety boundary
+
+This design is for read-only public Spot market data from Binance, OKX, Bybit, Coinbase Exchange and Kraken Spot. Each venue has an independent book, trade stream, protocol cursor, heartbeat, provenance chain and persistence status. A strategy may consume exactly one complete venue context at a time. Never merge levels or trades across venues. A failover candidate must match the exact base asset, quote asset and Spot market type.
+
+No API keys, order placement, account access, live trading, Railway deployment or production database migration is part of this phase.
+
+## Findings motivating a new evidence contract
+
+The current typed L2 persistence validator is Binance-specific. The existing independent L2 path is explicitly sequence-less and currently allowlists Coinbase Exchange and Kraken Spot. OKX has a separate sequence-keyed table. Bybit has both an update ID and cross-sequence semantics, so it must not be forced into the sequence-less path. The current aggregate-trade uniqueness key is (symbol, aggregate_trade_id), which is not safe for multiple venues because trade IDs are venue-local. The current market-data quality report also hard-codes Binance source IDs, endpoint IDs and upstream roots.
+
+Consequently, enabling more collectors before storage and quality are generalized could either reject valid evidence or accidentally conflate venue-local identities. Neither is acceptable.
+
+## Target storage contract
+
+Introduce provider-neutral append-only evidence tables in a new migration; do not repurpose the existing Binance, OKX or sequence-less tables in place.
+
+### L2 book evidence
+
+A provider-native L2 observation must retain at least:
+
+- provider_id, source_id, instrument, base_asset, quote_asset, market_type;
+- endpoint_id and exact upstream lineage;
+- event_time, received_at, persisted_at, snapshot_received_at;
+- sequence_semantics and the provider-native cursor fields (opaque sequence_id plus structured metadata where needed);
+- snapshot payload digest, latest raw payload digest, normalized-book digest;
+- previous evidence digest, evidence digest and explicit hash semantics;
+- snapshot/update checkpoint information and normalized bid/ask levels.
+
+Use a uniqueness key scoped to the venue and instrument, e.g. (provider_id, instrument, sequence_id) only when that provider defines a stable unique cursor. For providers without a monotonic cursor, use (provider_id, instrument, evidence_sha256). Provider-specific validators must verify the exact endpoint, source ID, lineage, instrument mapping, market type, cursor semantics, timestamps, digest chain, sorted positive levels and uncrossed book. A generic schema must not mean generic/weak validation.
+
+Bybit must persist both update ID and cross-sequence semantics distinctly. Do not treat cross-sequence as a strictly increasing per-message counter; allow equality where the official stream semantics permit it, reject backwards movement, and force a fresh snapshot after reset/disconnect/protocol uncertainty.
+
+### Trades
+
+Add a venue-aware immutable trade evidence table with a uniqueness key such as (provider_id, instrument, market_type, venue_trade_id). Keep venue trade IDs as strings; do not coerce them into Binance integer aggregate IDs. Persist source ID, endpoint, upstream lineage, event/receive/persist times, side, price, base quantity, quote quantity where derivable, raw digest and normalized payload digest. Validate positive finite values, exact instrument/quote identity, allowed side values, timestamps and venue lineage.
+
+Do not rewrite historical AggregateTradeRecord rows or change its existing uniqueness constraint in this phase. New multi-venue writes must use the new table and venue-scoped key.
+
+## Quality and eligibility
+
+Replace the Binance-only assumptions in the quality layer with a provider policy registry. Each policy must define exact source ID, provider ID, endpoint ID, upstream roots, instrument format, sequence/checksum requirements and freshness limits. The quality report must identify the selected provider for both book and trades and reject any mismatch.
+
+A venue is eligible only when all of the following hold for the same provider and exact Spot instrument:
+1. book snapshot and subsequent updates are synchronized and protocol-valid;
+2. trades are fresh and correctly bound to the same instrument;
+3. timestamps pass age and future-skew limits;
+4. source lineage and endpoint match the provider allowlist;
+5. evidence chain/checksum/cursor checks pass;
+6. book and trade evidence are durably persisted and queryable;
+7. the book is non-empty, sorted, positive and uncrossed.
+
+If any requirement is missing, the venue is ineligible. If no complete venue is eligible, block new signals/entries. Preserve the existing fail-closed behavior; do not loosen it to make another provider appear healthy.
+
+## Collector orchestration
+
+Run one isolated supervisor per enabled provider/instrument. Keep separate adapters, book state, trade state, reconnect/backoff state and health. A disconnect or protocol fault invalidates that provider's local book until a new authoritative snapshot is applied and persisted. Persist each provider's events independently.
+
+The collector should publish a venue-health snapshot to the failover policy only after the book and trade persistence callbacks have succeeded. A slow or failed venue must not block other venue collectors. Use bounded queues and explicit overflow handling; dropped market events invalidate that venue's current evidence segment.
+
+## Failover consumer
+
+The existing deterministic priority policy remains: Binance, OKX Spot, Bybit Spot, Coinbase Exchange, Kraken Spot. Keep the current venue sticky while it remains fully eligible to avoid flapping. Switch only to another fully eligible venue with the exact same base/quote and Spot market type. Never substitute USDT for USD or Spot for Perpetual. Do not carry book levels, trade windows or sequence cursors across a venue switch; initialize a fresh context for the newly selected venue.
+
+## Required test gates
+
+- Provider-specific fixtures for snapshot, update, reset, duplicate/repeated cursor, backwards cursor, malformed levels, crossed book, stale/future timestamps and wrong instrument.
+- Persistence tests for idempotent replay, conflicting duplicate IDs, venue-local trade-ID collisions, missing prior evidence checkpoint and digest tampering.
+- PostgreSQL and SQLite migration/round-trip tests.
+- Quality tests proving each provider can qualify only with its own exact provenance and persisted book+trades.
+- Failover tests for sticky selection, provider outage, stale stream, quote mismatch, market-type mismatch, partial book/trade health and no-eligible-source fail-closed.
+- Collector tests proving concurrent venue isolation, reconnect snapshot reset, bounded-queue overflow invalidation and one provider's failure does not stop peers.
+- A public-feed soak test before enabling a provider for Paper Trading.
+
+## Rollout order
+
+1. Implement and test new venue-aware L2/trade storage models and additive migration.
+2. Add provider-specific persistence validators, beginning with Bybit and the existing OKX/Coinbase/Kraken adapters.
+3. Generalize the quality report and its database evidence queries without weakening existing Binance checks.
+4. Add independent collector supervisors and persist-before-eligible health publication.
+5. Connect the failover policy to the Paper Trading/signal consumer behind a disabled-by-default feature flag.
+6. Run isolated SQLite/PostgreSQL CI and public-feed soak tests; only then consider enabling in DEMO.
+7. Production/Railway migration or deployment requires separate explicit approval.
+
+## Current implementation status
+
+- Deterministic failover policy and tests exist on this feature branch.
+- Bybit Spot book/trade parser and read-only public WebSocket transport exist; CI passed for commit 7d3d60d.
+- Bybit, OKX, Coinbase and Kraken are not yet integrated into the main collector's persisted quality path.
+- This document is a design checkpoint, not a claim that multi-venue failover is operational.
