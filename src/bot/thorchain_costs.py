@@ -138,6 +138,8 @@ def value_thorchain_quote_costs(
 
     if not isinstance(quote, ThorchainSwapQuote):
         raise ValueError("quote must be a normalized ThorchainSwapQuote")
+    if not isinstance(input_asset, Asset) or not isinstance(output_asset, Asset):
+        raise ValueError("input_asset and output_asset must be Asset instances")
     current = _utc(now, "now")
     if type(max_rate_age_seconds) is not int or max_rate_age_seconds < 0:
         raise ValueError("max_rate_age_seconds must be a non-negative integer")
@@ -159,8 +161,11 @@ def value_thorchain_quote_costs(
         if asset.asset_id in assets:
             raise ValueError(f"duplicate asset metadata: {asset.asset_id}")
         assets[asset.asset_id] = asset
-    assets[input_asset.asset_id] = input_asset
-    assets[output_asset.asset_id] = output_asset
+    for canonical_asset in (input_asset, output_asset):
+        existing = assets.get(canonical_asset.asset_id)
+        if existing is not None and existing != canonical_asset:
+            raise ValueError(f"asset metadata conflicts with canonical asset: {canonical_asset.asset_id}")
+        assets[canonical_asset.asset_id] = canonical_asset
 
     rates: dict[tuple[str, str], FxRate] = {}
     for rate in fx_rates:
