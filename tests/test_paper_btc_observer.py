@@ -4,6 +4,20 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import event, select
 
+from bot.models import MarketObservation
+from bot.btc_quorum_policy_storage import (
+    BtcQuorumRiskPolicyPin,
+    BtcQuorumRiskPolicyStore,
+)
+from bot.canonical_registry_storage import CanonicalRegistryStore
+from bot.market_research_storage import MarketResearchStore
+from test_paper_btc_valuation_collector import (
+    _signed_policy_approval,
+    _test_registry,
+    _test_risk_policy,
+)
+from test_paper_ledger import make_authorized_risk_event
+
 import bot.paper_btc_observer as btc_observer
 from bot.paper_btc_observer import (
     get_paper_btc_run_status,
@@ -1059,3 +1073,213 @@ async def test_btc_observer_reconciles_inside_portfolio_lock_transaction(monkeyp
     assert observed["portfolio_status"] == "ACTIVE"
     assert "session" in observed
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_btc_observer_atomically_persists_journaled_positions_and_policy_pin(monkeypatch):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = "thorchain-btc-accumulator"
+    try:
+        opened_at = datetime.now(UTC) - timedelta(seconds=2)
+        await store.open_paper_portfolio(
+            strategy_id=strategy,
+            initial_cash="0.1",
+            event_key="btc-position-observer-opening",
+            base_currency="BTC",
+            created_at=opened_at,
+        )
+
+        fill_at = datetime.now(UTC)
+        market = MarketObservation(
+            venue="paper",
+            symbol="ETH/BTC",
+            observed_at=fill_at,
+            bid=Decimal("0.01999"),
+            ask=Decimal("0.02001"),
+            metadata={
+                "source": "test_usd_spot_depth",
+                "source_venue": "test-btc-venue",
+                "source_symbol": "ETHBTC",
+                "quote_currency": "BTC",
+                "source_update_id": "12345",
+                "exchange_event_time": fill_at.isoformat(),
+            },
+        )
+        risk = await make_authorized_risk_event(
+            store,
+            market=market,
+            fill_event_key="btc-position-observer-fill",
+            asset="ETH",
+            quote_currency="BTC",
+            quantity="2",
+            price="0.02",
+            fee="0.0001",
+        )
+        await store.record_paper_fill(
+            strategy_id=strategy,
+            event_key="btc-position-observer-fill",
+            risk_event_key=risk.event_key,
+            risk_event_id=risk.audit_event_id,
+            intent_fingerprint=risk.intent_fingerprint,
+            asset="ETH",
+            side="BUY",
+            quantity="2",
+            price="0.02",
+            fee="0.0001",
+            quote_currency="BTC",
+            occurred_at=fill_at,
+        )
+
+        registry = _test_registry()
+        registry_store = CanonicalRegistryStore(store.sessions)
+        policy = _test_risk_policy()
+        policy_store = BtcQuorumRiskPolicyStore(
+            store.sessions, deployment_environment="test"
+        )
+        monkeypatch.setenv("BTC_POLICY_DEPLOYMENT_ENV", "test")
+        cycle_time = datetime.now(UTC)
+        await registry_store.persist_snapshot(
+            registry, created_by="test", created_at=cycle_time
+        )
+        approval = await _signed_policy_approval(store, policy)
+        await policy_store.persist_policy(
+            policy,
+            persisted_by="test",
+            persisted_at=cycle_time,
+            approval=approval,
+        )
+
+        research = MarketResearchStore(store.sessions)
+        for source_id, upstream_id, price in (
+            ("venue-a", "exchange:a", "0.02500"),
+            ("venue-b", "exchange:b", "0.02502"),
+            ("venue-c", "exchange:c", "0.02499"),
+        ):
+            await research.record_source_version(
+                source_id=source_id,
+                version=1,
+                provider_id=source_id,
+                upstream_ids=[upstream_id],
+                instrument_scope=["ETH/BTC"],
+                endpoint=f"https://{source_id}.example.test/spot",
+                licence_class="public_api",
+                declared_at=cycle_time - timedelta(days=1),
+            )
+            await registry_store.pin_source_version(
+                source_id=source_id,
+                source_version=1,
+                registry_version=registry.registry_version,
+                registry_sha256=registry.sha256,
+                pinned_by="test",
+                pinned_at=cycle_time,
+            )
+            await research.append_spot_observation(
+                source_id=source_id,
+                source_version=1,
+                instrument="ETH/BTC",
+                event_time=cycle_time - timedelta(seconds=1),
+                received_at=cycle_time,
+                price=price,
+                raw_payload={"price": price},
+            )
+
+        run_started_at = datetime.now(UTC)
+        await start_paper_btc_run(
+            store,
+            run_id="btc-position-observer-run",
+            strategy_id=strategy,
+            config={"interval_seconds": 60},
+            started_at=run_started_at,
+        )
+        cycle_time = datetime.now(UTC)
+
+        def fail_observation_insert(mapper, connection, target):
+            raise RuntimeError("simulated position observer insert failure")
+
+        event.listen(PaperRunObservation, "before_insert", fail_observation_insert)
+        try:
+            with pytest.raises(
+                RuntimeError, match="simulated position observer insert failure"
+            ):
+                await record_paper_btc_observation(
+                    store,
+                    research_store=research,
+                    run_id="btc-position-observer-run",
+                    observation_key="btc-position-cycle-1",
+                    observed_at=cycle_time,
+                    approved_source_ids={"venue-a", "venue-b", "venue-c"},
+                    risk_policy=policy,
+                    risk_policy_store=policy_store,
+                    canonical_root_registry=registry,
+                    canonical_registry_store=registry_store,
+                )
+        finally:
+            event.remove(PaperRunObservation, "before_insert", fail_observation_insert)
+
+        async with store.sessions() as session:
+            assert await session.scalar(
+                select(PaperPortfolioValuationSnapshot.id).where(
+                    PaperPortfolioValuationSnapshot.strategy_id == strategy
+                )
+            ) is None
+            assert await session.scalar(
+                select(BtcQuorumRiskPolicyPin.id)
+            ) is None
+            assert await session.scalar(
+                select(PaperRunObservation.id).where(
+                    PaperRunObservation.run_id == "btc-position-observer-run"
+                )
+            ) is None
+
+        result = await record_paper_btc_observation(
+            store,
+            research_store=research,
+            run_id="btc-position-observer-run",
+            observation_key="btc-position-cycle-1",
+            observed_at=cycle_time,
+            approved_source_ids={"venue-a", "venue-b", "venue-c"},
+            risk_policy=policy,
+            risk_policy_store=policy_store,
+            canonical_root_registry=registry,
+            canonical_registry_store=registry_store,
+        )
+        assert result["status"] == "COMPLETE"
+        assert result["block_reasons"] == []
+        assert Decimal(result["equity_btc"]) == Decimal("0.1099")
+
+        replay = await record_paper_btc_observation(
+            store,
+            research_store=research,
+            run_id="btc-position-observer-run",
+            observation_key="btc-position-cycle-1",
+            observed_at=cycle_time,
+            approved_source_ids={"venue-a", "venue-b", "venue-c"},
+            risk_policy=policy,
+            risk_policy_store=policy_store,
+            canonical_root_registry=registry,
+            canonical_registry_store=registry_store,
+        )
+        assert replay["replayed"] is True
+
+        async with store.sessions() as session:
+            snapshots = list((await session.scalars(
+                select(PaperPortfolioValuationSnapshot).where(
+                    PaperPortfolioValuationSnapshot.strategy_id == strategy
+                )
+            )).all())
+            pins = list((await session.scalars(
+                select(BtcQuorumRiskPolicyPin)
+            )).all())
+            observations = list((await session.scalars(
+                select(PaperRunObservation).where(
+                    PaperRunObservation.run_id == "btc-position-observer-run"
+                )
+            )).all())
+        assert len(snapshots) == len(pins) == len(observations) == 1
+        assert pins[0].snapshot_key == snapshots[0].snapshot_key
+        assert pins[0].policy_sha256 == policy.sha256
+        assert observations[0].btc_valuation_snapshot_key == snapshots[0].snapshot_key
+        assert observations[0].status == "COMPLETE"
+    finally:
+        await store.close()
