@@ -93,7 +93,18 @@ def test_stale_quote_observation_is_rejected():
 
 def test_quote_observation_gap_is_rejected():
     with pytest.raises(ValueError, match="too far apart"):
-        evaluate(reverse_observed_at=NOW - timedelta(seconds=11))
+        evaluate(
+            forward_observed_at=NOW - timedelta(seconds=20),
+            reverse_observed_at=NOW,
+        )
+
+
+def test_reverse_quote_must_be_observed_after_forward_quote():
+    with pytest.raises(ValueError, match="after the forward quote"):
+        evaluate(
+            forward_observed_at=NOW,
+            reverse_observed_at=NOW - timedelta(seconds=1),
+        )
 
 
 def test_wrong_quote_direction_is_rejected():
