@@ -1989,7 +1989,7 @@ class MarketStore:
                 or observation["sequence_semantics"] != "bybit_update_id_and_cross_sequence"
             ):
                 raise ValueError("Bybit update ID/cross-sequence metadata is invalid")
-        elif provider == "okx":
+        elif provider == "okx_spot":
             if (
                 sequence_id is None or observation["sequence_semantics"] != "okx_seq_id_prev_seq_id"
                 or type(observation["sequence_metadata"].get("seq_id")) is not int
@@ -1997,11 +1997,17 @@ class MarketStore:
             ):
                 raise ValueError("OKX seqId metadata is invalid")
         elif provider == "kraken_spot":
-            if observation["sequence_metadata"].get("checksum_valid") is not True:
-                raise ValueError("Kraken L2 evidence requires a validated CRC32 checksum")
+            if (
+                sequence_id is not None
+                or observation["sequence_metadata"].get("checksum_valid") is not True
+            ):
+                raise ValueError("Kraken L2 evidence requires a validated CRC32 checksum and sequence-less checkpoint")
         elif provider == "coinbase_exchange":
-            if observation["sequence_metadata"].get("sequence_valid") is not True:
-                raise ValueError("Coinbase L2 evidence requires validated sequence continuity")
+            if (
+                sequence_id is not None
+                or observation["sequence_metadata"].get("sequence_valid") is not True
+            ):
+                raise ValueError("Coinbase L2 evidence requires validated sequence continuity and sequence-less checkpoint")
         elif provider == "binance":
             if sequence_id is None or not sequence_id.isdigit():
                 raise ValueError("Binance L2 evidence requires its native update ID")
@@ -2019,9 +2025,30 @@ class MarketStore:
             raise ValueError("Venue L2 previous evidence digest is invalid")
         if (
             type(observation["applied_event_count"]) is not int
-            or observation["applied_event_count"] < 1
+            or observation["applied_event_count"] < 0
         ):
-            raise ValueError("Venue L2 applied event count must be positive")
+            raise ValueError("Venue L2 applied event count must be non-negative")
+        if provider != "binance":
+            snapshot_digest = observation["snapshot_payload_sha256"]
+            raw_digest = observation["raw_payload_sha256"]
+            count = observation["applied_event_count"]
+            if count == 0:
+                if previous is not None or raw_digest != snapshot_digest:
+                    raise ValueError("Venue L2 snapshot checkpoint lineage is invalid")
+                expected_evidence = hashlib.sha256(
+                    f"{provider}-spot-l2-snapshot-v1:".encode("ascii")
+                    + bytes.fromhex(snapshot_digest)
+                ).hexdigest()
+            else:
+                if previous is None:
+                    raise ValueError("Venue L2 update checkpoint requires previous evidence")
+                expected_evidence = hashlib.sha256(
+                    f"{provider}-spot-l2-update-v1:".encode("ascii")
+                    + bytes.fromhex(previous)
+                    + bytes.fromhex(raw_digest)
+                ).hexdigest()
+            if observation["evidence_sha256"] != expected_evidence:
+                raise ValueError("Venue L2 evidence hash chain is invalid")
         timestamps = {}
         for field in ("event_time", "received_at", "snapshot_received_at", "persisted_at"):
             value = observation[field]
