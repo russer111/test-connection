@@ -51,6 +51,15 @@ Never test restoration against the live production database. Create a separate e
 
 The restore script uses --clean --if-exists; it modifies objects in the target database. The explicit confirmation variable is mandatory.
 
+### Temporary plaintext, signals and transaction behaviour
+
+- **Decrypt first.** The script decrypts the entire backup to a temporary file and runs pg_restore only if age exits 0. A wrong identity or a truncated or corrupted file leaves the target untouched.
+- **TMPDIR space.** The file is created in TMPDIR (default /tmp) and is as large as the decrypted custom-format dump. Check free space first. If TMPDIR fills up, decryption fails and nothing is restored.
+- **Plaintext on disk.** The temporary file is an unencrypted copy of the database, mode 600. Point TMPDIR at a private directory on encrypted local storage (or a large enough tmpfs, noting that it can be swapped out). Do not use shared or backed-up storage.
+- **Signals.** The file is removed on exit and on HUP, INT and TERM. A signal sent only to the script's process is handled after the running age or pg_restore command finishes, so a restore already in progress can still commit even though the script then exits non-zero. To abort, signal the whole process group (Ctrl-C in a terminal does this). SIGKILL, a crash or power loss can leave a portal-restore.* file in TMPDIR: delete it manually.
+- **Transaction.** pg_restore runs with --single-transaction, so a failed restore rolls back every change, including the --clean drops. Locks are held until commit: stop applications using the target. A schema with very many objects can exceed the server's lock table; if restore reports "out of shared memory", raise max_locks_per_transaction on the recovery server and retry.
+- **Unknown outcome.** If the connection is lost during commit, or the script was signalled, inspect the target before retrying.
+
 After restore:
 - Verify Alembic reports the expected schema revision.
 - Verify table names, row counts, earliest/latest timestamps and representative BTC/pool records.
