@@ -80,7 +80,7 @@ def test_bybit_rejects_non_advancing_update_id_and_crossed_book():
 
 def test_bybit_rejects_wrong_category_topic_and_invalid_snapshot():
     book = BybitSpotOrderBook("BTCUSDT")
-    assert book.apply({"topic": "orderbook.50.BTCUSDT", "type": "snapshot", "data": {}}) is None
+    assert book.apply({"topic": "orderbook.50.ETHUSDT", "type": "snapshot", "data": {}}) is None
     bad = snapshot()
     bad["data"]["s"] = "ETHUSDT"
     with pytest.raises(ValueError, match="symbol mismatch"):
