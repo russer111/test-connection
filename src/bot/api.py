@@ -447,11 +447,36 @@ def create_app(
             trade_ingest_age = (now - utc(trade.received_at)).total_seconds()
             book_integrity = (
                 digest_valid(book.evidence_sha256)
+                and digest_valid(book.snapshot_payload_sha256)
                 and digest_valid(book.raw_payload_sha256)
                 and digest_valid(book.normalized_book_sha256)
-                and book.evidence_hash_semantics == "sha256_chain_v1"
+                and isinstance(book.evidence_hash_semantics, str)
+                and bool(book.evidence_hash_semantics.strip())
                 and isinstance(book.sequence_metadata, dict)
             )
+            if book_integrity:
+                if book.applied_event_count == 0:
+                    expected_book_evidence = hashlib.sha256(
+                        f"{provider}-spot-l2-snapshot-v1:".encode("ascii")
+                        + bytes.fromhex(book.snapshot_payload_sha256)
+                    ).hexdigest()
+                    book_integrity = (
+                        book.previous_evidence_sha256 is None
+                        and book.raw_payload_sha256 == book.snapshot_payload_sha256
+                    )
+                else:
+                    expected_book_evidence = (
+                        hashlib.sha256(
+                            f"{provider}-spot-l2-update-v1:".encode("ascii")
+                            + bytes.fromhex(book.previous_evidence_sha256)
+                            + bytes.fromhex(book.raw_payload_sha256)
+                        ).hexdigest()
+                        if digest_valid(book.previous_evidence_sha256) else None
+                    )
+                    book_integrity = expected_book_evidence is not None
+                book_integrity = (
+                    book_integrity and book.evidence_sha256 == expected_book_evidence
+                )
             trade_integrity = (
                 digest_valid(trade.raw_payload_sha256)
                 and digest_valid(trade.normalized_payload_sha256)
