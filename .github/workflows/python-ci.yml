@@ -80,6 +80,8 @@ jobs:
             chmod +x "$RUNNER_TEMP/pg-bin/$tool"
           done
           export PATH="$RUNNER_TEMP/pg-bin:$PATH"
+          # Seed one deterministic row so the backup/restore smoke test verifies
+          # actual application data rather than depending on unrelated test fixtures.
           psql --host=127.0.0.1 --username=portal --dbname=portal_test --command="
             INSERT INTO btc_candles
               (symbol, interval, open_time, close_time, open, high, low, close, volume, quote_volume, trades, source)
@@ -201,6 +203,6 @@ jobs:
           news_heartbeat_count="$(docker compose exec -T db psql -U portal -d portal -Atc "select count(*) from service_heartbeats where service_name='news_collector'")"
           test "$news_heartbeat_count" = "1"
           running_services="$(docker compose ps --status running --services)"
-          printf '%s\\n' "$running_services"
+          printf '%s\n' "$running_services"
           grep -qx "collector" <<< "$running_services"
           grep -qx "watchdog" <<< "$running_services"
