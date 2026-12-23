@@ -1,6 +1,6 @@
 # Modular Crypto Research & Trading Bot
 
-An extensible Python platform for market monitoring, research and (initially) paper trading. The first strategy family is THORChain BTC accumulation; later modules can add volatility scanning, scalping, arbitrage and DEX liquidity management without coupling them to execution.
+An extensible, multi-asset and multi-currency platform for market monitoring, research and (initially) paper trading. Its project-wide objective is to grow the initial capital through sufficiently researched, risk-controlled opportunities across assets, pairs, venues and quote currencies. THORChain BTC accumulation is one dedicated strategy module—not the objective of the entire platform. Strategies may operate and account in BTC, USDC, USDT or other approved native quote assets; capital rotation between them is optional and evidence-driven.
 
 ## Safety-first defaults
 - Paper trading / read-only market data only. No live order execution is implemented.
@@ -12,12 +12,16 @@ An extensible Python platform for market monitoring, research and (initially) pa
 ## Planned modules
 1. Market data adapters: THORNode/Midgard, exchange WebSockets/REST, DEX and on-chain data.
 2. Normalization and historical store: common instruments, timestamps, OHLCV, order books, pool depth, fees and provenance.
-3. Opportunity scanners: BTC accumulation, volatility/range expansion, cross-venue divergence, DEX LP discovery and position analytics.
+3. Opportunity scanners: THORChain BTC accumulation plus independent multi-asset/multi-quote opportunity discovery, volatility/range expansion, cross-venue divergence, spot/DEX strategies, LP discovery and position analytics.
 4. Intelligence layer: versioned fundamental knowledge base, historical event/pattern research, chart analytics, continuous news ingestion, source confidence and portal/Telegram event feed. Future research module: Whale Intelligence (wallet/position history and predictive-value research), sharing validated wallet-performance infrastructure with the separately planned Copy Trading module.
 5. Risk engine: exposure, liquidity, spread, slippage, loss limits, stale/conflicting data circuit breakers, scoped/global pause and kill switch.
 6. Paper broker and ledger: simulated fills, fees, balances and P&L.
 7. API and portal: market overview, research pages, interactive charts, news/event feed, portfolio risk cockpit, LP intelligence and audit trail.
 8. Research validation: historical replay, event studies, walk-forward tests and live dry-run comparison.
+
+## Project-wide trading objective
+
+- [Capital growth and multi-currency trading objective](docs/CAPITAL_GROWTH_AND_MULTI_CURRENCY_TRADING_OBJECTIVE.md) — binding distinction between the THORChain BTC-specific objective and the platform-wide multi-asset, multi-quote profit objective.
 
 ## Documentation
 - [Android thin client and controlled server security architecture](docs/ANDROID_THIN_CLIENT_SERVER_SECURITY_ARCHITECTURE.md)
