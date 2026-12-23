@@ -5290,11 +5290,17 @@ class MarketStore:
                             or Decimal(str(linked_snapshot.unrealized_pnl)) != snapshot_values["unrealized_pnl"]
                         ):
                             raise ValueError("stored BTC observation valuation replay integrity check failed")
-                        if validation is None:
-                            raise ValueError("BTC observation replay is missing valuation validation context")
-                        if validation["has_positions"]:
+                        replay_has_positions = bool(
+                            valuation.get("valued_positions")
+                            or type(valuation.get("position_count")) is int
+                            and valuation.get("position_count") > 0
+                            or snapshot_values["market_value"] > 0
+                        )
+                        if replay_has_positions:
                             from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
-                            policy_ref = validation["risk_policy_ref"]
+                            policy_ref = valuation.get("btc_quorum_policy")
+                            if not isinstance(policy_ref, dict):
+                                raise ValueError("BTC observation replay is missing its quorum policy reference")
                             verified_pin = await BtcQuorumRiskPolicyStore.verify_policy_pin_in_session(
                                 session,
                                 snapshot_key=snapshot_key,
