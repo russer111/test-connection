@@ -107,3 +107,13 @@ def test_rejects_expired_quote():
 def test_rejects_asset_identity_mismatch():
     with pytest.raises(ValueError, match="metadata does not match"):
         evaluate(output_asset=Asset("BTC.BTC", 8))
+
+
+def test_refund_probability_is_included_in_expected_cost():
+    result = evaluate(
+        conditional_refund_fee=FeeAmount("ETH.ETH", 500, "possible-refund"),
+        refund_probability=Decimal("0.1"),
+    )
+    assert result.status == "complete"
+    assert result.net_output_base_units == 99_999_750
+    assert result.worst_case_net_output_base_units == 99_999_300
