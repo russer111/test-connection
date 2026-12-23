@@ -18,6 +18,7 @@ import bot.btc_quorum_policy_storage  # noqa: F401 — register immutable BTC qu
 import bot.btc_security_storage  # noqa: F401 — register BTC security role event tables
 import bot.btc_security_sessions  # noqa: F401 — register isolated BTC admin session tables
 import bot.btc_security_oidc_transactions  # noqa: F401 — register single-use BTC OIDC transactions
+import bot.venue_market_data_storage  # noqa: F401 — register provider-neutral Spot evidence tables
 
 config = context.config
 if config.config_file_name is not None:
