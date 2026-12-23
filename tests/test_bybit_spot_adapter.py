@@ -16,7 +16,7 @@ def snapshot(**overrides):
         "a": [["101", "4"], ["102", "5"]], "u": 10, "seq": 100,
     }
     data.update(overrides.pop("data", {}))
-    message = {"topic": "orderbook.50.BTCUSDT", "type": "snapshot", "ts": 1798113600000, "data": data}
+    message = {"topic": "orderbook.50.BTCUSDT", "type": "snapshot", "ts": 1798066860000, "data": data}
     message.update(overrides)
     return message
 
@@ -24,7 +24,7 @@ def snapshot(**overrides):
 def delta(**overrides):
     data = {"s": "BTCUSDT", "b": [["100", "0"], ["100.5", "1"]], "a": [], "u": 11, "seq": 101}
     data.update(overrides.pop("data", {}))
-    message = {"topic": "orderbook.50.BTCUSDT", "type": "delta", "ts": 1798113601000, "data": data}
+    message = {"topic": "orderbook.50.BTCUSDT", "type": "delta", "ts": 1798066861000, "data": data}
     message.update(overrides)
     return message
 
@@ -87,8 +87,8 @@ def test_bybit_trade_parser_normalizes_side_and_deduplicates_trade_ids():
     message = {
         "topic": "publicTrade.BTCUSDT",
         "data": [
-            {"s": "BTCUSDT", "i": "trade-1", "S": "Buy", "p": "100.25", "v": "0.5", "T": 1798113600000},
-            {"s": "BTCUSDT", "i": "trade-2", "S": "Sell", "p": "100.5", "v": "0.25", "T": 1798113600100},
+            {"s": "BTCUSDT", "i": "trade-1", "S": "Buy", "p": "100.25", "v": "0.5", "T": 1798066860000},
+            {"s": "BTCUSDT", "i": "trade-2", "S": "Sell", "p": "100.5", "v": "0.25", "T": 1798066860100},
         ],
     }
     trades = parser.apply(message)
@@ -102,7 +102,7 @@ def test_bybit_trade_parser_normalizes_side_and_deduplicates_trade_ids():
 def test_bybit_trade_parser_rejects_invalid_side_and_nonpositive_values():
     parser = BybitSpotTradeAdapter("BTCUSDT")
     bad = {"topic": "publicTrade.BTCUSDT", "data": [
-        {"s": "BTCUSDT", "i": "x", "S": "Unknown", "p": "100", "v": "1", "T": 1798113600000}
+        {"s": "BTCUSDT", "i": "x", "S": "Unknown", "p": "100", "v": "1", "T": 1798066860000}
     ]}
     with pytest.raises(BybitProtocolError, match="side"):
         parser.apply(bad)
