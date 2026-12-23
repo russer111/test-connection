@@ -3769,3 +3769,14 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
 - Updated `docs/BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md` to replace stale “guard still active/design only” status with the implemented behavior and verified CI evidence. Historical sections remain as an audit trail and are explicitly superseded by the new current-status section.
 - PR #34 remains open and Draft; no merge. No rebase, force-push, history rewrite, Railway deployment, paid spend, live order execution, signing or transaction submission occurred.
 - Remaining work: continue focused adversarial review/coverage for PostgreSQL position-bearing concurrency and fill-versus-observer interleavings; successful CI is not a claim that every possible concurrency schedule has been exhaustively proven. Keep Paper Trading only.
+
+
+## 2026-12-23 — PostgreSQL position-bearing BTC Observer / Paper Fill race
+
+- Continued the targeted PostgreSQL concurrency test after CI #2358 exposed a test-only assertion against a non-existent `PaperPortfolioValuationSnapshot.position_count` attribute. Corrected the assertion to inspect the persisted `payload["valuation"]["valued_positions"]` list. Earlier test fixes also gave the concurrent risk events unique keys and isolated the BTC policy deployment environment to `test` for the duration of the test.
+- Added/updated the PostgreSQL integration test in `tests/test_postgres_btc_observer_concurrency.py`: two independent `MarketStore` instances race a position-bearing BTC Observer write against a second Paper BUY fill. The test verifies serialization-safe outcomes (a complete snapshot + exact policy pin + observer row, or a rejected observer write with no orphaned records) and checks the final ledger position quantity.
+- Commit containing the final assertion correction: `ba3170ae2e567229f9b5c2df68e2212610f3e60e` (`test: assert persisted valuation position payload`).
+- GitHub Actions CI #2359, run ID `51341427413`, completed **SUCCESS** on that exact commit. All 14 workflow steps passed: SQLite/PostgreSQL tests, lint, shell syntax, portal JavaScript syntax, encrypted backup/isolated restore, Compose validation, isolated DEMO Compose validation, and DEMO/main stack build plus smoke tests.
+- Updated `docs/BTC_PAPER_OBSERVER_POSITION_ATOMICITY_PLAN.md` with the tested concurrency scenario, CI evidence and limitations. Documentation commit: `6f0bb61cc0b6bb4385c874f662ed9e7415a10f74`.
+- This confirms the targeted PostgreSQL fill-versus-position-bearing-observer race test, not every possible concurrency schedule or a completed independent lock-order/deadlock review. Paper Trading only; no live orders, signing, transfers, deployment or Railway activity.
+- PR #34 remains Draft, open and unmerged. No merge, rebase, force-push or history rewrite.
