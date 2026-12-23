@@ -44,8 +44,14 @@ jobs:
           cache: pip
       - name: Install system tools required by restore integration tests
         run: |
+          # Match the PostgreSQL 16 service exactly; newer pg_dump emits settings
+          # (for example transaction_timeout) that PostgreSQL 16 cannot restore.
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor --yes -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
-          sudo apt-get install -y age rclone postgresql-client
+          sudo apt-get install -y age rclone postgresql-client-16
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
           # These binaries must exist before pytest; restore integration tests are mandatory.
           age --version
           pg_dump --version
