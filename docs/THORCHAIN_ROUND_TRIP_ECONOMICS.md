@@ -11,8 +11,9 @@ signal engine, risk gate, persistent journal, or Paper broker.
   have been requested for the exact forward expected net output after additional
   known fees. A reverse quote for the gross output is rejected.
 - Both quote observations require explicit source IDs and timezone-aware observation
-  timestamps. Each must be fresh at evaluation time, unexpired, and within a
-  configurable maximum observation gap.
+  timestamps. Each must be fresh at evaluation time and unexpired. The reverse
+  quote must be observed after the forward quote, within a configurable maximum
+  observation gap; out-of-order evidence is rejected.
 - Additional costs are valued independently for each leg in that leg's output
   asset. Missing metadata, FX, or conditional-refund probability blocks the result.
 - Net P&L = reverse expected net output in the original asset minus original input.
