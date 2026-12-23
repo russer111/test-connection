@@ -3724,3 +3724,21 @@ PR #34 остаётся Draft и не объединён. OIDC остаётся 
 - BTC storage refactor commit `ec4453a442c53d59e772f8317122c51db99303a6` extracted the shared BTC position/quorum/source-provenance validator. CI run #2334 (`51315282599`) completed SUCCESS: SQLite/PostgreSQL tests, Ruff, shell/JS checks, encrypted backup/restore, Compose validation and both DEMO/main smoke tests all passed. Position-bearing BTC Observer guard remains active; atomic observer writer has not yet been switched to the shared validator.
 - TMI documentation commits: `ec72b4f5381ef3c611d0d200b0b9bac3373697f5` (spec), `e578f3cdc383911bb80823b311745c7811b5044b` (roadmap), `cb1651824c69450da43fdc41bc09bbaf00c28a25` (README), `96b71233fdb28a39fd7a48afa5a8c6a48b4c034c` (analytics architecture). The docs-only commits have not been independently CI-verified.
 - PR #34 remains open, Draft and unmerged. No force-push, rebase, deployment, paid spend, live execution, signing or transaction submission occurred.
+
+
+## 2026-12-23 — Project-wide objective clarified: multi-asset, multi-currency capital growth
+
+### Пользователь
+Уточнил, что накопление BTC является целью только THORChain-модуля. Для всей остальной торговли необходимо искать прибыльные возможности по разным монетам, анализировать графики и использовать общее торговое ядро, в том числе торговать через USDC/USDT. Дополнительно подтвердил, что общая задача проекта — увеличение прибыли начального капитала достаточно просчитанными и проанализированными методами; при выгодных условиях капитал может временно переходить из BTC в стейблкойны или обратно.
+
+### Ассистент — зафиксированное архитектурное решение
+- Общая цель платформы: риск-контролируемый рост начального капитала, а не обязательное накопление BTC.
+- THORChain BTC Accumulator остаётся отдельным модулем с целью накопления BTC и учётом результата в BTC/сатоши.
+- Все остальные торговые модули должны искать возможности по разным активам, парам, площадкам и протоколам; USDC/USDT и другие проверенные quote assets допустимы как самостоятельные валюты торговли и учёта.
+- P&L, комиссии, equity и drawdown каждой стратегии учитываются в её собственной валюте котировки/расчёта. Консолидированные USD/BTC-equivalent показатели — отдельный слой отчётности и оценки риска, а не требование конвертации.
+- Временная ротация BTC ↔ USDC/USDT и обратно допустима, если анализ полной цепочки обменов показывает обоснованное преимущество с учётом комиссий, спреда, ликвидности, проскальзывания, риска depeg, сетевых/мостовых рисков и стоимости обратной конвертации.
+- Техническая аналитика, графики, индикаторы, фундаментальные данные, новости, ликвидность и другие evidence services общие; торговые решения и риск-параметры остаются специфичными для пары, площадки, стратегии и валюты учёта.
+- Это решение не отменяет paper-only/read-only границы и не разрешает live execution, leverage, signing, transfers, paid data services или запуск отложенных модулей.
+
+### Изменения в репозитории
+Добавлен документ docs/CAPITAL_GROWTH_AND_MULTI_CURRENCY_TRADING_OBJECTIVE.md; обновлены README, Architecture, Analytics Intelligence, Technical Market Intelligence plan и Roadmap. Текущая работа над BTC Paper Observer atomicity и market-data reliability остаётся приоритетом; порядок реализации не меняется.
