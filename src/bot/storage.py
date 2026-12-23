@@ -1944,9 +1944,9 @@ class MarketStore:
             raise ValueError("Venue L2 evidence has an invalid schema")
         providers = {
             "binance": ("binance", "exchange:binance"),
-            "okx": ("okx", "okx.com"),
+            "okx_spot": ("okx_spot", "exchange:okx"),
             "bybit_spot": ("bybit", "exchange:bybit"),
-            "coinbase_exchange": ("coinbase", "exchange:coinbase"),
+            "coinbase_exchange": ("coinbase_exchange", "exchange:coinbase"),
             "kraken_spot": ("kraken", "exchange:kraken"),
         }
         provider = observation["provider_id"]
@@ -2136,9 +2136,9 @@ class MarketStore:
             raise ValueError("Venue trade evidence has an invalid schema")
         providers = {
             "binance": ("binance", "exchange:binance"),
-            "okx": ("okx", "okx.com"),
+            "okx_spot": ("okx_spot", "exchange:okx"),
             "bybit_spot": ("bybit", "exchange:bybit"),
-            "coinbase_exchange": ("coinbase", "exchange:coinbase"),
+            "coinbase_exchange": ("coinbase_exchange", "exchange:coinbase"),
             "kraken_spot": ("kraken", "exchange:kraken"),
         }
         provider = trade["provider_id"]
