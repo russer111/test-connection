@@ -5,6 +5,9 @@ Adapters -> normalized market events -> storage/cache -> scanners/strategies -> 
 
 The strategy layer must never call an exchange or sign a blockchain transaction directly.
 
+## Project-wide economic objective and currency boundaries
+The platform's overall objective is risk-controlled growth of the initial capital through researched opportunities across assets, pairs, venues and quote currencies. BTC accumulation is the dedicated objective of thorchain_accumulator only; it is not a global mandate. Other strategies may operate in USDC, USDT or another approved native quote asset and must be evaluated in that asset. The platform may research temporary rotation between BTC and stablecoins (or back) when the complete cost/risk analysis supports it; no automatic conversion or return to BTC is assumed. See [Capital Growth and Multi-Currency Trading Objective](CAPITAL_GROWTH_AND_MULTI_CURRENCY_TRADING_OBJECTIVE.md).
+
 ## Core contracts
 - MarketDataProvider: fetch snapshots and stream updates.
 - MarketEvent: timestamped, normalized observation with source and quality metadata.
@@ -18,6 +21,8 @@ The strategy layer must never call an exchange or sign a blockchain transaction 
 - volatility_scanner: rank tokens by realized volatility, volume acceleration, spread, depth and abnormal returns; avoid ranking on price change alone.
 - scalping: later module; requires low-latency order-book data, realistic maker/taker fees, queue/fill modelling and strict exposure caps.
 - arbitrage: later module; compare executable bid/ask or route quotes, not last-traded prices. Include fees, gas, slippage, bridge/settlement time, inventory and failure risk.
+
+Every non-THORChain strategy declares its own instruments, quote/settlement currency, accounting rules and risk sleeve. Shared portfolio reporting may show USD/BTC equivalents, but these are valuation views and do not force conversion or replace native-currency P&L.
 
 ## Persistence
 Start with SQLite for local development. Move to PostgreSQL for multi-user/production. Redis is optional for ephemeral state and distributed locks.
@@ -52,6 +57,8 @@ Invalid enabled settings fail closed. Keep the worker disabled until source IDs,
 A BTC observation is prepared without persisting its valuation first. The storage boundary then writes the immutable BTC valuation snapshot and its `PaperRunObservation` link in one database transaction. A failed observation insert rolls back the valuation snapshot as well. Replays are idempotent by run and observation key; changed payloads are rejected. BTC status reports BTC-denominated equity and drawdown metrics separately. The USD observer remains USD-only.
 
 The observer is callable through `start_paper_btc_run`, `record_paper_btc_observation`, and `get_paper_btc_run_status`. It is not wired into application startup or an automated scheduler yet.
+
+This BTC-specific observer and its BTC-denominated equity/drawdown fields must not be generalized into the accounting model for USDC/USDT or other strategy portfolios. Each observer and ledger must retain its declared native accounting currency.
 
 ## Reliability
 - bounded retries with exponential backoff and jitter; respect HTTP 429/503 and provider limits
