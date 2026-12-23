@@ -133,3 +133,8 @@ def test_rejects_duplicate_asset_metadata():
 def test_rejects_refund_probability_without_refund_fee():
     with pytest.raises(ValueError, match="requires conditional_refund_fee"):
         evaluate(refund_probability=Decimal("0.1"))
+
+
+def test_rejects_metadata_conflicting_with_canonical_asset():
+    with pytest.raises(ValueError, match="conflicts with canonical asset"):
+        evaluate(asset_metadata=(Asset("BTC.BTC", 9),))
