@@ -3869,3 +3869,26 @@ A follow-up source inspection found that `collector.py::collect_once` already ca
 - Commits: `d80e5a0a54d72b1f432295317b546fb5031f602a` (provider), `8ad9258fccda18e03746adf6e325fe3fab87e4ef` (tests), `af7f660bd4f567672ce2f00236134aa784f0bd5a` (documentation).
 - The prior CI run `51369358317` succeeded on the earlier exact head `04f5740593a7b4966a6371fe04fe2744ce3da967`. At the time this entry was written, no workflow run had yet appeared for the new head `af7f660bd4f567672ce2f00236134aa784f0bd5a`; therefore the new commits are not yet CI-verified.
 - Scope remains read-only and Paper-only: no wallet address is required for quote research, no signing/broadcasting/live trade path was added, and no Railway deployment or paid provider was used.
+
+
+## 2026-12-23 — THORChain multi-asset cost valuation
+
+### Пользователь
+делай
+
+### Ассистент
+Добавлен первый изолированный read-only модуль оценки дополнительных затрат THORChain:
+- `src/bot/thorchain_costs.py`: расчёт затрат в выходном активе котировки, конвертация комиссий из других активов через датированные FX-курсы, округление затрат вверх до целых base units, проверка свежести курса и срока quote.
+- Комиссии THORChain, уже учтённые в `expected_amount_out`, сохраняются как аудиторское свидетельство и не вычитаются повторно.
+- Неизвестная конвертация или устаревший курс дают UNKNOWN, а не нулевую стоимость.
+- Условная комиссия возврата моделируется отдельно: при отсутствии обоснованной вероятности ожидаемый net output остаётся UNKNOWN; при заданной вероятности учитывается взвешенная ожидаемая стоимость и отдельно worst-case.
+- Добавлены тесты `tests/test_thorchain_costs.py` и контракт `docs/THORCHAIN_MULTI_ASSET_COST_VALUATION.md`.
+
+Коммиты:
+- `fd33e620aea115bb41e829e6ec5e81f72f9f705b` — модуль cost valuation.
+- `8eb160310d9a8f233c92efd877cbba457f7ff7b1` — тесты.
+- `c2ce660abb9fcc1c2bd3302ed2fff612b20a1a33` — документация.
+- `9676ffd4fddb09fda40f3cda314de738afac9fb1` — корректный учёт вероятностной комиссии возврата.
+- `07d7694c559b5fa883d058794750e081423bfd35` — тест вероятностной комиссии.
+
+Проверено повторным чтением из GitHub: модуль, тестовый файл и документация присутствуют на ветке `feature/btc-paper-valuation-history`. На точном HEAD `07d7694c559b5fa883d058794750e081423bfd35` GitHub Actions runs через доступные списки push и pull_request не обнаружены. Поэтому тесты не объявляются прошедшими; локальный pytest/lint в этой сессии не запускался. Никакой live quote, wallet, signing, transaction preparation/broadcast или deployment не выполнялся.
