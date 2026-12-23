@@ -1944,3 +1944,48 @@ async def test_aggregate_trade_id_bounds_and_bounded_id_pages():
     assert await store.get_aggregate_trade_ids("BTCUSDT", after_id=14, through_id=14, limit=2) == []
     assert await store.get_aggregate_trade_id_bounds("ETHUSDT") is None
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_venue_evidence_reads_remain_isolated_by_provider_and_instrument():
+    from bot.venue_market_data_storage import VenueSpotL2Evidence, VenueSpotTradeEvidence
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    now = datetime.now(UTC)
+    async with store.sessions() as session:
+        async with session.begin():
+            for provider, root, endpoint, seq in (
+                ("okx_spot", "exchange:okx", "okx_spot_public_ws", "101"),
+                ("bybit_spot", "exchange:bybit", "bybit_v5_public_spot_ws", "202"),
+            ):
+                session.add(VenueSpotL2Evidence(
+                    provider_id=provider, source_id=f"{provider}_spot_l2",
+                    instrument="BTCUSDT", base_asset="BTC", quote_asset="USDT",
+                    market_type="spot", endpoint_id=endpoint, upstream_ids=[root],
+                    sequence_semantics="native_sequence", sequence_id=seq,
+                    sequence_metadata={"seq_id": int(seq)},
+                    event_time=now, received_at=now, snapshot_received_at=now,
+                    persisted_at=now, snapshot_payload_sha256="a" * 64,
+                    raw_payload_sha256="b" * 64, normalized_book_sha256="c" * 64,
+                    previous_evidence_sha256=None, evidence_sha256=("d" if provider == "okx_spot" else "e") * 64,
+                    evidence_hash_semantics="sha256_chain_v1", applied_event_count=1,
+                    observation_payload={"bids": [["65000", "1"]], "asks": [["65001", "1"]]},
+                ))
+                session.add(VenueSpotTradeEvidence(
+                    provider_id=provider, source_id=f"{provider}_spot_trades",
+                    instrument="BTCUSDT", base_asset="BTC", quote_asset="USDT",
+                    market_type="spot", endpoint_id=endpoint, upstream_ids=[root],
+                    venue_trade_id="same-id", event_time=now, received_at=now,
+                    persisted_at=now, side="buy", price="65000", base_quantity="0.001",
+                    quote_quantity="65", raw_payload_sha256="f" * 64,
+                    normalized_payload_sha256=("1" if provider == "okx_spot" else "2") * 64,
+                    trade_payload={"id": "same-id"},
+                ))
+    books = await store.get_venue_spot_l2_evidence("BTCUSDT")
+    trades = await store.get_venue_spot_trade_evidence("BTCUSDT")
+    assert {row.provider_id for row in books} == {"okx_spot", "bybit_spot"}
+    assert set(trades) == {"okx_spot", "bybit_spot"}
+    assert all(len(rows) == 1 for rows in trades.values())
+    assert await store.get_venue_spot_l2_evidence("ETHUSDT") == []
+    await store.close()
