@@ -1925,6 +1925,330 @@ class MarketStore:
                     ) from None
             raise
 
+    async def save_venue_spot_l2_evidence(self, observation: dict[str, Any]) -> int:
+        """Append validated venue-local Spot L2 evidence; never merges venues."""
+        from bot.venue_market_data_storage import VenueSpotL2Evidence
+
+        required = {
+            "provider_id", "source_id", "instrument", "base_asset", "quote_asset",
+            "market_type", "endpoint_id", "upstream_ids", "sequence_semantics",
+            "sequence_id", "sequence_metadata", "event_time", "received_at",
+            "snapshot_received_at", "persisted_at", "snapshot_payload_sha256",
+            "raw_payload_sha256", "normalized_book_sha256",
+            "previous_evidence_sha256", "evidence_sha256",
+            "evidence_hash_semantics", "applied_event_count", "observation_payload",
+        }
+        if not isinstance(observation, dict) or set(observation) != required:
+            raise ValueError("Venue L2 evidence has an invalid schema")
+        providers = {
+            "binance": ("binance", "exchange:binance"),
+            "okx": ("okx", "okx.com"),
+            "bybit_spot": ("bybit", "exchange:bybit"),
+            "coinbase_exchange": ("coinbase", "exchange:coinbase"),
+            "kraken_spot": ("kraken", "exchange:kraken"),
+        }
+        provider = observation["provider_id"]
+        if provider not in providers:
+            raise ValueError("Unsupported Spot L2 provider")
+        source_prefix, upstream_root = providers[provider]
+        if (
+            observation["source_id"] != f"{source_prefix}_spot_l2"
+            or observation["upstream_ids"] != [upstream_root]
+            or observation["market_type"] != "spot"
+        ):
+            raise ValueError("Venue L2 provider lineage or market type is inconsistent")
+        instrument = observation["instrument"]
+        base, quote = observation["base_asset"], observation["quote_asset"]
+        if (
+            not all(isinstance(value, str) and value and value == value.strip().upper()
+                    for value in (instrument, base, quote))
+            or instrument not in {base + quote, f"{base}-{quote}", f"{base}/{quote}"}
+            or base == quote
+        ):
+            raise ValueError("Venue L2 instrument and asset identity are inconsistent")
+        for field in ("endpoint_id", "sequence_semantics", "evidence_hash_semantics"):
+            if not isinstance(observation[field], str) or not observation[field].strip():
+                raise ValueError(f"Venue L2 {field} is required")
+        if not isinstance(observation["sequence_metadata"], dict):
+            raise ValueError("Venue L2 sequence metadata must be an object")
+        sequence_id = observation["sequence_id"]
+        if sequence_id is not None and (
+            not isinstance(sequence_id, str) or not sequence_id.isascii()
+            or not sequence_id.isdigit() or len(sequence_id) > 120
+        ):
+            raise ValueError("Venue L2 sequence ID is invalid")
+        if provider == "bybit_spot":
+            metadata = observation["sequence_metadata"]
+            update_id, cross_sequence = metadata.get("update_id"), metadata.get("cross_sequence")
+            if (
+                type(update_id) is not int or update_id < 0
+                or type(cross_sequence) is not int or cross_sequence < 0
+                or sequence_id != str(update_id)
+                or observation["sequence_semantics"] != "bybit_update_id_and_cross_sequence"
+            ):
+                raise ValueError("Bybit update ID/cross-sequence metadata is invalid")
+        elif provider == "okx":
+            if (
+                sequence_id is None or observation["sequence_semantics"] != "okx_seq_id_prev_seq_id"
+                or type(observation["sequence_metadata"].get("seq_id")) is not int
+                or str(observation["sequence_metadata"]["seq_id"]) != sequence_id
+            ):
+                raise ValueError("OKX seqId metadata is invalid")
+        elif provider == "kraken_spot":
+            if observation["sequence_metadata"].get("checksum_valid") is not True:
+                raise ValueError("Kraken L2 evidence requires a validated CRC32 checksum")
+        elif provider == "coinbase_exchange":
+            if observation["sequence_metadata"].get("sequence_valid") is not True:
+                raise ValueError("Coinbase L2 evidence requires validated sequence continuity")
+        elif provider == "binance":
+            if sequence_id is None or not sequence_id.isdigit():
+                raise ValueError("Binance L2 evidence requires its native update ID")
+        for field in (
+            "snapshot_payload_sha256", "raw_payload_sha256",
+            "normalized_book_sha256", "evidence_sha256",
+        ):
+            value = observation[field]
+            if not isinstance(value, str) or _L2_DIGEST_RE.fullmatch(value) is None:
+                raise ValueError(f"Venue L2 {field} is invalid")
+        previous = observation["previous_evidence_sha256"]
+        if previous is not None and (
+            not isinstance(previous, str) or _L2_DIGEST_RE.fullmatch(previous) is None
+        ):
+            raise ValueError("Venue L2 previous evidence digest is invalid")
+        if (
+            type(observation["applied_event_count"]) is not int
+            or observation["applied_event_count"] < 1
+        ):
+            raise ValueError("Venue L2 applied event count must be positive")
+        timestamps = {}
+        for field in ("event_time", "received_at", "snapshot_received_at", "persisted_at"):
+            value = observation[field]
+            if isinstance(value, str):
+                try:
+                    value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                except ValueError as exc:
+                    raise ValueError(f"Venue L2 {field} is invalid") from exc
+            if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError(f"Venue L2 {field} must be timezone-aware")
+            timestamps[field] = _utc(value)
+        if (
+            timestamps["event_time"] > timestamps["received_at"]
+            or timestamps["snapshot_received_at"] > timestamps["received_at"]
+            or timestamps["received_at"] > timestamps["persisted_at"]
+        ):
+            raise ValueError("Venue L2 timestamps are not ordered")
+        book = observation["observation_payload"]
+        if not isinstance(book, dict) or set(book) < {"bids", "asks"}:
+            raise ValueError("Venue L2 normalized book payload is incomplete")
+
+        def normalize_side(levels: Any, *, bid: bool) -> list[list[str]]:
+            if not isinstance(levels, (list, tuple)) or not levels or len(levels) > 5000:
+                raise ValueError("Venue L2 book side must contain 1..5000 levels")
+            result: list[list[str]] = []
+            prior: Decimal | None = None
+            for level in levels:
+                if not isinstance(level, (list, tuple)) or len(level) != 2:
+                    raise ValueError("Venue L2 level must contain price and quantity")
+                try:
+                    price, quantity = Decimal(str(level[0])), Decimal(str(level[1]))
+                except (InvalidOperation, TypeError, ValueError) as exc:
+                    raise ValueError("Venue L2 level has invalid decimals") from exc
+                if not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity <= 0:
+                    raise ValueError("Venue L2 levels must be positive finite decimals")
+                if prior is not None and ((bid and price >= prior) or (not bid and price <= prior)):
+                    raise ValueError("Venue L2 levels are not strictly price sorted")
+                result.append([format(price, "f"), format(quantity, "f")])
+                prior = price
+            return result
+
+        bids, asks = normalize_side(book["bids"], bid=True), normalize_side(book["asks"], bid=False)
+        if Decimal(bids[0][0]) >= Decimal(asks[0][0]):
+            raise ValueError("Venue L2 order book is crossed")
+        normalized_book = {
+            "instrument": instrument, "sequence_id": sequence_id,
+            "bids": bids, "asks": asks,
+        }
+        normalized_digest = hashlib.sha256(json.dumps(
+            normalized_book, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        ).encode("utf-8")).hexdigest()
+        if normalized_digest != observation["normalized_book_sha256"]:
+            raise ValueError("Venue L2 normalized book hash mismatch")
+        try:
+            async with self.sessions() as session:
+                async with session.begin():
+                    existing = await session.scalar(select(VenueSpotL2Evidence).where(
+                        VenueSpotL2Evidence.provider_id == provider,
+                        VenueSpotL2Evidence.instrument == instrument,
+                        VenueSpotL2Evidence.evidence_sha256 == observation["evidence_sha256"],
+                    ))
+                    if existing is not None:
+                        comparable = (
+                            existing.raw_payload_sha256 == observation["raw_payload_sha256"]
+                            and existing.normalized_book_sha256 == normalized_digest
+                            and existing.sequence_id == sequence_id
+                        )
+                        if not comparable:
+                            raise ValueError("Conflicting venue L2 evidence digest replay")
+                        return int(existing.id)
+                    row = VenueSpotL2Evidence(
+                        **{key: observation[key] for key in required
+                           if key not in {"event_time", "received_at", "snapshot_received_at",
+                                          "persisted_at", "observation_payload"}},
+                        event_time=timestamps["event_time"],
+                        received_at=timestamps["received_at"],
+                        snapshot_received_at=timestamps["snapshot_received_at"],
+                        persisted_at=timestamps["persisted_at"],
+                        observation_payload={**book, "bids": bids, "asks": asks},
+                    )
+                    session.add(row)
+                    await session.flush()
+                    return int(row.id)
+        except IntegrityError:
+            async with self.sessions() as session:
+                existing = await session.scalar(select(VenueSpotL2Evidence).where(
+                    VenueSpotL2Evidence.provider_id == provider,
+                    VenueSpotL2Evidence.instrument == instrument,
+                    VenueSpotL2Evidence.evidence_sha256 == observation["evidence_sha256"],
+                ))
+                if existing is not None and (
+                    existing.raw_payload_sha256 == observation["raw_payload_sha256"]
+                    and existing.normalized_book_sha256 == normalized_digest
+                    and existing.sequence_id == sequence_id
+                ):
+                    return int(existing.id)
+                raise
+
+    async def save_venue_spot_trade_evidence(self, trade: dict[str, Any]) -> int:
+        """Append venue-scoped Spot trades; duplicate IDs must have identical payloads."""
+        from bot.venue_market_data_storage import VenueSpotTradeEvidence
+
+        required = {
+            "provider_id", "source_id", "instrument", "base_asset", "quote_asset",
+            "market_type", "endpoint_id", "upstream_ids", "venue_trade_id",
+            "event_time", "received_at", "persisted_at", "side", "price",
+            "base_quantity", "quote_quantity", "raw_payload_sha256",
+            "normalized_payload_sha256", "trade_payload",
+        }
+        if not isinstance(trade, dict) or set(trade) != required:
+            raise ValueError("Venue trade evidence has an invalid schema")
+        providers = {
+            "binance": ("binance", "exchange:binance"),
+            "okx": ("okx", "okx.com"),
+            "bybit_spot": ("bybit", "exchange:bybit"),
+            "coinbase_exchange": ("coinbase", "exchange:coinbase"),
+            "kraken_spot": ("kraken", "exchange:kraken"),
+        }
+        provider = trade["provider_id"]
+        if provider not in providers:
+            raise ValueError("Unsupported Spot trade provider")
+        source_prefix, upstream_root = providers[provider]
+        if (
+            trade["source_id"] != f"{source_prefix}_spot_trades"
+            or trade["upstream_ids"] != [upstream_root]
+            or trade["market_type"] != "spot"
+        ):
+            raise ValueError("Venue trade provider lineage or market type is inconsistent")
+        instrument, base, quote = trade["instrument"], trade["base_asset"], trade["quote_asset"]
+        if (
+            not all(isinstance(value, str) and value == value.strip().upper() and value
+                    for value in (instrument, base, quote))
+            or instrument not in {base + quote, f"{base}-{quote}", f"{base}/{quote}"}
+            or base == quote
+        ):
+            raise ValueError("Venue trade instrument and asset identity are inconsistent")
+        if (
+            not isinstance(trade["venue_trade_id"], str)
+            or not trade["venue_trade_id"].isascii()
+            or not trade["venue_trade_id"]
+            or len(trade["venue_trade_id"]) > 160
+            or trade["side"] not in {"buy", "sell"}
+            or not isinstance(trade["endpoint_id"], str) or not trade["endpoint_id"]
+            or not isinstance(trade["trade_payload"], dict)
+        ):
+            raise ValueError("Venue trade identity or payload is invalid")
+        try:
+            price = Decimal(str(trade["price"]))
+            quantity = Decimal(str(trade["base_quantity"]))
+            quote_quantity = None if trade["quote_quantity"] is None else Decimal(str(trade["quote_quantity"]))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("Venue trade amounts are invalid") from exc
+        if (
+            not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity <= 0
+            or quote_quantity is not None and (not quote_quantity.is_finite() or quote_quantity <= 0)
+        ):
+            raise ValueError("Venue trade amounts must be positive finite decimals")
+        digests = (trade["raw_payload_sha256"], trade["normalized_payload_sha256"])
+        if any(not isinstance(value, str) or _L2_DIGEST_RE.fullmatch(value) is None for value in digests):
+            raise ValueError("Venue trade payload digest is invalid")
+        times = {}
+        for field in ("event_time", "received_at", "persisted_at"):
+            value = trade[field]
+            if isinstance(value, str):
+                try:
+                    value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                except ValueError as exc:
+                    raise ValueError(f"Venue trade {field} is invalid") from exc
+            if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError(f"Venue trade {field} must be timezone-aware")
+            times[field] = _utc(value)
+        if times["event_time"] > times["received_at"] or times["received_at"] > times["persisted_at"]:
+            raise ValueError("Venue trade timestamps are not ordered")
+        canonical = {
+            "provider_id": provider, "instrument": instrument,
+            "market_type": "spot", "venue_trade_id": trade["venue_trade_id"],
+            "side": trade["side"], "price": format(price, "f"),
+            "base_quantity": format(quantity, "f"),
+            "quote_quantity": None if quote_quantity is None else format(quote_quantity, "f"),
+            "event_time": times["event_time"].isoformat(),
+        }
+        expected_digest = hashlib.sha256(json.dumps(
+            canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")).hexdigest()
+        if expected_digest != trade["normalized_payload_sha256"]:
+            raise ValueError("Venue trade normalized payload hash mismatch")
+        try:
+            async with self.sessions() as session:
+                async with session.begin():
+                    existing = await session.scalar(select(VenueSpotTradeEvidence).where(
+                        VenueSpotTradeEvidence.provider_id == provider,
+                        VenueSpotTradeEvidence.instrument == instrument,
+                        VenueSpotTradeEvidence.market_type == "spot",
+                        VenueSpotTradeEvidence.venue_trade_id == trade["venue_trade_id"],
+                    ))
+                    if existing is not None:
+                        if existing.normalized_payload_sha256 != expected_digest:
+                            raise ValueError("Conflicting venue trade ID replay")
+                        return int(existing.id)
+                    row = VenueSpotTradeEvidence(
+                        provider_id=provider, source_id=trade["source_id"],
+                        instrument=instrument, base_asset=base, quote_asset=quote,
+                        market_type="spot", endpoint_id=trade["endpoint_id"],
+                        upstream_ids=trade["upstream_ids"],
+                        venue_trade_id=trade["venue_trade_id"],
+                        event_time=times["event_time"], received_at=times["received_at"],
+                        persisted_at=times["persisted_at"], side=trade["side"],
+                        price=format(price, "f"), base_quantity=format(quantity, "f"),
+                        quote_quantity=None if quote_quantity is None else format(quote_quantity, "f"),
+                        raw_payload_sha256=trade["raw_payload_sha256"],
+                        normalized_payload_sha256=expected_digest,
+                        trade_payload=trade["trade_payload"],
+                    )
+                    session.add(row)
+                    await session.flush()
+                    return int(row.id)
+        except IntegrityError:
+            async with self.sessions() as session:
+                existing = await session.scalar(select(VenueSpotTradeEvidence).where(
+                    VenueSpotTradeEvidence.provider_id == provider,
+                    VenueSpotTradeEvidence.instrument == instrument,
+                    VenueSpotTradeEvidence.market_type == "spot",
+                    VenueSpotTradeEvidence.venue_trade_id == trade["venue_trade_id"],
+                ))
+                if existing is not None and existing.normalized_payload_sha256 == expected_digest:
+                    return int(existing.id)
+                raise
+
     async def get_latest_independent_spot_book_observation(
         self, provider_id: str, instrument: str
     ) -> IndependentSpotBookObservation | None:
