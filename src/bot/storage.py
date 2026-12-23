@@ -2040,7 +2040,7 @@ class MarketStore:
         ):
             raise ValueError("Venue L2 timestamps are not ordered")
         book = observation["observation_payload"]
-        if not isinstance(book, dict) or set(book) < {"bids", "asks"}:
+        if not isinstance(book, dict) or not {"bids", "asks"} <= set(book):
             raise ValueError("Venue L2 normalized book payload is incomplete")
 
         def normalize_side(levels: Any, *, bid: bool) -> list[list[str]]:
