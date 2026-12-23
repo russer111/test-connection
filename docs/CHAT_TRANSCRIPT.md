@@ -3812,3 +3812,28 @@ Research reviewed:
 Added `docs/TRADING_FIRST_INTERNAL_SYSTEM_PLAN.md`, linked it in README. The plan supersedes the earlier public-portal-first execution priority, but preserves all existing work and the broader multi-asset/multi-currency objective. Initial scope: THORChain first; Solana quote-only; one EVM network selected by liquidity/cost evidence; internal observer, strategy candidate pipeline, central risk gate, Paper broker, append-only ledger and minimal operator screens. It defines a staged path from read-only observation to shadow signals, Paper Trading and then a small manually approved live pilot. Automated signing/order placement remains out of scope; no wallet secrets or transaction permissions are introduced. Previously paused AIH, AI orchestration and Transaction Security Guard work remain paused.
 
 No application code, Railway config, paid provider plan, API key, wallet or live transaction was changed. Branch safety remains a blocker to any deployment: PR #34 is Draft/open, GitHub reports mergeable=false; no merge, rebase, force-push or history rewrite was performed.
+
+
+## 2026-12-23 — THORChain quote validation vertical-slice foundation
+
+User confirmed continuation of the Trading-First internal system work. The initial repository inventory found a read-only THORChain client for Midgard pools/depth history and THORNode swap quotes, but only a minimal retry test and no strict normalized quote contract or connection from THORChain quotes into the strategy/Paper pipeline.
+
+Implemented on `feature/btc-paper-valuation-history`:
+- Added `src/bot/thorchain_quote.py`: immutable normalized quote contract; exact integer base-unit parsing; requested asset identity checks; recommended-minimum-input validation; expiry enforcement; output-fee asset and component reconciliation; basis-point validation; raw-response SHA-256 evidence digest.
+- The normalized object intentionally excludes inbound address and memo. It is not a transaction instruction and cannot sign or broadcast.
+- Hardened `ThorchainClient.quote_swap` to reject booleans/floats/strings/zero/negative input amounts and invalid streaming parameters before any network request.
+- Added deterministic tests for quote normalization, expired/expiry-boundary behavior, fee mismatch and arithmetic, minimum amount, malformed values, boolean rejection, timezone-aware clock, payload hashing and client argument validation.
+- Added `docs/THORCHAIN_QUOTE_VALIDATION.md` and linked it from README.
+
+Accounting boundary recorded: THORChain `expected_amount_out` is already net of the quoted output-side fees; subtracting `fees.total` again would double-count. The quote alone is not net edge: inbound chain fees, potential refund costs, separate asset conversions, delay, adverse movement and opportunity cost still need a separately validated cost engine. No strategy, risk, Paper, or live execution integration is claimed by this increment.
+
+Commits in order:
+- `52c17a72129e0d12078e864b47cd7fd1edbf0d8f` — quote normalizer.
+- `17be3fd2f8996432a1502bc0a2f7cf041d944fc9` — quote tests.
+- `b0ad89920cfc3a606bfc89b5ed9ee2c39e57d715` — test helper correction.
+- `ab916708da824070235773969b488c12cf28b053` — client argument validation.
+- `9f3a7d594f687802ed7a5fa221c358f7ecd8f2b8` — client validation tests.
+- `ce94ab8f1eeb732d5d48780c810da54b1a95b4b2` — validation documentation.
+- `afcb04585dcea04e157accd82624217958a05ef7` — README link.
+
+No live transaction path, wallet/key/signing feature, paid data provider, Railway deployment, or new infrastructure spend was introduced. CI status must be checked on the final resulting branch head before this increment is described as verified.
