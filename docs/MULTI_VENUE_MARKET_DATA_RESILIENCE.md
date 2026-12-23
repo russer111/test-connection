@@ -49,6 +49,14 @@ Official references:
 - https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook
 - https://bybit-exchange.github.io/docs/v5/websocket/public/trade
 
+### Bybit Spot adapter milestone (in progress)
+
+- Added `src/bot/bybit_spot_adapter.py`: strict Spot L2 snapshot/delta parser and public-trade parser with bounded trade-ID deduplication.
+- Added `src/bot/bybit_spot_transport.py`: read-only public WebSocket transport subscribing to the depth-50 Spot book and public trades on one connection; validates subscription acknowledgement, sends application-level JSON ping every 20 seconds, enforces pong timeout, freshness, callback deadlines, and evidence-chain checkpoints.
+- Added mocked transport tests; they do not depend on live Bybit availability.
+- Parser treats `u=1` delta as a reset requiring a new snapshot. It requires the update ID to advance, but allows gaps because this standard depth-50 stream contract does not establish a consecutive-update guarantee. The cross-sequence may repeat; it is used for ordering comparisons and is rejected only if it moves backwards.
+- The transport is not yet wired to the common collector, persistence allowlist, health report, or failover consumer. It must not be considered production-eligible until those contracts and sustained read-only soak tests are complete.
+
 ## Implementation sequence
 
 1. Complete provider-neutral L2 and trade evidence contracts for every venue without weakening the Binance path.
