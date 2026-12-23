@@ -26,6 +26,7 @@ An extensible, multi-asset and multi-currency platform for market monitoring, re
 
 ## Documentation
 - [Trading-first internal system plan — private trading lab, multi-chain Paper Trading and guarded live-pilot gates](docs/TRADING_FIRST_INTERNAL_SYSTEM_PLAN.md)
+- [THORChain quote validation contract — expiry, fee reconciliation and read-only safety](docs/THORCHAIN_QUOTE_VALIDATION.md)
 
 - [Accelerated portal MVP delivery plan — scope, workstreams, timeline and release gates](docs/ACCELERATED_PORTAL_MVP_DELIVERY_PLAN.md)
 
