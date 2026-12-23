@@ -203,6 +203,8 @@ async def record_paper_btc_observation(
     approved_source_ids: set[str] | frozenset[str],
     risk_policy: BtcQuorumRiskPolicy | None = None,
     risk_policy_store: BtcQuorumRiskPolicyStore | None = None,
+    canonical_root_registry: Any | None = None,
+    canonical_registry_store: Any | None = None,
     required_sources: int | None = None,
     max_quote_age_seconds: int | None = None,
     max_future_skew_seconds: int | None = None,
@@ -242,6 +244,8 @@ async def record_paper_btc_observation(
                 store=store, research_store=research_store, strategy_id=strategy,
                 approved_source_ids=approved_source_ids, observed_at=cycle_time,
                 risk_policy=risk_policy, risk_policy_store=risk_policy_store,
+                canonical_root_registry=canonical_root_registry,
+                canonical_registry_store=canonical_registry_store,
                 required_sources=required_sources,
                 max_quote_age_seconds=max_quote_age_seconds,
                 max_future_skew_seconds=max_future_skew_seconds,
@@ -250,13 +254,6 @@ async def record_paper_btc_observation(
             )
             if prepared.get("prepared") is not True:
                 reasons.append(str(prepared.get("reason") or "btc_valuation_incomplete"))
-            elif (
-                isinstance(prepared.get("valuation"), dict)
-                and prepared["valuation"].get("valued_positions")
-            ):
-                reasons.append(
-                    "position_bearing_btc_observer_requires_atomic_evidence_revalidation"
-                )
         except (ValueError, KeyError, TypeError) as exc:
             reasons.append("btc_valuation_invalid:" + type(exc).__name__)
 
