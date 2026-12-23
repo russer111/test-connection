@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 
 from alembic import op
 import sqlalchemy as sa
@@ -101,6 +101,14 @@ def upgrade() -> None:
             raise RuntimeError(
                 "Cannot migrate paper valuation snapshot: negative amount"
             )
+        with localcontext() as accounting_context:
+            accounting_context.prec = 80
+            if Decimal(amounts["equity"]) != (
+                Decimal(amounts["cash_balance"]) + Decimal(amounts["market_value"])
+            ):
+                raise RuntimeError(
+                    "Cannot migrate paper valuation snapshot: inconsistent accounting totals"
+                )
         bind.execute(
             sa.text(
                 "UPDATE paper_portfolio_valuation_snapshots "
