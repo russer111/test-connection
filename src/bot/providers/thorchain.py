@@ -91,10 +91,21 @@ class ThorchainClient:
         streaming_quantity: int | None = None,
     ) -> dict[str, Any]:
         """Get a fresh THORNode swap quote; does not execute the swap."""
-        if amount_base_units <= 0:
+        if type(amount_base_units) is not int or amount_base_units <= 0:
             raise ValueError("amount_base_units must be a positive integer")
-        if not from_asset or not to_asset or not destination:
+        if any(
+            not isinstance(value, str) or not value.strip()
+            for value in (from_asset, to_asset, destination)
+        ):
             raise ValueError("from_asset, to_asset and destination are required")
+        if streaming_interval is not None and (
+            type(streaming_interval) is not int or streaming_interval <= 0
+        ):
+            raise ValueError("streaming_interval must be a positive integer")
+        if streaming_quantity is not None and (
+            type(streaming_quantity) is not int or streaming_quantity < 0
+        ):
+            raise ValueError("streaming_quantity must be a non-negative integer")
         params: dict[str, Any] = {
             "from_asset": from_asset,
             "to_asset": to_asset,
