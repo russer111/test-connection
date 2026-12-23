@@ -86,7 +86,7 @@ class ThorchainClient:
         from_asset: str,
         to_asset: str,
         amount_base_units: int,
-        destination: str,
+        destination: str | None = None,
         streaming_interval: int | None = None,
         streaming_quantity: int | None = None,
     ) -> dict[str, Any]:
@@ -95,9 +95,13 @@ class ThorchainClient:
             raise ValueError("amount_base_units must be a positive integer")
         if any(
             not isinstance(value, str) or not value.strip()
-            for value in (from_asset, to_asset, destination)
+            for value in (from_asset, to_asset)
         ):
-            raise ValueError("from_asset, to_asset and destination are required")
+            raise ValueError("from_asset and to_asset are required")
+        if destination is not None and (
+            not isinstance(destination, str) or not destination.strip()
+        ):
+            raise ValueError("destination must be a non-empty string when provided")
         if streaming_interval is not None and (
             type(streaming_interval) is not int or streaming_interval <= 0
         ):
@@ -110,8 +114,11 @@ class ThorchainClient:
             "from_asset": from_asset,
             "to_asset": to_asset,
             "amount": amount_base_units,
-            "destination": destination,
         }
+        # A destination is needed to construct a transaction memo, not to
+        # obtain a read-only indicative quote for signal research.
+        if destination is not None:
+            params["destination"] = destination
         if streaming_interval is not None:
             params["streaming_interval"] = streaming_interval
         if streaming_quantity is not None:
