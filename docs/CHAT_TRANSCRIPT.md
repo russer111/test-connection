@@ -3837,3 +3837,19 @@ Commits in order:
 - `afcb04585dcea04e157accd82624217958a05ef7` — README link.
 
 No live transaction path, wallet/key/signing feature, paid data provider, Railway deployment, or new infrastructure spend was introduced. CI status must be checked on the final resulting branch head before this increment is described as verified.
+
+
+## 2026-12-23 — Initial Trading-First code inventory
+
+Inspected the active feature branch source tree and key implementation modules. Confirmed:
+- THORChain client supports read-only Midgard pool/depth access and THORNode swap quotes. A strict normalized quote primitive was added, but no quote collector, persistent quote-evidence flow, net-edge calculator or THORChain strategy adapter is yet integrated.
+- Existing discovery/reference providers include CoinGecko market catalogue, DEX Screener pair search and DeFiLlama stablecoin prices. They do not substitute for executable quotes or independent token safety verification.
+- Existing provider directory has no Solana/Jupiter or EVM/0x quote adapter.
+- Provider-neutral price lineage, raw-payload hashes, append-only research storage and independent L2/trade-flow evidence foundations exist. The market-data resilience audit records that the execution-quality gate remains BTC/Binance-specific and the independent venue adapters are not yet wired into signal calculations/unified runtime.
+- Existing Paper controller, broker, risk audit, append-only ledger, intent fingerprinting and reconciliation provide a useful base, but Paper ledger currently requires the quote currency to match one portfolio base-currency cash account. It does not yet model THORChain route fees, expiry, delay, partial/refund outcomes or cross-chain settlement.
+- Existing Paper observers are USD mark and BTC-specific valuation components, not a unified THORChain/multi-chain strategy worker. Existing strategy scoring is hard-gate-first research ranking, not a trading signal or authorization.
+- No unified market→candidate→risk→Paper worker was confirmed. API/PostgreSQL/Compose/DEMO scaffolding exists, but it is not evidence that market feeds are running.
+
+Added this inventory and a revised dependency order to `docs/TRADING_FIRST_INTERNAL_SYSTEM_PLAN.md`. The next sequence is: verify quote contract CI; add a read-only THORChain quote/pool observer with persisted provenance and no reusable inbound instructions; build a separate complete-cost/net-edge contract; add route-aware shadow candidates; then connect to Paper only after route-aware fill/refund and native-quote accounting semantics are specified. Solana and EVM adapters follow after THORChain vertical slice.
+
+No claim of live runtime readiness or profitability. No signing, wallet custody, live transactions, paid providers, Railway deployment or infrastructure spend. PR #34 remains Draft/open/unmerged and mergeable=false. CI run 2387 for code/doc head `03cd875f12bf148ad97114cbedbf518bdafbd14e` was still in progress at the time of this record; the inventory and subsequent docs commit require their own current-head CI verification.
