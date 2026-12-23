@@ -1283,3 +1283,86 @@ async def test_btc_observer_atomically_persists_journaled_positions_and_policy_p
         assert observations[0].status == "COMPLETE"
     finally:
         await store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tamper_target", ["payload", "indexed_equity"])
+async def test_standalone_btc_snapshot_writer_rejects_tampered_idempotent_replay(
+    tamper_target,
+):
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    strategy = f"btc-standalone-snapshot-replay-{tamper_target}"
+    observed_at = datetime.now(UTC)
+    try:
+        await store.open_paper_portfolio(
+            strategy_id=strategy,
+            initial_cash="1.25",
+            event_key=f"btc-standalone-opening-{tamper_target}",
+            base_currency="BTC",
+            created_at=observed_at,
+        )
+
+        class EmptyResearchStore:
+            async def get_recent_spot_observations(self, *args, **kwargs):
+                return []
+
+        await start_paper_btc_run(
+            store,
+            run_id=f"btc-standalone-run-{tamper_target}",
+            strategy_id=strategy,
+            config={},
+            started_at=observed_at,
+        )
+        cycle_time = datetime.now(UTC)
+        await record_paper_btc_observation(
+            store,
+            research_store=EmptyResearchStore(),
+            run_id=f"btc-standalone-run-{tamper_target}",
+            observation_key=f"btc-standalone-cycle-{tamper_target}",
+            observed_at=cycle_time,
+            approved_source_ids=set(),
+        )
+
+        async with store.sessions() as session:
+            snapshot = await session.scalar(
+                select(PaperPortfolioValuationSnapshot).where(
+                    PaperPortfolioValuationSnapshot.strategy_id == strategy
+                )
+            )
+            assert snapshot is not None
+            snapshot_key = snapshot.snapshot_key
+            valuation = dict(snapshot.payload["valuation"])
+            assert snapshot.payload_hash == store._paper_event_hash(snapshot.payload)
+
+        replay = await store.record_paper_portfolio_valuation_snapshot(
+            strategy_id=strategy,
+            snapshot_key=snapshot_key,
+            valuation=valuation,
+        )
+        assert replay["replayed"] is True
+
+        async with store.sessions() as session:
+            snapshot = await session.scalar(
+                select(PaperPortfolioValuationSnapshot).where(
+                    PaperPortfolioValuationSnapshot.snapshot_key == snapshot_key
+                )
+            )
+            if tamper_target == "payload":
+                forged_payload = dict(snapshot.payload)
+                forged_payload["tampered_marker"] = True
+                # Keep the digest equal to the expected incoming payload so
+                # the writer must inspect the persisted payload itself.
+                snapshot.payload = forged_payload
+            else:
+                snapshot.equity = Decimal("999")
+            await session.commit()
+
+        with pytest.raises(ValueError, match="stored BTC valuation snapshot replay integrity"):
+            await store.record_paper_portfolio_valuation_snapshot(
+                strategy_id=strategy,
+                snapshot_key=snapshot_key,
+                valuation=valuation,
+            )
+    finally:
+        await store.close()
