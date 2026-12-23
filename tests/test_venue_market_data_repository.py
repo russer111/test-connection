@@ -17,6 +17,10 @@ def _l2(now):
     normalized = hashlib.sha256(json.dumps(
         book, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
     ).encode()).hexdigest()
+    snapshot_digest = _digest("snapshot")
+    evidence = hashlib.sha256(
+        b"bybit_spot-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_digest)
+    ).hexdigest()
     return {
         "provider_id": "bybit_spot", "source_id": "bybit_spot_l2",
         "instrument": "BTCUSDT", "base_asset": "BTC", "quote_asset": "USDT",
@@ -29,10 +33,11 @@ def _l2(now):
         "snapshot_received_at": now - timedelta(seconds=1),
         "persisted_at": now + timedelta(milliseconds=1),
         "snapshot_payload_sha256": _digest("snapshot"),
-        "raw_payload_sha256": _digest("raw"),
+        "raw_payload_sha256": snapshot_digest,
         "normalized_book_sha256": normalized,
-        "previous_evidence_sha256": None, "evidence_sha256": _digest("evidence"),
-        "evidence_hash_semantics": "sha256_chain_v1", "applied_event_count": 1,
+        "previous_evidence_sha256": None, "evidence_sha256": evidence,
+        "evidence_hash_semantics": "bybit_spot_l2_snapshot_ws_event_chain_v1",
+        "applied_event_count": 0,
         "observation_payload": {"bids": book["bids"], "asks": book["asks"]},
     }
 
