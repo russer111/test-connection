@@ -46,6 +46,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y age rclone postgresql-client
+          # These binaries must exist before pytest; restore integration tests are mandatory.
           age --version
           pg_dump --version
           pg_restore --version
