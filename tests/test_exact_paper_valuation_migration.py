@@ -217,8 +217,10 @@ def test_sqlite_valuation_migration_fails_closed_and_rolls_back(
             assert row["payload_hash"] == invalid_digest
         elif corruption == "malformed-json":
             assert row["payload"] == "{not-json"
-        else:
+        elif corruption == "missing-payload":
             assert row["payload"] == "null"
+        else:
+            assert json.loads(row["payload"]) == legacy_payload
     finally:
         engine.dispose()
 
