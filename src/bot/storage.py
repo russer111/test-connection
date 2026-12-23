@@ -47,6 +47,33 @@ class ExactDecimalText(TypeDecorator[Decimal]):
     def process_result_value(self, value: str | None, dialect) -> Decimal | None:
         return Decimal(value) if value is not None else None
 
+class ExactDecimalNumeric(TypeDecorator[Decimal]):
+    """Use exact TEXT storage on SQLite and native NUMERIC on PostgreSQL."""
+
+    impl = Numeric
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "sqlite":
+            return dialect.type_descriptor(String(80))
+        return dialect.type_descriptor(Numeric(38, 18))
+
+    def process_bind_param(self, value: Decimal | str | int | None, dialect):
+        if value is None:
+            return None
+        amount = Decimal(str(value))
+        if not amount.is_finite():
+            raise ValueError("stored decimal values must be finite")
+        if dialect.name != "sqlite":
+            return amount
+        text_value = format(amount, "f")
+        if "." in text_value:
+            text_value = text_value.rstrip("0").rstrip(".")
+        return text_value or "0"
+
+    def process_result_value(self, value, dialect) -> Decimal | None:
+        return Decimal(str(value)) if value is not None else None
+
 
 class BTCCandle(Base):
     __tablename__ = "btc_candles"
@@ -905,10 +932,10 @@ class PaperPortfolioValuationSnapshot(Base):
     strategy_id: Mapped[str] = mapped_column(String(80), index=True)
     base_currency: Mapped[str] = mapped_column(String(3), index=True)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    equity: Mapped[Decimal] = mapped_column(Numeric(38, 18))
-    cash_balance: Mapped[Decimal] = mapped_column(Numeric(38, 18))
-    market_value: Mapped[Decimal] = mapped_column(Numeric(38, 18))
-    unrealized_pnl: Mapped[Decimal] = mapped_column(Numeric(38, 18))
+    equity: Mapped[Decimal] = mapped_column(ExactDecimalNumeric())
+    cash_balance: Mapped[Decimal] = mapped_column(ExactDecimalNumeric())
+    market_value: Mapped[Decimal] = mapped_column(ExactDecimalNumeric())
+    unrealized_pnl: Mapped[Decimal] = mapped_column(ExactDecimalNumeric())
     payload_hash: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
 
