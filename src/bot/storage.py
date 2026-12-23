@@ -2591,6 +2591,87 @@ class MarketStore:
         async with self.sessions() as session:
             return await session.get(ServiceHeartbeat, service_name)
 
+    async def get_venue_spot_l2_evidence(
+        self, instrument: str, *, provider_id: str | None = None,
+    ) -> list[Any]:
+        """Read the latest persisted venue-local L2 checkpoint per provider."""
+        from bot.venue_market_data_storage import VenueSpotL2Evidence
+
+        normalized = instrument.strip().upper()
+        if not normalized or not normalized.isascii():
+            raise ValueError("Invalid venue Spot instrument")
+        conditions = [
+            VenueSpotL2Evidence.instrument == normalized,
+            VenueSpotL2Evidence.market_type == "spot",
+        ]
+        if provider_id is not None:
+            conditions.append(VenueSpotL2Evidence.provider_id == provider_id)
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(VenueSpotL2Evidence)
+                .where(*conditions)
+                .order_by(
+                    VenueSpotL2Evidence.provider_id.asc(),
+                    VenueSpotL2Evidence.persisted_at.desc(),
+                    VenueSpotL2Evidence.id.desc(),
+                )
+            )
+            rows = result.all()
+        latest: dict[str, Any] = {}
+        for row in rows:
+            if row.provider_id in latest:
+                continue
+            for field in ("event_time", "received_at", "snapshot_received_at", "persisted_at"):
+                setattr(row, field, _utc(getattr(row, field)))
+            latest[row.provider_id] = row
+        return list(latest.values())
+
+    async def get_venue_spot_trade_evidence(
+        self, instrument: str, *, provider_id: str | None = None,
+        start: datetime | None = None, limit_per_provider: int = 100,
+    ) -> dict[str, list[Any]]:
+        """Read bounded, isolated Spot trades grouped by provider."""
+        from bot.venue_market_data_storage import VenueSpotTradeEvidence
+
+        normalized = instrument.strip().upper()
+        if not normalized or not normalized.isascii():
+            raise ValueError("Invalid venue Spot instrument")
+        if start is not None:
+            if not isinstance(start, datetime) or start.tzinfo is None or start.utcoffset() is None:
+                raise ValueError("Venue trade start must be timezone-aware")
+            start = _utc(start)
+        cap = max(1, min(int(limit_per_provider), 5000))
+        conditions = [
+            VenueSpotTradeEvidence.instrument == normalized,
+            VenueSpotTradeEvidence.market_type == "spot",
+        ]
+        if provider_id is not None:
+            conditions.append(VenueSpotTradeEvidence.provider_id == provider_id)
+        if start is not None:
+            conditions.append(VenueSpotTradeEvidence.event_time >= start)
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(VenueSpotTradeEvidence)
+                .where(*conditions)
+                .order_by(
+                    VenueSpotTradeEvidence.provider_id.asc(),
+                    VenueSpotTradeEvidence.event_time.desc(),
+                    VenueSpotTradeEvidence.id.desc(),
+                )
+            )
+            rows = result.all()
+        grouped: dict[str, list[Any]] = {}
+        for row in rows:
+            bucket = grouped.setdefault(row.provider_id, [])
+            if len(bucket) >= cap:
+                continue
+            for field in ("event_time", "received_at", "persisted_at"):
+                setattr(row, field, _utc(getattr(row, field)))
+            bucket.append(row)
+        for provider_id_key, bucket in grouped.items():
+            grouped[provider_id_key] = list(reversed(bucket))
+        return grouped
+
     async def close(self) -> None:
         await self.engine.dispose()
 
