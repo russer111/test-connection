@@ -82,3 +82,29 @@ The first evaluation should use synthetic or public tasks only:
 - **Gate 4 — controlled expansion:** add providers only when measured quality benefit justifies cost, privacy exposure and operational complexity.
 
 This direction remains separate from customer-facing AIH, which remains paused. It does not change the core trading-engine priority or authorise live trading.
+
+
+## 7. API free-tier and billing findings
+
+Free chat access, developer API access and API credits are separate products. The following are the currently documented starting conditions; account eligibility and quotas must be checked in the actual console before any key is activated.
+
+| Provider | API access / free allowance | Safe next step |
+|---|---|---|
+| Google Gemini API via AI Studio | Google advertises a free API tier for selected models with lower rate limits. Availability is not universal: Google forum guidance says some new projects/accounts are marked ineligible and must enable billing for paid use. | Candidate for first low-volume benchmark if the account actually shows a free tier. Keep billing disabled; if it is unavailable, do not enable paid billing just to test. |
+| Alibaba Cloud Model Studio / Qwen | New-user free quotas are currently documented for the Singapore region, generally per-model and time-limited (90 days). The free allowance can expire; after exhaustion, usage can switch to pay-as-you-go unless "Free Quota Only" is enabled. Some models had their new-user free quotas removed. | Strong first candidate if the desired model is eligible. Before generating any key, enable Free Quota Only and verify the exact model's remaining quota and expiry. |
+| DeepSeek API | The official pricing page lists token-based paid API rates for DeepSeek-V4.1-Flash-1214 (deepseek-flash) and DeepSeek-V4-Pro-0813. A free chat account should not be treated as free API credit. | Keep as a low-cost paid candidate for a later explicitly capped test; no key or top-up yet. |
+| Anthropic Claude API | Official pricing FAQ says no self-serve free API tier and no new-account API credits; prepaid credits are required (minimum purchase currently documented as USD 5). | Do not create/credit an API account for the initial free pilot. The consumer Claude web free tier is separate. |
+| OpenAI API | API billing is separate from ChatGPT Free. Do not assume ChatGPT access includes API credits. | Keep on the candidate list; only evaluate after checking current platform billing and account controls. |
+
+Official pricing / quota references:
+- Google free AI tools and Gemini API free tier: https://cloud.google.com/use-cases/free-ai-tools
+- Google account/project free-tier eligibility discussion: https://discuss.ai.google.dev/t/free-tier-unavailable-restricted-on-new-gemini-api-project-request-for-eligibility-review/215746
+- Alibaba new-user free quota (updated 2026-12-21): https://www.alibabacloud.com/help/en/model-studio/new-free-quota
+- Alibaba removed free quotas list (updated 2026-12-21): https://www.alibabacloud.com/help/en/model-studio/removed-free-quotas
+- DeepSeek current API models and token pricing: https://api-docs.deepseek.com/quick_start/pricing/
+- Anthropic API pricing FAQ: https://platform.claude.com/docs/en/about-claude/pricing
+- OpenAI API data controls and separate retention settings: https://developers.openai.com/api/docs/guides/your-data
+
+**Operational cost guardrails:** set a provider-level hard budget/credit cap where supported, a project-level daily and monthly budget, per-task token ceilings, request-rate limits, concurrency limits and an emergency disable switch. Do not rely on email budget alerts alone as a hard spending cap. Never enable automatic top-ups or leave a paid billing method unrestricted for the initial pilot.
+
+**Current practical shortlist:** first inspect Google AI Studio and Alibaba Model Studio (Singapore) for actual free-tier eligibility and their data-use/retention terms. DeepSeek is a low-cost paid fallback, not a presumed free API. Claude API is excluded from the free pilot. No account or API key is required for the research stage.
