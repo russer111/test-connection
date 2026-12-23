@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from bot.canonical_source_registry import CanonicalRootRegistry, SourceVersionRootBinding
 from bot.storage import MarketStore, PaperLedgerEvent, _validate_btc_quote_event_time
@@ -172,6 +172,13 @@ async def test_btc_valuation_snapshots_are_currency_checked_idempotent_and_appen
     )
     assert saved["replayed"] is False
     assert replay["replayed"] is True
+    async with store.engine.connect() as connection:
+        raw_amount = await connection.scalar(text(
+            "SELECT equity FROM paper_portfolio_valuation_snapshots "
+            "WHERE snapshot_key = 'btc-snapshot-1'"
+        ))
+    assert raw_amount == "0.135"
+    assert isinstance(raw_amount, str)
 
     second = {
         **first, "observed_at": (NOW + timedelta(minutes=1)).isoformat(),
