@@ -5223,17 +5223,6 @@ class MarketStore:
                 "valuation": valuation,
             }
             snapshot_hash = self._paper_event_hash(snapshot_payload)
-        snapshot_has_positions = bool(valuation and (
-            isinstance(valuation.get("valued_positions"), list) and valuation["valued_positions"]
-            or type(valuation.get("position_count")) is int and valuation["position_count"] > 0
-            or snapshot_values.get("market_value", Decimal("0")) > 0
-        ))
-        if snapshot_has_positions:
-            raise ValueError(
-                "position-bearing BTC observer snapshots are disabled until the atomic writer "
-                "revalidates the full paper ledger, quorum, source pins, and raw observations"
-            )
-
         async with self.sessions() as session:
             async with session.begin():
                 if self.engine.dialect.name == "sqlite":
@@ -5288,14 +5277,34 @@ class MarketStore:
                         if (
                             linked_snapshot is None
                             or linked_snapshot.strategy_id != strategy
+                            or linked_snapshot.snapshot_key != snapshot_key
                             or linked_snapshot.base_currency != "BTC"
                             or _utc(linked_snapshot.observed_at) != timestamp
                             or linked_snapshot.payload != snapshot_payload
                             or linked_snapshot.payload_hash != snapshot_hash
                             or not isinstance(linked_snapshot.payload, dict)
                             or self._paper_event_hash(linked_snapshot.payload) != linked_snapshot.payload_hash
+                            or Decimal(str(linked_snapshot.equity)) != snapshot_values["equity"]
+                            or Decimal(str(linked_snapshot.cash_balance)) != snapshot_values["cash_balance"]
+                            or Decimal(str(linked_snapshot.market_value)) != snapshot_values["market_value"]
+                            or Decimal(str(linked_snapshot.unrealized_pnl)) != snapshot_values["unrealized_pnl"]
                         ):
                             raise ValueError("stored BTC observation valuation replay integrity check failed")
+                        if validation is None:
+                            raise ValueError("BTC observation replay is missing valuation validation context")
+                        if validation["has_positions"]:
+                            from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+                            policy_ref = validation["risk_policy_ref"]
+                            verified_pin = await BtcQuorumRiskPolicyStore.verify_policy_pin_in_session(
+                                session,
+                                snapshot_key=snapshot_key,
+                                expected_policy_id=policy_ref["policy_id"],
+                                expected_policy_version=policy_ref["policy_version"],
+                                expected_policy_sha256=policy_ref["policy_sha256"],
+                                deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
+                            )
+                            if verified_pin is None:
+                                raise ValueError("BTC observation valuation policy pin is missing or invalid on replay")
                     return {
                         "run_id": run_key, "observation_key": key,
                         "status": duplicate.status, "replayed": True,
@@ -5313,65 +5322,19 @@ class MarketStore:
                 )
                 if portfolio is None or portfolio.status != "ACTIVE" or portfolio.base_currency != "BTC":
                     raise ValueError("an active BTC-denominated paper portfolio is required")
+                validation = None
                 if snapshot_payload is not None:
-                    # Reconcile the full append-only journal while holding the
-                    # same portfolio lock used by paper fills. Keep the cash-only
-                    # observer restriction until the full position/quorum validator
-                    # is shared with this atomic writer.
-                    from bot.paper_reconciliation import reconcile_paper_portfolio
-                    ledger_reconciliation = await reconcile_paper_portfolio(
-                        self, strategy, session=session,
+                    # Reuse the standalone snapshot writer's complete ledger,
+                    # quorum, canonical-pin and raw-observation validation while
+                    # holding this transaction's run and portfolio locks.
+                    validation = await self._validate_btc_position_valuation_in_session(
+                        session=session,
+                        strategy=strategy,
+                        observed_at=timestamp,
+                        valuation=valuation,
+                        values=snapshot_values,
+                        portfolio=portfolio,
                     )
-                    if ledger_reconciliation.get("status") != "RECONCILED":
-                        issues = ",".join(ledger_reconciliation.get("issues", []))
-                        raise ValueError(
-                            "BTC paper ledger reconciliation failed: " + issues
-                        )
-                    # This observer writer intentionally supports only the narrow,
-                    # auditable cash-only case: the opening deposit and no fills.
-                    # Position-bearing cycles remain disabled until their full
-                    # ledger/quorum/source-pin verification is implemented here.
-                    ledger_events = list((await session.scalars(
-                        select(PaperLedgerEvent)
-                        .where(PaperLedgerEvent.strategy_id == strategy)
-                        .order_by(PaperLedgerEvent.id.asc())
-                    )).all())
-                    if len(ledger_events) != 1:
-                        raise ValueError(
-                            "cash-only BTC observer snapshots require an opening-deposit-only ledger"
-                        )
-                    opening = ledger_events[0]
-                    opening_cash = Decimal(str(portfolio.initial_cash))
-                    expected_opening_payload = {
-                        "event_type": "INITIAL_DEPOSIT",
-                        "strategy_id": strategy,
-                        "base_currency": "BTC",
-                        "initial_cash": self._paper_decimal_string(opening_cash),
-                    }
-                    if (
-                        opening.event_type != "INITIAL_DEPOSIT"
-                        or opening.asset != "BTC"
-                        or opening.side != "DEPOSIT"
-                        or Decimal(str(opening.quantity)) != opening_cash
-                        or Decimal(str(opening.price)) != Decimal("1")
-                        or Decimal(str(opening.fee)) != Decimal("0")
-                        or Decimal(str(opening.cash_delta)) != opening_cash
-                        or Decimal(str(opening.realized_pnl)) != Decimal("0")
-                        or opening.payload != expected_opening_payload
-                        or opening.payload_hash != self._paper_event_hash(expected_opening_payload)
-                        or Decimal(str(portfolio.cash_balance)) != opening_cash
-                        or snapshot_values["cash_balance"] != opening_cash
-                        or snapshot_values["market_value"] != 0
-                        or snapshot_values["unrealized_pnl"] != 0
-                        or valuation.get("valued_positions") != []
-                        or type(valuation.get("position_count")) is not int
-                        or valuation.get("position_count") != 0
-                        or type(valuation.get("valued_position_count")) is not int
-                        or valuation.get("valued_position_count") != 0
-                    ):
-                        raise ValueError(
-                            "cash-only BTC observer valuation does not match the opening ledger"
-                        )
                 if timestamp < _utc(run.started_at):
                     raise ValueError("observation timestamp precedes run start")
                 if run.last_observed_at is not None and timestamp <= _utc(run.last_observed_at):
@@ -5389,9 +5352,25 @@ class MarketStore:
                             unrealized_pnl=snapshot_values["unrealized_pnl"],
                             payload_hash=snapshot_hash, payload=snapshot_payload,
                         ))
+                        await session.flush()
+                        if validation["has_positions"]:
+                            from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+                            policy_ref = validation["risk_policy_ref"]
+                            policy_pin = await BtcQuorumRiskPolicyStore.pin_policy_in_session(
+                                session,
+                                snapshot_key=snapshot_key,
+                                policy_id=policy_ref["policy_id"],
+                                policy_version=policy_ref["policy_version"],
+                                policy_sha256=policy_ref["policy_sha256"],
+                                pinned_at=timestamp,
+                                deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
+                            )
+                            if policy_pin is None:
+                                raise ValueError("BTC quorum risk policy could not be pinned atomically to observer valuation")
                     elif (
                         existing_snapshot.payload_hash != snapshot_hash
                         or existing_snapshot.strategy_id != strategy
+                        or existing_snapshot.snapshot_key != snapshot_key
                         or existing_snapshot.base_currency != "BTC"
                         or _utc(existing_snapshot.observed_at) != timestamp
                         or existing_snapshot.payload != snapshot_payload
@@ -5406,6 +5385,19 @@ class MarketStore:
                         raise ValueError(
                             "BTC valuation snapshot key already exists with different or invalid content"
                         )
+                    elif validation["has_positions"]:
+                        from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
+                        policy_ref = validation["risk_policy_ref"]
+                        verified_pin = await BtcQuorumRiskPolicyStore.verify_policy_pin_in_session(
+                            session,
+                            snapshot_key=snapshot_key,
+                            expected_policy_id=policy_ref["policy_id"],
+                            expected_policy_version=policy_ref["policy_version"],
+                            expected_policy_sha256=policy_ref["policy_sha256"],
+                            deployment_environment=os.getenv("BTC_POLICY_DEPLOYMENT_ENV", ""),
+                        )
+                        if verified_pin is None:
+                            raise ValueError("BTC valuation policy pin is missing or invalid for existing snapshot")
                 session.add(PaperRunObservation(
                     run_id=run_key, observation_key=key, strategy_id=strategy,
                     observed_at=timestamp, status=status,
