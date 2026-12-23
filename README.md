@@ -35,6 +35,7 @@ An extensible Python platform for market monitoring, research and (initially) pa
 - [Roadmap](docs/ROADMAP.md)
 - [DEX LP research and management](docs/LP_RESEARCH_AND_MANAGEMENT.md)
 - [Intelligence, historical research and capital protection](docs/ANALYTICS_INTELLIGENCE_AND_CAPITAL_PROTECTION.md)
+- [Technical Market Intelligence: indicators, Fibonacci, live charts and validation plan](docs/TECHNICAL_MARKET_INTELLIGENCE_PLAN.md)
 - [Whale Intelligence research plan (future analytics module; not active)](docs/WHALE_INTELLIGENCE_RESEARCH_PLAN.md)
 - [Deterministic capital protection engine](docs/CAPITAL_PROTECTION_ENGINE.md)
 - [Multi-source crypto news intelligence](docs/NEWS_INTELLIGENCE_PIPELINE.md)
