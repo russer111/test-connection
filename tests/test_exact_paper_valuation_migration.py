@@ -143,16 +143,21 @@ def test_sqlite_valuation_migration_restores_exact_payload_decimals(tmp_path):
 
 @pytest.mark.parametrize(
     "corruption",
-    ["hash", "malformed-json", "missing-payload"],
+    ["hash", "malformed-json", "missing-payload", "inconsistent-total"],
 )
 def test_sqlite_valuation_migration_fails_closed_and_rolls_back(
     tmp_path, corruption
 ):
     safe_payload, safe_digest = _payload()
     invalid_digest = "0" * 64
+    legacy_payload, legacy_digest = (
+        _payload(equity="0.135000000000000002")
+        if corruption == "inconsistent-total"
+        else (safe_payload, safe_digest)
+    )
     engine = _legacy_database(
         tmp_path,
-        [(safe_payload, safe_digest)],
+        [(legacy_payload, legacy_digest)],
     )
     try:
         if corruption == "hash":
@@ -173,7 +178,7 @@ def test_sqlite_valuation_migration_fails_closed_and_rolls_back(
                     ),
                     {"payload": "{not-json"},
                 )
-        else:
+        elif corruption == "missing-payload":
             with engine.begin() as connection:
                 connection.execute(
                     sa.text(
@@ -202,7 +207,12 @@ def test_sqlite_valuation_migration_fails_closed_and_rolls_back(
             ).mappings().one()
 
         assert "NUMERIC" in columns["equity"].upper()
-        assert row["equity"] == pytest.approx(0.135)
+        expected_legacy_equity = (
+            0.135000000000000002
+            if corruption == "inconsistent-total"
+            else 0.135
+        )
+        assert row["equity"] == pytest.approx(expected_legacy_equity)
         if corruption == "hash":
             assert row["payload_hash"] == invalid_digest
         elif corruption == "malformed-json":
