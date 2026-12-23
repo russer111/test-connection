@@ -3930,3 +3930,21 @@ CI: run `51379599950` для промежуточного source commit был c
 - `03d2c4ea8f960c7de9561a8cce363ccc73dc472e` — contract documentation.
 
 Ограничения: расчёт quote-based и не гарантирует fill или прибыль. Он пока не подключён к источникам/collector, risk gate, persistent evidence journal или Paper broker; source lineage/independence caller-supplied и не доказывается этим модулем. Нет live endpoint smoke test, кошелька, signing, transaction preparation/broadcast, deployment или реальной торговли. CI на новые коммиты требуется проверить отдельно; локальные pytest/lint в этой сессии не запускались.
+
+
+## 2026-12-23 — THORChain round-trip quote ordering hardening
+
+При повторной проверке двухкотировочного evaluator найден важный edge case: проверка ограничивала абсолютный временной разрыв между наблюдениями, но допускала обратную котировку, полученную раньше прямой. Для последовательного round-trip это некорректное свидетельство.
+
+Исправлено:
+- `src/bot/thorchain_round_trip.py` теперь требует, чтобы reverse quote был наблюдён строго после forward quote; отрицательный временной интервал отклоняется отдельно.
+- Проверка максимального разрыва теперь применяется к положительному интервалу между forward и reverse.
+- `tests/test_thorchain_round_trip.py` обновлён: тест временного разрыва использует корректный порядок, добавлен регрессионный тест на reverse quote, полученную раньше forward.
+- `docs/THORCHAIN_ROUND_TRIP_ECONOMICS.md` уточняет требование последовательного порядка котировок.
+
+Коммиты:
+- `dfce4177b3fbee32a977027136e12992a3dee7a2` — исправление проверки временного порядка.
+- `e65dcb4cb0db42a323461adadfb1f8826415190c` — регрессионные тесты.
+- `4ccea80e01eab129a19fe474a7fbf4b6c487a683` — документация контракта.
+
+Проверка реального публичного THORNode quote endpoint через доступный web reader не удалась: endpoint не открылся. Это не является доказательством недоступности THORNode в runtime и не заменяет прямой HTTP smoke test из среды проекта. Live quote не подтверждён; транзакции, кошельки, signing и deployment не использовались. Требуется CI на новом HEAD и отдельный runtime smoke test через Python/httpx в контролируемой среде.
