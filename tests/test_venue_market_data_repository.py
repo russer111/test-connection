@@ -40,7 +40,7 @@ def _l2(now):
 def _trade(now, *, provider="bybit_spot", trade_id="123", price="65000"):
     source, root = {
         "bybit_spot": ("bybit_spot_trades", "exchange:bybit"),
-        "okx": ("okx_spot_trades", "okx.com"),
+        "okx_spot": ("okx_spot_trades", "exchange:okx"),
     }[provider]
     canonical = {
         "provider_id": provider, "instrument": "BTC-USDT", "market_type": "spot",
@@ -106,7 +106,7 @@ async def test_trade_ids_are_scoped_by_venue_and_replay_is_idempotent(tmp_path):
     await store.initialize()
     now = datetime.now(UTC)
     bybit = _trade(now, provider="bybit_spot")
-    okx = _trade(now, provider="okx")
+    okx = _trade(now, provider="okx_spot")
     first = await store.save_venue_spot_trade_evidence(bybit)
     assert await store.save_venue_spot_trade_evidence(bybit) == first
     second = await store.save_venue_spot_trade_evidence(okx)
