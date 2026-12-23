@@ -153,9 +153,9 @@ class BybitSpotBookAdapter:
 
         if not self.ready or self.update_id is None or self.cross_sequence is None:
             raise BybitSequenceError("Bybit delta received before snapshot")
-        if update_id <= self.update_id or cross_sequence <= self.cross_sequence:
+        if update_id <= self.update_id or cross_sequence < self.cross_sequence:
             self.reset()
-            raise BybitSequenceError("Bybit order-book cursor did not advance; resnapshot required")
+            raise BybitSequenceError("Bybit order-book cursor moved backwards or did not advance; resnapshot required")
 
         next_bids, next_asks = dict(self.bids), dict(self.asks)
         for side_key, target in (("b", next_bids), ("a", next_asks)):
