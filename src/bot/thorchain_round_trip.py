@@ -120,7 +120,10 @@ def value_thorchain_round_trip(
         reverse_quote, reverse_observed_at, reverse_source_id,
         now=current, max_quote_age_seconds=max_quote_age_seconds,
     )
-    if abs((reverse_time - forward_time).total_seconds()) > max_quote_gap_seconds:
+    quote_gap = (reverse_time - forward_time).total_seconds()
+    if quote_gap < 0:
+        raise ValueError("reverse quote must be observed after the forward quote")
+    if quote_gap > max_quote_gap_seconds:
         raise ValueError("forward and reverse quote observations are too far apart")
 
     forward_costs = value_thorchain_quote_costs(
