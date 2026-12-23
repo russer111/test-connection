@@ -78,3 +78,23 @@ The parser state machines live in `src/bot/independent_orderbook_streams.py`; is
 ## Current safety state
 
 The application remains read-only / Paper Trading. Missing market data remains unknown/degraded, not zero. OIDC remains disabled by default. This plan does not authorize deployment, paid services, or live execution.
+
+
+## Bybit Spot candidate (added 2026-12-24)
+
+Bybit V5 publishes public Spot market data at `wss://stream.bybit.com/v5/public/spot`. The public order-book topic is `orderbook.{depth}.{symbol}` and the public trade topic is `publicTrade.{symbol}`. Use Spot category only; do not substitute USDT perpetual/linear feeds for Spot.
+
+The order-book adapter must implement Bybit-native snapshot/delta semantics:
+- First valid book message after subscription is a snapshot; a later snapshot replaces the local image.
+- Apply delta levels as absolute quantities; quantity zero removes the level.
+- Preserve update ID `u`, cross sequence `seq`, exchange timestamps and local receive timestamps. Do not treat `seq` as a consecutive cursor.
+- Treat `u=1` as a reinitialization/reset signal; discard the old image and require a fresh snapshot before publishing healthy evidence.
+- Validate symbol/topic/category, sorted positive levels, non-crossed book, freshness, subscription acknowledgement, heartbeat and bounded reconnect behavior.
+- Keep the public trade stream separate and preserve native trade IDs, side, price, quantity and event time; duplicate/reordered trade handling must be tested.
+
+Official references:
+- https://bybit-exchange.github.io/docs/v5/ws/connect
+- https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook
+- https://bybit-exchange.github.io/docs/v5/websocket/public/trade
+
+Bybit is a candidate provider, not an already implemented or approved collector. Its source lineage is `exchange:bybit`; it must not count as independent until its direct endpoint provenance and runtime behavior have been verified.
