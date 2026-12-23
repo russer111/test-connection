@@ -46,3 +46,27 @@ async def test_thorchain_quote_rejects_invalid_streaming_parameters():
             "BTC.BTC", "ETH.ETH", 100_000_000, "destination",
             streaming_quantity=-1,
         )
+
+
+@pytest.mark.asyncio
+async def test_thorchain_read_only_quote_can_omit_destination():
+    seen: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"expected_amount_out": "123"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        client = ThorchainClient(client=http)
+        result = await client.quote_swap("BTC.BTC", "ETH.ETH", 100_000_000)
+
+    assert result["expected_amount_out"] == "123"
+    assert len(seen) == 1
+    assert "destination" not in dict(seen[0].url.params)
+
+
+@pytest.mark.asyncio
+async def test_thorchain_quote_rejects_blank_optional_destination():
+    client = ThorchainClient()
+    with pytest.raises(ValueError, match="destination"):
+        await client.quote_swap("BTC.BTC", "ETH.ETH", 100_000_000, "  ")
