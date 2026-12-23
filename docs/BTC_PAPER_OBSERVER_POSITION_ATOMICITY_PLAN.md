@@ -128,3 +128,21 @@ The first code increment reuses the existing read-only `reconcile_paper_portfoli
 Code commits: `343499294a8498f500d954c5511190e6505f5a8b`, `5c0c75ecb42545b2ca4376af64ee0b99e174c799`, `a531b6e22b7c8e102ee9336b33ebf3981d17853c`, `b8aa4a7f1b9f655d7d616d03295089d36ffd6e87`, `b10c6712c094eb8d0e795b537461a20f1f5fd00f`.
 
 This increment does **not** implement the shared BTC quorum/source-provenance validator, does not harden snapshot/policy-pin replay, and does not enable position-bearing observer snapshots. Both position-bearing guards remain active. CI run `51193158032` is running on exact code SHA `b10c6712c094eb8d0e795b537461a20f1f5fd00f`; acceptance remains pending until it completes successfully and the broader validator/replay/concurrency work is finished.
+
+
+## 10. Current implementation and verification status — 23 Dec 2026
+
+**This section supersedes earlier status statements in Sections 1, 6, 7, 8 and 9 that described the position-bearing guards as still active or the shared validator as not yet integrated.** Those sections retain the historical design and audit trail; they are not the current implementation status.
+
+The shared session-scoped validator is now used by the high-level BTC observer collection path and the atomic storage writer. The high-level observer accepts optional canonical root registry and canonical registry store dependencies and passes them to the valuation collector. The previous high-level rejection of position-bearing valuations has been removed. The atomic writer validates the journaled position valuation in the same transaction, inserts and flushes the valuation snapshot, pins the exact approved quorum policy, and inserts the linked observer-cycle row before commit. Exact replay verifies the stored snapshot and its policy pin.
+
+A new integration test, `test_btc_observer_atomically_persists_journaled_positions_and_policy_pin`, covers:
+- A BTC portfolio with a journaled ETH/BTC position and independent canonical source evidence.
+- Failure injected after snapshot and policy-pin insertion but before observer-row insertion; the transaction rolls back all three records.
+- Successful retry, complete observer result, expected BTC equity, and exact replay without duplicate snapshot, pin or observer row.
+
+**CI evidence:** GitHub Actions run #2353, run ID `51332784883`, tested exact branch HEAD `b33dbd8f8ec4c041ec8a1d5771ce8230f2eae041` and completed with SUCCESS. The run passed SQLite and PostgreSQL test suites, lint, operational shell syntax, portal JavaScript syntax, encrypted backup/isolated restore, Docker Compose validation, isolated DEMO Compose validation and DEMO/main stack build plus smoke tests.
+
+**Remaining gates:** this successful run establishes the current test-suite result, including backend test execution, but does not by itself prove every possible PostgreSQL concurrency interleaving or replace an independent lock-order/deadlock review. Continue targeted adversarial coverage where gaps remain, especially position-bearing PostgreSQL concurrency and simultaneous fill/observer behavior. Keep the observer paper-only and do not activate production scheduling or live execution.
+
+PR #34 remains Draft, open and unmerged. No deployment, live order placement, signing or transaction submission was performed. Historical statements in this document that the guards remain active are superseded by this section.
