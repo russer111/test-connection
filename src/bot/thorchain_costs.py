@@ -179,7 +179,18 @@ def value_thorchain_quote_costs(
         elif conditional_refund_fee.asset_id != output_asset.asset_id:
             used.append(f"{conditional_refund_fee.asset_id}->{output_asset.asset_id}")
 
-    net = None if mandatory is None else quote.expected_amount_out_base_units - mandatory
+    expected_refund_cost = 0
+    if conditional_refund_fee is not None and refund_probability is not None and refund_worst is not None:
+        with localcontext() as ctx:
+            ctx.prec = 90
+            expected_refund_cost = int(
+                (Decimal(refund_worst) * refund_probability).to_integral_value(rounding=ROUND_CEILING)
+            )
+
+    net = (
+        None if mandatory is None
+        else quote.expected_amount_out_base_units - mandatory - expected_refund_cost
+    )
     worst = (
         None if mandatory is None or refund_worst is None
         else quote.expected_amount_out_base_units - mandatory - refund_worst
