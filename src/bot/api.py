@@ -382,6 +382,139 @@ def create_app(
             raise HTTPException(status_code=503, detail="Database is not ready.") from exc
         return {"status": "ready", "storage": "ready"}
 
+    @app.get("/v1/market/venue-selection/{instrument}", tags=["market-data"])
+    async def venue_market_data_selection(
+        instrument: str,
+        base_asset: str = Query(..., min_length=1, max_length=20),
+        quote_asset: str = Query(..., min_length=1, max_length=20),
+        current_provider: str | None = Query(default=None, max_length=40),
+    ) -> dict[str, Any]:
+        """Report a fail-closed venue choice from persisted, venue-local Spot evidence.
+
+        This is an observability/validation endpoint only; it does not switch
+        execution or override the existing MarketDataQualityReport gate.
+        """
+        from bot.venue_market_data_failover import (
+            VENUE_FAILOVER_PRIORITY,
+            select_active_venue,
+        )
+
+        normalized = instrument.strip().upper()
+        base = base_asset.strip().upper()
+        quote = quote_asset.strip().upper()
+        if (
+            not normalized.isascii() or not normalized.isalnum()
+            or not base.isascii() or not base.isalnum()
+            or not quote.isascii() or not quote.isalnum()
+            or base == quote
+            or normalized not in {base + quote, f"{base}-{quote}", f"{base}/{quote}"}
+        ):
+            raise HTTPException(status_code=400, detail="Instrument/base/quote identity is invalid.")
+        now = datetime.now(UTC)
+        max_book_age_seconds = 15
+        max_trade_ingest_age_seconds = 30
+        try:
+            books = await market_store.get_venue_spot_l2_evidence(normalized)
+            trades_by_provider = await market_store.get_venue_spot_trade_evidence(
+                normalized, limit_per_provider=1,
+            )
+        except (SQLAlchemyError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail="Venue evidence storage is unavailable.") from exc
+
+        def utc(value: datetime) -> datetime:
+            return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+        def digest_valid(value: Any) -> bool:
+            return (
+                isinstance(value, str) and len(value) == 64
+                and all(character in "0123456789abcdef" for character in value)
+            )
+
+        evidence: dict[str, dict[str, dict[str, Any]]] = {}
+        provider_reports: dict[str, dict[str, Any]] = {}
+        book_by_provider = {row.provider_id: row for row in books}
+        for provider in VENUE_FAILOVER_PRIORITY:
+            book = book_by_provider.get(provider)
+            trade_rows = trades_by_provider.get(provider, [])
+            trade = trade_rows[-1] if trade_rows else None
+            if book is None or trade is None:
+                provider_reports[provider] = {
+                    "status": "incomplete", "book_present": book is not None,
+                    "trades_present": trade is not None,
+                }
+                continue
+            book_age = (now - utc(book.received_at)).total_seconds()
+            trade_ingest_age = (now - utc(trade.received_at)).total_seconds()
+            book_integrity = (
+                digest_valid(book.evidence_sha256)
+                and digest_valid(book.raw_payload_sha256)
+                and digest_valid(book.normalized_book_sha256)
+                and book.evidence_hash_semantics == "sha256_chain_v1"
+                and isinstance(book.sequence_metadata, dict)
+            )
+            trade_integrity = (
+                digest_valid(trade.raw_payload_sha256)
+                and digest_valid(trade.normalized_payload_sha256)
+                and isinstance(trade.trade_payload, dict)
+            )
+            book_fresh = -1 <= book_age <= max_book_age_seconds
+            trade_fresh = -1 <= trade_ingest_age <= max_trade_ingest_age_seconds
+            roots_book = tuple(book.upstream_ids or ())
+            roots_trade = tuple(trade.upstream_ids or ())
+            evidence[provider] = {
+                "book": {
+                    "provider_id": book.provider_id, "instrument": book.instrument,
+                    "base_asset": book.base_asset, "quote_asset": book.quote_asset,
+                    "market_type": book.market_type, "source_id": book.source_id,
+                    "endpoint_id": book.endpoint_id, "upstream_roots": roots_book,
+                    "sequence_id": book.sequence_id,
+                    "sequence_metadata": book.sequence_metadata,
+                    "fresh": book_fresh, "persisted": True,
+                    "integrity_valid": book_integrity,
+                },
+                "trades": {
+                    "provider_id": trade.provider_id, "instrument": trade.instrument,
+                    "base_asset": trade.base_asset, "quote_asset": trade.quote_asset,
+                    "market_type": trade.market_type, "source_id": trade.source_id,
+                    "endpoint_id": trade.endpoint_id, "upstream_roots": roots_trade,
+                    "fresh": trade_fresh, "persisted": True,
+                    "integrity_valid": trade_integrity,
+                },
+            }
+            provider_reports[provider] = {
+                "status": "eligible" if (
+                    book_fresh and trade_fresh and book_integrity and trade_integrity
+                ) else "degraded",
+                "book_age_seconds": round(max(0.0, book_age), 3),
+                "trade_ingest_age_seconds": round(max(0.0, trade_ingest_age), 3),
+                "book_integrity_valid": book_integrity,
+                "trade_integrity_valid": trade_integrity,
+                "book_received_at": utc(book.received_at).isoformat(),
+                "trade_received_at": utc(trade.received_at).isoformat(),
+            }
+
+        selection = select_active_venue(
+            evidence,
+            instrument=normalized,
+            base_asset=base,
+            quote_asset=quote,
+            market_type="spot",
+            current_provider=current_provider,
+        )
+        return {
+            "instrument": normalized,
+            "base_asset": base,
+            "quote_asset": quote,
+            "market_type": "spot",
+            "checked_at": now.isoformat(),
+            "active_provider": selection.provider_id,
+            "selection_reason": selection.reason,
+            "execution_enabled": False,
+            "max_book_age_seconds": max_book_age_seconds,
+            "max_trade_ingest_age_seconds": max_trade_ingest_age_seconds,
+            "providers": provider_reports,
+        }
+
     @app.get("/v1/system/status", tags=["system"])
     async def system_status() -> dict[str, Any]:
         collector_status: dict[str, Any] = {"status": "unknown", "last_heartbeat_at": None, "age_seconds": None}
