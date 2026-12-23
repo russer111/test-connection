@@ -5008,6 +5008,25 @@ class MarketStore:
                 if existing is not None:
                     if existing.payload_hash != payload_hash:
                         raise ValueError("snapshot_key already exists with different content")
+                    # A matching digest column alone is not sufficient: verify the
+                    # persisted payload and every indexed accounting field before
+                    # accepting an idempotent replay.
+                    if (
+                        existing.strategy_id != strategy
+                        or existing.snapshot_key != key
+                        or existing.base_currency != currency
+                        or _utc(existing.observed_at) != observed_at
+                        or not isinstance(existing.payload, dict)
+                        or existing.payload != payload
+                        or not isinstance(existing.payload_hash, str)
+                        or not re.fullmatch(r"[0-9a-f]{64}", existing.payload_hash)
+                        or self._paper_event_hash(existing.payload) != existing.payload_hash
+                        or Decimal(str(existing.equity)) != values["equity"]
+                        or Decimal(str(existing.cash_balance)) != values["cash_balance"]
+                        or Decimal(str(existing.market_value)) != values["market_value"]
+                        or Decimal(str(existing.unrealized_pnl)) != values["unrealized_pnl"]
+                    ):
+                        raise ValueError("stored BTC valuation snapshot replay integrity check failed")
                     if currency == "BTC" and has_positions:
                         from bot.btc_quorum_policy_storage import BtcQuorumRiskPolicyStore
                         verified_pin = await BtcQuorumRiskPolicyStore.verify_policy_pin_in_session(
