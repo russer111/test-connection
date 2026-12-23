@@ -3796,3 +3796,19 @@ Key findings:
 - First release stays multi-asset/multi-currency, read-only and Paper Trading only. BTC accumulation remains one strategy module. No live execution, signing, custody, AIH, AI orchestration, TSG, TMI expansion, Whale Intelligence, DEX Scalping Lab or automated LP management is activated by this plan.
 
 Added `docs/ACCELERATED_PORTAL_MVP_DELIVERY_PLAN.md` and linked it from README. The plan defines the first-release scope, vertical-slice delivery model, parallel workstreams, acceptance criteria, deployment gates and official engineering references. No application code, Railway configuration, deployments, secrets or billing settings were changed.
+
+
+## 2026-12-23 — Corrected priority: private trading system before public app
+
+User clarified that the immediate goal is not the public portal/Android MVP. The priority is to build the owner's internal trading system as quickly and cheaply as safely possible: first test THORChain strategies and promising assets on selected other networks using real market data and Paper Trading, then prepare a small manually approved live pilot once evidence and safety gates pass. Public application work is secondary and can proceed later/only as needed for an internal control screen.
+
+Research reviewed:
+- THORChain's current developer guide distinguishes Midgard (swap/pool/volume history) from THORNode (raw protocol/blockchain state); public quote discovery and streaming swaps are available. Quote expiry and fee breakdown matter; inbound addresses must not be cached.
+- CoinGecko/GeckoTerminal offers broad multi-chain DEX discovery and pool/token data, but endpoint availability, cache times, quotas and plans vary; discovery data is not an executable quote or a production SLA.
+- Jupiter supports Solana quote-only requests without a taker; the transaction/sign/execute flow is separate. Keyless access is rate-limited and not a production SLA.
+- 0x offers EVM multi-chain route quotes; API key and token allowance/transaction safety are separate concerns. Quote-only integration can be used before any signing work.
+- Strategy research should be based on net executable edge after liquidity/impact, fees, gas, slippage, bridge costs, failed execution and delay. Token identity must use chain plus contract/mint address, not ticker alone. Unknown token safety or contradictory source state means no trade.
+
+Added `docs/TRADING_FIRST_INTERNAL_SYSTEM_PLAN.md`, linked it in README. The plan supersedes the earlier public-portal-first execution priority, but preserves all existing work and the broader multi-asset/multi-currency objective. Initial scope: THORChain first; Solana quote-only; one EVM network selected by liquidity/cost evidence; internal observer, strategy candidate pipeline, central risk gate, Paper broker, append-only ledger and minimal operator screens. It defines a staged path from read-only observation to shadow signals, Paper Trading and then a small manually approved live pilot. Automated signing/order placement remains out of scope; no wallet secrets or transaction permissions are introduced. Previously paused AIH, AI orchestration and Transaction Security Guard work remain paused.
+
+No application code, Railway config, paid provider plan, API key, wallet or live transaction was changed. Branch safety remains a blocker to any deployment: PR #34 is Draft/open, GitHub reports mergeable=false; no merge, rebase, force-push or history rewrite was performed.
