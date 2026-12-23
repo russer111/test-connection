@@ -13,9 +13,9 @@ The system must answer four separate questions:
 1. **What does the chart show?** Render candles, volume, levels, indicators and source/quality annotations.
 2. **What can be measured?** Calculate versioned features from immutable, timestamped market data.
 3. **What has historically happened in comparable conditions?** Report sample counts, distributions, adverse excursions, regimes and uncertainty.
-4. **Does it improve our BTC accumulation objective?** Evaluate net BTC gained / satoshis, risk and drawdown in BTC after THORChain quote economics and all costs.
+4. **Does it improve the relevant strategy's objective?** Evaluate net expectancy, return, drawdown and risk in that strategy's declared accounting/quote currency after realistic venue-specific costs.
 
-TMI is a shared evidence service for BTC accumulation and later strategy research. It does not place orders, sign transactions, hold exchange secrets or override the deterministic risk engine.
+TMI is a shared evidence service for all eligible strategy modules, including—but not limited to—the THORChain BTC accumulator. It does not place orders, sign transactions, hold exchange secrets or override the deterministic risk engine. The platform-wide goal is risk-controlled growth of initial capital; BTC accumulation is the specific objective of the THORChain module only.
 
 ## 2. Research evidence and what it does (not) establish
 
@@ -216,28 +216,30 @@ Every feature and strategy experiment must be reproducible and include:
 - Multiple-testing / data-snooping controls when searching many indicators, parameters, patterns or assets (for example White's Reality Check, Superior Predictive Ability or false-discovery-rate methods where appropriate).
 - A full experiment ledger: all candidates tried, parameter ranges, failed variants, selection decisions and code/data versions.
 - Realistic fees, spreads, slippage, price impact, latency, partial fills and venue/pool constraints. For THORChain include swap fees, pool depth, streaming-swap behaviour and quote expiry; do not assume CEX candle prices are executable THORChain prices.
-- Benchmarks: hold BTC, periodic BTC accumulation / DCA, and a simple non-technical baseline under the same time and cost assumptions.
-- Performance in BTC terms: net BTC gained, satoshis, BTC-denominated drawdown, worst adverse excursion, time underwater, turnover and cost attribution. USD returns are supplemental only.
-- Robustness by asset, venue, bull/bear/range/high-volatility regime, timeframe and cost stress.
+- Benchmarks: use strategy-appropriate baselines under the same time and cost assumptions. For the THORChain BTC accumulator, compare with hold-BTC and periodic BTC accumulation / DCA. For stablecoin-quoted strategies, compare with holding the same quote asset and a simple non-technical baseline. Portfolio-level comparisons may additionally show common reference-currency views.
+- Performance in the strategy's native accounting/quote currency: net return, realized/unrealized P&L, drawdown, worst adverse excursion, time underwater, turnover and cost attribution. For the THORChain BTC accumulator this means BTC/satoshis; for a SOL/USDT strategy it means USDT; for a SOL/USDC strategy it means USDC.
+- Separately report consolidated portfolio risk in selected reference currencies (such as USD or BTC) using timestamped conversion rates. These are reporting views, not mandatory trade targets or conversions.
+- Robustness by asset, pair, quote currency, venue, bull/bear/range/high-volatility regime, timeframe and cost stress.
 - Confidence intervals / sample counts; distinguish backtest, paper forward-test and live verified performance.
 
 Report win rate only alongside expectancy, average win/loss, profit factor, drawdown and number of independent trades. A high win rate can conceal rare catastrophic losses. Do not select a system solely by its best Sharpe or highest historical return.
 
 A candidate becomes eligible for Paper Trading only after passing predeclared out-of-sample and cost gates. Paper performance is then compared with backtest expectations for drift, missed fills, latency and quote quality. Any strategy change resets the relevant validation gate.
 
-## 9. Integration with the BTC accumulator
+## 9. Integration with strategy modules
 
-TMI is not a generic "buy whichever coin looks bullish" bot. Its core use cases are:
+TMI is not a generic "buy whichever coin looks bullish" bot. It is a shared analytical service that helps evaluate opportunities in the context of each strategy's instrument, venue, pair and accounting currency.
 
-- Identify whether BTC, RUNE and a tracked asset are in trend, range, volatility expansion or unstable conditions.
-- Compare asset/BTC relative strength across several timeframes.
-- Detect whether a potential entry/rotation has confirmation from independent technical families and actual volume.
+- Identify whether BTC, RUNE, SOL, ETH or another tracked asset is in trend, range, volatility expansion or unstable conditions.
+- Compare relative strength across selected assets and quote currencies; asset/BTC relative strength is useful where relevant, but is not mandatory for every strategy.
+- Detect whether a potential entry, exit or capital rotation has confirmation from independent technical families and actual volume.
 - Check whether a signal is near a level with an unfavourable reward/risk profile or thin liquidity.
-- Estimate whether the current THORChain quote and pool depth leave a positive expected BTC outcome after fees and slippage.
+- For THORChain BTC proposals, estimate whether the current THORChain quote and pool depth leave a positive expected BTC outcome after fees and slippage.
+- For USDC/USDT or other quoted pairs, estimate net outcome in the pair's native quote asset after venue-specific fees, spread, depth, gas and slippage.
 - Detect when technical conditions deteriorate and suppress new paper proposals; this is not an automatic real-money exit.
 - Compare technical signals with Whale Intelligence and future Copy Trading evidence as separate features. Whale positioning is not merged into technical indicators and cannot validate a chart signal by itself.
 
-Every candidate must be converted into a BTC-denominated, quote-aware paper proposal and pass the same deterministic capital-protection rules as all other strategies. If costs or evidence are uncertain, no trade is a valid result.
+Every candidate retains its native quote/settlement currency and passes the shared deterministic capital-protection rules. A separate portfolio layer may show USD/BTC-equivalent risk views without forcing a trade conversion. Temporary BTC-to-stablecoin or stablecoin-to-BTC rotation may be evaluated when the complete round-trip economics and risk justify it. If costs or evidence are uncertain, no trade or conversion is a valid result.
 
 ## 10. Delivery phases and gates
 
@@ -259,7 +261,7 @@ This plan is deliberately staged so it does not divert work from the current cor
 
 - Backfill quality-controlled data for BTC, RUNE and a small liquid tracked-asset set.
 - Add regime labels, indicator features, pivot/Fibonacci candidate zones and objectively defined patterns.
-- Run walk-forward and multiple-testing-aware research with BTC-denominated cost models.
+- Run walk-forward and multiple-testing-aware research with strategy-native quote-currency cost and accounting models.
 - Reject features that do not add incremental out-of-sample value.
 
 ### TMI-3 — chart workstation
