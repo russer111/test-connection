@@ -20,3 +20,29 @@ async def test_thorchain_retries_transient_server_error():
         pools = await client.get_pools()
     assert attempts == 2
     assert pools == [{"asset": "BTC.BTC"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "amount",
+    [True, False, 0, -1, 1.5, "100"],
+)
+async def test_thorchain_quote_rejects_non_integer_or_non_positive_amount(amount):
+    client = ThorchainClient()
+    with pytest.raises(ValueError, match="amount_base_units"):
+        await client.quote_swap("BTC.BTC", "ETH.ETH", amount, "destination")
+
+
+@pytest.mark.asyncio
+async def test_thorchain_quote_rejects_invalid_streaming_parameters():
+    client = ThorchainClient()
+    with pytest.raises(ValueError, match="streaming_interval"):
+        await client.quote_swap(
+            "BTC.BTC", "ETH.ETH", 100_000_000, "destination",
+            streaming_interval=0,
+        )
+    with pytest.raises(ValueError, match="streaming_quantity"):
+        await client.quote_swap(
+            "BTC.BTC", "ETH.ETH", 100_000_000, "destination",
+            streaming_quantity=-1,
+        )
