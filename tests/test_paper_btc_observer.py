@@ -223,7 +223,7 @@ async def test_btc_observer_distinguishes_live_cycle_from_blocked_valuation(monk
 
 
 @pytest.mark.asyncio
-async def test_observer_atomic_writer_rejects_position_valuation_without_policy_pin():
+async def test_observer_atomic_writer_rejects_unbound_run_before_policy_pin_check():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     observed_at = datetime.now(UTC)
@@ -248,7 +248,7 @@ async def test_observer_atomic_writer_rejects_position_valuation_without_policy_
         "status": "COMPLETE",
         "valuation": valuation,
     }
-    with pytest.raises(ValueError, match="position-bearing BTC observer snapshots are disabled"):
+    with pytest.raises(ValueError, match="BTC observation run identity does not match"):
         await store.record_paper_btc_run_observation_atomic(
             run_id="policy-bypass-run",
             observation_key="policy-bypass-cycle",
@@ -315,7 +315,7 @@ async def test_btc_observer_atomic_writer_rejects_cash_only_balance_not_in_ledge
     )
     with pytest.raises(
         ValueError,
-        match="cash-only BTC observer valuation does not match the opening ledger",
+        match="BTC valuation cash balance does not match paper portfolio ledger",
     ):
         await record_paper_btc_observation(
             store,
