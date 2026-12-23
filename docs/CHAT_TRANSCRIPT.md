@@ -3853,3 +3853,8 @@ Inspected the active feature branch source tree and key implementation modules. 
 Added this inventory and a revised dependency order to `docs/TRADING_FIRST_INTERNAL_SYSTEM_PLAN.md`. The next sequence is: verify quote contract CI; add a read-only THORChain quote/pool observer with persisted provenance and no reusable inbound instructions; build a separate complete-cost/net-edge contract; add route-aware shadow candidates; then connect to Paper only after route-aware fill/refund and native-quote accounting semantics are specified. Solana and EVM adapters follow after THORChain vertical slice.
 
 No claim of live runtime readiness or profitability. No signing, wallet custody, live transactions, paid providers, Railway deployment or infrastructure spend. PR #34 remains Draft/open/unmerged and mergeable=false. CI run 2387 for code/doc head `03cd875f12bf148ad97114cbedbf518bdafbd14e` was still in progress at the time of this record; the inventory and subsequent docs commit require their own current-head CI verification.
+
+
+### Inventory correction — existing THORChain pool collection
+
+A follow-up source inspection found that `collector.py::collect_once` already calls `ThorchainClient.get_pools(status="available")` and persists the result through `MarketStore.save_pool_snapshots`. The inventory document was corrected: THORChain pool snapshot collection exists and is integrated into the existing general collector. The missing pieces are quote-evidence collection/persistence, recurring depth-history ingestion in that collector path, full quote-cost/net-edge calculation, richer pool provenance/collection-attempt evidence, and a THORChain strategy adapter. This correction supersedes the earlier wording that implied no THORChain market collector existed.
