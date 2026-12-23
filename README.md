@@ -26,6 +26,7 @@ An extensible, multi-asset and multi-currency platform for market monitoring, re
 
 ## Documentation
 - [AI Model Intelligence & Orchestration — multi-model research, evaluation, safe delegation and audit](docs/AI_MODEL_INTELLIGENCE_AND_ORCHESTRATION.md)
+- [AI server-only provider security research — privacy, retention, data boundary and integration gates](docs/AI_SERVER_ONLY_PROVIDER_SECURITY_RESEARCH_2026-12-23.md)
 - [Android thin client and controlled server security architecture](docs/ANDROID_THIN_CLIENT_SERVER_SECURITY_ARCHITECTURE.md)
 - [Trusted BTC admin OIDC provider adapter specification](docs/BTC_TRUSTED_OIDC_PROVIDER_ADAPTER_SPEC.md)
 - [BTC admin OIDC authorization-code and callback implementation plan](docs/BTC_OIDC_AUTHORIZATION_CODE_CALLBACK_IMPLEMENTATION_PLAN.md)
