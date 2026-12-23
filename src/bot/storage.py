@@ -5318,7 +5318,7 @@ class MarketStore:
                     }
                 if run.status != "RUNNING":
                     raise ValueError("BTC paper run is not active")
-                # Serialize cash-only observer snapshots against paper fills. A
+                # Serialize BTC observer snapshots against paper fills. A
                 # pre-transaction reconciliation is not sufficient: a fill could
                 # otherwise land between reconciliation and this commit.
                 portfolio = await session.scalar(
