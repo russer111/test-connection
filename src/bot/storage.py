@@ -1244,6 +1244,7 @@ class MarketStore:
         from bot import btc_security_storage  # noqa: F401 — register BTC security role events
         from bot import btc_security_sessions  # noqa: F401 — register BTC admin sessions
         from bot import btc_security_oidc_transactions  # noqa: F401 — register BTC OIDC transactions
+        from bot import venue_market_data_storage  # noqa: F401 — register provider-neutral Spot evidence
         async with self.engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
 
@@ -1268,6 +1269,7 @@ class MarketStore:
             "paper_portfolios", "paper_positions", "paper_ledger_events", "paper_equity_snapshots",
             "paper_portfolio_valuation_snapshots",
             "aggregate_trade_records", "market_source_versions", "raw_spot_observations",
+            "venue_spot_l2_evidence", "venue_spot_trade_evidence",
             "canonical_root_registry_snapshots", "canonical_source_version_pins",
             "btc_quorum_risk_policy_snapshots", "btc_quorum_risk_policy_pins",
             "btc_policy_reviewer_keys", "btc_policy_reviewer_key_events",
