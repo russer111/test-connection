@@ -4,7 +4,7 @@ Status: implemented as a read-only validation primitive; not yet wired to a stra
 
 ## What is implemented
 
-- `ThorchainClient.quote_swap` rejects booleans, floats, strings, zero/negative amounts, and invalid streaming parameters before making a request.
+- `ThorchainClient.quote_swap` rejects booleans, floats, strings, zero/negative amounts, and invalid streaming parameters before making a request. The destination is optional for read-only quote research; it is only sent when explicitly supplied because it is needed to generate a transaction memo, not to evaluate indicative output.
 - `normalize_thorchain_swap_quote` validates the requested input/output asset identities, positive input/output amounts, the recommended minimum input, quote expiry, fee asset, fee component arithmetic, and basis-point fields.
 - Amounts remain integer THORChain base units (1e8); no binary floating-point conversion is used.
 - The normalized immutable quote carries a SHA-256 digest of the complete raw response for evidence correlation.
@@ -22,7 +22,7 @@ The quote's recommended minimum input is checked before it can become a normaliz
 
 ## Current limitations / next gates
 
-1. The client and normalizer are not yet connected to the internal candidate pipeline or persistent quote-evidence ledger.
+1. The client and normalizer are not yet connected to the internal candidate pipeline or persistent quote-evidence ledger. Destination-free quote behavior is covered by an HTTP-mock test; a live endpoint smoke check is still outstanding.
 2. There is no THORChain buy/sell round-trip evaluator, common-asset cost conversion, executable edge calculation, or risk-gate integration yet.
 3. No live THORChain quote was used in CI; tests use deterministic fixture responses and HTTP mocks.
 4. No quote is an order, trade authorization, inbound deposit instruction, or permission to broadcast a transaction.
