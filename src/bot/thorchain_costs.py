@@ -32,7 +32,8 @@ class FeeAmount:
     label: str
 
     def __post_init__(self) -> None:
-        if not self.asset_id or not self.label:
+        if (not isinstance(self.asset_id, str) or not self.asset_id.strip()
+                or not isinstance(self.label, str) or not self.label.strip()):
             raise ValueError("fee asset and label are required")
         if type(self.amount_base_units) is not int or self.amount_base_units < 0:
             raise ValueError("fee amount must be a non-negative integer")
@@ -51,7 +52,9 @@ class FxRate:
     def __post_init__(self) -> None:
         rate = Decimal(str(self.quote_per_base))
         object.__setattr__(self, "quote_per_base", rate)
-        if not self.base_asset_id or not self.quote_asset_id or self.base_asset_id == self.quote_asset_id:
+        if (not isinstance(self.base_asset_id, str) or not self.base_asset_id.strip()
+                or not isinstance(self.quote_asset_id, str) or not self.quote_asset_id.strip()
+                or self.base_asset_id == self.quote_asset_id):
             raise ValueError("FX rate must identify two different assets")
         if not rate.is_finite() or rate <= 0:
             raise ValueError("FX rate must be a positive finite Decimal")
@@ -142,16 +145,38 @@ def value_thorchain_quote_costs(
         raise ValueError("asset metadata does not match normalized quote")
     if not quote.is_valid_at(current):
         raise ValueError("THORChain quote is expired")
+    if refund_probability is not None and conditional_refund_fee is None:
+        raise ValueError("refund_probability requires conditional_refund_fee")
     if refund_probability is not None:
         refund_probability = Decimal(str(refund_probability))
         if not refund_probability.is_finite() or not Decimal(0) <= refund_probability <= Decimal(1):
             raise ValueError("refund_probability must be between zero and one")
 
-    assets = {asset.asset_id: asset for asset in asset_metadata}
+    assets: dict[str, Asset] = {}
+    for asset in asset_metadata:
+        if not isinstance(asset, Asset):
+            raise ValueError("asset_metadata entries must be Asset instances")
+        if asset.asset_id in assets:
+            raise ValueError(f"duplicate asset metadata: {asset.asset_id}")
+        assets[asset.asset_id] = asset
     assets[input_asset.asset_id] = input_asset
     assets[output_asset.asset_id] = output_asset
-    rates = {(rate.base_asset_id, rate.quote_asset_id): rate for rate in fx_rates}
+
+    rates: dict[tuple[str, str], FxRate] = {}
+    for rate in fx_rates:
+        if not isinstance(rate, FxRate):
+            raise ValueError("fx_rates entries must be FxRate instances")
+        pair = (rate.base_asset_id, rate.quote_asset_id)
+        if pair in rates:
+            raise ValueError(f"duplicate FX rate: {pair[0]}->{pair[1]}")
+        rates[pair] = rate
     costs = tuple(additional_fees)
+    if any(not isinstance(fee, FeeAmount) for fee in costs):
+        raise ValueError("additional_fees entries must be FeeAmount instances")
+    if conditional_refund_fee is not None and not isinstance(conditional_refund_fee, FeeAmount):
+        raise ValueError("conditional_refund_fee must be a FeeAmount")
+    if not isinstance(input_asset, Asset) or not isinstance(output_asset, Asset):
+        raise ValueError("input_asset and output_asset must be Asset instances")
     reasons: list[str] = []
     used: list[str] = []
     converted: list[int] = []
