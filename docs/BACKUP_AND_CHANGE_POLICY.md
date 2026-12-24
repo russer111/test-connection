@@ -1,6 +1,6 @@
 # Project Change Preservation and Backup Policy
 
-Status: GitLab is the configured independent private source mirror. The scheduled GitHub Actions backup has completed successfully, verified the remote branch SHA, and a local Android MGit clone has confirmed the source files and Git history. Cloudflare R2 remains an inactive alternative; it is not deployed or configured.
+Status (2026-12-24): GitLab is the configured independent private source mirror. The scheduled GitHub Actions backup completed successfully today and verified the remote SHAs for the two configured branches listed below. The workflow does not mirror every GitHub branch. Cloudflare R2 remains inactive: the full-history workflow is manual-only, and no R2 upload or restore has been verified.
 
 ## 1. Primary source of truth
 
@@ -17,7 +17,7 @@ Status: GitLab is the configured independent private source mirror. The schedule
 - Private GitLab project: `https://gitlab.com/russer111/thorchain-source-backup`
 - Backup branch: `foundation/modular-bot`
 - GitHub Actions workflow: `.github/workflows/gitlab-source-backup.yml` on GitHub `main`.
-- Schedule: daily at 03:30 UTC; manual `workflow_dispatch` is also available.
+- Schedule: daily at 16:07 UTC (19:07 Moscow time); manual `workflow_dispatch` is also available.
 - The workflow checks out the source branch with full Git history, pushes that branch and all tags to GitLab, then verifies that the remote branch SHA equals the checked-out source HEAD.
 - Authentication uses GitHub Actions secrets `GITLAB_BACKUP_USERNAME` and `GITLAB_BACKUP_TOKEN`; credentials are not stored in the repository.
 - The GitLab project is private. The backup workflow currently mirrors the working branch and tags, not every branch in the GitHub repository.
@@ -31,12 +31,12 @@ Status: GitLab is the configured independent private source mirror. The schedule
 
 ## 3. Backup cadence and verification
 
-- Daily GitLab source/history mirror at 03:30 UTC.
-- Check the GitHub Actions run conclusion and the log line `GitLab backup verified: <SHA>` after a backup failure or workflow change.
-- Confirm the GitLab project remains private and that the backup branch advances after source changes.
+- Daily GitLab source/history mirror at 16:07 UTC (19:07 Moscow time).
+- Check the GitHub Actions run conclusion and the exact `GitLab backup verified for <branch>: <SHA>` log line for every configured branch.
+- Confirm the GitLab project remains private and that each configured backup branch advances after source changes.
 - Repeat an isolated clone/restore check periodically and after changing the backup process.
-- The current workflow mirrors only `foundation/modular-bot` and tags. If additional branches become recovery-critical, extend the workflow deliberately and verify them separately.
-- A source mirror is not a database backup. Runtime market data, user settings, operational logs, and databases require separate retention and restore procedures.
+- The current workflow mirrors only `foundation/modular-bot` and `feature/btc-paper-valuation-history`, plus tags. It does not mirror all feature/experiment branches. On 2026-12-24, `feature/multi-venue-market-data-failover`, `feature/public-feed-soak-runner` and `design/compact-l2-evidence-storage` were not included in the successful daily run; add recovery-critical branches to `SOURCE_REFS` and verify their remote SHAs before treating them as independently backed up.
+- A source mirror is not a database backup. Runtime market data, user settings, operational logs, test artifacts and databases require separate retention and restore procedures.
 
 ## 4. Security requirements
 
@@ -64,3 +64,12 @@ Cloudflare Worker and workflow source files remain in the repository as an optio
 ## 7. Scope
 
 This policy covers the software source repository and its Git history. It does not cover runtime market data, user settings, operational logs, databases, production credentials, or wallet signing material. Those require separate retention, privacy, and restore policies.
+
+
+## 8. Latest verified GitLab run — 2026-12-24
+
+GitHub Actions Daily GitLab source backup run #7 (ID `51627493081`) completed SUCCESS at 16:44 UTC; GitLab backup monitor run #5 also completed SUCCESS. The run verified:
+- `foundation/modular-bot`: `759abf4992de35aa10ef935aba92b1c3cbc547ef`
+- `feature/btc-paper-valuation-history`: `9b0ff3b3e84f2a6127c783ce0b7a7e46ab468ac7`
+
+This confirms those two branches and tags only. It does not confirm backup of the three experimental market-data branches listed above. Cloudflare R2 remains unverified and inactive.
