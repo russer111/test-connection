@@ -34,6 +34,7 @@ It is not a cache of arbitrary copied repositories, and it is not permission to 
 - [Risk authorization to ledger-fill binding gap](RISK_AUTHORIZATION_TO_LEDGER_BINDING_GAP.md)
 - [Concurrent paper-fill accounting gap](CONCURRENT_PAPER_FILL_ACCOUNTING_GAP.md)
 - [Concurrent idempotency replay gap](CONCURRENT_IDEMPOTENCY_REPLAY_GAP.md)
+- [Market-data quorum comparability gap](MARKET_DATA_QUORUM_COMPARABILITY_GAP.md)
 - [Atomic shared-capital reservation design](ATOMIC_SHARED_CAPITAL_RESERVATIONS.md)
 - [THORChain quote validation and economics](THORCHAIN_QUOTE_VALIDATION_AND_ECONOMICS.md)
 - [Multi-currency ledger and valuation design](MULTI_CURRENCY_LEDGER_AND_VALUATION.md)
