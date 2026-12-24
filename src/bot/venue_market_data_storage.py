@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Index, Integer, JSON, String, UniqueConstraint
+from sqlalchemy import BigInteger, DateTime, Index, Integer, JSON, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from bot.storage import Base
@@ -114,9 +114,9 @@ class VenueSpotStreamCheckpoint(Base):
     instrument: Mapped[str] = mapped_column(String(40), nullable=False)
     market_type: Mapped[str] = mapped_column(String(20), nullable=False)
     endpoint_id: Mapped[str] = mapped_column(String(160), nullable=False)
-    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
-    last_trade_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    observed_trade_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    last_trade_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    observed_trade_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     cursor_confirmed: Mapped[bool] = mapped_column(nullable=False)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     persisted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
