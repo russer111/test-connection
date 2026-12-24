@@ -265,12 +265,20 @@ def replay_events(events: Iterable[VenueL2Event], *,
         _digest(event.raw_payload_sha256, "raw_payload_sha256")
         if event.previous_event_sha256 != previous_hash:
             raise VenueL2ReplayError("previous-event hash link mismatch")
+        if _seal(event.body()) != event.event_sha256:
+            raise VenueL2ReplayError("event hash mismatch")
         if event.event_type == "snapshot":
             if index != 0:
                 raise VenueL2ReplayError("unexpected snapshot inside an epoch")
+            if event.provider_id == "kraken_spot":
+                if type(event.checksum) is not int or _kraken_checksum(book) != event.checksum:
+                    raise VenueL2ReplayError("Kraken snapshot checksum mismatch")
         elif event.event_type == "update":
             for side, price, qty in event.delta:
-                p, q = Decimal(price), Decimal(qty)
+                if side not in SIDES:
+                    raise VenueL2ReplayError("unknown delta side")
+                p = Decimal(_decimal_text(price, "price", allow_zero=False))
+                q = Decimal(_decimal_text(qty, "quantity", allow_zero=True))
                 levels = book["bids" if side == "bid" else "asks"]
                 mapping = {Decimal(x): y for x, y in levels}
                 if q == 0:
@@ -290,10 +298,7 @@ def replay_events(events: Iterable[VenueL2Event], *,
                     raise VenueL2ReplayError("Kraken replay checksum mismatch")
         else:
             raise VenueL2ReplayError("unknown event type")
-        calculated = _seal(event.body())
-        if calculated != event.event_sha256:
-            raise VenueL2ReplayError("event hash mismatch")
-        previous_hash = calculated
+        previous_hash = event.event_sha256
     return ReplayedVenueBook(
         first.provider_id, first.instrument, first.connection_epoch,
         rows[-1].event_index, rows[-1].event_sha256,
