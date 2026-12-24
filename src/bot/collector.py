@@ -578,6 +578,82 @@ def parse_trade_flow_symbols(raw: str | None = None) -> list[str]:
     return list(dict.fromkeys(values))
 
 
+def build_binance_spot_trade_evidence(trade: AggregateTrade) -> dict[str, object]:
+    """Build immutable, venue-scoped evidence from one validated Binance Spot aggTrade."""
+    raw_payload = trade.raw_payload
+    if not isinstance(raw_payload, dict) or not raw_payload:
+        raise ValueError("Binance aggTrade raw payload is unavailable")
+    raw_digest = hashlib.sha256(json.dumps(
+        raw_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+    if trade.raw_payload_sha256 != raw_digest:
+        raise ValueError("Binance aggTrade raw payload digest mismatch")
+    received_at = trade.received_at
+    if (
+        not isinstance(received_at, datetime)
+        or received_at.tzinfo is None or received_at.utcoffset() is None
+    ):
+        raise ValueError("Binance aggTrade receive timestamp is unavailable")
+    instrument = trade.symbol.upper()
+    quote_asset = next(
+        (quote for quote in (
+            "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "BTC", "ETH", "BNB",
+            "TRY", "EUR", "GBP", "AUD", "BRL", "RUB",
+        ) if instrument.endswith(quote) and len(instrument) > len(quote)),
+        None,
+    )
+    if quote_asset is None:
+        raise ValueError("Cannot determine Binance Spot quote asset for trade evidence")
+    base_asset = instrument[:-len(quote_asset)]
+    if not base_asset or base_asset == quote_asset:
+        raise ValueError("Invalid Binance Spot base/quote identity")
+    endpoint_id = (
+        "binance_spot_rest_aggtrades"
+        if trade.source == "binance_spot_aggtrade_rest"
+        else "binance_spot_ws_aggtrade"
+    )
+    event_time = trade.event_time.astimezone(UTC)
+    received_at = received_at.astimezone(UTC)
+    persisted_at = max(datetime.now(UTC), received_at)
+    side = trade.aggressor_side
+    canonical = {
+        "provider_id": "binance",
+        "instrument": instrument,
+        "market_type": "spot",
+        "venue_trade_id": str(trade.aggregate_trade_id),
+        "side": side,
+        "price": format(trade.price, "f"),
+        "base_quantity": format(trade.quantity, "f"),
+        "quote_quantity": format(trade.quote_quantity, "f"),
+        "event_time": event_time.isoformat(),
+    }
+    normalized_digest = hashlib.sha256(json.dumps(
+        canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")).hexdigest()
+    return {
+        "provider_id": "binance",
+        "source_id": "binance_spot_trades",
+        "instrument": instrument,
+        "base_asset": base_asset,
+        "quote_asset": quote_asset,
+        "market_type": "spot",
+        "endpoint_id": endpoint_id,
+        "upstream_ids": ["exchange:binance"],
+        "venue_trade_id": str(trade.aggregate_trade_id),
+        "event_time": event_time,
+        "received_at": received_at,
+        "persisted_at": persisted_at,
+        "side": side,
+        "price": format(trade.price, "f"),
+        "base_quantity": format(trade.quantity, "f"),
+        "quote_quantity": format(trade.quote_quantity, "f"),
+        "raw_payload_sha256": raw_digest,
+        "normalized_payload_sha256": normalized_digest,
+        "trade_payload": dict(raw_payload),
+    }
+
+
 async def run_aggregate_trade_symbol(
     symbol: str,
     stream: BinanceAggregateTradeStream,
@@ -609,6 +685,13 @@ async def run_aggregate_trade_symbol(
     async def persist_batch(batch: list[AggregateTrade]) -> None:
         if not batch:
             return
+        # Write provider-scoped evidence first. If the legacy write then fails,
+        # REST recovery can replay these IDs idempotently; the reverse order could
+        # advance the legacy cursor past missing venue evidence.
+        for trade in batch:
+            await store.save_venue_spot_trade_evidence(
+                build_binance_spot_trade_evidence(trade)
+            )
         saved = await store.save_aggregate_trades(batch)
         quality = flow.snapshot()
         coverage = quality["coverage"]
