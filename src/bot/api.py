@@ -573,6 +573,9 @@ def create_app(
             trades_by_provider = await market_store.get_venue_spot_trade_evidence(
                 normalized, limit_per_provider=100,
             )
+            coinbase_checkpoints = await market_store.get_venue_spot_stream_checkpoints(
+                normalized, provider_id="coinbase_exchange", limit=100,
+            )
         except (SQLAlchemyError, ValueError) as exc:
             raise HTTPException(status_code=503, detail="Venue evidence storage is unavailable.") from exc
 
@@ -739,6 +742,80 @@ def create_app(
                 and digest_valid(trade.normalized_payload_sha256)
                 and isinstance(trade.trade_payload, dict)
             )
+            coinbase_checkpoint_valid = False
+            if provider == "coinbase_exchange":
+                try:
+                    checkpoint_rows = list(reversed(coinbase_checkpoints))
+                    previous_sequence = None
+                    previous_digest = None
+                    chain_valid = bool(checkpoint_rows)
+                    for checkpoint in checkpoint_rows:
+                        raw = checkpoint.heartbeat_payload
+                        raw_digest = hashlib.sha256(json.dumps(
+                            raw, sort_keys=True, separators=(",", ":"),
+                            ensure_ascii=False, allow_nan=False,
+                        ).encode("utf-8")).hexdigest()
+                        canonical_checkpoint = {
+                            "provider_id": "coinbase_exchange",
+                            "instrument": normalized,
+                            "market_type": "spot",
+                            "endpoint_id": "coinbase_exchange_public_ws",
+                            "sequence": checkpoint.sequence,
+                            "last_trade_id": checkpoint.last_trade_id,
+                            "observed_trade_id": checkpoint.observed_trade_id,
+                            "cursor_confirmed": checkpoint.cursor_confirmed,
+                            "received_at": utc(checkpoint.received_at).isoformat(),
+                            "raw_payload_sha256": raw_digest,
+                            "previous_evidence_sha256": checkpoint.previous_evidence_sha256,
+                        }
+                        expected_checkpoint_digest = hashlib.sha256(json.dumps(
+                            canonical_checkpoint, sort_keys=True, separators=(",", ":"),
+                            ensure_ascii=False,
+                        ).encode("utf-8")).hexdigest()
+                        chain_valid = chain_valid and (
+                            checkpoint.provider_id == "coinbase_exchange"
+                            and checkpoint.instrument == normalized
+                            and checkpoint.market_type == "spot"
+                            and checkpoint.endpoint_id == "coinbase_exchange_public_ws"
+                            and raw.get("type") == "heartbeat"
+                            and raw.get("sequence") == checkpoint.sequence
+                            and raw.get("last_trade_id") == checkpoint.last_trade_id
+                            and raw_digest == checkpoint.raw_payload_sha256
+                            and expected_checkpoint_digest == checkpoint.evidence_sha256
+                            and (
+                                previous_sequence is None
+                                or checkpoint.sequence > previous_sequence
+                            )
+                            and (
+                                previous_digest is None
+                                or checkpoint.previous_evidence_sha256 == previous_digest
+                            )
+                        )
+                        previous_sequence = checkpoint.sequence
+                        previous_digest = checkpoint.evidence_sha256
+                    latest_checkpoint = checkpoint_rows[-1] if checkpoint_rows else None
+                    latest_trade_id = (
+                        int(trade.venue_trade_id)
+                        if isinstance(trade.venue_trade_id, str)
+                        and trade.venue_trade_id.isascii()
+                        and trade.venue_trade_id.isdigit()
+                        else None
+                    )
+                    checkpoint_age = (
+                        (now - utc(latest_checkpoint.received_at)).total_seconds()
+                        if latest_checkpoint is not None else float("inf")
+                    )
+                    coinbase_checkpoint_valid = bool(
+                        chain_valid and latest_checkpoint is not None
+                        and latest_checkpoint.cursor_confirmed is True
+                        and latest_checkpoint.observed_trade_id == latest_trade_id
+                        and latest_checkpoint.last_trade_id == latest_trade_id
+                        and latest_trade_id is not None
+                        and -1 <= checkpoint_age <= max_trade_ingest_age_seconds
+                    )
+                except (InvalidOperation, TypeError, ValueError, AttributeError, OverflowError):
+                    coinbase_checkpoint_valid = False
+                trade_integrity = trade_integrity and coinbase_checkpoint_valid
             if trade_integrity:
                 try:
                     price = Decimal(str(trade.price))
@@ -818,7 +895,7 @@ def create_app(
             trade_event_age = (now - utc(trade.event_time)).total_seconds()
             trade_fresh = (
                 -1 <= trade_ingest_age <= max_trade_ingest_age_seconds
-                and (provider not in {"binance", "okx_spot"} or -1 <= trade_event_age <= max_trade_ingest_age_seconds)
+                and (provider not in {"binance", "okx_spot", "coinbase_exchange"} or -1 <= trade_event_age <= max_trade_ingest_age_seconds)
             )
             roots_book = tuple(book.upstream_ids or ())
             roots_trade = tuple(trade.upstream_ids or ())
@@ -851,6 +928,9 @@ def create_app(
                 "book_integrity_valid": book_integrity,
                 "trade_integrity_valid": trade_integrity,
                 "trade_sequence_valid": trade_sequence_valid if provider == "binance" else None,
+                "heartbeat_checkpoint_valid": (
+                    coinbase_checkpoint_valid if provider == "coinbase_exchange" else None
+                ),
                 "book_received_at": utc(book.received_at).isoformat(),
                 "trade_received_at": utc(trade.received_at).isoformat(),
             }
