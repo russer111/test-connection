@@ -10,6 +10,8 @@ from bot.collector import (
     okx_spot_collector_enabled,
     parse_okx_spot_markets,
     run_okx_spot_market_collector,
+    coinbase_exchange_spot_collector_enabled,
+    parse_coinbase_exchange_spot_markets,
     parse_orderbook_symbols,
     run_bybit_spot_market_collector,
     parse_trade_flow_symbols,
@@ -955,3 +957,20 @@ async def test_okx_spot_market_collector_records_per_instrument_health(monkeypat
         for _, status, kwargs in store.heartbeats
     )
 
+
+
+
+def test_coinbase_spot_collector_is_opt_in_and_market_identity_is_explicit():
+    assert coinbase_exchange_spot_collector_enabled() is False
+    assert coinbase_exchange_spot_collector_enabled("true") is True
+    assert coinbase_exchange_spot_collector_enabled("0") is False
+    assert parse_coinbase_exchange_spot_markets("BTC:USD,ETH:USD") == [
+        ("BTCUSD", "BTC", "USD"),
+        ("ETHUSD", "ETH", "USD"),
+    ]
+
+
+@pytest.mark.parametrize("value", ["BTCUSD", "BTC:USD:USDT", "BTC:BTC", "btc:usd", "BTC:USD-PERP"])
+def test_coinbase_spot_collector_rejects_ambiguous_markets(value):
+    with pytest.raises(ValueError):
+        parse_coinbase_exchange_spot_markets(value)
