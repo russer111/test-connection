@@ -12,7 +12,6 @@ from bot.bybit_spot_evidence_collector import (
 )
 from bot.independent_orderbook_transports import (
     BookTransportSample,
-    _advance_evidence_chain,
     _seed_evidence_chain,
 )
 
