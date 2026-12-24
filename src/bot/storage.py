@@ -1990,12 +1990,33 @@ class MarketStore:
             ):
                 raise ValueError("Bybit update ID/cross-sequence metadata is invalid")
         elif provider == "okx_spot":
+            metadata = observation["sequence_metadata"]
+            seq_id = metadata.get("seq_id")
+            prev_seq_id = metadata.get("prev_seq_id")
+            action = metadata.get("action")
+            event_count = observation["applied_event_count"]
             if (
-                sequence_id is None or observation["sequence_semantics"] != "okx_seq_id_prev_seq_id"
-                or type(observation["sequence_metadata"].get("seq_id")) is not int
-                or str(observation["sequence_metadata"]["seq_id"]) != sequence_id
+                sequence_id is None
+                or observation["sequence_semantics"] != "okx_seq_id_prev_seq_id"
+                or observation["evidence_hash_semantics"] != "okx_spot_l2_seqid_chain_v2"
+                or type(seq_id) is not int or seq_id < 0
+                or str(seq_id) != sequence_id
+                or type(prev_seq_id) is not int
+                or type(event_count) is not int or event_count < 0
+                or not (
+                    action == "snapshot"
+                    and prev_seq_id == -1
+                    and event_count == 0
+                    and observation["previous_evidence_sha256"] is None
+                    and observation["raw_payload_sha256"] == observation["snapshot_payload_sha256"]
+                    or action == "update"
+                    and prev_seq_id >= 0
+                    and event_count >= 1
+                    and isinstance(observation["previous_evidence_sha256"], str)
+                    and _L2_DIGEST_RE.fullmatch(observation["previous_evidence_sha256"]) is not None
+                )
             ):
-                raise ValueError("OKX seqId metadata is invalid")
+                raise ValueError("OKX seqId/action/prevSeqId evidence metadata is invalid")
         elif provider == "kraken_spot":
             if (
                 sequence_id is not None

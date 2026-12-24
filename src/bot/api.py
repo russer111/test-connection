@@ -642,6 +642,61 @@ def create_app(
             if book_integrity:
                 if provider == "binance":
                     book_integrity = _binance_l2_checkpoint_integrity(book, digest_valid)
+                elif provider == "okx_spot":
+                    metadata = book.sequence_metadata
+                    seq_id = metadata.get("seq_id")
+                    prev_seq_id = metadata.get("prev_seq_id")
+                    action = metadata.get("action")
+                    event_count = book.applied_event_count
+                    metadata_valid = (
+                        book.sequence_semantics == "okx_seq_id_prev_seq_id"
+                        and book.evidence_hash_semantics == "okx_spot_l2_seqid_chain_v2"
+                        and type(seq_id) is int and seq_id >= 0
+                        and str(seq_id) == book.sequence_id
+                        and type(prev_seq_id) is int
+                        and type(event_count) is int and event_count >= 0
+                        and (
+                            action == "snapshot" and prev_seq_id == -1 and event_count == 0
+                            or action == "update" and prev_seq_id >= 0 and event_count >= 1
+                        )
+                    )
+                    if metadata_valid:
+                        metadata_digest = hashlib.sha256(json.dumps(
+                            {
+                                "seq_id": seq_id,
+                                "prev_seq_id": prev_seq_id,
+                                "action": action,
+                            },
+                            sort_keys=True, separators=(",", ":"),
+                            ensure_ascii=False, allow_nan=False,
+                        ).encode("utf-8")).hexdigest()
+                        if action == "snapshot":
+                            expected_book_evidence = hashlib.sha256(
+                                b"okx_spot-spot-l2-snapshot-v2:"
+                                + bytes.fromhex(book.snapshot_payload_sha256)
+                                + bytes.fromhex(metadata_digest)
+                            ).hexdigest()
+                            book_integrity = (
+                                book.previous_evidence_sha256 is None
+                                and book.raw_payload_sha256 == book.snapshot_payload_sha256
+                                and book.evidence_sha256 == expected_book_evidence
+                            )
+                        else:
+                            expected_book_evidence = (
+                                hashlib.sha256(
+                                    b"okx_spot-spot-l2-update-v2:"
+                                    + bytes.fromhex(book.previous_evidence_sha256)
+                                    + bytes.fromhex(book.raw_payload_sha256)
+                                    + bytes.fromhex(metadata_digest)
+                                ).hexdigest()
+                                if digest_valid(book.previous_evidence_sha256) else None
+                            )
+                            book_integrity = (
+                                expected_book_evidence is not None
+                                and book.evidence_sha256 == expected_book_evidence
+                            )
+                    else:
+                        book_integrity = False
                 elif book.applied_event_count == 0:
                     expected_book_evidence = hashlib.sha256(
                         f"{provider}-spot-l2-snapshot-v1:".encode("ascii")
