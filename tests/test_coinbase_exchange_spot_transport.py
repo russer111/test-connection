@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from bot.coinbase_exchange_spot_transport import CoinbaseExchangeSpotWebSocketTransport
+from bot.market_data_evidence import canonical_payload_sha256
 
 
 class FakeWebSocket:
@@ -73,13 +74,14 @@ def test_transport_subscribes_to_public_book_matches_and_heartbeat(monkeypatch):
 
     socket = FakeWebSocket(market_frames())
     monkeypatch.setattr(module.websockets, "connect", lambda *args, **kwargs: socket)
-    books, trades = [], []
+    books, trades, trade_digests = [], [], []
 
     async def on_book(observation):
         books.append(observation)
 
     async def on_trades(batch, received_at, raw_digest):
         trades.extend(batch)
+        trade_digests.append(raw_digest)
 
     with pytest.raises(ConnectionError, match="fake socket exhausted"):
         asyncio.run(CoinbaseExchangeSpotWebSocketTransport().run_once(
@@ -93,6 +95,11 @@ def test_transport_subscribes_to_public_book_matches_and_heartbeat(monkeypatch):
     assert trades[0].trade_id == "11"
     # Coinbase side is maker side; buy maker means sell taker.
     assert trades[0].taker_side == "sell"
+    assert trade_digests == [canonical_payload_sha256({
+        "type": "match", "product_id": "BTC-USD", "trade_id": 11,
+        "side": "buy", "price": "60001", "size": "0.25",
+        "time": trades[0].event_time.isoformat().replace("+00:00", "Z"),
+    })]
 
 
 def test_transport_fails_closed_when_heartbeat_confirms_missing_match(monkeypatch):
