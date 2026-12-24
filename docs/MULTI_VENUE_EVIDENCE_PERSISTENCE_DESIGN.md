@@ -100,7 +100,8 @@ The existing deterministic priority policy remains: Binance, OKX Spot, Bybit Spo
 
 - The DEX-first execution / CEX-read-only analytics boundary above is mandatory. The CEX selector is data-source failover only and is not an execution-venue selector.
 - Deterministic failover policy and tests exist on this feature branch.
-- Binance currently persists its live L2 samples and aggTrade stream through the legacy order-book/aggregate-trade paths, not the new `VenueSpotL2Evidence` / `VenueSpotTradeEvidence` contract. The read-only venue selector queries the new contract, so Binance is not yet eligible there despite being first in the priority list.
+- Binance Spot L2 now dual-writes the native snapshot/diff-depth checkpoint into `VenueSpotL2Evidence` while retaining the legacy order-book write. Its native checkpoint digest is verified separately from the generic Bybit/OKX snapshot/update hash scheme.
+- Binance aggTrade still persists through the legacy aggregate-trade path only; it is not eligible for the new selector until venue-scoped trade evidence is dual-written and validated. The read-only selector remains fail-closed in the meantime.
 - Next integration gate: add Binance Spot L2 and live aggTrade dual-write into the venue-aware evidence tables, retain legacy writes for compatibility, align Binance source/endpoint/upstream identity in the quality policy, and verify its native snapshot/event/checkpoint hash semantics before allowing it to qualify.
 - Bybit Spot book/trade parser and read-only public WebSocket transport exist; CI passed for commit 7d3d60d.
 - Bybit Spot now has an opt-in main-collector integration on this feature branch. It starts one isolated supervisor per configured instrument and records per-instrument service heartbeats only after both book and trade evidence have been persisted. Unexpected fatal errors are retried per instrument so one market's storage/callback failure does not intentionally cancel peer markets.
