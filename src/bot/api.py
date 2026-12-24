@@ -216,10 +216,18 @@ def _binance_spot_trade_evidence_integrity(
             event_ms = raw.get("E")
         else:
             event_ms = raw.get("T")
+        row_event_time = row.event_time
+        if not isinstance(row_event_time, datetime):
+            return False
+        row_event_time = (
+            row_event_time.replace(tzinfo=UTC)
+            if row_event_time.tzinfo is None
+            else row_event_time.astimezone(UTC)
+        )
         if (
             isinstance(event_ms, bool) or not isinstance(event_ms, int)
             or event_ms < 0
-            or datetime.fromtimestamp(event_ms / 1000, tz=UTC) != utc(row.event_time)
+            or datetime.fromtimestamp(event_ms / 1000, tz=UTC) != row_event_time
         ):
             return False
         maker = raw.get("m")
@@ -249,7 +257,7 @@ def _binance_spot_trade_evidence_integrity(
             "price": format(price, "f"),
             "base_quantity": format(quantity, "f"),
             "quote_quantity": format(quote_quantity, "f"),
-            "event_time": utc(row.event_time).isoformat(),
+            "event_time": row_event_time.isoformat(),
         }
         expected_normalized_digest = hashlib.sha256(json.dumps(
             canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
