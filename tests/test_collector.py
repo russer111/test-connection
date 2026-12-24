@@ -119,6 +119,7 @@ async def test_aggregate_trade_collector_flushes_queued_trade_on_cancellation():
     class FakeStore:
         def __init__(self):
             self.saved = []
+            self.venue_saved = []
             self.heartbeats = []
 
         async def get_latest_aggregate_trade_id(self, symbol):
@@ -130,9 +131,8 @@ async def test_aggregate_trade_collector_flushes_queued_trade_on_cancellation():
             return len(trades)
 
         async def save_venue_spot_trade_evidence(self, trade):
-
-            return 1
-
+            self.venue_saved.append(trade)
+            return len(self.venue_saved)
 
         async def update_service_heartbeat(self, service_name, status, **kwargs):
             self.heartbeats.append((service_name, status, kwargs))
@@ -165,6 +165,11 @@ async def test_aggregate_trade_collector_flushes_queued_trade_on_cancellation():
         )
     assert len(store.saved) == 1
     assert store.saved[0].symbol == "BTCUSDT"
+    assert len(store.venue_saved) == 1
+    assert store.venue_saved[0]["provider_id"] == "binance"
+    assert store.venue_saved[0]["source_id"] == "binance_spot_trades"
+    assert store.venue_saved[0]["venue_trade_id"] == "1"
+    assert store.venue_saved[0]["endpoint_id"] == "binance_spot_ws_aggtrade"
     # A single trade cannot prove continuity; the collector must remain warming up.
     assert any(status == "starting" for _, status, _ in store.heartbeats)
     assert not any(status == "healthy" for _, status, _ in store.heartbeats)
