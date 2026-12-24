@@ -5,7 +5,10 @@ import pytest
 
 from bot.collector import (
     collect_once,
+    bybit_spot_collector_enabled,
+    parse_bybit_spot_markets,
     parse_orderbook_symbols,
+    run_bybit_spot_market_collector,
     parse_trade_flow_symbols,
     run_aggregate_trade_symbol,
     run_order_book_symbol,
@@ -720,3 +723,56 @@ async def test_orderbook_collector_preserves_ws_receive_time_and_distinct_eviden
         "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3"
     )
     assert observation["bids"] == [["100", "2"], ["99", "4"]]
+
+
+
+def test_bybit_spot_collector_is_disabled_by_default_and_requires_explicit_flag():
+    assert bybit_spot_collector_enabled(None) is False
+    assert bybit_spot_collector_enabled("true") is True
+    assert bybit_spot_collector_enabled("1") is True
+    assert bybit_spot_collector_enabled("off") is False
+    with pytest.raises(ValueError, match="must be a boolean"):
+        bybit_spot_collector_enabled("sometimes")
+
+
+def test_bybit_spot_market_parser_requires_explicit_base_and_quote():
+    assert parse_bybit_spot_markets("BTC:USDT, ETH:USDC, BTC:USDT") == [
+        ("BTCUSDT", "BTC", "USDT"),
+        ("ETHUSDC", "ETH", "USDC"),
+    ]
+    with pytest.raises(ValueError, match="BASE:QUOTE"):
+        parse_bybit_spot_markets("BTCUSDT")
+    with pytest.raises(ValueError, match="must differ"):
+        parse_bybit_spot_markets("BTC:BTC")
+
+
+@pytest.mark.asyncio
+async def test_bybit_spot_market_collector_records_per_instrument_health(monkeypatch):
+    import bot.collector as collector_module
+
+    class HeartbeatStore:
+        def __init__(self):
+            self.heartbeats = []
+
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            self.heartbeats.append((service_name, status, kwargs))
+
+    async def fake_evidence_collector(*, store, instrument, base_asset, quote_asset, on_health):
+        await on_health("bybit_spot", instrument, "starting", "connecting", None)
+        await on_health("bybit_spot", instrument, "healthy", None, 123)
+
+    monkeypatch.setattr(
+        collector_module, "run_bybit_spot_evidence_collector", fake_evidence_collector
+    )
+    store = HeartbeatStore()
+    await run_bybit_spot_market_collector(
+        store, [("BTCUSDT", "BTC", "USDT"), ("ETHUSDC", "ETH", "USDC")]
+    )
+    assert [(name, status) for name, status, _ in store.heartbeats] == [
+        ("venue_bybit_spot_btcusdt", "starting"),
+        ("venue_bybit_spot_btcusdt", "healthy"),
+        ("venue_bybit_spot_ethusdc", "starting"),
+        ("venue_bybit_spot_ethusdc", "healthy"),
+    ]
+    assert store.heartbeats[1][2]["mark_success"] is True
+    assert store.heartbeats[0][2]["started"] is True
