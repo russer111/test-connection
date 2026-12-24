@@ -3577,3 +3577,33 @@ Freqtrade, Hummingbot, NautilusTrader, QuantConnect LEAN, vn.py, WonderTrader, H
 - Не менять production/DB/Railway/trading code без отдельного аудита и разрешения; CEX remains read-only, DEX execution remains disabled.
 - Независимая backup verification новых файлов и всех экспериментальных веток ещё не выполнена. Не утверждать, что GitLab/R2 backup уже содержит их.
 - Исследование продолжается: следующий проход — более глубокие тесты и connectors Hummingbot/vn.py/CCXT, Nautilus reconciliation/adapter details, OctoBot/Superalgos internals, and additional portfolio optimization systems.
+
+
+### Дополнительный source-code проход: OctoBot и Superalgos (24.12.2026)
+
+После основного обзора продолжена проверка внутренних модулей OctoBot и Superalgos.
+
+**OctoBot** — commit upstream `55dbd2f48ae2613445cec85cf0efe4a01627bd3a`:
+- `octobot/storage/db_databases_pruning.py`: если включён флаг лимита, run databases provider собирает размер и удаляет самые старые run databases после превышения max size. Это только шаблон для disposable backtest/run DB, не для authoritative ledger.
+- `octobot/storage/process_bot_state_dumper.py`: периодически агрегирует exchange account state, пишет JSON во временный файл с PID/updated_at/next_updated_at и атомарно заменяет старый файл через os.replace; при ошибке пытается удалить временный файл. Полезный crash-safe snapshot pattern.
+- `octobot/backtesting/minimal_data_importer.py`: candle arrays кэшируются в памяти по timeframe/symbol и фильтруются по timestamp. Это не streaming для неограниченной истории; кэш нужно ограничивать/разбивать.
+- `octobot/storage/trading_metadata.py`: некоторые агрегированные показатели по exchange managers считаются средним значением; average per-venue drawdown не равен drawdown совокупного equity curve. Для общего портфеля нужно пересчитать time-aligned combined equity.
+- `IndependentBacktesting` имеет отдельную опцию enforce_total_databases_max_size_after_run.
+
+**Superalgos** — commit upstream `9f0fb59edd4bae7afa08d06c366e0bcb48103aec`:
+- SingleMarketTradingBot и SingleMarketPortfolioBot: session initialization, upstream task-node validation, heartbeat, process timestamp, loop logging.
+- PortfolioManagerTradingBotsInterface: check-in/check-out candle и event/formula message boundary между portfolio manager и bots.
+- IncomingTradingSignals: разрешает signal references и собирает сигналы для текущей свечи.
+- OutgoingTradingSignals: публикует signal envelope с unique ID, timestamp, formula value, context, candle OHLC/time и signal definition.
+- Критический security finding: signal context formula исполняется через JavaScript eval. Нельзя запускать недоверенные workspace/plugin формулы без sandbox.
+- DEX Wallets module умеет создавать кошелёк и импортировать mnemonic/private key через ethers. Не переносить key custody в нашу платформу; приватные ключи/seed phrases не должны попадать в data/research/strategy process. Live signing/broadcast остаются выключенными.
+
+**Точная правка Hummingbot:** ClientOrderTracker считает not-found observations и в reviewed code переводит ордер в lost при `count > lost_order_count_limit`; default limit 3, поэтому в этом пути переход происходит на четвёртом not-found observation, а не строго на третьем. ExecutorBase также имеет forced-stop fallback, который best-effort отменяет outstanding orders и сохраняет уже исполненную экспозицию как position hold для восстановления, а не притворяется, что позиция закрыта.
+
+### Дополнительные GitHub commits канонической ветки
+- f6ab5e33850bba00090c0ecb176e762686815446 — расширен SOURCE_CODE_AUDIT.md: OctoBot и Superalgos internals.
+- 0e648e739b7c3724f5a5edc2a282ada1442321f6 — обновлён GLOBAL_PROJECT_CATALOG.md: OctoBot/Superalgos отмечены как source-reviewed, добавлены ссылки на конкретные файлы.
+- 8f7166dd58af88a77b20e9bec2a319ecf9eaac57 — обновлён README index.
+- 14b61f47981fb0aceda8bf11b21454be2880f17b — уточнён точный Hummingbot lost-order threshold и forced-stop behavior.
+
+Текущий canonical branch head после этих записей: `14b61f47981fb0aceda8bf11b21454be2880f17b`. Повторную readback-проверку transcript и research docs выполнить перед завершением следующего пакета работы.
