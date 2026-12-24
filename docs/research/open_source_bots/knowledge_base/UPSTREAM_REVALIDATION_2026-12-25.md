@@ -82,3 +82,40 @@ Still required before declaring the ecosystem audit complete:
 5. Produce a final adoption matrix: use as-is / reimplement independently / reference only / reject / not applicable.
 
 No installations or user-machine tests begin until the final research and staged test plan are reviewed.
+
+
+## 5. Hummingbot LP Executor — pinned source and recovery-test review
+
+Pinned upstream commit: `3351adad0a09f6a57a202219d3e52fe794672421` (master HEAD observed via GitHub API on 25 Dec 2026; commit date 18 Nov 2026).
+
+Exact files inspected:
+- `hummingbot/strategy_v2/executors/lp_executor/lp_executor.py` — blob `50935952453caafde86241d1759a2855452f63eb`.
+- `hummingbot/connector/gateway/gateway.py` — blob `640a3f0891ee63c747f37ddff02960f749032166`.
+- `controllers/generic/lp_rebalancer/lp_rebalancer.py` — blob `645cc592cc40bdfd95e31d4336c522dd5cfb8103`.
+- `test/hummingbot/strategy_v2/executors/lp_executor/test_recovery_paths.py` — blob `421786f686af3dd080a7e609e4172d34f39aa18e`.
+- `test/hummingbot/strategy_v2/executors/lp_executor/test_slippage_escalation.py` — blob `5df024f670429681775ee734931cd3cf5bca08e0`.
+- `test/hummingbot/strategy_v2/executors/arbitrage_executor/test_arbitrage_executor.py` — blob `e2e24f8fe2edce8c22680a14bca83d628798349c`.
+
+### Positive patterns verified in selected source/tests
+
+1. **Do not retry an open when the position may already have landed.** If the LP position address exists after an open failure, the executor routes to CLOSING rather than placing a second deposit. It retries an open only for a specifically classified slippage failure, which the implementation treats as a preflight rejection or reverted transaction.
+2. **Recover position identity conservatively.** If Gateway response metadata is unavailable after a confirmed open, it lists live wallet positions in the configured pool. It adopts a lone position; with multiple positions it requires exactly one bounds match. Ambiguity or listing failure returns no identity and escalates for manual reconciliation rather than guessing which position to close.
+3. **Do not confuse transient errors with a missing on-chain position.** Gateway's fresh position lookup only returns `None` for position-specific “not found/closed/does not exist” text with acceptable status; generic 404, server errors and transport failures are raised. The code comment explicitly identifies the dangerous failure mode: callers interpret `None` as “already closed”.
+4. **Close retry behavior is more defensive than open retry behavior.** Close failures remain in CLOSING, use exponential backoff capped at 30 seconds, rebuild the request using fresh chain state, and do not silently mark the position closed. Slippage tolerance widens only when the error is classified as slippage and never beyond the configured cap.
+5. **Retry exhaustion remains visible.** If a live position still exists after the close retry budget, the executor records an involuntary POSITION_HOLD and an unclosed-position marker carrying the position address. This is a recovery/manual-intervention state, not a successful close.
+6. **LP rebalancing is a controller/executor split.** The controller computes bounds/rebalance decisions; LPExecutor owns one position lifecycle; Gateway handles chain/protocol operations. This is a useful separation of responsibilities.
+
+### Important limitations and adoption cautions
+
+- This inspected LP implementation is centered on Gateway integrations such as Solana AMM/CLMM providers (examples include Orca/Meteora/Raydium); it is not a THORChain swap implementation and cannot be transplanted into the BTC accumulator.
+- The Gateway data models for AMM/CLMM pool price, fee percentage and token amounts use Python `float` fields in the inspected source. Converting those values to `Decimal(str(value))` later does not restore precision already lost at float parsing. This is a precision/accounting warning for exact token amounts and fees; an independent decimal/string boundary is required in our own design.
+- The LP position address recovery logic assumes the wallet's position listing is sufficiently complete and current. A single returned position is adopted by count alone; the selected tests verify that behavior, but do not prove every chain/provider's listing consistency.
+- A retry after a close error is not automatically safe in a general protocol. The inspected connector path claims to rebuild from fresh on-chain state and preflight a close that already landed; this must be verified for each DEX/provider before adoption.
+- The code has a marker for stranded positions and manual recovery, but this is not equivalent to a durable, independent cross-chain accounting ledger with complete principal/fee/valuation history.
+- Only selected files/tests were inspected. No upstream tests were executed in this review, no dependencies installed, no live chain or wallet accessed, and no complete security audit performed.
+
+### Project disposition
+
+**REFERENCE ONLY / DESIGN PATTERNS CANDIDATE.** Reuse the ideas of conservative identity recovery, distinct open-vs-close retry policies, fresh-state reconciliation, and explicit stranded-position state. Do not copy the executor or Gateway. For our DEX modules, design our own protocol-neutral position/transaction lifecycle with Decimal/base-unit exact accounting, durable intent and event evidence, provider-specific idempotency/recovery rules, and manual intervention when identity/state is ambiguous.
+
+Confidence: SOURCE-VERIFIED for the selected pinned files; TEST-REVIEWED for the selected test source only (not executed).
