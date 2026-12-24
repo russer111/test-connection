@@ -204,11 +204,21 @@ class BybitSpotWebSocketTransport:
                     if update_event_count >= 5000:
                         raise ConnectionError("Bybit evidence segment reached 5000 updates; resnapshot required")
                     event_digest = _raw_digest(raw)
-                    previous_evidence_sha256 = evidence_chain_sha256
-                    evidence_chain_sha256 = _advance_evidence_chain(
-                        "bybit_spot", previous_evidence_sha256, event_digest
-                    )
-                    update_event_count += 1
+                    if message.get("type") == "snapshot":
+                        # Persist the authoritative snapshot as a checkpoint.
+                        # Do not count the snapshot itself as a delta update.
+                        previous_evidence_sha256 = None
+                        evidence_chain_sha256 = _seed_evidence_chain(
+                            "bybit_spot", event_digest
+                        )
+                        snapshot_payload_sha256 = event_digest
+                        update_event_count = 0
+                    else:
+                        previous_evidence_sha256 = evidence_chain_sha256
+                        evidence_chain_sha256 = _advance_evidence_chain(
+                            "bybit_spot", previous_evidence_sha256, event_digest
+                        )
+                        update_event_count += 1
                     sample = BookTransportSample(
                         book=parsed,
                         received_at=received_at,
