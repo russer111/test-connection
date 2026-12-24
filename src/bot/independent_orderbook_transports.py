@@ -452,6 +452,8 @@ async def supervise_public_transport(
         started_at = clock()
         try:
             await run_once()
+            if stop_event is not None and stop_event.is_set():
+                return
             raise ConnectionError("public market-data WebSocket ended unexpectedly")
         except asyncio.CancelledError:
             raise
