@@ -24,7 +24,6 @@ class FakeSupervisor:
 def make_observations(instrument="BTC-USDT"):
     now = datetime.now(UTC)
     adapter = OKXSpotBTCUSDTAdapter(instrument=instrument)
-    base, quote = instrument.split("-")
     snapshot = {
         "arg": {"channel": "books", "instId": instrument},
         "action": "snapshot",
