@@ -117,6 +117,7 @@ class KrakenSpotV2Stream:
         *,
         connector: Any = None,
         on_book: Any = None,
+        on_native_book: Any = None,
         on_trade: Any = None,
         on_session_start: Any = None,
         on_error: Any = None,
@@ -129,6 +130,7 @@ class KrakenSpotV2Stream:
         self.adapter = adapter
         self.connector = connector
         self.on_book = on_book
+        self.on_native_book = on_native_book
         self.on_trade = on_trade
         self.on_session_start = on_session_start
         self.on_error = on_error
@@ -286,6 +288,10 @@ class KrakenSpotV2Stream:
             if message.get("channel") == "book":
                 observation = self.adapter.apply_book_message(message, received_at=received_at)
                 last_book = loop.time()
+                if self.on_native_book is not None:
+                    await asyncio.wait_for(
+                        self.on_native_book(dict(message), observation), timeout=5.0,
+                    )
                 if self.on_book is not None:
                     await asyncio.wait_for(self.on_book(observation), timeout=5.0)
                 self.book_healthy = True
