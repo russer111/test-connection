@@ -51,6 +51,7 @@ class CoinbaseExchangeSpotWebSocketTransport:
         open_timeout_seconds: float = 10.0,
         subscription_timeout_seconds: float = 10.0,
         heartbeat_timeout_seconds: float = 5.0,
+        evidence_depth: int = 100,
     ) -> None:
         values = (
             max_event_age_seconds, max_future_skew_seconds,
@@ -69,7 +70,10 @@ class CoinbaseExchangeSpotWebSocketTransport:
         self.callback_timeout_seconds = callback_timeout_seconds
         self.open_timeout_seconds = open_timeout_seconds
         self.subscription_timeout_seconds = subscription_timeout_seconds
+        if type(evidence_depth) is not int or not 1 <= evidence_depth <= 5000:
+            raise ValueError("evidence_depth must be between 1 and 5000")
         self.heartbeat_timeout_seconds = heartbeat_timeout_seconds
+        self.evidence_depth = evidence_depth
 
     async def run_once(
         self,
@@ -77,11 +81,13 @@ class CoinbaseExchangeSpotWebSocketTransport:
         on_book: BookCallback,
         on_trades: TradeCallback,
         on_heartbeat: HeartbeatCallback | None = None,
+        stop_event: asyncio.Event | None = None,
     ) -> None:
         if not isinstance(product_id, str) or not product_id or not callable(on_book) or not callable(on_trades):
             raise ValueError("product_id and async book/trade callbacks are required")
         adapter = CoinbaseExchangeSpotAdapter(
             product_id,
+            evidence_depth=self.evidence_depth,
             max_event_age=timedelta(seconds=self.max_event_age_seconds),
             max_future_skew=timedelta(seconds=self.max_future_skew_seconds),
         )
@@ -218,6 +224,8 @@ class CoinbaseExchangeSpotWebSocketTransport:
                             ),
                             timeout=self.callback_timeout_seconds,
                         )
+                    if stop_event is not None and stop_event.is_set() and cursor_confirmed:
+                        return
                     if confirmed_gap:
                         raise ConnectionError(
                             "Coinbase heartbeat confirms trades missing from matches; REST reconciliation required"
