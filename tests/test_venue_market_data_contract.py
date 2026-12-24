@@ -21,6 +21,7 @@ def identity(
     base: str = "BTC",
     quote: str = "USDT",
     market_type: str = "spot",
+    endpoint_id: str = "public-ws",
 ) -> VenueMarketIdentity:
     roots = {
         "binance": "exchange:binance",
@@ -35,7 +36,7 @@ def identity(
         base_asset=base,
         quote_asset=quote,
         market_type=market_type,
-        endpoint_id="public-ws",
+        endpoint_id=endpoint_id,
         upstream_ids=(roots[provider],),
     )
 
