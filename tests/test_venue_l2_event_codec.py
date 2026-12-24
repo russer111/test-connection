@@ -232,7 +232,7 @@ def test_replay_keeps_book_depth_bounded_after_new_levels():
     first = coinbase_snapshot()
     second = make_update_event(
         first, event_time="t2", received_at="r2", raw_payload_sha256="7" * 64,
-        changes=[("bid", "60000.50", "0.5"), ("ask", "60000.50", "0.5")],
+        changes=[("bid", "60000.50", "0.5"), ("ask", "60001.50", "0.5")],
     )
     result = replay_events(
         [first, second], expected_provider="coinbase_exchange",
