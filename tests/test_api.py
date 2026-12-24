@@ -2274,3 +2274,90 @@ def test_venue_selection_endpoint_rejects_mismatched_market_identity():
             "?base_asset=BTC&quote_asset=USD"
         )
         assert response.status_code == 400
+
+
+def test_venue_selection_recomputes_persisted_trade_digest(monkeypatch):
+    now = datetime.now(UTC)
+    snapshot_digest = "a" * 64
+    book_evidence_digest = hashlib.sha256(
+        b"bybit_spot-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_digest)
+    ).hexdigest()
+    book = SimpleNamespace(
+        provider_id="bybit_spot",
+        instrument="BTCUSDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market_type="spot",
+        source_id="bybit_spot_l2",
+        endpoint_id="bybit_v5_public_spot_ws",
+        upstream_ids=["exchange:bybit"],
+        sequence_id="500",
+        sequence_metadata={"update_id": 500, "cross_sequence": 72},
+        received_at=now,
+        evidence_sha256=book_evidence_digest,
+        snapshot_payload_sha256=snapshot_digest,
+        raw_payload_sha256=snapshot_digest,
+        normalized_book_sha256="b" * 64,
+        evidence_hash_semantics="provider_spot_l2_chain_v1",
+        previous_evidence_sha256=None,
+        applied_event_count=0,
+    )
+    trade = SimpleNamespace(
+        provider_id="bybit_spot",
+        instrument="BTCUSDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market_type="spot",
+        source_id="bybit_spot_trades",
+        endpoint_id="bybit_v5_public_spot_ws",
+        upstream_ids=["exchange:bybit"],
+        venue_trade_id="bybit-trade-1",
+        event_time=now - timedelta(seconds=1),
+        received_at=now,
+        side="buy",
+        price="50000",
+        base_quantity="0.01",
+        quote_quantity="500",
+        raw_payload_sha256="c" * 64,
+        trade_payload={"id": "bybit-trade-1"},
+    )
+    canonical_trade = {
+        "provider_id": "bybit_spot",
+        "instrument": "BTCUSDT",
+        "market_type": "spot",
+        "venue_trade_id": "bybit-trade-1",
+        "side": "buy",
+        "price": "50000",
+        "base_quantity": "0.01",
+        "quote_quantity": "500",
+        "event_time": trade.event_time.isoformat(),
+    }
+    trade.normalized_payload_sha256 = hashlib.sha256(json.dumps(
+        canonical_trade, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")).hexdigest()
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+
+    async def get_books(instrument):
+        assert instrument == "BTCUSDT"
+        return [book]
+
+    async def get_trades(instrument, *, provider_id=None, start=None, limit_per_provider=100):
+        assert instrument == "BTCUSDT"
+        return {"bybit_spot": [trade]}
+
+    monkeypatch.setattr(store, "get_venue_spot_l2_evidence", get_books)
+    monkeypatch.setattr(store, "get_venue_spot_trade_evidence", get_trades)
+    app = create_app(FakeThorchainClient(), FakeBTCClient(), store)
+
+    with TestClient(app) as client:
+        url = "/v1/market/venue-selection/BTCUSDT?base_asset=BTC&quote_asset=USDT"
+        valid = client.get(url)
+        assert valid.status_code == 200
+        assert valid.json()["active_provider"] == "bybit_spot"
+
+        trade.normalized_payload_sha256 = "d" * 64
+        tampered = client.get(url)
+        assert tampered.status_code == 200
+        assert tampered.json()["active_provider"] is None
+        assert tampered.json()["providers"]["bybit_spot"]["trade_integrity_valid"] is False
