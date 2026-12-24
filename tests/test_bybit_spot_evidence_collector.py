@@ -37,9 +37,9 @@ def _book_sample():
         snapshot_received_at=now,
         raw_payload_sha256=snapshot_digest,
         snapshot_payload_sha256=snapshot_digest,
-        previous_evidence_sha256=evidence_seed,
-        evidence_chain_sha256=evidence_digest,
-        update_event_count=1,
+        previous_evidence_sha256=None,
+        evidence_chain_sha256=evidence_seed,
+        update_event_count=0,
     )
 
 
