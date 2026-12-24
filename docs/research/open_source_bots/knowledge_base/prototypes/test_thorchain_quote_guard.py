@@ -73,6 +73,17 @@ class ThorchainQuoteGuardTests(unittest.TestCase):
         with self.assertRaises(QuoteValidationError):
             validate_quote(self.request(), self.payload(fees={**self.payload()["fees"], "liquidity": "1"}), now_epoch=1_800_000_100)
 
+    def test_missing_fee_component_rejected(self):
+        fees = self.payload()["fees"]
+        fees.pop("affiliate")
+        with self.assertRaises(QuoteValidationError):
+            validate_quote(self.request(), self.payload(fees=fees), now_epoch=1_800_000_100)
+
+    def test_numeric_string_request_amount_is_normalized(self):
+        request = self.request(amount_base_units="100000000")
+        result = validate_quote(request, self.payload(), now_epoch=1_800_000_100)
+        self.assertEqual(result.amount_base_units, 100_000_000)
+
     def test_missing_quote_slippage_rejected(self):
         payload = self.payload()
         payload.pop("slippage_bps")
