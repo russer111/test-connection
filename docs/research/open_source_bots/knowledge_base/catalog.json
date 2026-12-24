@@ -541,6 +541,37 @@
         "Official docs and one source module only; no full Arrow audit",
         "No project benchmark performed yet"
       ]
+    },
+    {
+      "id": "canonical-implementation-gap-analysis",
+      "project": "test-connection canonical implementation",
+      "category": [
+        "gap-analysis",
+        "risk-gateway",
+        "paper-trading",
+        "multi-currency",
+        "thorchain",
+        "market-data"
+      ],
+      "repository": "russer111/test-connection",
+      "branch": "foundation/modular-bot",
+      "reviewed_revision": "7f3bd1e2ee7af3b9585fd9c42fb181267efe221d",
+      "confidence": "SOURCE-VERIFIED-SELECTED-FILES",
+      "document": "CANONICAL_IMPLEMENTATION_GAP_ANALYSIS.md",
+      "findings": [
+        "Fail-closed risk policy, persisted audit, paper reconciliation and Binance Spot sequence-synchronised order book already exist",
+        "Shared cross-strategy capital reservation and database-level exact intent-to-fill fingerprint binding are not implemented in selected persistence path",
+        "Portfolio and paper ledger are single base-currency USD-oriented; multi-currency accounting explicitly unsupported",
+        "THORChain quote returns raw response without normalized typed quote contract; tests cover transient retry only",
+        "Paper execution is deterministic immediate-fill simulation without queue, latency, partial-fill, cancel ambiguity or pool movement",
+        "BTC market-quality evidence remains Binance-centric; independent raw L2 failover not implemented"
+      ],
+      "adoption": "ENGINEERING_BACKLOG",
+      "limits": [
+        "Read-only selected source review, not a full security audit",
+        "No canonical code, DB schema, runtime or deployment changes",
+        "No CI run in this review"
+      ]
     }
   ]
 }
