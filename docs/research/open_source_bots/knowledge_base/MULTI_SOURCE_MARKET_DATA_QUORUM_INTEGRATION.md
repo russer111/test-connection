@@ -49,3 +49,12 @@ It blocks missing dispersion rather than silently allowing it. Eight test cases 
 7. Add integration tests for provider failover, correlated aggregators, stale duplicate revisions, outlier prices, source outage and quorum recovery.
 
 No canonical code, DB schema, Railway, secrets, wallets or live execution changed.
+
+
+### Follow-up audit (25 Dec 2026): instrument comparability and source-tree integration
+
+A complete scan of all 60 `src/bot/*.py` modules found no import or call of `assess_independent_quorum`, `MarketDataObservation` or `QuorumAssessment` outside the helper module itself. The helper is exercised by `tests/test_market_data_sources.py` only. The active paper controller/risk_runtime instead validate one `MarketDataQualityReport` bound to one BTC observation from a Binance Spot BTCUSDT depth sample; they do not consume independent-source quorum.
+
+Additional source-level gap: `SourceLineage` carries `instrument` and `market_type`, but `assess_independent_quorum` does not enforce that all selected observations match. It computes a single median across selected prices without normalizing quote currency or distinguishing spot from derivatives. This can produce an uninterpretable reference if a caller mixes BTC/USD, BTC/USDT, other base assets or spot/perpetual observations. Duplicate source IDs also remain first-item-wins via `setdefault`; existing test repeats the same object and does not cover conflicting revisions. Quorum `eligible` still checks count only; dispersion must be gated by the caller.
+
+Added `MARKET_DATA_QUORUM_COMPARABILITY_GAP.md` with source evidence, risk boundary, repair proposal and integration tests. No production code change; this remains a standalone helper and must not be used as execution authorization until comparability, duplicate selection and dispersion are enforced.
