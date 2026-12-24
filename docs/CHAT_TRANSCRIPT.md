@@ -3493,3 +3493,87 @@ GitHub commits:
 - Analytics source findings: 437d686ef81f86974b4b67244d23e553f96ad7ab
 
 Ни один исходный код стороннего бота не копировался в приложение; ни один пакет не устанавливался и не запускался. Результаты остаются отдельной исследовательской библиотекой.
+
+
+## 2026-12-24 — Глобальное исследование торговых ботов, советников и quant-платформ (расширенный проход)
+
+### Запрос пользователя
+«найди именно популярные проекты торговых ботов,советников итп по всем странам,может быть по рейтингам,с открытыми исходниками,просмотри сам код в них,логику,аналитику,сбор данных,страхование от неудачных сдело,защиту итд,чем больше найдешь проектов и изучишь код,тем лучше,потом сохрани полезное,делай»
+
+### Метод исследования
+- Поиск выполнен по глобальным GitHub проектам, curated-листам и известным экосистемам США/международного quant research, Китая/Восточной Азии, Европы/UK, crypto-native, Forex/MetaTrader.
+- GitHub stars, forks, license, default branch и pushed_at снимались через GitHub repository metadata на 24.12.2026. Stars используются только как discovery/popularity signal, не как доказательство качества, безопасности или прибыльности.
+- Для source review открывались конкретные upstream-файлы по immutable commit SHA; документы содержат точные ссылки на просмотренные файлы и commit.
+- Не устанавливались и не запускались сторонние боты/пакеты/контейнеры. Не передавались API keys, credentials или приватные данные. Никакие production/DB/Railway/CI/trading settings не менялись.
+
+### Охват
+Обнаружено более 25 проектов/кандидатов; точечный source-level review выполнен для более чем 20 проектов/компонентов:
+Freqtrade, Hummingbot, NautilusTrader, QuantConnect LEAN, vn.py, WonderTrader, HFTBacktest, StockSharp (важно: текущая лицензия proprietary, это не open source), Qlib, vectorbt, Backtrader, QuantStats, FinRL, Jesse, QUANTAXIS, Hikyuu, RQAlpha, Vibe-Trading, TradingAgents, CCXT, AKShare, Riskfolio-Lib, Backtesting.py, EA31337.
+Также обнаружены кандидаты для последующего исследования: OpenBB, PyPortfolioOpt, skfolio, cvxportfolio, zipline-reloaded, bt, Gekko, Zenbot и др. Gekko/Zenbot/Backtrader/HFTBacktest/Superalgos имеют устаревшие даты активности в текущем snapshot; требуется повторная проверка поддержки до выбора зависимостей.
+
+### Главные source-level находки
+
+1. **Freqtrade:** StoplossGuard считает серию закрытых убыточных stop-loss/liquidation trades и может создавать pair/global lock; MaxDrawdown рассчитывает drawdown за заданное окно; CooldownPeriod блокирует повторный вход после закрытия сделки. Это entry circuit-breakers, а не гарантированное закрытие уже открытых позиций.
+2. **Hummingbot:** ClientOrderTracker разделяет active/cached/lost orders, хранит bounded TTL cache, поддерживает восстановление in-flight order tracking из serialized state; отсутствие ордера в одном ответе не сразу означает terminal/lost. OrderBookTracker использует bounded rolling latency sample и sampled telemetry, но raw market evidence sampling делать нельзя.
+3. **NautilusTrader:** центральный RiskEngine располагает max-notional-per-instrument, submit/modify throttlers и reservations; DataEngine отделяет subscription ownership от upstream feed health/book completeness; protection price использует checked fixed-point arithmetic и отказывает при отсутствующих bid/ask/overflow/непредставимой precision.
+4. **LEAN:** portfolio high-water drawdown model и sector exposure model показывают отдельные контуры защиты; drawdown triggers liquidation targets, но не гарантирует fill при venue outage/gap/reject.
+5. **vn.py:** event-driven MainEngine, gateways и нормализованные модели tick/order/trade/position/account; модели содержат float поля для цены/количества, поэтому не копировать напрямую в authoritative money ledger.
+6. **WonderTrader:** простая risk monitor логика различает intraday DD и multi-day DD, снижает volume scale или отключает его при пороге; data reader версионирует compressed blocks и умеет конвертировать старые layouts; MatchEngine моделирует queue/fill. В одном месте update_lob обнаружено подозрительное присвоение bid-side quantity через askqty; это только подозрение из чтения кода, не воспроизведённый баг — код не копировать.
+7. **HFTBacktest:** RiskAdverseQueueModel двигает очередь только по реальным сделкам на уровне цены; ProbQueueModel моделирует вероятное движение по trade + depth changes и предотвращает double count; latency модель разделяет request→exchange и exchange→client и может интерполировать исторические latency rows. Репозиторий не обновлялся около года на дату snapshot — проверять maintenance.
+8. **StockSharp:** богатая таксономия risk rules (PnL, order frequency, volume/price, slippage, commissions, position size/time, exposure); CacheableMarketDataStorage инвалидирует cache по instrument/type/date после write/delete. Но LICENSE явно proprietary custom notice, не open source; только дизайн reference.
+9. **Qlib / vectorbt / Backtrader / QuantStats / FinRL / Jesse / QUANTAXIS / Hikyuu:** изучены отдельные data/backtest/analytics paths. Полезные идеи: calendar and provider cache, vectorized sweeps, bounded buffers, benchmark-paired returns, DRL research wrappers, warmup/candle date bounds, explicit adjustment-factor datasets and scoped data loading.
+10. **CCXT:** shared rateLimit, endpoint-cost throttling, market metadata caching, bounded retry for REST order-book snapshot, L2 aggregation. Это не заменяет venue-native sequence/checksum gates.
+11. **AKShare:** общий HTTP layer с typed errors, global timeout/proxy, exponential backoff+jitter по transient status/transport errors, распознавание provider-specific IP bans/anti-bot blocks и отказ от повторных запросов, которые продлевают блокировку.
+12. **Riskfolio-Lib:** CVaR, CDaR, EDaR, drawdown, ulcer index, risk contribution, factor risk contribution и portfolio constraints; это аналитика/оптимизация, не торговый сигнал.
+13. **Backtesting.py:** индикаторы доступны постепенно через next() и backtest ждёт warmup без NaN; warmup меняет effective sample; AGPL-3.0.
+14. **AI research systems:** TradingAgents и Vibe-Trading могут быть источниками идей для структурированных research reports и source provenance, но не доказательство торгового преимущества и не исполнители. AIH и AI Model Intelligence/Orchestration остаются на паузе; никакой интеграции/API/расходов не начинать.
+
+### Важные лицензионные находки
+- StockSharp LICENSE — proprietary custom terms; не open source.
+- RQAlpha source включает custom restriction: коммерческое использование и производные продукты требуют разрешения RiceQuant; GitHub API license field = NOASSERTION.
+- vectorbt — Apache 2.0 + Commons Clause; обычное ожидание от Apache не применимо, коммерческий hosted service может попасть под ограничения.
+- Backtesting.py — AGPL-3.0; Backtrader, Freqtrade, OctoBot, EA31337 — GPL-3.0; NautilusTrader — LGPL-3.0.
+- Hummingbot/LEAN — Apache-2.0; vn.py/QUANTAXIS/WonderTrader/Jesse/CCXT/AKShare — MIT; Hikyuu — Apache-2.0; Riskfolio-Lib — BSD-3-Clause; QuantStats — Apache-2.0.
+- Ни одна библиотека не должна копироваться/встраиваться в коммерческий продукт до проверки конкретного файла, лицензии, dependency notices и distribution model.
+
+### Созданные документы в docs/research/open_source_bots/
+1. GLOBAL_PROJECT_CATALOG.md — 25+ проектов, popularity snapshot, страны/экосистемы, license metadata, exact source paths and immutable commits.
+2. SOURCE_CODE_AUDIT.md — подробные findings по risk, market data, order tracking, execution simulation, analytics и AI research systems.
+3. RISK_PROTECTION_PATTERNS.md — layered risk architecture: pre-trade gateway, pair/global locks, portfolio DD, exposure caps, reconciliation, execution and DEX-specific protections, tests.
+4. LICENSE_SECURITY_AND_ADOPTION.md — license/security gate, restrictions and adopt/defer/reject classifications.
+5. DATA_AND_PORTFOLIO_RESEARCH.md — CCXT/AKShare source review, retry/backoff/circuit breakers, Riskfolio tail-risk analytics and Backtesting.py warmup behavior.
+6. README.md — updated index and project constraints.
+7. ADOPTION_MATRIX.md — additional candidates for drawdown locks, risk gateway, exposure, order reconciliation, rate limiting, queue simulation, tail-risk and research-agent deferral.
+
+### GitHub commits в foundation/modular-bot
+- 113e28db24fe51b668e44c3487b22e91b351b4a5 — create GLOBAL_PROJECT_CATALOG.md
+- 49c8820e7780913e5e9ac6d84790b98415132bfe — create SOURCE_CODE_AUDIT.md
+- 8562466c0ae6ff4395c11f4e213d49b475a47c69 — create RISK_PROTECTION_PATTERNS.md
+- d6a37cb6e2548e6ac8a00acfcc674afbf001e03d — create LICENSE_SECURITY_AND_ADOPTION.md
+- 31ccf5140f66840cb14d64132eecb049a35cd81e — update research README index
+- 3309c65673a786c6d95e649849c7aa6bb528106f — create DATA_AND_PORTFOLIO_RESEARCH.md
+- 7290c6972e2c8c00a60f3e947268f36d48316408 — link new data/portfolio research in README
+- ed916425d2d33a6941278ccbaf6f7aed7a6e147f — extend global catalogue with CCXT/AKShare/Riskfolio/Backtesting.py
+- 2793fe11edf80c8d4e4725392d43e1fff61163e1 — add license notices for new projects
+- dabf78e897d4f887b2bf6461a3c62726b6d7d8e6 — extend ADOPTION_MATRIX.md
+
+### Проверка сохранения
+После записи выполнено чтение обратно всех 7 исследовательских файлов из GitHub:
+- README.md: 8,119 chars
+- GLOBAL_PROJECT_CATALOG.md: 15,888 chars
+- SOURCE_CODE_AUDIT.md: 20,630 chars
+- RISK_PROTECTION_PATTERNS.md: 12,410 chars
+- LICENSE_SECURITY_AND_ADOPTION.md: 12,336 chars
+- DATA_AND_PORTFOLIO_RESEARCH.md: 9,493 chars
+- ADOPTION_MATRIX.md: 8,659 chars
+
+Все файлы вернули ожидаемые заголовки и содержимое. Текущий HEAD canonical branch foundation/modular-bot: `dabf78e897d4f887b2bf6461a3c62726b6d7d8e6`.
+
+### Выводы и следующие шаги
+- Главная архитектурная идея: central risk gateway + persistent order reconciliation + independent circuit-breakers; не пытаться свести всё к одному stop-loss.
+- Для нашего read-only CEX market data: central rate-limit scheduler, provider-specific retry/cooldown, strict native sequence gates, raw evidence and provenance.
+- Для аналитики: add candidate tail-risk metrics (CVaR/CDaR/EDaR, downside deviation, risk contribution), but keep optimizer offline and non-authoritative.
+- Для paper/backtest: queue position, latency, partial fills, fees and slippage need conservative and sensitivity models.
+- Не менять production/DB/Railway/trading code без отдельного аудита и разрешения; CEX remains read-only, DEX execution remains disabled.
+- Независимая backup verification новых файлов и всех экспериментальных веток ещё не выполнена. Не утверждать, что GitLab/R2 backup уже содержит их.
+- Исследование продолжается: следующий проход — более глубокие тесты и connectors Hummingbot/vn.py/CCXT, Nautilus reconciliation/adapter details, OctoBot/Superalgos internals, and additional portfolio optimization systems.
