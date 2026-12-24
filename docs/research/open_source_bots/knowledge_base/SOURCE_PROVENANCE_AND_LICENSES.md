@@ -107,3 +107,16 @@ Pinned revision: `d0439428ccd48fc9440e75405822e468923edfcd`.
 | `docs/concepts/execution/reconciliation_startup.md` | `b3dc08916b363370640e0c228c4aa919a69b32b3` | DOC-VERIFIED: startup position reconciliation and fail-closed behavior |
 
 Source review is limited to these files and does not constitute a complete audit. No upstream code copied.
+
+
+## Freqtrade protection source and test audit (25 Dec 2026)
+
+Pinned commit: `98b7264b67284b0d5b50d6886e88d46528e5be31`.
+
+| File | Blob SHA | Review |
+|---|---|---|
+| `freqtrade/plugins/protections/stoploss_guard.py` | `4a7271cfecb5fb703ea03425d9bd387de59e41e6` | SOURCE-VERIFIED |
+| `freqtrade/plugins/protections/max_drawdown_protection.py` | `b528e2892579a9522259735384b9e44f4dd9cc10` | SOURCE-VERIFIED |
+| `tests/plugins/test_protections.py` | `2c8ef2c2d26630dbf248353f3e0fe81c4f3920b2` | TEST-VERIFIED |
+
+Selected implementation and test paths only. GPL-3.0 restrictions apply to source reuse; no code copied.
