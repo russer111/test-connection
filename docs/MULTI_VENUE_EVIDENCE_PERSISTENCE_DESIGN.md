@@ -8,6 +8,17 @@ This design is for read-only public Spot market data from Binance, OKX, Bybit, C
 
 No API keys, order placement, account access, live trading, Railway deployment or production database migration is part of this phase.
 
+## Trading architecture boundary: DEX-first execution
+
+This multi-venue work expands CEX market-data coverage; it does not change the platform's intended execution architecture.
+
+- **DEX is the primary execution venue class.** Trade discovery and execution research target THORChain and other sufficiently liquid DEXs, pools and supported protocols.
+- **CEX venues are read-only market-data and analytics sources** in this phase: Binance, OKX, Bybit, Coinbase Exchange and Kraken provide reference prices, volume, order-book depth, trade flow, imbalance, large-trade context and cross-venue divergence.
+- A CEX quote or a CEX failover selection is never an executable DEX quote and must never route an order to a CEX. The venue selector in this document selects a coherent CEX data feed only.
+- Before any future DEX execution, independently validate the exact DEX route and quote, pool depth/liquidity, fees, price impact/slippage, expected net result and protocol/transaction risk. If those checks fail, do not trade.
+- Never combine CEX books/trades from different providers into one synthetic venue-local book. CEX context may inform a signal, but DEX execution economics must be calculated from the DEX itself.
+- The wider platform remains multi-asset and multi-quote-currency. BTC accumulation is the objective of the THORChain BTC Accumulator module, not a restriction on every strategy.
+
 ## Findings motivating a new evidence contract
 
 The current typed L2 persistence validator is Binance-specific. The existing independent L2 path is explicitly sequence-less and currently allowlists Coinbase Exchange and Kraken Spot. OKX has a separate sequence-keyed table. Bybit has both an update ID and cross-sequence semantics, so it must not be forced into the sequence-less path. The current aggregate-trade uniqueness key is (symbol, aggregate_trade_id), which is not safe for multiple venues because trade IDs are venue-local. The current market-data quality report also hard-codes Binance source IDs, endpoint IDs and upstream roots.
@@ -87,10 +98,11 @@ The existing deterministic priority policy remains: Binance, OKX Spot, Bybit Spo
 
 ## Current implementation status
 
+- The DEX-first execution / CEX-read-only analytics boundary above is mandatory. The CEX selector is data-source failover only and is not an execution-venue selector.
 - Deterministic failover policy and tests exist on this feature branch.
 - Bybit Spot book/trade parser and read-only public WebSocket transport exist; CI passed for commit 7d3d60d.
-- Bybit Spot now has an opt-in main-collector integration on this feature branch. It starts one isolated supervisor per configured instrument and records per-instrument service heartbeats only after both book and trade evidence have been persisted.
+- Bybit Spot now has an opt-in main-collector integration on this feature branch. It starts one isolated supervisor per configured instrument and records per-instrument service heartbeats only after both book and trade evidence have been persisted. Unexpected fatal errors are retried per instrument so one market's storage/callback failure does not intentionally cancel peer markets.
 - The Bybit collector remains disabled by default. To enable it in an isolated test environment only, set `BYBIT_SPOT_COLLECTOR_ENABLED=true` and optionally set `BYBIT_SPOT_MARKETS=BTC:USDT,ETH:USDC`. Markets use explicit `BASE:QUOTE` notation; the parser never guesses or substitutes quote assets and limits one collector to 20 markets.
-- Enabling the collector does not select Bybit for strategies, activate failover, or enable trading. The evidence selector remains a separate read-only endpoint and execution remains disabled.
+- Enabling the collector does not select Bybit for strategies, activate failover, or enable trading. The evidence selector remains a separate read-only endpoint and execution remains disabled. It is CEX data-source observability only; DEX-first execution remains unchanged.
 - OKX, Coinbase Exchange and Kraken Spot are not yet integrated into the main collector's persisted quality path. Coinbase and Kraken also still need complete trade evidence before they can qualify for failover.
 - This document is a design checkpoint, not a claim that multi-venue failover is operational.
