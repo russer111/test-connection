@@ -178,3 +178,12 @@ These are important distinctions: transaction-cost estimation is not the same th
 ### Zipline Reloaded maintenance status correction
 
 The current Zipline Reloaded README says the project remains available for bug, security and compatibility fixes, while new feature development has moved to ML4T Backtest. This changes its priority: Zipline Reloaded remains a useful legacy/event-driven reference, but new feature work should evaluate the successor rather than assume Zipline itself is actively expanding. Source: https://github.com/stefan-jansen/zipline-reloaded (README blob `b0b6e2ad8215e4dbc4c9571d60a14f6b9e439bb7`).
+
+
+## Fresh documentation check: optimizer fallback safety (25 Dec 2026)
+
+The current official skfolio optimization guide documents fallback estimators and a special `previous_weights` fallback. Important nuance: when the current investable universe is known, assets no longer in the universe receive zero weight, but remaining weights are kept unchanged and are not rescaled or rechecked against the primary optimizer's constraints. This can deliberately leave part of the portfolio in cash and may produce a fallback allocation that does not satisfy the primary optimizer's current constraints.
+
+Project requirement: fallback output is a separate decision path, not an automatic safe default. Before accepting it, validate asset universe, total gross/net exposure, concentration, cash residual, liquidity and all hard risk limits independently. If validation fails, do not silently substitute weights; retain the prior safe allocation or block new risk pending review.
+
+Source: https://skfolio.org/user_guide/optimization.html (official docs, accessed 2026-12-25). DOC-VERIFIED; docs can evolve, revalidate on version pin.
