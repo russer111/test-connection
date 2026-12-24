@@ -38,7 +38,7 @@ This is a useful **entry circuit-breaker layer**. It reduces repeated entries in
 
 - OrderBookTrackerMetrics counts processed/rejected diffs, snapshots and trades, tracks per-pair message rates and keeps latency summaries.
 - LatencyStats uses a rolling deque capped at 100 samples and by default records detailed latency for one in every ten messages, while maintaining message counts and min/max. The average is explicitly approximate when sampling.
-- ClientOrderTracker maintains separate active, cached and lost order collections. It can restore in-flight order tracking from serialized JSON state. Recently stopped orders remain in a bounded TTL cache (max 1,000, TTL 30 seconds); missing exchange orders are tracked and only marked lost after a configured number of repeated not-found observations (default 3).
+- ClientOrderTracker maintains separate active, cached and lost order collections. It can restore in-flight order tracking from serialized JSON state. Recently stopped orders remain in a bounded TTL cache (max 1,000, TTL 30 seconds); missing exchange orders are tracked and only marked lost after the not-found counter becomes strictly greater than the configured limit (default 3, so the fourth consecutive not-found observation in the reviewed path triggers the lost transition).
 - PositionExecutor tracks open/close/TP orders, failed orders, cumulative fees, executed quantities and position close type. It uses Decimal for quantities and P&L values in its executor models.
 - ExecutorBase wires order-created, fill, completion, cancellation and failure events into the executor lifecycle and exposes a structured ExecutorInfo snapshot.
 
