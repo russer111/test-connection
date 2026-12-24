@@ -37,6 +37,10 @@ class PaperExecutionModelTests(unittest.TestCase):
         self.assertEqual(result.filled_quantity, D("1"))
         self.assertEqual(result.remaining_quantity, D("1"))
 
+    def test_misordered_levels_rejected(self):
+        with self.assertRaises(SimulationError):
+            self.book(asks=(BookLevel(D("102"), D("1")), BookLevel(D("101"), D("1"))))
+
     def test_stale_snapshot_rejected(self):
         with self.assertRaises(SimulationError):
             simulate_marketable_order(self.book(), side="BUY", quantity=D("1"), now_epoch=1006)
