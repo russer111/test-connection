@@ -835,6 +835,40 @@
         "Local tests reconstructed from fetched committed content, not byte-for-byte checkout/CI",
         "No provider failover integration or canonical code change"
       ]
+    },
+    {
+      "id": "authoritative-risk-input-provenance",
+      "project": "test-connection risk gate source audit",
+      "category": [
+        "risk-management",
+        "risk-inputs",
+        "portfolio-exposure",
+        "daily-loss",
+        "valuation-freshness",
+        "provenance"
+      ],
+      "repository": "russer111/test-connection",
+      "branch": "research/knowledge-base-expansion",
+      "confidence": "SOURCE-VERIFIED-DESIGN-ONLY",
+      "revision": "risk_policy 7ce6eab52b1af4aa52b0cbb9b15d310b9697f6fb; risk_integration 9387d89b41525841f92cc1f9fdfc9968d6aa2909; risk_runtime 4291375492486ca8845b574c73e6fa2d30923dcd; paper_controller 30296f0fc84523a387e5c9ed79cd1627ecd71b9d; strategy_performance 2965ec6c64c81f5dbbba1d4cdfd8adf8729768a7",
+      "files": [
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/AUTHORITATIVE_RISK_INPUTS_AND_EXPOSURE.md"
+        }
+      ],
+      "findings": [
+        "Daily loss and max asset exposure are supplied by caller through PaperRiskContext and not independently derived in the risk integration",
+        "Equity history checks timestamps are increasing but does not enforce maximum age",
+        "RiskManager has spread/data-age/slippage checks but no order notional or reserved exposure budget",
+        "Controller does perform actual ledger reconciliation; preserve this positive control"
+      ],
+      "project_use": "Future authoritative risk snapshot contract; should bind ledger high-water mark, valuation freshness and derived exposure metrics to each risk event.",
+      "adoption": "DESIGN_ONLY",
+      "limits": [
+        "No production code or schema changes",
+        "No stale-equity exploit reproduced",
+        "No live execution"
+      ]
     }
   ]
 }
