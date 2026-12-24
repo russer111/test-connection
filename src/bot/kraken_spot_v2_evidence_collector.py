@@ -202,18 +202,21 @@ class KrakenSpotV2Stream:
             raw = await asyncio.wait_for(websocket.recv(), timeout=remaining)
             message = self._decode(raw)
             if message.get("method") == "subscribe":
-                result = message.get("result")
-                if not isinstance(result, dict):
-                    raise ConnectionError("Kraken subscription acknowledgement result is malformed")
                 success = message.get("success")
-                channel = result.get("channel") or result.get("symbol") or "unknown"
+                result = message.get("result")
                 if type(success) is not bool:
                     raise ConnectionError("Kraken subscription acknowledgement success flag is malformed")
                 if success is not True:
+                    channel = (
+                        result.get("channel") if isinstance(result, dict)
+                        else message.get("channel", "unknown")
+                    )
                     reason = message.get("error") or "unspecified rejection"
                     raise ConnectionError(
                         f"Kraken rejected {channel} subscription: {str(reason)[:180]}"
                     )
+                if not isinstance(result, dict):
+                    raise ConnectionError("Kraken subscription acknowledgement result is malformed")
                 channel = result.get("channel")
                 symbol = result.get("symbol")
                 if channel not in expected or symbol != self.adapter.symbol or channel in acknowledged:
