@@ -128,3 +128,27 @@ async def test_trade_id_conflicting_payload_is_rejected(tmp_path):
     with pytest.raises(ValueError, match="Conflicting"):
         await store.save_venue_spot_trade_evidence(_trade(now, price="65001"))
     await store.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_okx_l2_uses_adapter_source_id_and_native_sequence(tmp_path):
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'okx-l2.db'}")
+    await store.initialize()
+    now = datetime.now(UTC)
+    observation = _l2(now)
+    snapshot_digest = observation["snapshot_payload_sha256"]
+    observation.update({
+        "provider_id": "okx_spot",
+        "source_id": "okx_spot_l2",
+        "endpoint_id": "okx_v5_public_spot_ws",
+        "upstream_ids": ["exchange:okx"],
+        "sequence_semantics": "okx_seq_id_prev_seq_id",
+        "sequence_id": "9002",
+        "sequence_metadata": {"seq_id": 9002, "prev_seq_id": 0},
+        "evidence_sha256": hashlib.sha256(
+            b"okx_spot-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_digest)
+        ).hexdigest(),
+    })
+    saved_id = await store.save_venue_spot_l2_evidence(observation)
+    assert saved_id > 0
+    await store.engine.dispose()
