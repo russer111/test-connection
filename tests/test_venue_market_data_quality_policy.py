@@ -58,3 +58,35 @@ def test_coinbase_and_kraken_remain_disabled_until_integrity_evidence_is_wired()
 
 def test_unknown_provider_fails_closed():
     assert get_venue_quality_policy("unknown_exchange") is None
+
+
+
+def test_binance_policy_matches_persisted_evidence_lineage():
+    policy = get_venue_quality_policy("binance")
+    assert policy is not None
+    assert policy.book_source_id == "binance_spot_l2"
+    assert policy.trade_source_id == "binance_spot_trades"
+    assert policy.upstream_root == "exchange:binance"
+    assert policy.accepts_book(
+        provider_id="binance",
+        source_id="binance_spot_l2",
+        market_type="spot",
+        endpoint_id="binance_spot_ws_diff_depth+rest_depth_snapshot",
+        upstream_roots=("exchange:binance",),
+        sequence_id="123456",
+        sequence_metadata={"last_update_id": 123456},
+    )
+    assert policy.accepts_trades(
+        provider_id="binance",
+        source_id="binance_spot_trades",
+        market_type="spot",
+        endpoint_id="binance_spot_ws_aggtrade",
+        upstream_roots=("exchange:binance",),
+    )
+    assert not policy.accepts_trades(
+        provider_id="binance",
+        source_id="binance_spot_aggtrade",
+        market_type="spot",
+        endpoint_id="binance_spot_ws_aggtrade",
+        upstream_roots=("exchange:binance",),
+    )
