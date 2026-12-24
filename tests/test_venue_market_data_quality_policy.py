@@ -1,5 +1,3 @@
-import pytest
-
 from bot.venue_market_data_quality_policy import get_venue_quality_policy
 
 
