@@ -1,0 +1,200 @@
+# Canonical implementation gap analysis
+
+**Review date:** 2026-12-25  
+**Reviewed repository:** `russer111/test-connection`  
+**Reviewed branch:** `foundation/modular-bot`  
+**Reviewed HEAD:** `7f3bd1e2ee7af3b9585fd9c42fb181267efe221d`  
+**Scope:** read-only source and test review of selected risk, portfolio, order-book, market-data, paper-ledger and THORChain modules. This is not a full security audit and no production code was changed.
+
+## 1. Executive summary
+
+The canonical branch already contains substantial safety scaffolding. It is not accurate to say the platform lacks risk controls or order-book sequence validation: it has a multi-state fail-closed paper risk policy, persisted risk audit, accounting reconciliation, an atomic single-fill ledger transaction, Binance Spot snapshot bridging and sequence-gap rejection, freshness checks, exponential reconnect supervision, and a paper-only controller.
+
+However, this does not yet amount to a complete multi-asset/multi-currency trading platform or realistic execution simulator. The highest-priority gaps are:
+
+1. **Shared capital across strategies is not reserved atomically.** Current paper portfolios are keyed per strategy and use one cash currency. The ledger reads portfolio/position rows without an explicit row lock or conditional balance update before writing a fill. Separate simultaneous intents could race; this must be verified with concurrency tests and corrected before strategies share capital.
+2. **Risk authorization is not transactionally bound to the exact fill at the persistence layer.** The controller creates an intent fingerprint, and the risk event stores it, but `record_paper_fill` checks event ID/key, NORMAL state, strategy and allow-entry flag without comparing the persisted fingerprint to the fill's exact asset/side/quantity/price/fee/quote. Add DB-level binding so bypassing the controller cannot reuse a valid NORMAL event for a different fill.
+3. **Portfolio and paper accounting are USD/single-quote-currency only.** `portfolio.py` rejects any base currency except USD; paper ledger enforces one base-currency cash account and paper fill quote must equal that base. This conflicts with the agreed multi-currency core and prevents proper BTC-, USDC-, ETH- or other quote-currency subledgers and cross-currency NAV.
+4. **THORChain quote API returns raw JSON without a validated quote contract.** `quote_swap` checks basic required strings and positive amount but does not reject bool/non-int amount, validate streaming parameters, parse expected output/fees/slippage/expiry/route fields, or calculate a normalized all-in cost. Tests currently cover only retry on a transient 503.
+5. **Paper fills are deterministic/immediate, not execution-realistic.** No queue priority, partial fills, time-to-fill, cancel ambiguity, latency, market impact or pool-state movement model is present in the guarded mock engine. Strategy performance must not be interpreted as executable live expectancy until these are modeled.
+
+## 2. Positive controls already implemented
+
+| Area | Verified implementation | Assessment |
+|---|---|---|
+| Risk policy | `risk_policy.py`: NORMAL / DEFENSIVE / PROTECT / EMERGENCY / BLOCKED; finite numeric validation; unhealthy controls block | Good foundation; paper-only |
+| Risk runtime | `risk_runtime.py`: journal preflight; decision audit; append failure downgrades to BLOCKED | Good fail-closed persistence adapter |
+| Risk + accounting integration | `paper_controller.py`: reconciles ledger before risk evaluation; binds market evidence; persists risk before paper fill | Good control chain |
+| Paper ledger | `storage.py:record_paper_fill`: single DB transaction updates cash, position and append-only fill event; duplicate event keys checked | Correct atomic unit for one fill; concurrency caveat below |
+| Reconciliation | `paper_reconciliation.py`: rebuilds cash, positions and realized P&L from event journal; verifies payload hashes and risk authorization | Strong paper-accounting control; needs stress and long-history tests |
+| Market data quality | `market_data_quality.py`: source, symbol, timestamp, heartbeat/sample freshness, trade coverage and market-observation fingerprint checks | Strong fail-closed evidence envelope; BTC gate is source-specific |
+| Binance Spot order book | `orderbook_stream.py`: buffer before snapshot, bridge `U/u`, reject gaps, ignore duplicates, parse Decimal levels, atomic diff apply, reject crossed/empty book, stale/future event checks | Good venue-specific sequence control; no universal cross-venue abstraction yet |
+| Stream supervision | `collector.py:run_order_book_symbol`: discard/rebuild on exception, degraded heartbeat, exponential backoff up to 30s | Reconnect/resnapshot behavior present |
+| Portfolio valuation | `portfolio.py`, `paper_valuation.py`: explicit provider identity and freshness; withhold complete NAV when any quote missing/stale/invalid | Good conservative valuation; USD-only limitation |
+| Live execution boundary | THORChain client is read-only; paper broker/controller simulate only; live flag explicitly rejected | Correctly disabled; no authorization to add live sends |
+
+## 3. Prioritized findings
+
+### P0 — resolve before any multi-strategy shared-capital paper run or future live execution
+
+#### GAP-001: No shared portfolio-level atomic reservation
+
+**Evidence**
+- `src/bot/storage.py`: `PaperPortfolio` is keyed by `strategy_id`; `record_paper_fill` reads portfolio and position rows then updates them in a transaction.
+- Fill transaction validates available virtual cash, but selected code does not show `SELECT ... FOR UPDATE`, a compare-and-swap balance update, or a portfolio-wide reservation table.
+- `PaperExecutionController.execute_once` performs risk evaluation and then records the fill in separate transactions.
+- The portfolio is per strategy, so strategies do not currently compete against one shared capital pool.
+
+**Risk:** two concurrent strategy intents can both pass a stale cash/exposure snapshot; a risk authorization can also become stale between risk event and fill persistence. A transaction around one fill does not itself serialize different intents.
+
+**Required work**
+1. Define a shared portfolio/account ID independent of strategy ID.
+2. Reserve cash, position and gross/net exposure atomically under a database transaction/row lock or conditional update.
+3. Persist reservation intent and expiry; release/consume it exactly once.
+4. Enforce portfolio-level and strategy-level caps together.
+5. Add concurrent async tests: two strategies spend same remaining cash, same asset concentration, simultaneous buy/sell, duplicate intent, transaction rollback, PostgreSQL isolation behavior.
+6. Reconcile reservations after restart; unknown reservation state blocks new risk.
+
+**Status:** NOT IMPLEMENTED / HIGH CONFIDENCE from selected source review.
+
+#### GAP-002: Persisted risk decision is not bound to the exact persisted fill
+
+**Evidence**
+- `paper_controller.py` computes `_intent_fingerprint(proposal, market, fill_event_key)` and passes it into `evaluate_and_record_risk_decision`.
+- `risk_runtime.py` persists `intent_fingerprint` in risk payload.
+- `storage.py:record_paper_fill` checks that the referenced risk event exists, is NORMAL, belongs to the strategy and permits simulated entries. It does not compare the stored fingerprint to the exact fill payload being committed.
+
+**Risk:** the storage method's own invariant is weaker than the controller-level invariant. A future alternate caller or refactor could pair a valid NORMAL authorization with a different fill payload.
+
+**Required work**
+1. Recompute the canonical fingerprint inside the storage transaction from strategy, venue, symbol, side, quantity, reference price, fee, slippage, quote identity, market observation fingerprint and fill key.
+2. Compare to the persisted risk-event fingerprint before cash/position mutation.
+3. Include the authorization profile version and market-data evidence fingerprint in the binding.
+4. Add tampering tests for each individual field and for cross-strategy/cross-market reuse.
+
+**Status:** NOT IMPLEMENTED at persistence boundary / HIGH CONFIDENCE.
+
+### P1 — required before credible multi-asset/multi-currency strategy comparison
+
+#### GAP-003: Multi-currency accounting and portfolio construction
+
+**Evidence**
+- `src/bot/portfolio.py:load_portfolio_positions` accepts only `base_currency == USD`.
+- `PaperPortfolio` stores one base currency and one cash balance.
+- `record_paper_fill` requires quote currency to equal portfolio base currency.
+- `paper_ledger.py` explicitly documents that multi-currency cash balances and cross-currency valuation are unsupported.
+
+**Risk:** the current architecture cannot faithfully compare strategies whose natural quote currencies differ, or track separate USD/USDT/USDC/BTC/ETH balances and conversion legs. It can encourage accidental conversion of every strategy's result into USD before measuring native-currency risk.
+
+**Required work**
+1. Add per-currency cash subledgers, not one mixed float balance.
+2. Model FX/crypto conversion as explicit two-sided ledger events with fees and timestamps.
+3. Keep native-currency P&L and translated reporting P&L separate.
+4. Add FX/peg depeg source-quality gates and conversion freshness.
+5. Reconcile each currency independently; prohibit implicit conversion.
+6. Add tests for multi-quote positions, cross-currency fills, conversion fee and partial conversion failure.
+
+**Status:** EXPLICITLY UNSUPPORTED IN CURRENT IMPLEMENTATION / HIGH CONFIDENCE.
+
+#### GAP-004: THORChain quote response contract and economics are not normalized
+
+**Evidence**
+- `src/bot/providers/thorchain.py:quote_swap` passes input parameters to THORNode and returns the raw dictionary.
+- Amount check is `amount_base_units <= 0`, without strict integer/non-bool validation.
+- Optional streaming parameters are passed without local range/relationship validation.
+- `tests/test_thorchain.py` contains a single transient-503 retry test; no quote-schema, expiry, fee, route, minimum-output or amount-bound tests were found in the selected test file.
+
+**Risk:** callers can misinterpret a structurally incomplete, stale or economically non-comparable quote. Raw API response is not a risk approval.
+
+**Required work**
+1. Add strict request types: integer base units (reject bool), canonical asset identifiers, validated destination format and streaming constraints.
+2. Parse into a versioned typed quote object; reject missing/negative/non-finite amounts.
+3. Validate quote timestamp/expiry and re-fetch before any future user-approved swap.
+4. Normalize inbound/outbound fees, liquidity/swap fee, affiliate fee, network fee, expected output, recommended minimum, hard min-out and refund risk.
+5. Simulate conservative execution and price impact; calculate net received in both source and destination currencies.
+6. Add recorded fixtures and malformed/stale/expired/zero-output tests. Keep read-only.
+
+**Status:** PARTIAL / HIGH CONFIDENCE.
+
+#### GAP-005: Paper execution realism is not sufficient for strategy promotion
+
+**Evidence**
+- `DeterministicMockPaperEngine` proposes a fixed quantity.
+- `PaperBroker` creates a paper fill after checks; no queue/latency/partial-fill model appears in selected controller/broker contract.
+- No selected controller API models cancel-pending ambiguity or venue acknowledgements.
+
+**Risk:** optimistic immediate fills can overstate profitability, especially in thin pools, small-cap tokens, wide spreads, and depth-dependent strategies.
+
+**Required work**
+1. Add conservative fill models by venue and order type.
+2. Include spread crossing, queue position, latency, partial fills, cancel latency, market impact, fees and minimum notional.
+3. For THORChain, replay pool reserve changes, swap fee, streaming intervals, outbound delay and refund outcomes.
+4. Compare optimistic/base/stress fill models; strategy promotion must use base/stress results.
+5. Persist model version and assumptions with every simulated fill.
+
+**Status:** PARTIAL / HIGH CONFIDENCE.
+
+#### GAP-006: Market data remains Binance-centric; no independent execution-quality failover
+
+**Evidence**
+- `docs/INDEPENDENT_MARKET_DATA_AND_INTEGRITY.md` says the BTC quality gate requires Binance and `binance_spot_diff_depth`.
+- CoinGecko and DeFiLlama are broad quote/catalogue/stablecoin context, not independent tick-level L2 failover.
+- Current Binance Spot order-book stream is carefully sequence-checked, but it is one venue.
+
+**Risk:** a venue outage, local API degradation, venue-specific anomaly or bad constituent market can suppress or distort the reference evidence. A second dashboard that republishes Binance data is not independent.
+
+**Required work**
+1. Add one genuinely independent raw venue feed plus an independent benchmark/reference-rate family.
+2. Keep raw source lineage and timestamps; do not merge sources into an opaque average.
+3. Compare venue spread, mid-price divergence, trade coverage and depth independently.
+4. Require minimum independent-source quorum by strategy and asset liquidity tier.
+5. Treat source disagreement as BLOCKED/DEGRADED, not as permission to pick the convenient quote.
+
+**Status:** PARTIAL / EXPLICITLY DOCUMENTED LIMITATION.
+
+#### GAP-007: Depth integrity is venue-specific and needs formal adapter contract
+
+**Evidence**
+- Binance Spot implementation has correct `U/u` snapshot-bridge and gap checks, with resync in collector supervisor.
+- Current data-quality envelope binds sample ID, source venue/symbol and observation fingerprint, but selected code is not a reusable native-sequence/checksum adapter contract for multiple exchanges/DEX feeds.
+
+**Required work**
+1. Define per-venue snapshot, sequence, checksum, heartbeat, timestamp and resync contract.
+2. Ensure invalid book state cannot publish a healthy sample after gap/disconnect.
+3. Add replay fixtures for duplicate, gap, out-of-order, snapshot race, crossed book, stale/future event, queue overflow and reconnect.
+4. Preserve raw messages separately from sampled depth metrics.
+
+**Status:** Binance Spot control IMPLEMENTED; multi-venue abstraction PARTIAL.
+
+### P2 — optimization and scale after P0/P1
+
+#### GAP-008: Research data storage benchmark not yet performed
+
+Parquet/Arrow is not implemented as an approved analytical data path. Current SQL store remains the operational source. Benchmark row groups, compression, partition cardinality, tiny-file compaction, read/write CPU/RAM, replay determinism and numeric/timestamp fidelity before selecting any format.
+
+#### GAP-009: Risk thresholds and risk inputs need calibration/lineage
+
+Risk policy is fail-closed and deliberately requires explicit profiles. However, the actual max asset exposure and daily loss values are supplied by caller, not derived inside the policy from an authoritative shared multi-currency portfolio snapshot. Profile thresholds are not empirically calibrated in this review. Keep conservative fixed guardrails, record input provenance and avoid optimizer-owned thresholds.
+
+#### GAP-010: Historical data and strategy evaluation require broader robustness matrix
+
+Current evaluation hard gates are a useful foundation. Before promotion, expand tests for no-lookahead, survivorship/universe changes, missing candles, stale prices, warmup/recursive indicator convergence, regime splits, walk-forward/holdout separation, multiple-testing/data-snooping, delisted tokens, fees, slippage, queue and liquidity constraints.
+
+## 4. Recommended engineering sequence
+
+1. **P0.1:** add fingerprint enforcement in storage transaction and adversarial tests.
+2. **P0.2:** introduce shared portfolio identity and atomic reservation primitives; concurrency tests on PostgreSQL semantics before paper strategies share capital.
+3. **P1.1:** define multi-currency ledger/accounting schema proposal and migration plan; no migration until reviewed.
+4. **P1.2:** implement typed read-only THORChain quote normalization and fixture-based validation.
+5. **P1.3:** upgrade paper fill simulation with queue/latency/partial-fill/cancel and DEX pool movement.
+6. **P1.4:** add second independent market-data venue and source-quorum gates.
+7. **P2:** benchmark analytical storage and expand strategy robustness evaluation.
+
+## 5. Boundaries
+
+- This document is a source review, not a penetration test or full audit.
+- No changes were made to `foundation/modular-bot`, production code, migrations, database, Railway, secrets, wallets or runtime settings.
+- No CEX execution or wallet signing/broadcast is introduced or authorized.
+- AIH and AI Model Intelligence/Orchestration remain paused.
+- Do not merge this research branch into canonical without explicit approval.
+- The next code change should be isolated to one P0 invariant, with tests and a reviewed PR; no broad refactor.
