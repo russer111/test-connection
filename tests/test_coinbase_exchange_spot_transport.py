@@ -74,7 +74,7 @@ def test_transport_subscribes_to_public_book_matches_and_heartbeat(monkeypatch):
 
     socket = FakeWebSocket(market_frames())
     monkeypatch.setattr(module.websockets, "connect", lambda *args, **kwargs: socket)
-    books, trades, trade_digests = [], [], []
+    books, trades, trade_digests, heartbeats = [], [], [], []
 
     async def on_book(observation):
         books.append(observation)
@@ -83,9 +83,12 @@ def test_transport_subscribes_to_public_book_matches_and_heartbeat(monkeypatch):
         trades.extend(batch)
         trade_digests.append(raw_digest)
 
+    async def on_heartbeat(sequence, last_trade_id, observed_trade_id, received_at, confirmed, payload):
+        heartbeats.append((sequence, last_trade_id, observed_trade_id, confirmed, payload))
+
     with pytest.raises(ConnectionError, match="fake socket exhausted"):
         asyncio.run(CoinbaseExchangeSpotWebSocketTransport().run_once(
-            "BTC-USD", on_book, on_trades,
+            "BTC-USD", on_book, on_trades, on_heartbeat,
         ))
 
     assert socket.closed
