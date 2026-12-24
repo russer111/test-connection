@@ -149,10 +149,12 @@ def test_transport_rejects_missing_required_channel_ack(monkeypatch):
     async def unused(*args, **kwargs):
         raise AssertionError("market callback must not run")
 
-    with pytest.raises(ConnectionError, match="all required channels"):
+    with pytest.raises(ConnectionError, match="acknowledgement incomplete") as exc:
         asyncio.run(CoinbaseExchangeSpotWebSocketTransport().run_once(
             "BTC-USD", unused, unused,
         ))
+    assert "matches" in str(exc.value)
+    assert "heartbeat" in str(exc.value)
 
 
 def test_transport_validates_limits():
