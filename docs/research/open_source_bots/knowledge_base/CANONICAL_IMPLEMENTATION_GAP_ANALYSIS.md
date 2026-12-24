@@ -307,3 +307,12 @@ Catalog: 18 records. Research branch remains isolated; no merge. No canonical pr
 Reviewed canonical PaperBroker, RiskManager, MarketObservation, PaperExecutionController, market_liquidity analyzer and paper tests. PaperBroker checks spread and an estimated-slippage ceiling, but the fill notional/price uses proposal.reference_price; the estimated slippage is not applied to execution price. The deterministic mock uses last/mid. No L2 consumption, side-aware VWAP, partial fill, passive queue, latency distribution or cancel/replace ambiguity is modeled. Separate market_liquidity analyzer is explicitly REST snapshot-only and excludes fees/latency/impact; it is not the fill engine.
 
 Added PAPER_EXECUTION_SIMULATION_GAP_ANALYSIS.md and an isolated Decimal depth-consuming marketable-order simulator with 11 tests. Local Python 3.13 harness: 11/11 passed. Qualification: no byte-for-byte repository checkout and no CI due outbound DNS restriction. The prototype does not model passive queues or live execution. CEX read-only book simulation must remain separate from THORChain DEX quote simulation.
+
+
+### GAP-006 — independent market-data quorum integration
+
+The canonical market_data_sources.py already implements SourceLineage, MarketDataObservation and pairwise-disjoint upstream quorum with freshness/future-date filters; tests cover correlated aggregators, unknown lineage, stale/future data and dispersion. This should be reused, not rewritten.
+
+The helper is not wired into the reviewed active path: MarketDataQualityReport binds a single MarketObservation; PaperExecutionController/risk_runtime do not call the quorum helper. QuorumAssessment.eligible only checks source count and does not gate max price dispersion. Duplicate source IDs use setdefault (first input wins), so conflicting revisions are input-order dependent. MarketDataObservation accepts float prices via Decimal(str(...)). Lineage is declared metadata, not authenticated proof.
+
+Added MULTI_SOURCE_MARKET_DATA_QUORUM_INTEGRATION.md and an isolated fail-closed Decimal dispersion wrapper with 8 tests. Local Python 3.13 harness: 8/8 passed. Qualification: reconstructed from fetched source, not byte-for-byte checkout or CI. No canonical change.
