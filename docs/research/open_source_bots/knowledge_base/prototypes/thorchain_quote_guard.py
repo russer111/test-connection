@@ -4,7 +4,6 @@ Research-only pure Python reference. It never signs, builds, or broadcasts a tra
 It deliberately does not retain or return the ephemeral inbound address.
 """
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 import re
 from typing import Any
 
@@ -33,18 +32,6 @@ def _integer(value: Any, field: str, *, minimum: int = 0) -> int:
     return parsed
 
 
-def _decimal(value: Any, field: str) -> Decimal:
-    if isinstance(value, (bool, float)):
-        raise QuoteValidationError(f"{field} must not be bool or binary float")
-    try:
-        amount = value if isinstance(value, Decimal) else Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        raise QuoteValidationError(f"{field} is not a valid decimal") from None
-    if not amount.is_finite() or amount < 0:
-        raise QuoteValidationError(f"{field} must be finite and non-negative")
-    return amount
-
-
 @dataclass(frozen=True)
 class QuoteRequest:
     from_asset: str
@@ -58,12 +45,12 @@ class QuoteRequest:
         _text(self.from_asset, "from_asset")
         _text(self.to_asset, "to_asset")
         _text(self.destination, "destination")
-        _integer(self.amount_base_units, "amount_base_units", minimum=1)
-        _integer(self.fetched_at_epoch, "fetched_at_epoch", minimum=1)
+        object.__setattr__(self, "amount_base_units", _integer(self.amount_base_units, "amount_base_units", minimum=1))
+        object.__setattr__(self, "fetched_at_epoch", _integer(self.fetched_at_epoch, "fetched_at_epoch", minimum=1))
         if self.from_asset == self.to_asset:
             raise QuoteValidationError("from_asset and to_asset must differ")
         if self.liquidity_tolerance_bps is not None:
-            _integer(self.liquidity_tolerance_bps, "liquidity_tolerance_bps", minimum=1)
+            object.__setattr__(self, "liquidity_tolerance_bps", _integer(self.liquidity_tolerance_bps, "liquidity_tolerance_bps", minimum=1))
             if self.liquidity_tolerance_bps >= 10_000:
                 raise QuoteValidationError("liquidity_tolerance_bps must be below 10000")
 
@@ -130,9 +117,10 @@ def validate_quote(request: QuoteRequest, payload: dict[str, Any], *, now_epoch:
         raise QuoteValidationError("slippage/fee basis points must be below 10000")
     components = {}
     for component in ("affiliate", "outbound", "liquidity"):
-        if component in fees:
-            components[component] = _integer(fees[component], f"fees.{component}", minimum=0)
-    if len(components) == 3 and sum(components.values()) != fee_total:
+        if component not in fees:
+            raise QuoteValidationError(f"fees.{component} is required")
+        components[component] = _integer(fees[component], f"fees.{component}", minimum=0)
+    if sum(components.values()) != fee_total:
         raise QuoteValidationError("fee components do not sum to fees.total")
 
     streaming_out = payload.get("expected_amount_out_streaming")
