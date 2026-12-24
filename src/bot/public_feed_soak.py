@@ -86,6 +86,7 @@ async def _snapshot(store: MarketStore, db_path: Path, market: str) -> dict[str,
         "l2_rows_by_provider": {row["provider_id"]: int(row["row_count"]) for row in l2_counts},
         "trade_rows_by_provider": {row["provider_id"]: int(row["row_count"]) for row in trade_counts},
         "checkpoint_rows": checkpoint_count,
+        "health_events_file": "health-events.jsonl",
         "heartbeats": [dict(row) for row in heartbeats],
         "sqlite_page_bytes": page_size * page_count,
         "database_file_bytes": db_path.stat().st_size if db_path.exists() else 0,
@@ -102,6 +103,7 @@ async def run_soak(args: argparse.Namespace) -> Path:
     run_dir.mkdir(parents=True, exist_ok=False)
     db_path = run_dir / "evidence.sqlite3"
     telemetry_path = run_dir / "telemetry.jsonl"
+    health_events_path = run_dir / "health-events.jsonl"
     database_url = str(URL.create("sqlite+aiosqlite", database=str(db_path)))
     store = MarketStore(database_url=database_url)
     await store.initialize()
@@ -119,6 +121,9 @@ async def run_soak(args: argparse.Namespace) -> Path:
             service_name, state, last_error=detail,
             mark_success=state == "healthy", started=state == "starting",
         )
+        event = {"timestamp": _utc_now(), "provider": provider, "market": market, "state": state, "detail": detail}
+        with health_events_path.open("a", encoding="utf-8") as events:
+            events.write(json.dumps(event, sort_keys=True) + "\\n")
         LOGGER.info("%s %s %s %s", provider, market, state, detail or "")
 
     async def run_coinbase() -> None:
