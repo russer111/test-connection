@@ -5,7 +5,7 @@ observations are persisted separately before the instrument is reported healthy.
 """
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC
 from typing import Any, Awaitable, Callable
 
 from bot.okx_spot_adapter import (
