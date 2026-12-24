@@ -92,3 +92,18 @@ The cvxportfolio revision is GPL-3.0 in the inspected source headers. Zipline RE
 | Uniswap | Swaps / Routing / Swap Protection docs | Official docs pages accessed 25 Dec 2026 | min output/max input, deadline, route simulation, gas-aware routing, private swap protection; DOC-VERIFIED |
 
 Hummingbot executor is not approved for integration or execution. Its use of concurrent two-leg market orders is a leg-risk example, not a guarantee of atomic arbitrage.
+
+
+## NautilusTrader order and reconciliation deep audit (25 Dec 2026)
+
+Pinned revision: `d0439428ccd48fc9440e75405822e468923edfcd`.
+
+| File | Blob SHA | Review |
+|---|---|---|
+| `crates/risk/src/engine/mod.rs` | `fbfff3a0c23ddc201c14ba441e7c0b1e7a5b9d51` | SOURCE-VERIFIED: per-order balance/position reservations and risk checks |
+| `crates/execution/src/reconciliation/mod.rs` | `530e4886c97ab16e0475c9d2e13e052577a69118` | SOURCE-VERIFIED: order/fill/position reconciliation entry points and dedup |
+| `docs/concepts/execution/policies.md` | `7820c764d91489c8a12da50932a494d72cdc3691` | DOC-VERIFIED: retry idempotency, async persistence gap, startup policy |
+| `docs/concepts/execution/reconciliation_runtime.md` | `5807db4c9114c1cdd2f60cdc21825d422c6429ec` | DOC-VERIFIED: in-flight recovery and bounded retry behavior |
+| `docs/concepts/execution/reconciliation_startup.md` | `b3dc08916b363370640e0c228c4aa919a69b32b3` | DOC-VERIFIED: startup position reconciliation and fail-closed behavior |
+
+Source review is limited to these files and does not constitute a complete audit. No upstream code copied.
