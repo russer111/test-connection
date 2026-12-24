@@ -162,3 +162,35 @@ def test_kraken_l2_history_rejects_truncated_history_and_wrong_latest_row():
         [snapshot, snapshot], snapshot, "BTCUSD", "BTC", "USD",
         history_limit=2,
     )
+
+
+def test_kraken_l2_history_rejects_bad_event_count_and_missing_root():
+    adapter = KrakenSpotV2Adapter()
+    start = datetime.now(UTC)
+    snapshot = _kraken_book_row(adapter, start, kind="snapshot", row_id=1)
+    update = _kraken_book_row(
+        adapter, start + timedelta(seconds=1), kind="update",
+        bid_qty="1.3", row_id=2,
+    )
+    update.applied_event_count = 7
+    assert not kraken_spot_l2_history_integrity(
+        [snapshot, update], update, "BTCUSD", "BTC", "USD",
+    )
+    update.applied_event_count = 1
+    assert not kraken_spot_l2_history_integrity(
+        [update], update, "BTCUSD", "BTC", "USD",
+    )
+
+
+def test_kraken_l2_history_rejects_non_monotonic_persistence_order():
+    adapter = KrakenSpotV2Adapter()
+    start = datetime.now(UTC)
+    snapshot = _kraken_book_row(adapter, start, kind="snapshot", row_id=1)
+    update = _kraken_book_row(
+        adapter, start + timedelta(seconds=1), kind="update",
+        bid_qty="1.3", row_id=2,
+    )
+    update.persisted_at = start - timedelta(seconds=1)
+    assert not kraken_spot_l2_history_integrity(
+        [snapshot, update], update, "BTCUSD", "BTC", "USD",
+    )
