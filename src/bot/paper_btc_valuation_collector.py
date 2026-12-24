@@ -42,7 +42,10 @@ async def collect_paper_btc_valuation_snapshot(
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("observed_at must be timezone-aware")
     now = now.astimezone(UTC)
-    portfolio = await store.get_paper_portfolio(strategy_id, event_limit=1)
+    # Reconcile the materialized position table against the immutable fill journal
+    # before using it for valuation. A manually inserted PaperPosition must never
+    # become a trusted asset merely because market quotes happen to exist.
+    portfolio = await store.get_paper_portfolio(strategy_id, event_limit=500)
     if portfolio is None:
         raise ValueError("paper portfolio does not exist")
     if portfolio.get("status") != "ACTIVE":
@@ -51,7 +54,52 @@ async def collect_paper_btc_valuation_snapshot(
         raise ValueError("only BTC-denominated paper portfolios are supported")
     if portfolio.get("live_execution_enabled") is not False:
         raise ValueError("paper portfolio must explicitly keep live execution disabled")
+    events = portfolio.get("events")
+    if not isinstance(events, list):
+        raise ValueError("BTC paper ledger reconciliation failed: event_history_unavailable")
+    if len(events) >= 500:
+        return {
+            "persisted": False,
+            "reason": "paper_ledger_event_history_truncated",
+            "evidence": None,
+            "valuation": None,
+            "live_execution_enabled": False,
+        }
+    journal_quantities: dict[str, Any] = {}
+    for event in events:
+        if not isinstance(event, dict) or event.get("event_type") != "FILL":
+            continue
+        asset = str(event.get("asset") or "").strip().upper()
+        side = str(event.get("side") or "").strip().upper()
+        try:
+            quantity = Decimal(str(event.get("quantity")))
+        except (TypeError, ValueError, InvalidOperation) as exc:
+            raise ValueError("BTC paper ledger reconciliation failed: invalid_fill_quantity") from exc
+        if (
+            not asset or side not in {"BUY", "SELL"}
+            or not quantity.is_finite() or quantity <= 0
+        ):
+            raise ValueError("BTC paper ledger reconciliation failed: invalid_fill")
+        current = journal_quantities.get(asset, Decimal("0"))
+        journal_quantities[asset] = current + quantity if side == "BUY" else current - quantity
+        if journal_quantities[asset] < 0:
+            raise ValueError(
+                f"BTC paper ledger reconciliation failed: negative_journal_position:{asset}"
+            )
+    journal_assets = {asset for asset, quantity in journal_quantities.items() if quantity > 0}
     positions = portfolio.get("positions")
+    if not isinstance(positions, list):
+        raise ValueError("paper portfolio positions are malformed")
+    materialized_assets = {
+        str(position.get("asset") or "").strip().upper()
+        for position in positions if isinstance(position, dict)
+    }
+    mismatches = sorted(journal_assets.symmetric_difference(materialized_assets))
+    if mismatches:
+        raise ValueError(
+            "BTC paper ledger reconciliation failed: position_presence_mismatch:"
+            + ",".join(mismatches)
+        )
     if not isinstance(positions, list):
         raise ValueError("paper portfolio positions are malformed")
 
