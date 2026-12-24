@@ -316,3 +316,10 @@ The canonical market_data_sources.py already implements SourceLineage, MarketDat
 The helper is not wired into the reviewed active path: MarketDataQualityReport binds a single MarketObservation; PaperExecutionController/risk_runtime do not call the quorum helper. QuorumAssessment.eligible only checks source count and does not gate max price dispersion. Duplicate source IDs use setdefault (first input wins), so conflicting revisions are input-order dependent. MarketDataObservation accepts float prices via Decimal(str(...)). Lineage is declared metadata, not authenticated proof.
 
 Added MULTI_SOURCE_MARKET_DATA_QUORUM_INTEGRATION.md and an isolated fail-closed Decimal dispersion wrapper with 8 tests. Local Python 3.13 harness: 8/8 passed. Qualification: reconstructed from fetched source, not byte-for-byte checkout or CI. No canonical change.
+
+
+### GAP-007 — authoritative risk-input provenance and freshness
+
+The risk policy correctly fails closed for invalid/missing values and health flags; drawdown is derived from an equity curve; runtime probes journal health and PaperExecutionController performs ledger reconciliation. However daily_loss_pct and max_asset_exposure_pct are caller-supplied through PaperRiskContext and passed unchanged into the risk gate. RiskIntegration explicitly says these metrics are not inferred from the equity curve. RiskRuntime persists the numbers but not their source snapshot IDs/as-of/valuation coverage/calculation version. The equity curve validator checks order and positive values but no maximum age. RiskManager has no independent max-order-notional or reserved-exposure budget (GAP-001).
+
+Added AUTHORITATIVE_RISK_INPUTS_AND_EXPOSURE.md with a typed immutable RiskInputSnapshot design, flow-adjusted daily loss, per-asset exposure from fresh marks, equity freshness, snapshot/ledger version binding and acceptance tests. Design-only; no code change.
