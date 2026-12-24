@@ -351,3 +351,13 @@ Source-level review confirms that the controller calculates and persists an inte
 This means a direct caller of the storage API can pair a valid NORMAL risk event for the same strategy with different fill fields under a new ledger event key, subject to cash/position checks. The ordinary controller route is stricter, but the persistence boundary does not independently enforce that authorization. This is a P1 paper-accounting integrity gap, not evidence of live-order exposure; the reviewed paper controller has no exchange/signing/live-order path.
 
 Added `RISK_AUTHORIZATION_TO_LEDGER_BINDING_GAP.md` with exact source blob SHAs, scope, limitations and a repair/test proposal. No production code or schema changed. No executable reproduction, PostgreSQL test or CI run was performed.
+
+### GAP-001 — concurrent paper fills can overwrite shared cash and position state
+
+Source-level review of `MarketStore.record_paper_fill` confirms that the transaction reads `PaperPortfolio` and `PaperPosition` without `FOR UPDATE`, validates cash/quantity in Python, then writes absolute values calculated from those unlocked reads. The engine does not set an isolation level, so PostgreSQL normally uses Read Committed. Different event keys can therefore race on one strategy portfolio: two buys can both validate against the same cash snapshot and overwrite cash with stale values; two sells can both validate against the same position and oversell. These are credible interleavings, not yet reproduced PostgreSQL incidents.
+
+The unique ledger event key prevents duplicate reuse of one key but does not serialize distinct fills. The read-only paper reconciliation can detect negative rebuilt cash, sell-exceeds-rebuilt-position and stored-vs-journal mismatch, but it does not prevent the race.
+
+Recommended: lock the strategy portfolio row with `SELECT ... FOR UPDATE` before reading cash/position; require every writer to use the same lock order; keep the accounting transaction short; add compatible DB constraints and deterministic PostgreSQL multi-connection tests. For future shared capital across strategies, use a portfolio/account lock independent of strategy. Do not enable concurrent paper fills or shared-capital mode until tests pass.
+
+Added `CONCURRENT_PAPER_FILL_ACCOUNTING_GAP.md` with exact source evidence, scenarios, official PostgreSQL references, repair proposal and a 10-case concurrency matrix. No production code or schema changed. No PostgreSQL concurrency test or CI run was performed.
