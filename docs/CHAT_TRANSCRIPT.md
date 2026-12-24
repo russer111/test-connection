@@ -3913,3 +3913,24 @@ Commit IDs:
 - `9b078c3409d0987e0e3e0c05221547b1b728deab` — gap analysis document.
 - `7964732b2d104dfe4c1c564ade08c69cf254fffa` — index.
 - `c26f45dba7ae5d21a443ab59d5be7fea1703f355` — catalog.
+
+
+### 25.12.2026 — GAP-002 fingerprint prototype and GAP-001 PostgreSQL reservation design
+
+По команде пользователя продолжено аудит-исследование в изолированной ветке `research/knowledge-base-expansion`.
+
+**GAP-002 — exact risk intent binding**
+- Добавлен оригинальный reference model `prototypes/risk_intent_fingerprint.py`: canonical sorted JSON + SHA-256 over portfolio/strategy/venue/market/side/assets/Decimal quantity/limit price/max fee/fee asset/quote version.
+- Добавлен тестовый файл `prototypes/test_risk_intent_fingerprint.py` с 12 adversarial/unit cases: Decimal canonicalization, partial/full fills, identity tampering, quantity cap, BUY/SELL limit direction, fee cap, changed intent, malformed/denied authorization, bool/NaN rejection and required fill ID.
+- Добавлен `RISK_INTENT_FINGERPRINT_REFERENCE_MODEL.md` с явными ограничениями: in-memory prototype; digest не является authentication; production recomputation must happen inside fill transaction; cumulative multi-fill caps, DB locks and unique venue fill identity still required.
+- Commit IDs: `af23101e76fe0c4b59808ad4a3ec313020768e00` (prototype), `2a32c20bf42ae945f9d00de5e5a232cf5fb48e92` (tests), `bc01d16ef7ad3a10335842ab1f8d3f3b9549a24f` (design doc), `4ef47bda496d6ec9adcf35975abdc44642de270b` (gap analysis), `734c6ee232583b15578e5e8bb592f5f26bf67005` (index), `1282fef2037a3aa25d6389402d253cbdfdef9e56` (catalog).
+- **Tests have NOT been executed.** No pass status claimed; no local runtime or CI invoked.
+
+**GAP-001 — PostgreSQL shared-capital reservation**
+- Reviewed official PostgreSQL documentation for row-level locks, transaction isolation, serialization failures, unique constraints and ON CONFLICT semantics.
+- Added `ATOMIC_SHARED_CAPITAL_RESERVATIONS.md`: initial design candidate uses shared portfolio row lock, deterministic subledger lock order, authoritative reread, conditional balance update, unique `(portfolio_id,intent_id)`, fingerprint verification in the same transaction, atomic consume/release and UNKNOWN reservation state for unresolved side effects.
+- Added 10-case real-PostgreSQL concurrency test plan. No disposable PostgreSQL test was run; design-only.
+- Commit IDs: `bb042d2422aa2c742a65bd7e3e4b2ddca995515a` (design), `45cdc2ca2fc5ae53365e058bb48beb98c699f3e6` (gap analysis), `ef581f43655f9499cf9d678ff1ea5e2a97fd753b` (index), `15f500128ffdb56f855eb5f65990663f69b087f4` (catalog).
+- Catalog now has 16 records.
+
+**Boundaries:** no canonical production code, DB schema/migration, Railway, secrets, wallets, live transaction signing/broadcast or CEX execution changed. AIH and AI Model Intelligence/Orchestration remain paused. Research branch remains isolated; no merge.
