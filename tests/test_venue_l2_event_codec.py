@@ -232,7 +232,8 @@ def test_replay_keeps_book_depth_bounded_after_new_levels():
     first = coinbase_snapshot()
     second = make_update_event(
         first, event_time="t2", received_at="r2", raw_payload_sha256="7" * 64,
-        changes=[("bid", "60000.50", "0.5"), ("ask", "60001.50", "0.5")],
+        changes=[("bid", "59999.00", "0"), ("bid", "60000.50", "0.5"),
+                 ("ask", "60002.00", "0"), ("ask", "60001.50", "0.5")],
     )
     result = replay_events(
         [first, second], expected_provider="coinbase_exchange",
@@ -241,5 +242,20 @@ def test_replay_keeps_book_depth_bounded_after_new_levels():
     )
     assert len(result.bids) == 2
     assert len(result.asks) == 2
-    assert ("59999.00", "2.000") not in result.bids
-    assert ("60002.00", "3.000") not in result.asks
+    assert ("60000.50", "0.5") in result.bids
+    assert ("60001.50", "0.5") in result.asks
+
+
+
+def test_replay_fails_closed_instead_of_silently_truncating_book():
+    first = coinbase_snapshot()
+    second = make_update_event(
+        first, event_time="t2", received_at="r2", raw_payload_sha256="8" * 64,
+        changes=[("bid", "60000.50", "0.5")],
+    )
+    with pytest.raises(VenueL2ReplayError, match="exceeds configured book depth"):
+        replay_events(
+            [first, second], expected_provider="coinbase_exchange",
+            expected_instrument="BTCUSD", expected_base_asset="BTC",
+            expected_quote_asset="USD", max_levels=2,
+        )
