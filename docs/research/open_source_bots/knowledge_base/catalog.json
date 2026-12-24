@@ -297,6 +297,63 @@
       "limits": [
         "Moving main branch snapshot; pin revision for source review"
       ]
+    },
+    {
+      "id": "nautilus-order-reconciliation-safety",
+      "project": "NautilusTrader",
+      "category": [
+        "order-risk",
+        "reservations",
+        "reconciliation",
+        "idempotency",
+        "restart-recovery"
+      ],
+      "repository": "nautechsystems/nautilus_trader",
+      "license": "LGPL-3.0 (previously identified; verify exact revision and dependency obligations before reuse)",
+      "confidence": "SOURCE-VERIFIED",
+      "revision": "d0439428ccd48fc9440e75405822e468923edfcd",
+      "files": [
+        {
+          "path": "crates/risk/src/engine/mod.rs",
+          "blob_sha": "fbfff3a0c23ddc201c14ba441e7c0b1e7a5b9d51",
+          "url": "https://github.com/nautechsystems/nautilus_trader/blob/d0439428ccd48fc9440e75405822e468923edfcd/crates/risk/src/engine/mod.rs"
+        },
+        {
+          "path": "crates/execution/src/reconciliation/mod.rs",
+          "blob_sha": "530e4886c97ab16e0475c9d2e13e052577a69118",
+          "url": "https://github.com/nautechsystems/nautilus_trader/blob/d0439428ccd48fc9440e75405822e468923edfcd/crates/execution/src/reconciliation/mod.rs"
+        },
+        {
+          "path": "docs/concepts/execution/policies.md",
+          "blob_sha": "7820c764d91489c8a12da50932a494d72cdc3691",
+          "url": "https://github.com/nautechsystems/nautilus_trader/blob/d0439428ccd48fc9440e75405822e468923edfcd/docs/concepts/execution/policies.md"
+        },
+        {
+          "path": "docs/concepts/execution/reconciliation_runtime.md",
+          "blob_sha": "5807db4c9114c1cdd2f60cdc21825d422c6429ec",
+          "url": "https://github.com/nautechsystems/nautilus_trader/blob/d0439428ccd48fc9440e75405822e468923edfcd/docs/concepts/execution/reconciliation_runtime.md"
+        },
+        {
+          "path": "docs/concepts/execution/reconciliation_startup.md",
+          "blob_sha": "b3dc08916b363370640e0c228c4aa919a69b32b3",
+          "url": "https://github.com/nautechsystems/nautilus_trader/blob/d0439428ccd48fc9440e75405822e468923edfcd/docs/concepts/execution/reconciliation_startup.md"
+        }
+      ],
+      "findings": [
+        "Per-order reservations hold unreflected cash and position exposure",
+        "Submit/modify/cancel do not have a general exactly-once guarantee",
+        "Asynchronous cache persistence can lag venue transport",
+        "Startup reconciliation requires explicit position reports and fails closed on unresolved mismatches",
+        "Missing order/position reports are not proof of cancellation or flatness",
+        "Separate trade-ID fill deduplication from order and position state"
+      ],
+      "project_use": "Design requirements for durable intent, atomic reservations, UNKNOWN state, no unsafe replacement, fill reconciliation and fail-closed restart.",
+      "adoption": "DESIGN_REQUIREMENT",
+      "limits": [
+        "Selected files only; not a full framework security audit",
+        "Adapter conformance is venue-specific and can differ from core contracts",
+        "No source code copied"
+      ]
     }
   ]
 }
