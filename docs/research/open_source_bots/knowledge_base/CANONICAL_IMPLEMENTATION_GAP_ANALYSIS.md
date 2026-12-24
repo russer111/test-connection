@@ -263,3 +263,10 @@ Reviewed canonical src/bot/providers/thorchain.py and tests/test_thorchain.py at
 Official THORChain docs specify 1e8 base units, a 10-minute quote validity window, quote endpoint 1 req/sec/IP, multiple fee components, recommended minimum input/dust threshold, streaming estimates and chain pause/halt checks. Inbound addresses must not be cached. Prefer bounded liquidity_tolerance_bps; do not treat an unbounded-slip quote as risk-approved.
 
 Added read-only prototype prototypes/thorchain_quote_guard.py and 13 tests. Local Python 3.13 isolated harness: 13/13 passed. **Qualification:** local runtime could not clone GitHub due network/DNS restriction; the test harness was reconstructed from fetched committed source/test content, so not a byte-for-byte checkout and not CI. No canonical implementation changed.
+
+
+### GAP-003 — multi-currency paper ledger and valuation
+
+Deeper source review confirms the current boundary: portfolio config permits only USD base currency; paper portfolio has one cash_balance; a fill is rejected unless market quote currency equals that portfolio's base currency; positions do not carry quote/cost currency; ledger cash_delta and realized_pnl have no first-class currency columns; equity snapshots and valuation are USD-only. This is an explicit current limitation, not a defect if the single-currency mode is intended.
+
+Added MULTI_CURRENCY_LEDGER_AND_VALUATION.md with an architecture based on native currency cashbooks, settled/unsettled/reserved balances, immutable double-entry postings, explicit FX conversion events, per-currency cost basis, multi-hop conversion provenance and fail-closed NAV coverage. QuantConnect LEAN CashBook documentation is used as a design reference (not code copied). No schema or runtime changes.
