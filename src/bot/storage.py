@@ -2168,6 +2168,12 @@ class MarketStore:
                 "symbol": instrument, "last_update_id": int(sequence_id),
                 "bids": bids, "asks": asks,
             }
+        elif provider == "coinbase_exchange":
+            # Coinbase level2_batch has no native sequence cursor. Its adapter
+            # hashes the venue-local book shape without a fabricated sequence field.
+            normalized_book = {
+                "instrument": instrument, "bids": bids, "asks": asks,
+            }
         else:
             normalized_book = {
                 "instrument": instrument, "sequence_id": sequence_id,
