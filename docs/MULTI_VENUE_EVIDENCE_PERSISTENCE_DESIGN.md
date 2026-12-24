@@ -89,5 +89,8 @@ The existing deterministic priority policy remains: Binance, OKX Spot, Bybit Spo
 
 - Deterministic failover policy and tests exist on this feature branch.
 - Bybit Spot book/trade parser and read-only public WebSocket transport exist; CI passed for commit 7d3d60d.
-- Bybit, OKX, Coinbase and Kraken are not yet integrated into the main collector's persisted quality path.
+- Bybit Spot now has an opt-in main-collector integration on this feature branch. It starts one isolated supervisor per configured instrument and records per-instrument service heartbeats only after both book and trade evidence have been persisted.
+- The Bybit collector remains disabled by default. To enable it in an isolated test environment only, set `BYBIT_SPOT_COLLECTOR_ENABLED=true` and optionally set `BYBIT_SPOT_MARKETS=BTC:USDT,ETH:USDC`. Markets use explicit `BASE:QUOTE` notation; the parser never guesses or substitutes quote assets and limits one collector to 20 markets.
+- Enabling the collector does not select Bybit for strategies, activate failover, or enable trading. The evidence selector remains a separate read-only endpoint and execution remains disabled.
+- OKX, Coinbase Exchange and Kraken Spot are not yet integrated into the main collector's persisted quality path. Coinbase and Kraken also still need complete trade evidence before they can qualify for failover.
 - This document is a design checkpoint, not a claim that multi-venue failover is operational.
