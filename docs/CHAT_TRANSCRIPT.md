@@ -3607,3 +3607,22 @@ Freqtrade, Hummingbot, NautilusTrader, QuantConnect LEAN, vn.py, WonderTrader, H
 - 14b61f47981fb0aceda8bf11b21454be2880f17b — уточнён точный Hummingbot lost-order threshold и forced-stop behavior.
 
 Текущий canonical branch head после этих записей: `14b61f47981fb0aceda8bf11b21454be2880f17b`. Повторную readback-проверку transcript и research docs выполнить перед завершением следующего пакета работы.
+
+
+### Дополнительный source-code проход: стратегия, backtest и storage drivers (24.12.2026)
+
+Ещё один проход по конкретным файлам расширил проверку логики стратегий и pre-trade validators.
+
+- **Freqtrade IStrategy**: декларативные поля для minimal ROI, stoploss/trailing stop, max_open_trades, long/short, entry/exit order type, time-in-force, process_only_new_candles, startup_candle_count; position adjustment выключен по умолчанию. Полезно сделать параметры стратегии видимыми/валидируемыми в registry и ограничивать position adjustments.
+- **Freqtrade Backtesting**: устанавливает dry_run=True, учитывает per-pair tick size, liquidation price, run IDs, rejected signals и анализ результатов. Стратегия должна видеть только прошлые/текущие свечи по шагам; warmup должен быть частью отчёта.
+- **FreqAI**: feature pipelines, training queue, model metadata, persistence, correlation dataframes и train/inference timing. Только исследовательский образец; AI modules проекта остаются paused.
+- **RQAlpha PriceValidator/CashValidator**: проверяет limit-up/down и доступные деньги с учётом estimated transaction cost до submission; возвращает explicit rejection reason. В price validator используется округление до 4 знаков и есть TODO по переносу rounding в data source — не копировать в crypto с индивидуальными tick sizes. Коммерческие ограничения RQAlpha остаются.
+- **vn.py BaseDatabase**: abstract interface для save/load/delete/overview баров и тиков, dynamic driver import, SQLite fallback при отсутствии driver, явная timezone conversion. Load возвращает list, поэтому очень длинные периоды могут создавать RAM pressure; silent fallback должен быть видим в health status.
+
+Новые ссылки добавлены в GLOBAL_PROJECT_CATALOG.md и SOURCE_CODE_AUDIT.md.
+
+### GitHub commits
+- 8144c13b1b8c45882a91f56916a826d4b38116b — source audit: strategy contracts, FreqAI, RQAlpha validators and vn.py database interface.
+- 311bc003cc673312a7f0a9bca47aa249f30e3377 — catalogue: add exact source links for these modules.
+
+Исследовательская работа по-прежнему read-only: сторонние пакеты не устанавливались, никакой code execution на проектах не выполнялся, наши production modules/DB/Railway/credentials/execution не менялись.
