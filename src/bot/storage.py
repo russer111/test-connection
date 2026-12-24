@@ -2705,6 +2705,40 @@ class MarketStore:
             latest[row.provider_id] = row
         return list(latest.values())
 
+    async def get_venue_spot_l2_evidence_history(
+        self, instrument: str, *, provider_id: str, limit: int = 5001,
+    ) -> list[Any]:
+        """Read a bounded venue-local L2 history in chronological order."""
+        from bot.venue_market_data_storage import VenueSpotL2Evidence
+
+        normalized = instrument.strip().upper()
+        if not normalized or not normalized.isascii():
+            raise ValueError("Invalid venue Spot instrument")
+        if not isinstance(provider_id, str) or not provider_id.strip():
+            raise ValueError("Invalid venue provider")
+        if type(limit) is not int or not 1 <= limit <= 10000:
+            raise ValueError("Venue L2 history limit must be between 1 and 10000")
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(VenueSpotL2Evidence)
+                .where(
+                    VenueSpotL2Evidence.instrument == normalized,
+                    VenueSpotL2Evidence.market_type == "spot",
+                    VenueSpotL2Evidence.provider_id == provider_id,
+                )
+                .order_by(
+                    VenueSpotL2Evidence.persisted_at.desc(),
+                    VenueSpotL2Evidence.id.desc(),
+                )
+                .limit(limit)
+            )
+            rows = list(result.all())
+        rows.reverse()
+        for row in rows:
+            for field in ("event_time", "received_at", "snapshot_received_at", "persisted_at"):
+                setattr(row, field, _utc(getattr(row, field)))
+        return rows
+
     async def get_venue_spot_trade_evidence(
         self, instrument: str, *, provider_id: str | None = None,
         start: datetime | None = None, limit_per_provider: int = 100,
