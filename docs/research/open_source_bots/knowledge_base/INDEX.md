@@ -31,6 +31,7 @@ It is not a cache of arbitrary copied repositories, and it is not permission to 
 - [Research synthesis and adoption priorities](RESEARCH_SYNTHESIS_AND_ADOPTION_PRIORITIES.md)
 - [Canonical implementation gap analysis](CANONICAL_IMPLEMENTATION_GAP_ANALYSIS.md)
 - [Risk intent fingerprint reference model](RISK_INTENT_FINGERPRINT_REFERENCE_MODEL.md)
+- [Atomic shared-capital reservation design](ATOMIC_SHARED_CAPITAL_RESERVATIONS.md)
 - [Risk intent fingerprint prototype](prototypes/risk_intent_fingerprint.py)
 - [Risk intent fingerprint unit tests](prototypes/test_risk_intent_fingerprint.py)
 - [Original order-book integrity prototype](prototypes/order_book_integrity.py)
