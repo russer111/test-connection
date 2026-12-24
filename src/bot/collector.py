@@ -36,7 +36,7 @@ DEFAULT_ORDERBOOK_SYMBOLS = ("BTCUSDT", "ETHUSDT", "RUNEUSDT")
 
 def parse_coinbase_exchange_spot_markets(raw: str | None = None) -> list[tuple[str, str, str]]:
     """Parse explicit BASE:QUOTE Coinbase Exchange Spot markets."""
-    values = [item.strip() for item in (raw or "BTC:USD").split(",") if item.strip()]
+    values = [item.strip().upper() for item in (raw or "BTC:USD").split(",") if item.strip()]
     markets: list[tuple[str, str, str]] = []
     for value in values:
         parts = value.split(":")
@@ -56,7 +56,7 @@ def parse_coinbase_exchange_spot_markets(raw: str | None = None) -> list[tuple[s
 
 def parse_kraken_spot_markets(raw: str | None = None) -> list[str]:
     """Parse explicit BASE:QUOTE Kraken Spot markets without quote substitution."""
-    values = [item.strip().upper() for item in (raw or "BTC:USD").split(",") if item.strip()]
+    values = [item.strip() for item in (raw or "BTC:USD").split(",") if item.strip()]
     markets: list[str] = []
     for value in values:
         parts = value.split(":")
