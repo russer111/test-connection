@@ -67,6 +67,7 @@ async def run_bybit_spot_market_collector(
     """Run isolated Bybit Spot book+trade collectors; never merge venue-local data."""
     async def run_market(instrument: str, base_asset: str, quote_asset: str) -> None:
         service_name = "venue_bybit_spot_" + instrument.lower()
+        backoff = 1.0
 
         async def report_health(
             provider: str, market: str, state: str, detail: str | None, row_id: int | None,
@@ -80,13 +81,28 @@ async def run_bybit_spot_market_collector(
                 started=state == "starting",
             )
 
-        await run_bybit_spot_evidence_collector(
-            store=store,
-            instrument=instrument,
-            base_asset=base_asset,
-            quote_asset=quote_asset,
-            on_health=report_health,
-        )
+        # A fatal callback/storage error for one instrument must not terminate
+        # sibling market collectors. The transport supervisor handles ordinary
+        # disconnects; this outer loop isolates and retries unexpected exits.
+        while True:
+            try:
+                await run_bybit_spot_evidence_collector(
+                    store=store,
+                    instrument=instrument,
+                    base_asset=base_asset,
+                    quote_asset=quote_asset,
+                    on_health=report_health,
+                )
+                raise RuntimeError("Bybit Spot evidence collector exited unexpectedly")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception(
+                    "Bybit Spot collector failed for %s; retrying independently",
+                    instrument,
+                )
+                await asyncio.sleep(backoff)
+                backoff = min(30.0, backoff * 2.0)
 
     tasks = [
         asyncio.create_task(run_market(instrument, base, quote), name=f"bybit-spot-{instrument.lower()}")
