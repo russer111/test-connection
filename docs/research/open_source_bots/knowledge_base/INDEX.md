@@ -37,6 +37,7 @@ It is not a cache of arbitrary copied repositories, and it is not permission to 
 - [Paper execution simulation gap analysis](PAPER_EXECUTION_SIMULATION_GAP_ANALYSIS.md)
 - [Independent market-data quorum integration](MULTI_SOURCE_MARKET_DATA_QUORUM_INTEGRATION.md)
 - [Authoritative risk-input provenance and exposure](AUTHORITATIVE_RISK_INPUTS_AND_EXPOSURE.md)
+- [Capital-protection signal integration](CAPITAL_PROTECTION_SIGNAL_INTEGRATION.md)
 - [Market-data quorum gate prototype](prototypes/market_data_quorum_gate.py)
 - [Market-data quorum gate tests](prototypes/test_market_data_quorum_gate.py)
 - [Paper execution model prototype](prototypes/paper_execution_model.py)
