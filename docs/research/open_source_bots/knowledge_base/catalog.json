@@ -938,6 +938,40 @@
         "No production code or schema change",
         "No evidence of live-order exposure; reviewed paper controller has no live execution path"
       ]
+    },
+    {
+      "id": "concurrent-paper-fill-accounting-gap",
+      "project": "test-connection paper portfolio transaction concurrency audit",
+      "category": [
+        "paper-trading",
+        "postgresql",
+        "transaction-isolation",
+        "concurrency",
+        "ledger-integrity"
+      ],
+      "repository": "russer111/test-connection",
+      "branch": "research/knowledge-base-expansion",
+      "confidence": "SOURCE-VERIFIED-CONCURRENCY-HAZARD-REPRODUCTION-PENDING",
+      "revision": "storage blob 4041df2d5db7f4ea1afd2e987ab64d9941886c3b; paper ledger tests blob 849d2ec81348b08c703e2231ba89e663ddddd438; reconciliation blob 42f58e9d540de221bda81ab94d35bff5c020e5f8",
+      "files": [
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/CONCURRENT_PAPER_FILL_ACCOUNTING_GAP.md"
+        }
+      ],
+      "findings": [
+        "record_paper_fill reads portfolio and position without FOR UPDATE or conditional update before Python-side checks",
+        "Distinct event keys do not serialize concurrent writes to the same strategy cash balance",
+        "Concurrent buys can overwrite cash using stale absolute values; concurrent sells can oversell a position",
+        "Unique event-key constraint is idempotency defense, not account-level concurrency control",
+        "Read-only reconciliation can detect some inconsistencies after the fact but cannot prevent them"
+      ],
+      "project_use": "Serialize all mutations for a strategy portfolio on a locked portfolio row before reading cash/positions; use a portfolio identity independent of strategy for future shared capital.",
+      "adoption": "RESEARCH_ONLY",
+      "limits": [
+        "Concurrency scenarios are inferred from source and PostgreSQL semantics; not reproduced on a live PostgreSQL server",
+        "No code/schema/migration change and no CI run",
+        "No Railway or production database accessed"
+      ]
     }
   ]
 }
