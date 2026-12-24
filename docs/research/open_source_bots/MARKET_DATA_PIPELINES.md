@@ -19,6 +19,14 @@
 - A heartbeat alone does not prove a valid book. Health should include last valid snapshot, last valid diff, sequence continuity, checksum status where available, and data age.
 - Fail closed: invalid/stale/incomplete book means no signal that depends on depth.
 
+### Source-code inspection: bounded and sampled latency telemetry
+
+The upstream Hummingbot `order_book_tracker.py` includes per-pair and global metrics for processed/rejected diffs, snapshots and trades, message rates and processing latency. Its latency accumulator uses a bounded rolling deque (100 recent samples) and samples one out of every ten messages by default, while still counting every message and maintaining min/max. The implementation explicitly aims to reduce overhead on high-frequency streams.
+
+Potential lesson: keep high-frequency operational telemetry bounded and sample detailed latency observations while preserving exact event counters and error counters. Sampling is appropriate for performance telemetry, not for raw market events, fills, order-book evidence or audit records. The current implementation's sampled average is approximate, so any project adoption should label it as sampled/estimated and validate its statistical behavior.
+
+Source: https://github.com/hummingbot/hummingbot/blob/master/hummingbot/core/data_type/order_book_tracker.py
+
 ## 2. Hummingbot — configurable sampled market data
 
 Its market-data collector exposes configurable sampling interval and order-book depth and stores snapshot-like records in SQLite. This is useful for liquidity-regime analytics, spread/depth history and broad monitoring.
