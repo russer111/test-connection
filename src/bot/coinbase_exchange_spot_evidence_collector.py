@@ -51,7 +51,6 @@ async def run_coinbase_exchange_spot_evidence_collector(
 
     channel_ready = {"book": False, "trades": False}
     heartbeat_confirmed = False
-    last_row_id: int | None = None
     last_checkpoint_id: int | None = None
 
     async def report_health() -> None:
@@ -65,16 +64,15 @@ async def run_coinbase_exchange_spot_evidence_collector(
                 )
 
     async def on_book(observation) -> None:
-        nonlocal last_row_id
         if observation.instrument != instrument:
             raise ValueError("Coinbase L2 observation instrument mismatch")
         payload = coinbase_l2_observation_to_venue_evidence_payload(observation)
-        last_row_id = await store.save_venue_spot_l2_evidence(payload)
+        await store.save_venue_spot_l2_evidence(payload)
         channel_ready["book"] = True
         await report_health()
 
     async def on_trades(batch, received_at: datetime, raw_payload_sha256: str) -> None:
-        nonlocal last_row_id, heartbeat_confirmed
+        nonlocal heartbeat_confirmed
         heartbeat_confirmed = False
         for observation in batch:
             if observation.instrument != instrument:
@@ -85,13 +83,14 @@ async def run_coinbase_exchange_spot_evidence_collector(
                 # persist if transport and adapter disagree about frame provenance.
                 raise ValueError("Coinbase raw trade frame digest mismatch")
             payload["received_at"] = received_at.isoformat()
-            last_row_id = await store.save_venue_spot_trade_evidence(payload)
+            await store.save_venue_spot_trade_evidence(payload)
         if batch:
             channel_ready["trades"] = True
             await report_health()
 
     async def on_heartbeat(
-        sequence: int, last_trade_id: int, received_at: datetime, cursor_confirmed: bool,
+        sequence: int, last_trade_id: int, observed_trade_id: int | None,
+        received_at: datetime, cursor_confirmed: bool, raw_payload: dict,
     ) -> None:
         nonlocal heartbeat_confirmed, last_checkpoint_id
         checkpoint = {
@@ -112,11 +111,10 @@ async def run_coinbase_exchange_spot_evidence_collector(
         await report_health()
 
     async def run_once() -> None:
-        nonlocal last_row_id, last_checkpoint_id, heartbeat_confirmed
+        nonlocal last_checkpoint_id, heartbeat_confirmed
         channel_ready["book"] = False
         channel_ready["trades"] = False
         heartbeat_confirmed = False
-        last_row_id = None
         last_checkpoint_id = None
         await client.run_once(product_id, on_book, on_trades, on_heartbeat)
 
