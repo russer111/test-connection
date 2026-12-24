@@ -3792,3 +3792,46 @@ No production changes, no live trading, no new dependencies. Existing isolated r
 
 Для проекта зафиксировано требование: любой fallback allocation должен отдельно пройти проверки gross/net exposure, концентрации, cash residual, liquidity, доступного universe и всех hard risk limits. Если не проходит — не применять его автоматически; сохранить прежнее безопасное распределение либо блокировать новый риск. Дополнение сохранено в `knowledge_base/PORTFOLIO_OPTIMIZATION.md`.
 Commit: `dca8fb73b6db5c133b1210c92502a0bdab09245c`. Источник: https://skfolio.org/user_guide/optimization.html (официальная документация, 25.12.2026).
+
+
+### 25.12.2026 — position sizing fail-closed review, order-book integrity and storage research
+
+Продолжено исследование в отдельной ветке `research/knowledge-base-expansion`. Сверены фактические head commits upstream, затем прочитаны выбранные исходники и тесты; ссылки в базе закреплены на immutable commits и blob SHA.
+
+**Freqtrade — важная ошибка-паттерн для риск-шлюза:**
+- Upstream commit `98b7264b67284b0d5b50d6886e88d46528e5be31`.
+- `freqtrade/freqtradebot.py`, blob `dd174e20ea68c8cde41ba2476b79e29f387bfbdc`: `custom_stake_amount` обёрнут с `default_retval=stake_amount`.
+- `freqtrade/strategy/strategy_wrapper.py`, blob `dd4827ec8b486773b4a638e99db68f51d427dc6e`: при исключении wrapper возвращает default.
+- `tests/freqtradebot/test_freqtradebot.py`, blob `852441259706fc081c5728c4fefec6a915ead037`: явный тест с division-by-zero в sizing callback подтверждает, что вход всё равно происходит с исходным предложенным stake (2.0 в фикстуре).
+- Вывод: полезная точка расширения, но fallback-on-exception нельзя копировать. Наш risk gateway должен возвращать NO_ENTRY на исключении/NaN/недостатке данных/неуспешном reserve, а не стандартный размер. GPL-3.0; код не копировался.
+
+**Hummingbot — order-book integrity:**
+- Upstream commit `3351adad0a09f6a57a202219d3e52fe794672421`.
+- Tracker blob `5292380f04f91d3fba2ec377eada4f3ed16b54ed`; message blob `a158f4eb82ea6918ee80ae86eaebe284f454b8e2`; Cython order book blob `8142e432913935456b2dea8fdcb0b5859cb5359e`; tracker tests blob `a2217afc35eb3a2179c406e7c868eb2f93589434`.
+- Общий tracker отбрасывает diff, если snapshot UID больше diff update ID, и ведёт метрики processed/rejected/queued/latency. Центральный `apply_diffs` применяет изменения и записывает last update ID, но сам не обеспечивает универсальную проверку непрерывности sequence ranges. Поэтому native sequence/checksum semantics должны проверяться в каждом venue adapter; универсальную схему нельзя навязывать без нормализации.
+- Исследовательские статьи по spoofing/layering указывают на сочетание дисбаланса книги, высокой активности заявок, аномальных отмен и циклического изменения depth; это только набор признаков, не доказательство умысла. Отдельно записаны benign explanations и защита от false positives.
+
+**Apache Arrow / Parquet:**
+- Upstream commit `eaeda98717406b0a312af4433412153993ea7192`, source `python/pyarrow/parquet/core.py`, blob `6721eab9a06b5cc6feef947949d69e227db12b18`, Apache-2.0.
+- Официальные docs подтверждают row-group pruning/statistics, batch-streamed dataset writing, configurable compression. Слишком мелкое partitioning/мелкие файлы создают metadata overhead. Для нашего workload выбор Snappy/ZSTD/LZ4, row groups и partition layout требует реального benchmark; Parquet — аналитическая история, не OLTP ledger.
+
+**Новые документы:**
+- `knowledge_base/ORDER_BOOK_INTEGRITY_AND_MANIPULATION_SIGNALS.md`.
+- `knowledge_base/MARKET_DATA_STORAGE_AND_REPLAY.md`.
+- Обновлены INDEX, catalog.json и SOURCE_PROVENANCE_AND_LICENSES.
+
+**Новый оригинальный prototype:**
+- `prototypes/order_book_integrity.py` и `prototypes/test_order_book_integrity.py`.
+- Модель требует свежий snapshot, принимает только непрерывные нормализованные sequence ranges, игнорирует дубликаты, инвалидирует книгу при gap/stale/malformed diff и отдельно gate-ит signal freshness.
+- Изолированная Python unittest-проверка: **10/10 PASS**. Проверка не подключалась к биржам/сетям, не устанавливала пакеты и не выполняла транзакций. Это reference model; native venue semantics/checksum и persistence ещё не реализованы.
+
+**Commits этого прохода:**
+- `a47c432f613bef4b25036ddb49796d064b458050` — order-book integrity/manipulation research.
+- `a6b2c6e26582e7e6c1786e91ce08de697d1893a3` — market-data storage/replay research.
+- `0623f967fbe917b3546f642ca5554ff63e67151a` — original integrity guard.
+- `f7a52ae73aa84ebae0849731618a51f101639510` — 10 unit tests.
+- `322ab01601133ebde510f931166cf9e73ba119a6` — updated index.
+- `97b3551545061d14c21eb198890ed4e34da83e36` — updated catalog.
+- `7ee920027ec86b327fa77b3efc5acc2863bde69a` — source provenance update.
+
+Никаких изменений production-кода, DB schema, Railway, secrets, wallets, live execution или CEX execution. Исследовательская ветка остаётся отдельной; независимый GitLab/R2 backup ещё не подтверждён.
