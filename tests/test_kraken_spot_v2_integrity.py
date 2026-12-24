@@ -150,9 +150,11 @@ def test_kraken_l2_history_rejects_truncated_history_and_wrong_latest_row():
     adapter = KrakenSpotV2Adapter()
     now = datetime.now(UTC)
     snapshot = _kraken_book_row(adapter, now, kind="snapshot", row_id=1)
+    wrong_latest = SimpleNamespace(**{
+        **snapshot.__dict__, "id": 2,
+    })
     assert not kraken_spot_l2_history_integrity(
-        [snapshot], SimpleNamespace(**snapshot.__dict__, id=2),
-        "BTCUSD", "BTC", "USD",
+        [snapshot], wrong_latest, "BTCUSD", "BTC", "USD",
     )
     assert not kraken_spot_l2_history_integrity(
         [snapshot, snapshot], snapshot, "BTCUSD", "BTC", "USD",
