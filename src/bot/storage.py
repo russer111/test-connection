@@ -2662,27 +2662,37 @@ class MarketStore:
             conditions.append(VenueSpotTradeEvidence.provider_id == provider_id)
         if start is not None:
             conditions.append(VenueSpotTradeEvidence.event_time >= start)
+        ranked = (
+            select(
+                VenueSpotTradeEvidence.id.label("evidence_id"),
+                func.row_number().over(
+                    partition_by=VenueSpotTradeEvidence.provider_id,
+                    order_by=(
+                        VenueSpotTradeEvidence.event_time.desc(),
+                        VenueSpotTradeEvidence.id.desc(),
+                    ),
+                ).label("provider_rank"),
+            )
+            .where(*conditions)
+            .subquery()
+        )
         async with self.sessions() as session:
             result = await session.scalars(
                 select(VenueSpotTradeEvidence)
-                .where(*conditions)
+                .join(ranked, VenueSpotTradeEvidence.id == ranked.c.evidence_id)
+                .where(ranked.c.provider_rank <= cap)
                 .order_by(
                     VenueSpotTradeEvidence.provider_id.asc(),
-                    VenueSpotTradeEvidence.event_time.desc(),
-                    VenueSpotTradeEvidence.id.desc(),
+                    VenueSpotTradeEvidence.event_time.asc(),
+                    VenueSpotTradeEvidence.id.asc(),
                 )
             )
             rows = result.all()
         grouped: dict[str, list[Any]] = {}
         for row in rows:
-            bucket = grouped.setdefault(row.provider_id, [])
-            if len(bucket) >= cap:
-                continue
             for field in ("event_time", "received_at", "persisted_at"):
                 setattr(row, field, _utc(getattr(row, field)))
-            bucket.append(row)
-        for provider_id_key, bucket in grouped.items():
-            grouped[provider_id_key] = list(reversed(bucket))
+            grouped.setdefault(row.provider_id, []).append(row)
         return grouped
 
     async def close(self) -> None:
