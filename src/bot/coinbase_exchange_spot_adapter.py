@@ -1,9 +1,9 @@
 """Strict read-only Coinbase Exchange Spot WebSocket adapter.
 
-Consumes the Exchange (not Advanced Trade or Prime) public level2/matches channels.
-The level2 channel is a guaranteed-delivery snapshot/update stream and has no
-provider sequence cursor in its documented payload; integrity is represented by
-a provider-scoped append-only evidence hash chain. Reconnects require a new snapshot.
+Consumes the unauthenticated Exchange level2_batch/matches channels. Coinbase's
+batch L2 feed has no provider sequence cursor in its documented payload, so the
+local evidence hash chain proves only the received-message history, not upstream
+completeness. Reconnects require a new snapshot; matches may be dropped upstream.
 """
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ class CoinbaseExchangeSpotAdapter:
     BOOK_SOURCE_ID = "coinbase_exchange_spot_l2"
     TRADE_SOURCE_ID = "coinbase_exchange_spot_matches"
     ENDPOINT_ID = "coinbase_exchange_public_ws"
-    BOOK_ENDPOINT = "/ws-feed.exchange.coinbase.com#level2"
+    BOOK_ENDPOINT = "/ws-feed.exchange.coinbase.com#level2_batch"
     TRADE_ENDPOINT = "/ws-feed.exchange.coinbase.com#matches"
     PROVIDER_ID = "coinbase_exchange"
     UPSTREAM_IDS = ("exchange:coinbase",)
@@ -115,7 +115,7 @@ class CoinbaseExchangeSpotAdapter:
         return {
             "type": "subscribe",
             "product_ids": [product_id],
-            "channels": ["level2", "matches"],
+            "channels": ["level2_batch", "matches"],
         }
 
     def reset_book(self) -> None:
@@ -259,7 +259,7 @@ class CoinbaseExchangeSpotAdapter:
             event_time=event_time,
             received_at=received_at,
             sequence_id=None,
-            sequence_semantics="coinbase_exchange_level2_guaranteed_delivery_v1",
+            sequence_semantics="coinbase_exchange_level2_batch_no_sequence_v1",
             bids=bids,
             asks=asks,
             raw_payload_sha256=raw_digest,
@@ -291,7 +291,7 @@ class CoinbaseExchangeSpotAdapter:
         trade_id = str(trade_id)
         side = message.get("side")
         if side not in {"buy", "sell"}:
-            raise CoinbaseProtocolError("Coinbase match side is invalid")
+            raise CoinbaseProtocolError("Coinbase match maker side is invalid")
         price, size = _decimal(message.get("price"), "price"), _decimal(message.get("size"), "size")
         if price <= 0 or size <= 0:
             raise CoinbaseProtocolError("Coinbase match price and size must be positive")
@@ -319,8 +319,11 @@ class CoinbaseExchangeSpotAdapter:
             received_at=received_at,
             price=price,
             quantity=size,
-            taker_side=side,
+            # Coinbase's `side` is the resting maker side. The aggressor/taker
+            # is the opposite side, which is what the normalized schema stores.
+            taker_side="sell" if side == "buy" else "buy",
             aggregation_count=1,
+            provider_metadata=(("maker_side", side),),
             aggregation_semantics="one_coinbase_exchange_match_per_trade_id",
             raw_payload_sha256=canonical_payload_sha256(raw),
             raw_payload=raw,
@@ -336,7 +339,7 @@ def coinbase_l2_observation_to_venue_evidence_payload(
         or observation.source_id != CoinbaseExchangeSpotAdapter.BOOK_SOURCE_ID
         or observation.lineage.provider_id != CoinbaseExchangeSpotAdapter.PROVIDER_ID
         or observation.lineage.upstream_ids != CoinbaseExchangeSpotAdapter.UPSTREAM_IDS
-        or observation.sequence_semantics != "coinbase_exchange_level2_guaranteed_delivery_v1"
+        or observation.sequence_semantics != "coinbase_exchange_level2_batch_no_sequence_v1"
         or observation.sequence_id is not None
         or observation.evidence_hash_semantics != "coinbase_exchange_spot_l2_chain_v1"
     ):
