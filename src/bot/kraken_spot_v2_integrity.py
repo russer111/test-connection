@@ -51,7 +51,7 @@ def kraken_spot_l2_integrity(book: Any, instrument: str, base: str, quote: str) 
             and book.market_type == "spot"
             and book.endpoint_id == "kraken_spot_v2_public_ws"
             and tuple(book.upstream_ids or ()) == ("exchange:kraken",)
-            and book.sequence_semantics == "kraken_crc32"
+            and book.sequence_semantics == "kraken_v2_crc32_checksum"
             and book.sequence_id is None
             and book.sequence_semantics == "kraken_crc32"
             and book.evidence_hash_semantics == "kraken_spot_l2_checksum_chain_v1"
