@@ -211,3 +211,14 @@ The model canonicalizes an immutable intent payload (portfolio, strategy, venue,
 **Critical limitation:** this is an in-memory reference model, not a production security boundary. Production must recompute and compare the fingerprint inside the same DB transaction as fill persistence, lock or conditionally update the authorization and cumulative fill/fee totals, enforce unique venue fill identity, and version canonicalization. A digest is not authentication or access control. This prototype does not prove PostgreSQL concurrency safety.
 
 No canonical branch, production DB/schema, Railway, secrets, wallets or live execution changed.
+
+
+#### GAP-001 research design: atomic shared-capital reservations
+
+Created `ATOMIC_SHARED_CAPITAL_RESERVATIONS.md` after reviewing current PostgreSQL documentation for row-level locks, transaction isolation, serialization failures, unique constraints and `ON CONFLICT` behavior.
+
+Recommended first candidate: one stable shared portfolio row as the serialization point; `SELECT ... FOR UPDATE`; re-read authoritative balances after lock acquisition; acquire asset/currency locks in deterministic order; verify GAP-002 fingerprint in the same transaction; enforce limits with conditional balance updates; persist a unique `(portfolio_id, intent_id)` reservation; atomically consume/release with ledger changes.
+
+Reservation lifecycle explicitly distinguishes RESERVED, CONSUMED, RELEASED and UNKNOWN. Unknown external side effects must keep capital reserved until authoritative reconciliation; timeout is not proof of no side effect. For current paper-only operation, reservation and simulated fill can be committed together.
+
+**Validation status:** design-only. No disposable PostgreSQL instance or concurrency tests were run. The required 10-case concurrency matrix is documented. No production schema, migration or DB was touched.
