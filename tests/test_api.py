@@ -2490,6 +2490,21 @@ def test_binance_venue_selection_verifies_native_l2_checkpoint_hash(monkeypatch)
         valid = client.get(url)
         assert valid.status_code == 200
         assert valid.json()["active_provider"] == "binance"
+        assert valid.json()["providers"]["binance"]["trade_sequence_valid"] is True
+
+        trades[1].trade_payload["a"] = 999
+        raw_tampered = client.get(url)
+        assert raw_tampered.status_code == 200
+        assert raw_tampered.json()["active_provider"] is None
+        assert raw_tampered.json()["providers"]["binance"]["trade_integrity_valid"] is False
+        trades[1].trade_payload["a"] = 102
+
+        trades[1].venue_trade_id = "103"
+        gap_tampered = client.get(url)
+        assert gap_tampered.status_code == 200
+        assert gap_tampered.json()["active_provider"] is None
+        assert gap_tampered.json()["providers"]["binance"]["trade_sequence_valid"] is False
+        trades[1].venue_trade_id = "102"
 
         book.sequence_metadata["checkpoint_event_payload_sha256"] = ["d" * 64]
         tampered = client.get(url)
