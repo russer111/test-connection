@@ -33,21 +33,21 @@ def frame(payload):
     return json.dumps(payload, separators=(",", ":"))
 
 
-def subscription_ack():
+def subscription_ack(book_channel="level2_batch"):
     return frame({
         "type": "subscriptions",
         "channels": [
-            {"name": "level2_batch", "product_ids": ["BTC-USD"]},
+            {"name": book_channel, "product_ids": ["BTC-USD"]},
             {"name": "matches", "product_ids": ["BTC-USD"]},
             {"name": "heartbeat", "product_ids": ["BTC-USD"]},
         ],
     })
 
 
-def market_frames():
+def market_frames(book_channel="level2_batch"):
     now = datetime.now(UTC)
     return [
-        subscription_ack(),
+        subscription_ack(book_channel),
         frame({
             "type": "snapshot", "product_id": "BTC-USD",
             "bids": [["60000", "1.0"], ["59999", "2.0"]],
@@ -107,6 +107,23 @@ def test_transport_subscribes_to_public_book_matches_and_heartbeat(monkeypatch):
         "time": trades[0].event_time.isoformat().replace("+00:00", "Z"),
     })]
 
+
+
+def test_transport_accepts_documented_legacy_level2_50_acknowledgement(monkeypatch):
+    from bot import coinbase_exchange_spot_transport as module
+
+    socket = FakeWebSocket(market_frames(book_channel="level2_50"))
+    monkeypatch.setattr(module.websockets, "connect", lambda *args, **kwargs: socket)
+
+    async def unused(*args, **kwargs):
+        return None
+
+    with pytest.raises(ConnectionError, match="fake socket exhausted"):
+        asyncio.run(CoinbaseExchangeSpotWebSocketTransport().run_once(
+            "BTC-USD", unused, unused,
+        ))
+    assert socket.closed
+    assert socket.sent[0]["channels"] == ["level2_batch", "matches", "heartbeat"]
 
 def test_transport_fails_closed_when_heartbeat_confirms_missing_match(monkeypatch):
     from bot import coinbase_exchange_spot_transport as module
