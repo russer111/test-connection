@@ -92,7 +92,7 @@ async def _snapshot(store: MarketStore, db_path: Path, market: str) -> dict[str,
                 checkpoint_time = checkpoint_time.replace(tzinfo=UTC)
             checkpoint_age = (datetime.now(UTC) - checkpoint_time.astimezone(UTC)).total_seconds()
             coinbase_cursor_confirmed = bool(
-                latest_coinbase_checkpoint["cursor_confirmed"] is True
+                latest_coinbase_checkpoint["cursor_confirmed"] == 1
                 and latest_coinbase_checkpoint["observed_trade_id"] == latest_coinbase_trade_id
                 and latest_coinbase_checkpoint["last_trade_id"] == latest_coinbase_trade_id
                 and 0 <= checkpoint_age <= 5
