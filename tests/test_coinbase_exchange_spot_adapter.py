@@ -154,3 +154,28 @@ def test_coinbase_subscription_uses_unauthenticated_batch_l2_and_matches():
 def test_coinbase_rejects_ambiguous_or_noncanonical_product_ids(product):
     with pytest.raises(ValueError, match="BASE-QUOTE"):
         CoinbaseExchangeSpotAdapter(product_id=product)
+
+
+def test_coinbase_persists_top_depth_but_keeps_full_book_for_level_refill():
+    adapter = CoinbaseExchangeSpotAdapter(evidence_depth=100)
+    t = now()
+    bids = [[str(60000 - i), "1"] for i in range(120)]
+    asks = [[str(60001 + i), "1"] for i in range(120)]
+    message = {
+        "type": "snapshot", "product_id": "BTC-USD",
+        "time": stamp(t - timedelta(milliseconds=100)),
+        "bids": bids, "asks": asks,
+    }
+    first = adapter.apply_book_message(message, received_at=t)
+    assert len(adapter.bids) == 120
+    assert len(first.bids) == 100
+    assert first.bids[0][0] == Decimal("60000")
+    assert first.bids[-1][0] == Decimal("59901")
+
+    next_update = update(t, [["buy", "60000", "0"]])
+    second = adapter.apply_book_message(next_update, received_at=t)
+    assert len(adapter.bids) == 119
+    assert len(second.bids) == 100
+    # The previously 101st level is promoted into the persisted top 100.
+    assert second.bids[-1][0] == Decimal("59900")
+    assert Decimal("59900") in adapter.bids
