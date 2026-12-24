@@ -355,7 +355,10 @@ def coinbase_l2_observation_to_venue_evidence_payload(
         "upstream_ids": list(CoinbaseExchangeSpotAdapter.UPSTREAM_IDS),
         "sequence_semantics": observation.sequence_semantics,
         "sequence_id": None,
-        "sequence_metadata": {},
+        "sequence_metadata": {
+            "channel": "level2_batch",
+            "native_sequence_available": False,
+        },
         "event_time": observation.event_time.isoformat(),
         "received_at": observation.received_at.isoformat(),
         "snapshot_received_at": observation.snapshot_received_at.isoformat(),
