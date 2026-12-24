@@ -70,6 +70,7 @@ class CoinbaseExchangeSpotAdapter:
         product_id: str = "BTC-USD",
         *,
         max_levels: int = 5000,
+        evidence_depth: int = 100,
         max_event_age: timedelta = timedelta(seconds=5),
         max_future_skew: timedelta = timedelta(seconds=1),
         dedupe_capacity: int = 10000,
@@ -86,6 +87,8 @@ class CoinbaseExchangeSpotAdapter:
             raise ValueError("product_id must be explicit uppercase BASE-QUOTE")
         if type(max_levels) is not int or not 1 <= max_levels <= 5000:
             raise ValueError("max_levels must be between 1 and 5000")
+        if type(evidence_depth) is not int or not 1 <= evidence_depth <= 5000:
+            raise ValueError("evidence_depth must be between 1 and 5000")
         if not isinstance(max_event_age, timedelta) or max_event_age <= timedelta(0):
             raise ValueError("max_event_age must be positive")
         if not isinstance(max_future_skew, timedelta) or max_future_skew < timedelta(0):
@@ -96,6 +99,9 @@ class CoinbaseExchangeSpotAdapter:
         self.base_asset, self.quote_asset = base, quote
         self.instrument = base + quote
         self.max_levels = max_levels
+        # Keep the full bounded book in memory so deletions can reveal deeper
+        # levels, but persist only the top N levels needed for market analytics.
+        self.evidence_depth = evidence_depth
         self.max_event_age = max_event_age
         self.max_future_skew = max_future_skew
         self.dedupe_capacity = dedupe_capacity
@@ -237,8 +243,8 @@ class CoinbaseExchangeSpotAdapter:
         self.applied_event_count = event_count
         self.evidence_sha256 = chain
         self.ready = True
-        bids = tuple(sorted(self.bids.items(), reverse=True))
-        asks = tuple(sorted(self.asks.items()))
+        bids = tuple(sorted(self.bids.items(), reverse=True)[:self.evidence_depth])
+        asks = tuple(sorted(self.asks.items())[:self.evidence_depth])
         normalized_digest = canonical_payload_sha256({
             "instrument": self.instrument,
             "bids": [[format(p, "f"), format(q, "f")] for p, q in bids],
