@@ -5,6 +5,7 @@ import pytest
 
 from bot.venue_l2_event_codec import (
     VenueL2ReplayError,
+    _seal,
     make_snapshot_event,
     make_update_event,
     replay_events,
@@ -166,3 +167,25 @@ def test_rejects_unsupported_provider_empty_delta_and_invalid_decimal():
         make_update_event(first, event_time="t", received_at="r",
                           raw_payload_sha256="5" * 64,
                           changes=[("bid", "NaN", "1")])
+
+def test_kraken_checksum_is_recomputed_even_when_event_hash_is_resealed():
+    bids = [["60000.00", "1.2000"], ["59999.00", "2.000"]]
+    asks = [["60001.00", "1.1000"], ["60002.00", "3.000"]]
+    checksum = kraken_v2_book_checksum(
+        {Decimal(p): Decimal(q) for p, q in bids},
+        {Decimal(p): Decimal(q) for p, q in asks},
+    )
+    first = make_snapshot_event(
+        provider_id="kraken_spot", instrument="BTCUSD",
+        base_asset="BTC", quote_asset="USD", connection_epoch="k-2",
+        event_time="t1", received_at="r1", raw_payload_sha256=ZERO,
+        bids=bids, asks=asks, checksum=checksum,
+    )
+    bad = replace(first, checksum=(checksum + 1) % (2**32), event_sha256="")
+    bad = replace(bad, event_sha256=_seal(bad.body()))
+    with pytest.raises(VenueL2ReplayError, match="snapshot checksum"):
+        replay_events(
+            [bad], expected_provider="kraken_spot",
+            expected_instrument="BTCUSD", expected_base_asset="BTC",
+            expected_quote_asset="USD",
+        )
