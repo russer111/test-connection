@@ -2422,15 +2422,18 @@ def test_binance_venue_selection_verifies_native_l2_checkpoint_hash(monkeypatch)
         applied_event_count=1,
         observation_payload={"bids": [["49999", "1"]], "asks": [["50001", "1"]]},
     )
-    def make_trade(trade_id: int, event_time: datetime):
+    def make_trade(trade_id: int, event_time: datetime, *, rest: bool = False):
         event_time = datetime.fromtimestamp(
             int(event_time.timestamp() * 1000) / 1000, tz=UTC,
         )
-        payload = {
-            "e": "aggTrade", "E": int(event_time.timestamp() * 1000),
-            "s": "BTCUSDT", "a": trade_id, "p": "50000", "q": "0.01",
-            "T": int(event_time.timestamp() * 1000), "m": False,
-        }
+        event_ms = int(event_time.timestamp() * 1000)
+        payload = (
+            {"a": trade_id, "p": "50000", "q": "0.01",
+             "f": trade_id, "l": trade_id, "T": event_ms, "m": False}
+            if rest else
+            {"e": "aggTrade", "E": event_ms, "s": "BTCUSDT",
+             "a": trade_id, "p": "50000", "q": "0.01", "T": event_ms, "m": False}
+        )
         raw_digest = hashlib.sha256(json.dumps(
             payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
             allow_nan=False,
@@ -2442,7 +2445,9 @@ def test_binance_venue_selection_verifies_native_l2_checkpoint_hash(monkeypatch)
             quote_asset="USDT",
             market_type="spot",
             source_id="binance_spot_trades",
-            endpoint_id="binance_spot_ws_aggtrade",
+            endpoint_id=(
+                "binance_spot_rest_aggtrades" if rest else "binance_spot_ws_aggtrade"
+            ),
             upstream_ids=["exchange:binance"],
             venue_trade_id=str(trade_id),
             event_time=event_time,
@@ -2473,7 +2478,7 @@ def test_binance_venue_selection_verifies_native_l2_checkpoint_hash(monkeypatch)
 
     trades = [
         make_trade(101, now - timedelta(seconds=1)),
-        make_trade(102, now),
+        make_trade(102, now, rest=True),
     ]
     store = MarketStore("sqlite+aiosqlite:///:memory:")
 
