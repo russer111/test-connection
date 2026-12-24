@@ -117,6 +117,7 @@ class KrakenSpotV2Stream:
         *,
         connector: Any = None,
         on_book: Any = None,
+        on_native_book: Any = None,
         on_trade: Any = None,
         on_session_start: Any = None,
         on_error: Any = None,
@@ -129,6 +130,7 @@ class KrakenSpotV2Stream:
         self.adapter = adapter
         self.connector = connector
         self.on_book = on_book
+        self.on_native_book = on_native_book
         self.on_trade = on_trade
         self.on_session_start = on_session_start
         self.on_error = on_error
@@ -286,6 +288,10 @@ class KrakenSpotV2Stream:
             if message.get("channel") == "book":
                 observation = self.adapter.apply_book_message(message, received_at=received_at)
                 last_book = loop.time()
+                if self.on_native_book is not None:
+                    await asyncio.wait_for(
+                        self.on_native_book(dict(message), observation), timeout=5.0,
+                    )
                 if self.on_book is not None:
                     await asyncio.wait_for(self.on_book(observation), timeout=5.0)
                 self.book_healthy = True
@@ -325,6 +331,7 @@ async def run_kraken_spot_v2_evidence_collector(
     on_health: HealthCallback,
     stream: KrakenSpotV2Stream | None = None,
     depth: int = 100,
+    on_native_book: Any = None,
 ) -> None:
     adapter = KrakenSpotV2Adapter(symbol=symbol, depth=depth)
     ready = {"book": False, "trade": False}
@@ -362,11 +369,12 @@ async def run_kraken_spot_v2_evidence_collector(
         await on_health(PROVIDER_ID, adapter.instrument, "degraded", detail, None)
 
     client = stream or KrakenSpotV2Stream(
-        adapter, on_book=on_book, on_trade=on_trade,
+        adapter, on_book=on_book, on_native_book=on_native_book, on_trade=on_trade,
         on_session_start=on_session_start, on_error=on_stream_error,
     )
     if stream is not None:
         client.on_book = on_book
+        client.on_native_book = on_native_book
         client.on_trade = on_trade
         client.on_session_start = on_session_start
         client.on_error = on_stream_error

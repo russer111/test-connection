@@ -1,9 +1,11 @@
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 
-from bot.kraken_spot_v2_adapter import KrakenSpotV2Adapter
+from bot.kraken_spot_v2_adapter import KrakenSpotV2Adapter, kraken_v2_book_checksum
 from bot.kraken_spot_v2_evidence_collector import KrakenSpotV2Stream
 
 
@@ -96,3 +98,50 @@ def test_stream_reports_exact_subscription_rejection(monkeypatch):
     assert errors == ["ConnectionError: Kraken rejected unknown subscription: unsupported depth"]
     assert socket.sent[0]["params"]["channel"] == "book"
     assert socket.sent[1]["params"]["channel"] == "trade"
+
+
+
+def test_stream_emits_exact_native_book_frame_to_optional_shadow_callback():
+    now = datetime.now(UTC)
+    bids = {Decimal("60000.00"): Decimal("1.25000000")}
+    asks = {Decimal("60001.00"): Decimal("2.50000000")}
+    snapshot = {
+        "channel": "book", "type": "snapshot",
+        "data": [{
+            "symbol": "BTC/USD",
+            "bids": [{"price": "60000.00", "qty": "1.25000000"}],
+            "asks": [{"price": "60001.00", "qty": "2.50000000"}],
+            "checksum": kraken_v2_book_checksum(bids, asks),
+            "timestamp": (now - timedelta(milliseconds=10)).isoformat(),
+        }],
+    }
+    socket = FakeWebSocket([
+        json.dumps({
+            "method": "subscribe", "success": True,
+            "result": {"channel": "book", "symbol": "BTC/USD", "depth": 100, "snapshot": True},
+        }),
+        json.dumps({
+            "method": "subscribe", "success": True,
+            "result": {"channel": "trade", "symbol": "BTC/USD", "snapshot": False},
+        }),
+        json.dumps(snapshot),
+    ])
+    native = []
+
+    async def on_native(frame_payload, observation):
+        native.append((frame_payload, observation))
+
+    stream = KrakenSpotV2Stream(
+        KrakenSpotV2Adapter(), connector=lambda *args, **kwargs: socket,
+        on_native_book=on_native,
+    )
+
+    async def run():
+        with pytest.raises(ConnectionError, match="fake socket exhausted"):
+            await stream.run_session(socket)
+
+    asyncio.run(run())
+    assert len(native) == 1
+    assert native[0][0] == snapshot
+    assert native[0][1].raw_payload_sha256
+    assert native[0][1].provider_metadata

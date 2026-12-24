@@ -44,6 +44,7 @@ async def run_coinbase_exchange_spot_evidence_collector(
     on_health: HealthCallback,
     transport: CoinbaseExchangeSpotWebSocketTransport | None = None,
     stop_event: asyncio.Event | None = None,
+    on_native_book=None,
 ) -> None:
     """Collect and persist one Coinbase Spot market; never routes or places orders."""
     product_id = _validate_market(instrument, base_asset, quote_asset)
@@ -117,10 +118,14 @@ async def run_coinbase_exchange_spot_evidence_collector(
         heartbeat_confirmed = False
         last_checkpoint_id = None
         if stop_event is None:
-            await client.run_once(product_id, on_book, on_trades, on_heartbeat)
+            await client.run_once(
+                product_id, on_book, on_trades, on_heartbeat,
+                on_native_book=on_native_book,
+            )
         else:
             await client.run_once(
                 product_id, on_book, on_trades, on_heartbeat, stop_event=stop_event,
+                on_native_book=on_native_book,
             )
 
     async def on_state(state: str, detail: str | None) -> None:
