@@ -177,3 +177,31 @@ def test_transport_rejects_missing_required_channel_ack(monkeypatch):
 def test_transport_validates_limits():
     with pytest.raises(ValueError, match="finite positive"):
         CoinbaseExchangeSpotWebSocketTransport(heartbeat_timeout_seconds=0)
+
+
+def test_transport_stops_only_after_heartbeat_confirms_final_trade(monkeypatch):
+    from bot import coinbase_exchange_spot_transport as module
+
+    socket = FakeWebSocket(market_frames())
+    monkeypatch.setattr(module.websockets, "connect", lambda *args, **kwargs: socket)
+    stop_event = asyncio.Event()
+    books, trades, heartbeats = [], [], []
+
+    async def on_book(observation):
+        books.append(observation)
+
+    async def on_trades(batch, received_at, raw_digest):
+        trades.extend(batch)
+        stop_event.set()
+
+    async def on_heartbeat(sequence, last_trade_id, observed_trade_id, received_at, confirmed, payload):
+        heartbeats.append((last_trade_id, observed_trade_id, confirmed))
+
+    asyncio.run(CoinbaseExchangeSpotWebSocketTransport().run_once(
+        "BTC-USD", on_book, on_trades, on_heartbeat, stop_event=stop_event,
+    ))
+
+    assert socket.closed
+    assert len(books) == 1
+    assert [trade.trade_id for trade in trades] == ["11"]
+    assert heartbeats == [(11, 11, True)]
