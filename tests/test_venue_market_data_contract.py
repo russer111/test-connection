@@ -191,3 +191,18 @@ def test_l2_rejects_persist_time_before_receive_time():
             sequence_semantics="bybit_update_id_and_cross_sequence",
             sequence_metadata={"update_id": 123, "cross_sequence": 456},
         )
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"instrument": "btcusdt"},
+        {"base": "btc"},
+        {"quote": "usdt"},
+        {"endpoint_id": ""},
+        {"endpoint_id": " public-ws "},
+    ],
+)
+def test_identity_rejects_noncanonical_assets_and_endpoint(kwargs):
+    with pytest.raises(ValueError):
+        identity(**kwargs)
