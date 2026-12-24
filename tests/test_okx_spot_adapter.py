@@ -55,14 +55,35 @@ def test_okx_snapshot_creates_provider_bound_btc_usdt_evidence():
     evidence = adapter.apply_book_message(snapshot(), received_at=received())
     assert evidence is not None
     assert evidence.source_id == "okx_spot_l2"
-    assert evidence.lineage.provider_id == "okx"
-    assert evidence.lineage.upstream_ids == ("okx.com",)
+    assert evidence.lineage.provider_id == "okx_spot"
+    assert evidence.lineage.upstream_ids == ("exchange:okx",)
     assert evidence.instrument == "BTC-USDT"
     assert evidence.quote_asset == "USDT"
     assert evidence.sequence_id == "100"
     assert evidence.bids[0] == (Decimal("60000"), Decimal("1.5"))
     assert len(evidence.raw_payload_sha256) == 64
 
+
+
+def test_okx_adapter_accepts_an_explicit_non_default_spot_instrument():
+    adapter = OKXSpotBTCUSDTAdapter(instrument="ETH-USDC")
+    now = received()
+    message = snapshot(now)
+    message["arg"]["instId"] = "ETH-USDC"
+    observation = adapter.apply_book_message(message, received_at=now)
+    assert observation is not None
+    assert observation.instrument == "ETH-USDC"
+    assert observation.base_asset == "ETH"
+    assert observation.quote_asset == "USDC"
+    assert observation.lineage.provider_id == "okx_spot"
+    assert observation.lineage.upstream_ids == ("exchange:okx",)
+    assert OKXSpotBTCUSDTAdapter.subscription_message("ETH-USDC")["args"][0]["instId"] == "ETH-USDC"
+
+
+@pytest.mark.parametrize("instrument", ["btcusdt", "BTCUSDT", "BTC--USDT", "BTC-USDT-PERP", "BTC-BTC"])
+def test_okx_adapter_rejects_ambiguous_or_noncanonical_instruments(instrument):
+    with pytest.raises(ValueError, match="BASE-QUOTE"):
+        OKXSpotBTCUSDTAdapter(instrument=instrument)
 
 def test_okx_incremental_update_uses_prev_seq_id_and_absolute_quantities():
     adapter = OKXSpotBTCUSDTAdapter()
