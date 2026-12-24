@@ -24,6 +24,7 @@ from bot.providers.defillama import DefiLlamaStablecoinClient
 from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
 from bot.bybit_spot_evidence_collector import run_bybit_spot_evidence_collector
+from bot.okx_spot_evidence_collector import run_okx_spot_evidence_collector
 
 logger = logging.getLogger("bot.collector")
 
@@ -107,6 +108,89 @@ async def run_bybit_spot_market_collector(
     tasks = [
         asyncio.create_task(run_market(instrument, base, quote), name=f"bybit-spot-{instrument.lower()}")
         for instrument, base, quote in markets
+    ]
+    if not tasks:
+        return
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def parse_okx_spot_markets(raw: str | None = None) -> list[str]:
+    """Parse explicit BASE:QUOTE OKX Spot markets; never infer quote assets."""
+    values = [item.strip().upper() for item in (raw or "BTC:USDT").split(",") if item.strip()]
+    markets: list[str] = []
+    for value in values:
+        parts = value.split(":")
+        if len(parts) != 2 or any(
+            re.fullmatch(r"[A-Z0-9]{2,12}", part) is None for part in parts
+        ):
+            raise ValueError(f"Invalid OKX Spot market {value!r}; expected BASE:QUOTE")
+        base, quote = parts
+        if base == quote:
+            raise ValueError("OKX Spot base and quote assets must differ")
+        markets.append(f"{base}-{quote}")
+    unique = list(dict.fromkeys(markets))
+    if len(unique) > 20:
+        raise ValueError("At most 20 OKX Spot markets may be enabled per collector")
+    return unique
+
+
+def okx_spot_collector_enabled(raw: str | None = None) -> bool:
+    """Feature flag is deliberately opt-in and disabled by default."""
+    value = (raw or "false").strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off", ""}:
+        return False
+    raise ValueError("OKX_SPOT_COLLECTOR_ENABLED must be a boolean value")
+
+
+async def run_okx_spot_market_collector(
+    store: MarketStore,
+    instruments: list[str],
+) -> None:
+    """Run isolated OKX Spot book+trade sessions; never merge venue-local data."""
+    async def run_market(instrument: str) -> None:
+        service_name = "venue_okx_spot_" + instrument.lower()
+        backoff = 1.0
+
+        async def report_health(
+            provider: str, market: str, state: str, detail: str | None, row_id: int | None,
+        ) -> None:
+            del row_id
+            await store.update_service_heartbeat(
+                service_name,
+                state,
+                last_error=detail,
+                mark_success=state == "healthy",
+                started=state == "starting",
+            )
+
+        while True:
+            try:
+                await run_okx_spot_evidence_collector(
+                    store=store,
+                    instrument=instrument,
+                    on_health=report_health,
+                )
+                raise RuntimeError("OKX Spot evidence collector exited unexpectedly")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception(
+                    "OKX Spot collector failed for %s; retrying independently",
+                    instrument,
+                )
+                await asyncio.sleep(backoff)
+                backoff = min(30.0, backoff * 2.0)
+
+    tasks = [
+        asyncio.create_task(run_market(instrument), name=f"okx-spot-{instrument.lower()}")
+        for instrument in instruments
     ]
     if not tasks:
         return
@@ -903,6 +987,8 @@ async def run_collector() -> None:
     trade_flow_symbols = parse_trade_flow_symbols(os.getenv("TRADE_FLOW_SYMBOLS"))
     bybit_enabled = bybit_spot_collector_enabled(os.getenv("BYBIT_SPOT_COLLECTOR_ENABLED"))
     bybit_markets = parse_bybit_spot_markets(os.getenv("BYBIT_SPOT_MARKETS")) if bybit_enabled else []
+    okx_enabled = okx_spot_collector_enabled(os.getenv("OKX_SPOT_COLLECTOR_ENABLED"))
+    okx_markets = parse_okx_spot_markets(os.getenv("OKX_SPOT_MARKETS")) if okx_enabled else []
     if store.is_sqlite:
         await store.initialize()
     else:
@@ -928,11 +1014,24 @@ async def run_collector() -> None:
         )
         if bybit_enabled else None
     )
+    okx_task = (
+        asyncio.create_task(
+            run_okx_spot_market_collector(store, okx_markets),
+            name="okx-spot-market-collector",
+        )
+        if okx_enabled else None
+    )
     if bybit_enabled:
         logger.warning(
             "Bybit Spot evidence collector enabled for %s; data remains venue-local "
             "and does not activate trading or venue failover",
             [market[0] for market in bybit_markets],
+        )
+    if okx_enabled:
+        logger.warning(
+            "OKX Spot evidence collector enabled for %s; data remains venue-local "
+            "and does not activate trading or venue failover",
+            okx_markets,
         )
     last_news_poll = 0.0
     logger.info(
@@ -1002,6 +1101,9 @@ async def run_collector() -> None:
         if bybit_task is not None:
             bybit_task.cancel()
             tasks_to_stop.append(bybit_task)
+        if okx_task is not None:
+            okx_task.cancel()
+            tasks_to_stop.append(okx_task)
         await asyncio.gather(*tasks_to_stop, return_exceptions=True)
         await store.close()
 
