@@ -4265,3 +4265,15 @@ Disposition: 1inch/0x/Uniswap/Chainflip — reference only; THORChain — protoc
 - This is provider documentation research, not a legal opinion. Exact terms, redistribution/display rights, coverage, price and rate limits must be confirmed against the contract before commercial use.
 - No production code, schema, CI, Railway, CEX order path, wallet or live transaction path was changed.
 - Next: consolidate license eligibility and data-source selection into a short-list matrix, then finish the local Windows/PostgreSQL test-stand plan only after security and provider research is complete.
+
+
+## 2026-12-25 — Component adoption shortlist
+
+- Consolidated source/license/security and market-data-provider research into a conservative adoption matrix for the multi-asset platform.
+- Preferred near-term path: keep the current modular Python platform; use official Binance read-only market-data endpoints/archive, THORChain Midgard for analytics and THORNode for protocol-critical state; capture our own forward L2 evidence for a small liquid symbol universe.
+- Optional later candidates: CCXT read-only normalization, CoinMarketCap commercial API after terms review, skfolio/Riskfolio-Lib/PyPortfolioOpt for offline research, Arrow/Parquet for analytical history after benchmarks.
+- Design references only for now: NautilusTrader, Hummingbot core, HftBacktest, Freqtrade. Hummingbot Gateway is excluded from the public analytics process because it handles wallet keys and fund-moving endpoints. GPL/custom/proprietary components remain blocked from code reuse pending exact legal review.
+- Deferred: CoinAPI/Kaiko historical depth subscriptions until measurable need and written commercial terms justify cost; no package installation or integration authorized by this shortlist.
+- Created `docs/research/open_source_bots/knowledge_base/COMPONENT_ADOPTION_SHORTLIST.md`, commit `2cab3cc58c8a86f59ea02e5ada45ac5086a250f1`; indexed it in `INDEX.md`.
+- Updated transcript under the two-file rotation rule: first copied the complete prior `CHAT_TRANSCRIPT.md` into `CHAT_TRANSCRIPT_PREVIOUS.md`, then appended this confirmed milestone to current transcript.
+- Next: prepare the local Windows 10 + PostgreSQL test-stand plan (no installation yet), including resource limits and a safe workflow that does not alter the secondary Windows SSD.
