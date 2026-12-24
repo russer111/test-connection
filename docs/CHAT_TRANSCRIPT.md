@@ -4187,3 +4187,22 @@ Controller выполняет reconcile до вызова ledger writer, но э
 Добавлен раздел 6 в `UPSTREAM_REVALIDATION_2026-12-25.md`, commit `9af95dffb3a78d829b07789d37ba748e5db0493f`, blob `23efa48afa288b6d9248822fa06a676f817e19c4`.
 
 Тесты Freqtrade в этой работе не запускались; только source/test review. Не устанавливались пакеты, не подключались биржи, не использовались ключи/кошельки, не менялись production/DB/schema/CI/Railway. GitLab backup актуального transcript не подтверждён.
+
+
+## 2026-12-25 — DEX aggregation, arbitrage and LP lifecycle research
+
+Проведено исследование официальной документации 1inch, 0x Swap API, Uniswap, THORChain и Chainflip.
+
+Ключевые результаты:
+- 1inch: маршруты могут делиться между несколькими пулами/источниками; части исполняются по разным ценам, итоговая effective price — агрегированный результат. Не считать split route автоматически атомарным.
+- 0x: staged flow indicative price -> allowance -> firm quote -> submit; quote несёт integer-string amounts, minBuyAmount, fees, balance/allowance issues и simulationIncomplete. Никогда не одобрять Settler; использовать только allowance target, явно возвращённый API. simulationIncomplete не доказывает ни успех, ни отказ.
+- Uniswap: обновлять котировки старше 30 секунд перед broadcast, использовать deadline, валидировать transaction payload; simulation не гарантирует дальнейший on-chain успех. При bridge funding + swap важно атомарное выполнение в одной транзакции.
+- THORChain: отдельные стадии inbound confirmation, observation/consensus, finality, outbound delay и outbound confirmation; возврат платит source-chain outbound fee; время от секунд до часов. Не считать inbound confirmation завершением.
+- Chainflip: minimum accepted price и max oracle slippage; retry duration в блоках; DCA chunks могут иметь смешанный исход — ранние части успешно исполнены, оставшиеся возвращены. Каждая часть должна иметь отдельную запись.
+- Uniswap v3/v4 LP: полный lifecycle mint/increase/decrease/collect/burn; выход цены за диапазон выключает fee accrual и меняет состав позиции, вплоть до one-sided inventory.
+
+Создан документ `DEX_AGGREGATION_ARBITRAGE_AND_LP_LIFECYCLE.md`, commit `087baab10c681b78aa751fcf550186f455d367c8`; добавлен в INDEX (отдельный commit). Документ фиксирует архитектурные требования: protocol-specific state machine, no global quote TTL, no blind retries, immutable child legs/chunks, exact base-unit arithmetic, net arbitrage after all costs, separate LP principal/fees/inventory, manual unresolved recovery. Там же подготовлена 15-case paper test matrix (ещё не запускалась).
+
+Источники: https://help.1inch.com/en/articles/16881469-understanding-partial-fills-and-split-routes-in-your-swap ; https://docs.0x.org/docs/introduction/quickstart/swap-tokens-with-0x-swap-api ; https://docs.0x.org/docs/introduction/api-issues ; https://developers.uniswap.org/docs/trading/swapping-api/start-building/integration-guide ; https://dev.thorchain.org/concepts/delays.html ; https://dev.thorchain.org/swap-guide/fees-and-wait-times.html ; https://docs.chainflip.io/protocol/swapping-basics ; https://docs.uniswap.org/docs/liquidity/overview .
+
+Disposition: 1inch/0x/Uniswap/Chainflip — reference only; THORChain — protocol-specific adapter candidate; concentrated LP — future experimental module, not initial trading scope. Review based on official docs, not complete source/security audit. No package install, no SDK/test run, no wallets/keys/approvals/signing/broadcast, no production changes, no Railway spend. GitLab transcript backup not confirmed.
