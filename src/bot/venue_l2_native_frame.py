@@ -6,6 +6,7 @@ This module is pure and intentionally does not open sockets or persist data.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from decimal import Decimal
 from typing import Any
 
 from bot.market_data_evidence import L2BookObservation, canonical_payload_sha256
@@ -15,6 +16,16 @@ from bot.venue_l2_event_codec import (
     make_snapshot_event,
     make_update_event,
 )
+
+
+def _json_safe_native(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, Mapping):
+        return {str(key): _json_safe_native(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe_native(item) for item in value]
+    return value
 
 
 def compact_event_from_native_frame(
@@ -91,7 +102,7 @@ def compact_event_from_native_frame(
         raise VenueL2ReplayError("Kraken native frame symbol mismatch")
     kind = frame.get("type")
     checksum = item.get("checksum")
-    if canonical_payload_sha256(dict(item)) != raw_digest:
+    if canonical_payload_sha256(_json_safe_native(dict(item))) != raw_digest:
         raise VenueL2ReplayError("Kraken raw book item digest does not match adapter observation")
     if kind == "snapshot":
         if previous_event is not None:
@@ -99,16 +110,20 @@ def compact_event_from_native_frame(
         bids, asks = item.get("bids"), item.get("asks")
         if not isinstance(bids, list) or not isinstance(asks, list):
             raise VenueL2ReplayError("Kraken snapshot sides must be lists")
+        def levels(rows: list[Any]) -> list[list[Any]]:
+            result = []
+            for row in rows:
+                if not isinstance(row, Mapping) or set(row) != {"price", "qty"}:
+                    raise VenueL2ReplayError("malformed Kraken snapshot level")
+                result.append([row["price"], row["qty"]])
+            return result
+
         return make_snapshot_event(
             provider_id=provider_id, instrument=instrument,
             base_asset=base_asset, quote_asset=quote_asset,
             connection_epoch=connection_epoch, event_time=event_time,
             received_at=received_at, raw_payload_sha256=raw_digest,
-            bids=[[row["price"], row["qty"]] for row in bids
-                  if isinstance(row, Mapping) and set(row) == {"price", "qty"}],
-            asks=[[row["price"], row["qty"]] for row in asks
-                  if isinstance(row, Mapping) and set(row) == {"price", "qty"}],
-            checksum=checksum,
+            bids=levels(bids), asks=levels(asks), checksum=checksum,
         )
     if kind != "update" or previous_event is None:
         raise VenueL2ReplayError("Kraken update requires a preceding snapshot event")
