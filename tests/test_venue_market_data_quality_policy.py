@@ -34,11 +34,21 @@ def test_okx_policy_requires_both_native_sequence_cursors():
         "endpoint_id": "okx_spot_public_ws",
         "upstream_roots": ("exchange:okx",),
         "sequence_id": "900",
-        "sequence_metadata": {"seq_id": 900, "prev_seq_id": 899},
+        "sequence_metadata": {"seq_id": 900, "prev_seq_id": 899, "action": "update"},
     }
     assert policy.accepts_book(**good)
     assert not policy.accepts_book(**{
-        **good, "sequence_metadata": {"seq_id": 900, "prev_seq_id": "899"},
+        **good, "sequence_metadata": {"seq_id": 900, "prev_seq_id": "899", "action": "update"},
+    })
+    snapshot = {
+        **good,
+        "sequence_id": "900",
+        "sequence_metadata": {"seq_id": 900, "prev_seq_id": -1, "action": "snapshot"},
+    }
+    assert policy.accepts_book(**snapshot)
+    assert not policy.accepts_book(**{
+        **snapshot,
+        "sequence_metadata": {"seq_id": 900, "prev_seq_id": 0, "action": "snapshot"},
     })
 
 
