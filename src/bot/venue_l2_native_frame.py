@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from bot.market_data_evidence import L2BookObservation
+from bot.market_data_evidence import L2BookObservation, canonical_payload_sha256
 from bot.venue_l2_event_codec import (
     VenueL2Event,
     VenueL2ReplayError,
@@ -50,6 +50,8 @@ def compact_event_from_native_frame(
     raw_digest = observation.raw_payload_sha256
 
     if provider_id == "coinbase_exchange":
+        if canonical_payload_sha256(dict(frame)) != raw_digest:
+            raise VenueL2ReplayError("Coinbase raw frame digest does not match adapter observation")
         if frame.get("product_id") != f"{base_asset}-{quote_asset}":
             raise VenueL2ReplayError("Coinbase native frame product mismatch")
         kind = frame.get("type")
@@ -89,6 +91,8 @@ def compact_event_from_native_frame(
         raise VenueL2ReplayError("Kraken native frame symbol mismatch")
     kind = frame.get("type")
     checksum = item.get("checksum")
+    if canonical_payload_sha256(dict(item)) != raw_digest:
+        raise VenueL2ReplayError("Kraken raw book item digest does not match adapter observation")
     if kind == "snapshot":
         if previous_event is not None:
             raise VenueL2ReplayError("new Kraken snapshot requires a new connection epoch")
@@ -100,8 +104,10 @@ def compact_event_from_native_frame(
             base_asset=base_asset, quote_asset=quote_asset,
             connection_epoch=connection_epoch, event_time=event_time,
             received_at=received_at, raw_payload_sha256=raw_digest,
-            bids=[[row.get("price"), row.get("qty")] for row in bids if isinstance(row, Mapping)],
-            asks=[[row.get("price"), row.get("qty")] for row in asks if isinstance(row, Mapping)],
+            bids=[[row["price"], row["qty"]] for row in bids
+                  if isinstance(row, Mapping) and set(row) == {"price", "qty"}],
+            asks=[[row["price"], row["qty"]] for row in asks
+                  if isinstance(row, Mapping) and set(row) == {"price", "qty"}],
             checksum=checksum,
         )
     if kind != "update" or previous_event is None:
