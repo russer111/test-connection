@@ -67,7 +67,7 @@ class VenueQualityPolicy:
             )
         if self.sequence_semantics == "coinbase_sequence_continuity":
             return sequence_id is None and sequence_metadata.get("sequence_valid") is True
-        if self.sequence_semantics == "kraken_crc32":
+        if self.sequence_semantics == "kraken_v2_crc32_checksum":
             return sequence_id is None and sequence_metadata.get("checksum_valid") is True
         return False
 
@@ -142,7 +142,7 @@ VENUE_QUALITY_POLICIES: dict[str, VenueQualityPolicy] = {
         market_type="spot",
         book_endpoint_id="kraken_spot_v2_public_ws",
         trade_endpoint_ids=("kraken_spot_v2_public_ws",),
-        sequence_semantics="kraken_crc32",
+        sequence_semantics="kraken_v2_crc32_checksum",
         enabled=False,
     ),
 }
