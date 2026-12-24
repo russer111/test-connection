@@ -3866,3 +3866,17 @@ Commits:
 - `30a297f282de6de76ca7f1ed0d39eb64491beb99` — итоговый synthesis.
 - `8366f8e1db2cb324a273ce9d3ac5315c3267639c` — ссылка из knowledge base index.
 
+
+
+### 25.12.2026 — итоговая read-back и prototype verification
+
+После создания synthesis выполнена повторная проверка GitHub:
+- Branch head на момент проверки: `7b532974e9b0e2bb45ba8d3cbb333e817fb1e3a0`.
+- Сравнение с `foundation/modular-bot`: ahead 50, behind 0; исследовательская ветка не расходится с базой и не слита.
+- `catalog.json` успешно разобран как JSON: 13 структурированных записей.
+- Из GitHub повторно прочитаны INDEX, synthesis, order-book integrity research, storage/replay research, catalog, prototype, test file и этот transcript; все файлы непустые, blob SHA получены.
+- Прототип `order_book_integrity.py` и `test_order_book_integrity.py` скопированы в отдельный временный каталог и выполнены командой `python -m unittest -v`: **10/10 PASS**.
+- GitHub Actions CI для research branch не запускался; это docs/prototype branch, локальные unit tests — единственная заявленная проверка нового прототипа.
+- Независимая резервная копия research branch в GitLab/R2 не подтверждена. GitHub не считать единственной достаточной backup-копией.
+
+No production merge, no dependency installation, no production DB/config/Railway/credentials/wallet changes and no live execution.
