@@ -67,7 +67,9 @@ def build_kraken_l2_evidence(observation: Any) -> dict[str, Any]:
     }
 
 
-def build_kraken_trade_evidence(observation: Any) -> dict[str, Any]:
+def build_kraken_trade_evidence(
+    observation: Any, *, base_asset: str, quote_asset: str,
+) -> dict[str, Any]:
     """Convert a Kraken v2 trade to provider-scoped immutable evidence."""
     if observation.source_id != TRADE_SOURCE_ID or observation.lineage.provider_id != PROVIDER_ID:
         raise ValueError("Kraken trade observation has incorrect provider lineage")
@@ -88,8 +90,8 @@ def build_kraken_trade_evidence(observation: Any) -> dict[str, Any]:
         "provider_id": PROVIDER_ID,
         "source_id": TRADE_SOURCE_ID,
         "instrument": observation.instrument,
-        "base_asset": observation.lineage.instrument[:-len(observation.lineage.instrument)] if False else "",
-        "quote_asset": "",
+        "base_asset": base_asset,
+        "quote_asset": quote_asset,
         "market_type": "spot",
         "endpoint_id": ENDPOINT_ID,
         "upstream_ids": list(UPSTREAM_IDS),
@@ -284,9 +286,9 @@ async def run_kraken_spot_v2_evidence_collector(
 
     async def on_trade(observation: Any) -> None:
         nonlocal last_row_id
-        payload = build_kraken_trade_evidence(observation)
-        payload["base_asset"] = adapter.base_asset
-        payload["quote_asset"] = adapter.quote_asset
+        payload = build_kraken_trade_evidence(
+            observation, base_asset=adapter.base_asset, quote_asset=adapter.quote_asset,
+        )
         last_row_id = await store.save_venue_spot_trade_evidence(payload)
         ready["trade"] = True
         await report_if_ready()
