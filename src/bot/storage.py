@@ -2025,11 +2025,15 @@ class MarketStore:
             ):
                 raise ValueError("Kraken L2 evidence requires a validated CRC32 checksum and sequence-less checkpoint")
         elif provider == "coinbase_exchange":
+            metadata = observation["sequence_metadata"]
             if (
                 sequence_id is not None
-                or observation["sequence_metadata"].get("sequence_valid") is not True
+                or observation["sequence_semantics"] != "coinbase_exchange_level2_batch_no_sequence_v1"
+                or observation["evidence_hash_semantics"] != "coinbase_exchange_spot_l2_chain_v1"
+                or metadata.get("channel") != "level2_batch"
+                or metadata.get("native_sequence_available") is not False
             ):
-                raise ValueError("Coinbase L2 evidence requires validated sequence continuity and sequence-less checkpoint")
+                raise ValueError("Coinbase L2 evidence requires explicit sequence-less level2_batch provenance and local hash-chain checkpoint")
         elif provider == "binance":
             if sequence_id is None or not sequence_id.isdigit():
                 raise ValueError("Binance L2 evidence requires its native update ID")
