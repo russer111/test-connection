@@ -181,6 +181,84 @@ def _redact_protection_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
 
 
 
+def _binance_spot_trade_evidence_integrity(
+    row: Any, instrument: str, base_asset: str, quote_asset: str,
+) -> bool:
+    """Verify every Binance trade row used to establish a contiguous ID run."""
+    try:
+        if (
+            row.provider_id != "binance"
+            or row.instrument != instrument
+            or row.base_asset != base_asset
+            or row.quote_asset != quote_asset
+            or row.market_type != "spot"
+            or row.source_id != "binance_spot_trades"
+            or tuple(row.upstream_ids or ()) != ("exchange:binance",)
+            or row.endpoint_id not in {
+                "binance_spot_ws_aggtrade", "binance_spot_rest_aggtrades",
+            }
+            or not isinstance(row.trade_payload, dict)
+        ):
+            return False
+        raw = row.trade_payload
+        expected_raw_digest = hashlib.sha256(json.dumps(
+            raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")).hexdigest()
+        if expected_raw_digest != row.raw_payload_sha256:
+            return False
+        raw_id = raw.get("a")
+        if isinstance(raw_id, bool) or not isinstance(raw_id, int) or str(raw_id) != row.venue_trade_id:
+            return False
+        if row.endpoint_id == "binance_spot_ws_aggtrade":
+            if raw.get("e") != "aggTrade" or str(raw.get("s", "")).upper() != instrument:
+                return False
+            event_ms = raw.get("E")
+        else:
+            event_ms = raw.get("T")
+        if (
+            isinstance(event_ms, bool) or not isinstance(event_ms, int)
+            or event_ms < 0
+            or datetime.fromtimestamp(event_ms / 1000, tz=UTC) != utc(row.event_time)
+        ):
+            return False
+        maker = raw.get("m")
+        if not isinstance(maker, bool):
+            return False
+        side = "sell" if maker else "buy"
+        price = Decimal(str(row.price))
+        quantity = Decimal(str(row.base_quantity))
+        quote_quantity = Decimal(str(row.quote_quantity))
+        raw_price = Decimal(str(raw.get("p")))
+        raw_quantity = Decimal(str(raw.get("q")))
+        if (
+            not price.is_finite() or price <= 0
+            or not quantity.is_finite() or quantity <= 0
+            or not quote_quantity.is_finite() or quote_quantity <= 0
+            or raw_price != price or raw_quantity != quantity
+            or quote_quantity != price * quantity
+            or row.side != side
+        ):
+            return False
+        canonical = {
+            "provider_id": "binance",
+            "instrument": instrument,
+            "market_type": "spot",
+            "venue_trade_id": row.venue_trade_id,
+            "side": side,
+            "price": format(price, "f"),
+            "base_quantity": format(quantity, "f"),
+            "quote_quantity": format(quote_quantity, "f"),
+            "event_time": utc(row.event_time).isoformat(),
+        }
+        expected_normalized_digest = hashlib.sha256(json.dumps(
+            canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")).hexdigest()
+        return expected_normalized_digest == row.normalized_payload_sha256
+    except (InvalidOperation, TypeError, ValueError, AttributeError, OverflowError):
+        return False
+
+
 def _binance_l2_checkpoint_integrity(book: Any, digest_valid: Any) -> bool:
     """Verify Binance's native snapshot/event/checkpoint chain and normalized book."""
     metadata = getattr(book, "sequence_metadata", None)
@@ -519,8 +597,9 @@ def create_app(
                         or row.provider_id != "binance"
                         or row.instrument != normalized
                         or row.market_type != "spot"
-                        or row.source_id != "binance_spot_trades"
-                        or tuple(row.upstream_ids or ()) != ("exchange:binance",)
+                        or not _binance_spot_trade_evidence_integrity(
+                            row, normalized, base, quote,
+                        )
                     ):
                         trade_sequence_valid = False
                         break
