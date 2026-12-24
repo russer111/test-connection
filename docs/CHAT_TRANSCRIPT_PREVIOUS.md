@@ -4061,3 +4061,22 @@ Paper reconciliation является детектором: может отме�
 Создан CONCURRENT_PAPER_FILL_ACCOUNTING_GAP.md с точными исходниками, двумя сценариями, предлагаемым repair и 10-кейсовой матрицей PostgreSQL-тестов. Обновлены CANONICAL_IMPLEMENTATION_GAP_ANALYSIS.md, INDEX.md и catalog.json (24 records). Предложение: SELECT ... FOR UPDATE по portfolio row до чтения cash/position; все writers обязаны использовать тот же порядок блокировок. Для будущего shared capital — общий portfolio/account row, независимый от strategy.
 
 GitHub commits: doc adbd4ee42dc9bb2cf50c78fdc0ab9222dbbb5b08; gap analysis ee1c5f902516d7e72f2f8e083b6cd6a05030065a; index ef45e0564e2917389ffe123ce8a439b1eb2a12b6; catalog c7e0e60e1efc4f721795ae27f0643af5b0488e0d. Transcript previous snapshot rotated before this entry. No production code, DB schema/migration, Railway, secrets, wallets or live execution changed. PostgreSQL reproduction, CI and GitLab backup remain unconfirmed.
+
+
+### 25.12.2026 — Аудит конкурентных повторов и атомарности
+
+Проверены exact GitHub source/test snapshots в research/knowledge-base-expansion:
+- src/bot/storage.py blob 4041df2d5db7f4ea1afd2e987ab64d9941886c3b;
+- src/bot/risk_runtime.py blob 4291375492486ca8845b574c73e6fa2d30923dcd;
+- src/bot/paper_controller.py blob 30296f0fc84523a387e5c9ed79cd1627ecd71b9d;
+- src/bot/paper_ledger.py blob 3b3c6de77197afcefbdcb89f209d51cc66a969fb;
+- tests/test_paper_ledger.py blob 849d2ec81348b08c703e2231ba89e663ddddd438;
+- tests/test_paper_controller.py blob c061a32cbace4eee1192f8a073528672721e9175.
+
+Положительный результат: paper fill изменяет portfolio cash, position и добавляет PaperLedgerEvent в одной session.begin() транзакции. Ошибка до commit должна откатывать все изменения транзакции. Существующие тесты проверяют последовательный replay с теми же ключами, повтор после перезапуска SQLite и отклонение изменённого контекста/содержимого. Это не является доказательством конкурентной корректности PostgreSQL.
+
+Новый GAP: risk audit и paper ledger используют SELECT-then-insert, после чего полагаются на уникальный event_key. При двух одновременных идентичных запросах оба могут не увидеть существующую запись; один вставит её, второй получит unique constraint / IntegrityError. Уникальность вместе с атомарной транзакцией должна предотвратить вторую зафиксированную запись и откатить изменения проигравшей транзакции, но проигравший запрос вернёт ошибку вместо уже существующего event ID. Для risk runtime ошибка приводит к BLOCKED; paper controller возвращает paper_ledger_write_failed. Это P2 reliability gap, не доказательство дублирования бухгалтерского эффекта.
+
+Создан CONCURRENT_IDEMPOTENCY_REPLAY_GAP.md, обновлены INDEX.md и catalog.json (25 records). Рекомендация: сохранять уникальные ограничения; после ожидаемого конфликта ключа полностью откатить сессию, открыть новую транзакцию, повторно прочитать запись и вернуть ID только при точном совпадении canonical payload; иначе отклонить. Добавлена PostgreSQL test matrix для risk event, paper fill, portfolio open, same/different payload и commit ambiguity.
+
+GitHub commits: doc bdaf80719c137793c3beed8e41e4ff25c394c51a; index 4b065bbb931441d0a8a6a52a8acccd805360b376; catalog ee20dd008fbb991553eb7b056260f160c833b03b. Transcript previous snapshot rotated before this entry. No production source/schema/migration/configuration, Railway, secrets, wallets or live execution changed. PostgreSQL concurrency reproduction and CI remain unperformed; GitLab backup remains unconfirmed.
