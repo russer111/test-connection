@@ -3997,3 +3997,13 @@ Research branch read-only compare:
 - GitLab backup: NOT CONFIRMED; no GitLab connector/tool currently available. External backup pending.
 
 Local reconstructed prototype suite remains 49/49 PASS (Python 3.13); not byte-for-byte checkout and not CI. No PostgreSQL test. Research branch remains isolated; no merge. No canonical production code, DB schema/migration, Railway, secrets, wallets or live execution changed. AIH and AI Model Intelligence/Orchestration remain paused.
+
+
+### 25.12.2026 — Проверка фактического сохранения переписки
+
+По запросу пользователя проверено содержимое docs/CHAT_TRANSCRIPT.md непосредственно в GitHub, ветка research/knowledge-base-expansion.
+- До этой записи файл имел blob SHA 0d16c856e0c5e65dbc5212825d408f3a49c0ba44 и размер около 405,954 символов; SHA совпадал с предыдущей проверкой, то есть после предыдущего контрольного сохранения файл фактически не менялся.
+- Текущий HEAD ветки research/knowledge-base-expansion по списку GitHub branches: 22de1b3932b4a9302b6042d36dc7f9ce91f11ead. В конце прежнего текста транскрипта оставался более ранний снимок состояния (HEAD 6881e390ae07434bfd3d5efc0082981ab1e9662f), поэтому журнал отставал от актуального состояния ветки.
+- Подтверждено: GitHub-копия транскрипта существует. Не подтверждено: автоматическое сохранение после каждых двух сообщений; фоновый механизм в этой сессии не настроен. Правило выполняется только фактическими обновлениями/коммитами, поэтому необходим контроль после двух новых сообщений и после важных этапов.
+- GitLab: в доступных инструментах этой сессии GitLab-коннектор отсутствует; резервная копия переписки на GitLab НЕ ПОДТВЕРЖДЕНА и не должна считаться выполненной.
+- Текущая проверка не меняла production-код, конфигурацию, БД, Railway, секреты, кошельки или торговое исполнение. Исследовательская ветка остаётся отдельной; слияние не выполнялось.
