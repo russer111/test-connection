@@ -3943,3 +3943,22 @@ Commit IDs:
 Сравнение `foundation/modular-bot...research/knowledge-base-expansion`: research branch **66 commits ahead, 0 behind**, merge base = canonical HEAD `7f3bd1e2ee7af3b9585fd9c42fb181267efe221d`. Ветка не слита.
 
 GitLab backup **NOT CONFIRMED**. В текущем доступном наборе интеграций GitLab connector/action отсутствует; поиск доступных plugins по GitLab не вернул подходящего приложения. Поэтому нельзя заявлять, что текущий transcript или research branch уже попали в GitLab. Внешняя резервная копия остаётся pending; при появлении доступного GitLab пути необходимо включить именно актуальный `docs/CHAT_TRANSCRIPT.md` и проверить read-back/backup ID.
+
+
+### 25.12.2026 — GAP-001/002 refinements, GAP-003/004, 27 local prototype tests
+
+Continued research in research/knowledge-base-expansion. No canonical production changes.
+
+**GAP-002:** Confirmed canonical PaperExecutionController already computes a fingerprint and risk_runtime persists it in the risk event. The missing control is comparison of persisted payload.intent_fingerprint to actual fill attributes in PaperBroker/storage. record_paper_fill verifies risk event ID/key, NORMAL state, strategy and allow flag but does not read/compare the fingerprint. Existing controller test for reusing a risk key with altered order tests risk-event idempotency, not the storage-boundary comparison. Updated reference model documentation accordingly.
+
+**GAP-001:** Confirmed current record_paper_fill reads PaperPortfolio and PaperPosition without FOR UPDATE, computes new values in Python and writes absolute ORM values. Unique event_key only protects same-key replay. Distinct concurrent intents can plausibly cause lost updates/overspend under PostgreSQL Read Committed. This is a credible risk, not a reproduced exploit. Current portfolio is strategy-keyed; present concern is concurrent fills within one strategy; future shared portfolio widens risk. Added exact comparison to ATOMIC_SHARED_CAPITAL_RESERVATIONS.md. Local environment lacks psql/postgres, Docker/Podman, psycopg/psycopg2; outbound DNS unavailable. No PostgreSQL concurrency test run.
+
+**GAP-003:** Added MULTI_CURRENCY_LEDGER_AND_VALUATION.md. Verified current paper configuration is USD-only, one cash balance and one quote currency per strategy portfolio, no currency field on positions, and USD-only valuation snapshots. QuantConnect LEAN CashBook docs used as design reference, no code copied.
+
+**GAP-004:** Added THORCHAIN_QUOTE_VALIDATION_AND_ECONOMICS.md and read-only quote guard prototype. THORChain docs specify 1e8 units, 10-minute quote lifetime, 1 quote request/sec/IP, multiple fee components, recommended minimum/dust, liquidity_tolerance_bps, streaming quote values/times, halt/pause checks and no inbound address caching. Canonical client retries transient errors but returns raw quote JSON after minimal validation.
+
+**Tests:** GAP-002 fingerprint 12/12; GAP-004 quote guard 15/15; combined local Python 3.13 harness 27/27 PASS. Qualification: network/DNS prevented repository clone; test harnesses reconstructed from fetched committed content, not byte-for-byte checkout and not CI. No DB concurrency tests.
+
+**Commits from this work:** THORChain prototype 9fea130e6de1a2cd6937f90e0e5f1fcc08d6b46c; tests 98bfc02a549814e7f9c2621698413a1ce8585167; quote doc a0bd33bca0a19ea98d4515b617850ec79e159329; gap update 3972fe7ed096d9945577dcd0c01e6f5114e32f0a; index d760bf875ba0f8b8e0ab53e8262ebc378c9a3f02; catalog 6b7d39fe14b59403ca3fb40457cb4943947cc9cb; multi-currency doc 8ccee6d96158d8c6e84d83b959d547f85bdfaa04; gap update f9618e60524bba92d88c03e8392ab79fda2b1072; index cefd82f8f7ccdafebed991fd412e2840a1ebf0db; catalog 44512ecdceb84b4e8d25b078f44407f5a3c936db; atomic comparison doc 34b584406bf4178a75a969f1f834f467fc2f5662.
+
+Catalog has 18 records. GitLab external backup remains NOT CONFIRMED. No canonical production code, DB schema/migration, Railway, secrets, wallets or live execution changed. AIH and AI Model Intelligence/Orchestration remain paused.
