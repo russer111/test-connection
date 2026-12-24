@@ -26,6 +26,7 @@ from bot.storage import MarketStore
 from bot.bybit_spot_evidence_collector import run_bybit_spot_evidence_collector
 from bot.okx_spot_evidence_collector import run_okx_spot_evidence_collector
 from bot.coinbase_exchange_spot_evidence_collector import run_coinbase_exchange_spot_evidence_collector
+from bot.kraken_spot_v2_evidence_collector import run_kraken_spot_v2_evidence_collector
 
 logger = logging.getLogger("bot.collector")
 
@@ -51,6 +52,81 @@ def parse_coinbase_exchange_spot_markets(raw: str | None = None) -> list[tuple[s
     if len(unique) > 20:
         raise ValueError("At most 20 Coinbase Spot markets may be enabled per collector")
     return unique
+
+
+def parse_kraken_spot_markets(raw: str | None = None) -> list[str]:
+    """Parse explicit BASE:QUOTE Kraken Spot markets without quote substitution."""
+    values = [item.strip().upper() for item in (raw or "BTC:USD").split(",") if item.strip()]
+    markets: list[str] = []
+    for value in values:
+        parts = value.split(":")
+        if len(parts) != 2 or any(
+            re.fullmatch(r"[A-Z0-9]{2,12}", part) is None for part in parts
+        ):
+            raise ValueError(f"Invalid Kraken Spot market {value!r}; expected BASE:QUOTE")
+        base, quote = parts
+        if base == quote:
+            raise ValueError("Kraken Spot base and quote assets must differ")
+        markets.append(f"{base}/{quote}")
+    unique = list(dict.fromkeys(markets))
+    if len(unique) > 20:
+        raise ValueError("At most 20 Kraken Spot markets may be enabled per collector")
+    return unique
+
+
+def kraken_spot_collector_enabled(raw: str | None = None) -> bool:
+    """Feature flag is deliberately opt-in and disabled by default."""
+    value = (raw or "false").strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off", ""}:
+        return False
+    raise ValueError("KRAKEN_SPOT_COLLECTOR_ENABLED must be a boolean value")
+
+
+async def run_kraken_spot_market_collector(
+    store: MarketStore,
+    symbols: list[str],
+) -> None:
+    """Run isolated Kraken Spot v2 evidence collectors; never merge venue-local data."""
+    async def run_market(symbol: str) -> None:
+        service_name = "venue_kraken_spot_" + symbol.lower().replace("/", "_")
+        backoff = 1.0
+
+        async def report_health(
+            provider: str, market: str, state: str, detail: str | None, row_id: int | None,
+        ) -> None:
+            del provider, market, row_id
+            await store.update_service_heartbeat(
+                service_name, state, last_error=detail,
+                mark_success=state == "healthy", started=state == "starting",
+            )
+
+        while True:
+            try:
+                await run_kraken_spot_v2_evidence_collector(
+                    store=store, symbol=symbol, on_health=report_health,
+                )
+                raise RuntimeError("Kraken Spot v2 evidence collector exited unexpectedly")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Kraken Spot v2 collector failed for %s", symbol)
+                await asyncio.sleep(backoff)
+                backoff = min(30.0, backoff * 2.0)
+
+    tasks = [
+        asyncio.create_task(run_market(symbol), name=f"kraken-spot-v2-{symbol.lower().replace('/', '-')}")
+        for symbol in symbols
+    ]
+    if not tasks:
+        return
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def coinbase_exchange_spot_collector_enabled(raw: str | None = None) -> bool:
@@ -1075,6 +1151,8 @@ async def run_collector() -> None:
     okx_markets = parse_okx_spot_markets(os.getenv("OKX_SPOT_MARKETS")) if okx_enabled else []
     coinbase_enabled = coinbase_exchange_spot_collector_enabled(os.getenv("COINBASE_EXCHANGE_SPOT_COLLECTOR_ENABLED"))
     coinbase_markets = parse_coinbase_exchange_spot_markets(os.getenv("COINBASE_EXCHANGE_SPOT_MARKETS")) if coinbase_enabled else []
+    kraken_enabled = kraken_spot_collector_enabled(os.getenv("KRAKEN_SPOT_COLLECTOR_ENABLED"))
+    kraken_markets = parse_kraken_spot_markets(os.getenv("KRAKEN_SPOT_MARKETS")) if kraken_enabled else []
     if store.is_sqlite:
         await store.initialize()
     else:
@@ -1114,6 +1192,13 @@ async def run_collector() -> None:
         )
         if coinbase_enabled else None
     )
+    kraken_task = (
+        asyncio.create_task(
+            run_kraken_spot_market_collector(store, kraken_markets),
+            name="kraken-spot-market-collector",
+        )
+        if kraken_enabled else None
+    )
     if bybit_enabled:
         logger.warning(
             "Bybit Spot evidence collector enabled for %s; data remains venue-local "
@@ -1131,6 +1216,12 @@ async def run_collector() -> None:
             "Coinbase Exchange Spot evidence collector enabled for %s; public read-only "
             "data remains venue-local and does not activate trading or venue failover",
             coinbase_markets,
+        )
+    if kraken_enabled:
+        logger.warning(
+            "Kraken Spot v2 evidence collector enabled for %s; public read-only "
+            "data remains venue-local; failover remains disabled pending integrity qualification",
+            kraken_markets,
         )
     last_news_poll = 0.0
     logger.info(
@@ -1206,6 +1297,9 @@ async def run_collector() -> None:
         if coinbase_task is not None:
             coinbase_task.cancel()
             tasks_to_stop.append(coinbase_task)
+        if kraken_task is not None:
+            kraken_task.cancel()
+            tasks_to_stop.append(kraken_task)
         await asyncio.gather(*tasks_to_stop, return_exceptions=True)
         await store.close()
 
