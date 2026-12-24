@@ -198,3 +198,16 @@ Current evaluation hard gates are a useful foundation. Before promotion, expand 
 - AIH and AI Model Intelligence/Orchestration remain paused.
 - Do not merge this research branch into canonical without explicit approval.
 - The next code change should be isolated to one P0 invariant, with tests and a reviewed PR; no broad refactor.
+
+
+#### GAP-002 research prototype: canonical intent-to-fill binding
+
+An isolated reference model was added under `prototypes/risk_intent_fingerprint.py`, with adversarial tests in `prototypes/test_risk_intent_fingerprint.py` and design notes in `RISK_INTENT_FINGERPRINT_REFERENCE_MODEL.md`.
+
+The model canonicalizes an immutable intent payload (portfolio, strategy, venue, market, side, base/quote assets, Decimal quantity/limit price/max fee, fee asset and quote version) into sorted JSON and SHA-256. A fill is accepted only when the authorization fingerprint matches the recomputed intent; identity fields match exactly; fill quantity does not exceed authorized quantity; BUY/SELL execution price respects the authorized limit; and fee does not exceed the authorized cap. Boolean and non-finite monetary values are rejected.
+
+**Validation status: NOT YET EXECUTED.** The files are committed, but no local runtime or CI result has yet been obtained. The test matrix is present; do not label it passing until executed.
+
+**Critical limitation:** this is an in-memory reference model, not a production security boundary. Production must recompute and compare the fingerprint inside the same DB transaction as fill persistence, lock or conditionally update the authorization and cumulative fill/fee totals, enforce unique venue fill identity, and version canonicalization. A digest is not authentication or access control. This prototype does not prove PostgreSQL concurrency safety.
+
+No canonical branch, production DB/schema, Railway, secrets, wallets or live execution changed.
