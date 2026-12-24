@@ -111,7 +111,7 @@ async def test_okx_snapshot_update_chain_and_trade_evidence_use_provider_neutral
             okx_l2_observation_to_venue_evidence_payload(update)
         )
         assert second_id != first_id
-        book_rows = await store.get_venue_spot_l2_evidence("ETH-USDC", provider_id="okx_spot")
+        book_rows = await store.get_venue_spot_l2_evidence("ETHUSDC", provider_id="okx_spot")
         assert len(book_rows) == 1
         assert book_rows[0].sequence_id == "101"
         assert book_rows[0].applied_event_count == 1
@@ -130,7 +130,7 @@ async def test_okx_snapshot_update_chain_and_trade_evidence_use_provider_neutral
             okx_trade_observation_to_storage_payload(trade)
         )
         rows = await store.get_venue_spot_trade_evidence(
-            "ETH-USDC", provider_id="okx_spot", limit_per_provider=5,
+            "ETHUSDC", provider_id="okx_spot", limit_per_provider=5,
         )
         assert len(rows["okx_spot"]) == 1
         assert rows["okx_spot"][0].id == trade_id
