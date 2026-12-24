@@ -140,3 +140,54 @@ def test_native_frame_bridge_rejects_frame_observation_digest_mismatch():
             observation=observation, connection_epoch="cb-native-bad",
             previous_event=None,
         )
+
+
+
+def test_kraken_native_decimal_frame_matches_adapter_raw_digest():
+    adapter = KrakenSpotV2Adapter(symbol="BTC/USD", depth=10)
+    received = datetime.now(UTC)
+    bids = {Decimal("60000.00"): Decimal("1.25000000")}
+    asks = {Decimal("60001.00"): Decimal("2.50000000")}
+    # This mirrors the live stream decoder, which parses JSON numeric tokens as Decimal.
+    item = {
+        "symbol": "BTC/USD",
+        "bids": [{"price": Decimal("60000.00"), "qty": Decimal("1.25000000")}],
+        "asks": [{"price": Decimal("60001.00"), "qty": Decimal("2.50000000")}],
+        "checksum": kraken_v2_book_checksum(bids, asks),
+        "timestamp": stamp(received - timedelta(milliseconds=50)),
+    }
+    frame = {"channel": "book", "type": "snapshot", "data": [item]}
+    observation = adapter.apply_book_message(frame, received_at=received)
+    event = compact_event_from_native_frame(
+        provider_id="kraken_spot", frame=frame, observation=observation,
+        connection_epoch="kr-decimal-live", previous_event=None,
+    )
+    result = replay_events(
+        [event], expected_provider="kraken_spot", expected_instrument="BTCUSD",
+        expected_base_asset="BTC", expected_quote_asset="USD", max_levels=10,
+    )
+    assert replayed(result) == book(observation)
+
+
+def test_kraken_native_snapshot_rejects_malformed_level_instead_of_dropping_it():
+    adapter = KrakenSpotV2Adapter(symbol="BTC/USD", depth=10)
+    received = datetime.now(UTC)
+    bids = {Decimal("60000.00"): Decimal("1.25000000")}
+    asks = {Decimal("60001.00"): Decimal("2.50000000")}
+    item = {
+        "symbol": "BTC/USD",
+        "bids": [
+            {"price": "60000.00", "qty": "1.25000000"},
+            {"price": "59999.00", "quantity": "9"},
+        ],
+        "asks": [{"price": "60001.00", "qty": "2.50000000"}],
+        "checksum": kraken_v2_book_checksum(bids, asks),
+        "timestamp": stamp(received - timedelta(milliseconds=50)),
+    }
+    frame = {"channel": "book", "type": "snapshot", "data": [item]}
+    observation = adapter.apply_book_message(frame, received_at=received)
+    with pytest.raises(VenueL2ReplayError, match="malformed Kraken snapshot level"):
+        compact_event_from_native_frame(
+            provider_id="kraken_spot", frame=frame, observation=observation,
+            connection_epoch="kr-malformed", previous_event=None,
+        )
