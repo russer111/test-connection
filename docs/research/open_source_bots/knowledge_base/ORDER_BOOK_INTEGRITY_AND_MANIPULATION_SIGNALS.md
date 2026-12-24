@@ -96,3 +96,19 @@ It is a deterministic reference model, not a complete order-book implementation,
 ## Revalidation
 
 Before any future adapter work, pin the exact connector revision and inspect its native websocket snapshot/diff implementation, checksum logic, reconnect/resubscribe path, and connector tests. The core tracker alone is not enough.
+
+
+## Additional connector-specific check: Hummingbot Binance Spot depth stream
+
+Pinned Hummingbot revision remains `3351adad0a09f6a57a202219d3e52fe794672421`.
+Additional inspected files:
+- `hummingbot/connector/exchange/binance/binance_api_order_book_data_source.py`, blob `fd937ae4ea8fe52646e4ae96572c4e126ec3fa7c`.
+- `hummingbot/connector/exchange/binance/binance_order_book.py`, blob `ad2a0f11b60b5e9f2a0a2a53329a95ad7f6a5b56`.
+- `test/hummingbot/connector/exchange/binance/test_binance_api_order_book_data_source.py`, blob `ce1d56fb8ca97a860a009f67996d991e5326d48e`.
+- `test/hummingbot/connector/exchange/binance/test_binance_order_book.py`, blob `8f216c3c49973a7ee94029716b08356a9ec9f097`.
+
+The inspected Binance parser maps native `U` to `first_update_id` and `u` to `update_id`; the websocket source queues the parsed event. The inspected tests verify field mapping and snapshot retrieval, but do not test sequence-gap recovery. Combined with the previously inspected generic tracker/router and Cython apply path, no `U <= local_update_id + 1 <= u` gap gate or forced resnapshot was observed in this selected Binance Spot path.
+
+Binance's official Spot documentation explicitly requires buffering websocket events around snapshot retrieval, discarding events already covered by the snapshot, ignoring old events, and restarting the snapshot process when an event begins beyond local update ID + 1. Source: https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md
+
+**Scoped finding:** treat this as a concrete integration risk in the inspected Hummingbot Binance Spot code path and its selected tests, not as a claim about every Hummingbot connector or release. Before relying on that connector's book for signal generation, implement and test the venue's exact snapshot-buffer-diff continuity contract in an independent guard. Verify again against the exact release and live connector behavior before any adoption. No Hummingbot code copied.
