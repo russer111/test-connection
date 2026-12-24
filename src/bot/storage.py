@@ -2216,6 +2216,13 @@ class MarketStore:
         digests = (trade["raw_payload_sha256"], trade["normalized_payload_sha256"])
         if any(not isinstance(value, str) or _L2_DIGEST_RE.fullmatch(value) is None for value in digests):
             raise ValueError("Venue trade payload digest is invalid")
+        if provider == "binance":
+            expected_raw_digest = hashlib.sha256(json.dumps(
+                trade["trade_payload"], sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            ).encode("utf-8")).hexdigest()
+            if expected_raw_digest != trade["raw_payload_sha256"]:
+                raise ValueError("Binance Spot trade raw payload hash mismatch")
         times = {}
         for field in ("event_time", "received_at", "persisted_at"):
             value = trade[field]
