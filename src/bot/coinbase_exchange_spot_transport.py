@@ -14,7 +14,11 @@ from typing import Any, Awaitable, Callable
 import websockets
 
 from bot.coinbase_exchange_spot_adapter import CoinbaseExchangeSpotAdapter
-from bot.market_data_evidence import AggregateTradeObservation, L2BookObservation
+from bot.market_data_evidence import (
+    AggregateTradeObservation,
+    L2BookObservation,
+    canonical_payload_sha256,
+)
 
 COINBASE_EXCHANGE_SPOT_WS = "wss://ws-feed.exchange.coinbase.com"
 
@@ -32,11 +36,6 @@ def _decode(raw: str | bytes) -> dict[str, Any]:
         raise ValueError("Coinbase WebSocket frame must be a JSON object")
     return payload
 
-
-def _raw_sha256(raw: str | bytes) -> str:
-    import hashlib
-    value = raw if isinstance(raw, bytes) else raw.encode("utf-8")
-    return hashlib.sha256(value).hexdigest()
 
 
 class CoinbaseExchangeSpotWebSocketTransport:
@@ -216,7 +215,7 @@ class CoinbaseExchangeSpotWebSocketTransport:
                     if heartbeat_last_trade_id is not None and heartbeat_last_trade_id <= last_match_id:
                         pending_trade_gap_sequence = None
                     await asyncio.wait_for(
-                        on_trades((trade,), received_at, _raw_sha256(raw)),
+                        on_trades((trade,), received_at, canonical_payload_sha256(message)),
                         timeout=self.callback_timeout_seconds,
                     )
                     continue
