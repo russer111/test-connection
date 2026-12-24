@@ -2760,6 +2760,133 @@ class MarketStore:
             grouped.setdefault(row.provider_id, []).append(row)
         return grouped
 
+    async def save_venue_spot_stream_checkpoint(self, checkpoint: dict[str, Any]) -> int:
+        """Append a Coinbase heartbeat cursor checkpoint with a verifiable hash chain."""
+        from bot.venue_market_data_storage import VenueSpotStreamCheckpoint
+
+        required = {
+            "provider_id", "instrument", "market_type", "endpoint_id", "sequence",
+            "last_trade_id", "observed_trade_id", "cursor_confirmed", "received_at",
+            "persisted_at", "heartbeat_payload",
+        }
+        if not isinstance(checkpoint, dict) or set(checkpoint) != required:
+            raise ValueError("Venue stream checkpoint has an invalid schema")
+        if (
+            checkpoint["provider_id"] != "coinbase_exchange"
+            or checkpoint["market_type"] != "spot"
+            or checkpoint["endpoint_id"] != "coinbase_exchange_public_ws"
+            or not isinstance(checkpoint["instrument"], str)
+            or not checkpoint["instrument"].isascii()
+            or not checkpoint["instrument"].isalnum()
+            or type(checkpoint["sequence"]) is not int or checkpoint["sequence"] < 0
+            or type(checkpoint["last_trade_id"]) is not int or checkpoint["last_trade_id"] < 0
+            or checkpoint["observed_trade_id"] is not None
+            and (type(checkpoint["observed_trade_id"]) is not int or checkpoint["observed_trade_id"] < 0)
+            or type(checkpoint["cursor_confirmed"]) is not bool
+            or not isinstance(checkpoint["heartbeat_payload"], dict)
+        ):
+            raise ValueError("Venue stream checkpoint identity or cursor is invalid")
+        received = checkpoint["received_at"]
+        persisted = checkpoint["persisted_at"]
+        for name, value in (("received_at", received), ("persisted_at", persisted)):
+            if isinstance(value, str):
+                try:
+                    value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                except ValueError as exc:
+                    raise ValueError(f"Venue stream checkpoint {name} is invalid") from exc
+            if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError(f"Venue stream checkpoint {name} must be timezone-aware")
+            if name == "received_at":
+                received = _utc(value)
+            else:
+                persisted = _utc(value)
+        if received > persisted:
+            raise ValueError("Venue stream checkpoint timestamps are not ordered")
+        payload = checkpoint["heartbeat_payload"]
+        if (
+            payload.get("type") != "heartbeat"
+            or payload.get("sequence") != checkpoint["sequence"]
+            or payload.get("last_trade_id") != checkpoint["last_trade_id"]
+        ):
+            raise ValueError("Coinbase heartbeat payload does not match checkpoint cursor")
+        raw_digest = canonical_payload_sha256(payload)
+        async with self.sessions() as session:
+            async with session.begin():
+                previous = await session.scalar(
+                    select(VenueSpotStreamCheckpoint)
+                    .where(
+                        VenueSpotStreamCheckpoint.provider_id == "coinbase_exchange",
+                        VenueSpotStreamCheckpoint.instrument == checkpoint["instrument"],
+                        VenueSpotStreamCheckpoint.market_type == "spot",
+                    )
+                    .order_by(VenueSpotStreamCheckpoint.sequence.desc())
+                    .limit(1)
+                )
+                if previous is not None and checkpoint["sequence"] <= previous.sequence:
+                    raise ValueError("Coinbase heartbeat sequence must advance")
+                previous_digest = previous.evidence_sha256 if previous is not None else None
+                canonical = {
+                    "provider_id": "coinbase_exchange",
+                    "instrument": checkpoint["instrument"],
+                    "market_type": "spot",
+                    "endpoint_id": "coinbase_exchange_public_ws",
+                    "sequence": checkpoint["sequence"],
+                    "last_trade_id": checkpoint["last_trade_id"],
+                    "observed_trade_id": checkpoint["observed_trade_id"],
+                    "cursor_confirmed": checkpoint["cursor_confirmed"],
+                    "received_at": received.isoformat(),
+                    "raw_payload_sha256": raw_digest,
+                    "previous_evidence_sha256": previous_digest,
+                }
+                evidence_digest = canonical_payload_sha256(canonical)
+                row = VenueSpotStreamCheckpoint(
+                    provider_id="coinbase_exchange",
+                    instrument=checkpoint["instrument"],
+                    market_type="spot",
+                    endpoint_id="coinbase_exchange_public_ws",
+                    sequence=checkpoint["sequence"],
+                    last_trade_id=checkpoint["last_trade_id"],
+                    observed_trade_id=checkpoint["observed_trade_id"],
+                    cursor_confirmed=checkpoint["cursor_confirmed"],
+                    received_at=received,
+                    persisted_at=persisted,
+                    raw_payload_sha256=raw_digest,
+                    previous_evidence_sha256=previous_digest,
+                    evidence_sha256=evidence_digest,
+                    heartbeat_payload=payload,
+                )
+                session.add(row)
+                await session.flush()
+                return int(row.id)
+
+    async def get_venue_spot_stream_checkpoints(
+        self, instrument: str, *, provider_id: str = "coinbase_exchange",
+        limit: int = 100,
+    ) -> list[Any]:
+        """Read a bounded, newest-first set of immutable stream checkpoints."""
+        from bot.venue_market_data_storage import VenueSpotStreamCheckpoint
+
+        normalized = instrument.strip().upper()
+        if not normalized or not normalized.isascii():
+            raise ValueError("Invalid venue Spot instrument")
+        cap = max(1, min(int(limit), 1000))
+        async with self.sessions() as session:
+            result = await session.scalars(
+                select(VenueSpotStreamCheckpoint).where(
+                    VenueSpotStreamCheckpoint.provider_id == provider_id,
+                    VenueSpotStreamCheckpoint.instrument == normalized,
+                    VenueSpotStreamCheckpoint.market_type == "spot",
+                ).order_by(
+                    VenueSpotStreamCheckpoint.sequence.desc(),
+                    VenueSpotStreamCheckpoint.id.desc(),
+                ).limit(cap)
+            )
+            rows = result.all()
+        for row in rows:
+            row.received_at = _utc(row.received_at)
+            row.persisted_at = _utc(row.persisted_at)
+        return rows
+
     async def close(self) -> None:
         await self.engine.dispose()
 
