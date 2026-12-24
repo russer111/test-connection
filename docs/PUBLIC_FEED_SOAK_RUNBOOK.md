@@ -26,21 +26,23 @@ python -m pip install -e ".[api,dev]"
 
 ## Staged execution
 
-The repository's dedicated GitHub Actions workflow performs the initial 15-minute
-BTC/USD run on pushes to the isolated soak branch; its artifacts are retained for
-7 days for review. Longer stages remain manual decisions.
+The repository's dedicated GitHub Actions workflow first runs a 4-minute BTC/USD
+preflight. It starts the 15-minute soak only when both venues end the preflight healthy
+and each has persisted book and trade evidence; Coinbase must also persist heartbeat
+checkpoints. If the gate fails, the workflow stops after four minutes and uploads the
+diagnostic artifacts. Longer stages remain manual decisions.
 
 
-Start with a 15-minute smoke soak:
+Start with a 4-minute preflight (the automated workflow enforces the same evidence gate):
 
 ```bash
-python -m bot.public_feed_soak --output-dir ./soak-results --market BTC:USD --duration-seconds 900
+python -m bot.public_feed_soak --output-dir ./soak-results --market BTC:USD --duration-seconds 240 --sample-interval-seconds 10 --require-both-healthy
 ```
 
-Only after reviewing the artifacts and logs should the 2-hour stage be considered:
+Only after the 4-minute preflight passes, run the 15-minute soak:
 
 ```bash
-python -m bot.public_feed_soak --output-dir ./soak-results --market BTC:USD --duration-seconds 7200
+python -m bot.public_feed_soak --output-dir ./soak-results --market BTC:USD --duration-seconds 900 --require-both-healthy
 ```
 
 The extended 12–24 hour stage is a separate decision after the shorter stages pass.
