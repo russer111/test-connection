@@ -972,6 +972,39 @@
         "No code/schema/migration change and no CI run",
         "No Railway or production database accessed"
       ]
+    },
+    {
+      "id": "concurrent-idempotency-replay-gap",
+      "project": "test-connection concurrent risk and paper-ledger idempotency audit",
+      "category": [
+        "idempotency",
+        "postgresql",
+        "concurrency",
+        "risk-audit",
+        "paper-ledger"
+      ],
+      "repository": "russer111/test-connection",
+      "branch": "research/knowledge-base-expansion",
+      "confidence": "SOURCE-VERIFIED_RACE_REPRODUCTION_PENDING",
+      "revision": "storage blob 4041df2d5db7f4ea1afd2e987ab64d9941886c3b; risk runtime blob 4291375492486ca8845b574c73e6fa2d30923dcd; paper controller blob 30296f0fc84523a387e5c9ed79cd1627ecd71b9d; paper ledger tests blob 849d2ec81348b08c703e2231ba89e663ddddd438; controller tests blob c061a32cbace4eee1192f8a073528672721e9175",
+      "files": [
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/CONCURRENT_IDEMPOTENCY_REPLAY_GAP.md"
+        }
+      ],
+      "findings": [
+        "Risk and paper-ledger append paths use SELECT-then-insert before relying on unique event-key constraints",
+        "Concurrent identical duplicate requests can race and cause the losing caller to receive an integrity error rather than existing event ID",
+        "Paper fill transaction contains account mutation and event insert, so losing duplicate insert should roll back the losing transaction's account mutation",
+        "Existing sequential replay and database restart tests pass as test coverage, but no concurrent PostgreSQL test exists"
+      ],
+      "project_use": "Retain unique constraints and transaction atomicity; after a known unique-key conflict, roll back and re-read in a fresh transaction, compare canonical payload, return existing ID only for exact match.",
+      "adoption": "RESEARCH_ONLY",
+      "limits": [
+        "Concurrent behavior inferred from source and DB semantics; not reproduced on PostgreSQL",
+        "Existing tests use SQLite and sequential replay",
+        "No production code, schema, migration or CI changed"
+      ]
     }
   ]
 }
