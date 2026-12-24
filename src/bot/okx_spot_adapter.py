@@ -100,7 +100,11 @@ def okx_l2_observation_to_venue_evidence_payload(
         "upstream_ids": ["exchange:okx"],
         "sequence_semantics": observation.sequence_semantics,
         "sequence_id": observation.sequence_id,
-        "sequence_metadata": {"seq_id": int(observation.sequence_id)},
+        "sequence_metadata": {
+            "seq_id": int(observation.sequence_id),
+            "prev_seq_id": int(dict(observation.provider_metadata)["okx.prev_seq_id"]),
+            "action": dict(observation.provider_metadata)["okx.action"],
+        },
         "event_time": observation.event_time.isoformat(),
         "received_at": observation.received_at.isoformat(),
         "snapshot_received_at": observation.snapshot_received_at.isoformat(),
@@ -440,6 +444,10 @@ class OKXSpotBTCUSDTAdapter:
             evidence_sha256=self._evidence_sha256,
             evidence_hash_semantics="okx_spot_l2_seqid_chain_v1",
             normalized_book_sha256=normalized_hash,
+            provider_metadata=(
+                ("okx.action", action),
+                ("okx.prev_seq_id", str(prev_seq_id)),
+            ),
         )
 
     @staticmethod
