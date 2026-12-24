@@ -42,6 +42,7 @@ async def run_coinbase_exchange_spot_evidence_collector(
     quote_asset: str,
     on_health: HealthCallback,
     transport: CoinbaseExchangeSpotWebSocketTransport | None = None,
+    stop_event: asyncio.Event | None = None,
 ) -> None:
     """Collect and persist one Coinbase Spot market; never routes or places orders."""
     product_id = _validate_market(instrument, base_asset, quote_asset)
@@ -86,7 +87,11 @@ async def run_coinbase_exchange_spot_evidence_collector(
             await store.save_venue_spot_trade_evidence(payload)
         if batch:
             channel_ready["trades"] = True
-            await report_health()
+            # A newly persisted match is expected to precede its next heartbeat.
+            # Do not flap the service state on every trade; the heartbeat callback
+            # below is the authoritative cursor-health transition.
+            if heartbeat_confirmed:
+                await report_health()
 
     async def on_heartbeat(
         sequence: int, last_trade_id: int, observed_trade_id: int | None,
@@ -116,9 +121,11 @@ async def run_coinbase_exchange_spot_evidence_collector(
         channel_ready["trades"] = False
         heartbeat_confirmed = False
         last_checkpoint_id = None
-        await client.run_once(product_id, on_book, on_trades, on_heartbeat)
+        await client.run_once(
+            product_id, on_book, on_trades, on_heartbeat, stop_event=stop_event,
+        )
 
     async def on_state(state: str, detail: str | None) -> None:
         await on_health(COINBASE_PROVIDER_ID, instrument, state, detail, None)
 
-    await supervise_public_transport(run_once, on_state)
+    await supervise_public_transport(run_once, on_state, stop_event=stop_event)
