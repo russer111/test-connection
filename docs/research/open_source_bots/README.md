@@ -47,8 +47,8 @@ The catalogue records a GitHub stars snapshot fetched 2026-12-24. Stars indicate
 | RQAlpha | system risk module | pre-trade validators; commercial use restricted by custom terms |
 | Vibe-Trading | API server security wiring and research skill spec | research-only workflows, auth boundaries and source breadth; AI paused |
 | TradingAgents | README and engine exports | specialist research roles and evidence-oriented reports; not execution authority |
-| OctoBot | README / developer docs | product UX, demo workflows, automation types; deeper source review pending |
-| Superalgos | README / developer docs | visual workflow, data mining and tutorials; deeper source review pending |
+| OctoBot | IndependentBacktesting, MinimalDataImporter, DB pruning, process state dump, trading metadata | run-database budget, atomic state snapshot, data-cache and aggregation cautions |
+| Superalgos | Trading bot loop, portfolio bot interface, incoming/outgoing signals, DEX wallet module | signal envelope and portfolio boundary; dynamic eval and private-key custody risks |
 | EA31337 | README and MQL framework/account entry points | multi-timeframe forex advisor design; GPL and platform-specific |
 
 See GLOBAL_PROJECT_CATALOG.md for repository popularity, license metadata, exact source links and pinned revisions. See SOURCE_CODE_AUDIT.md for observations and limitations.
