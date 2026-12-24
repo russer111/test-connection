@@ -134,5 +134,5 @@ async def test_bybit_collector_persists_both_channels_before_healthy_state():
     assert len(store.books) == 1
     assert len(store.trades) == 1
     assert store.trades[0]["raw_payload_sha256"] == raw_digest
-    assert [item[2] for item in health] == ["healthy", "healthy"]
-    assert [item[4] for item in health] == [101, 202]
+    assert [item[2] for item in health] == ["starting", "healthy", "healthy"]
+    assert [item[4] for item in health] == [None, 101, 202]
