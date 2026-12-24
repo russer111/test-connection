@@ -81,6 +81,59 @@ def kraken_spot_l2_integrity(book: Any, instrument: str, base: str, quote: str) 
         return False
 
 
+
+def kraken_spot_l2_history_integrity(
+    rows: list[Any], latest_book: Any, instrument: str, base: str, quote: str,
+    *, history_limit: int = 5001,
+) -> bool:
+    """Validate a complete bounded Kraken L2 chain, allowing reconnect snapshots.
+
+    A fresh snapshot starts a new independent chain segment. If the bounded
+    query reaches its cap, completeness cannot be established and we fail closed.
+    """
+    try:
+        if (
+            not isinstance(rows, list) or not rows
+            or len(rows) >= history_limit
+            or rows[-1].evidence_sha256 != latest_book.evidence_sha256
+            or rows[-1].id != latest_book.id
+        ):
+            return False
+        previous = None
+        previous_persisted_at = None
+        for row in rows:
+            if not kraken_spot_l2_integrity(row, instrument, base, quote):
+                return False
+            persisted_at = row.persisted_at
+            if persisted_at.tzinfo is None:
+                persisted_at = persisted_at.replace(tzinfo=UTC)
+            else:
+                persisted_at = persisted_at.astimezone(UTC)
+            if previous_persisted_at is not None and persisted_at < previous_persisted_at:
+                return False
+            previous_persisted_at = persisted_at
+            if row.applied_event_count == 0:
+                # A reconnect snapshot is a legitimate new chain root.
+                previous = row
+                continue
+            if previous is None:
+                return False
+            if (
+                row.previous_evidence_sha256 != previous.evidence_sha256
+                or row.applied_event_count != previous.applied_event_count + 1
+                or row.snapshot_payload_sha256 != previous.snapshot_payload_sha256
+                or row.snapshot_received_at != previous.snapshot_received_at
+            ):
+                return False
+            previous = row
+        return bool(
+            previous is not None
+            and previous.evidence_sha256 == latest_book.evidence_sha256
+        )
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 def kraken_spot_trade_integrity(row: Any, instrument: str, base: str, quote: str) -> bool:
     """Recompute raw and normalized trade digests and compare Kraken-native fields."""
     try:
