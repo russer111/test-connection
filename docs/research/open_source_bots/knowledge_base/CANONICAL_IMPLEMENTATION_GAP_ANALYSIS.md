@@ -323,3 +323,15 @@ Added MULTI_SOURCE_MARKET_DATA_QUORUM_INTEGRATION.md and an isolated fail-closed
 The risk policy correctly fails closed for invalid/missing values and health flags; drawdown is derived from an equity curve; runtime probes journal health and PaperExecutionController performs ledger reconciliation. However daily_loss_pct and max_asset_exposure_pct are caller-supplied through PaperRiskContext and passed unchanged into the risk gate. RiskIntegration explicitly says these metrics are not inferred from the equity curve. RiskRuntime persists the numbers but not their source snapshot IDs/as-of/valuation coverage/calculation version. The equity curve validator checks order and positive values but no maximum age. RiskManager has no independent max-order-notional or reserved-exposure budget (GAP-001).
 
 Added AUTHORITATIVE_RISK_INPUTS_AND_EXPOSURE.md with a typed immutable RiskInputSnapshot design, flow-adjusted daily loss, per-asset exposure from fresh marks, equity freshness, snapshot/ledger version binding and acceptance tests. Design-only; no code change.
+
+
+### GAP-007 precision refinement
+The canonical EquityPoint model stores equity as float and the drawdown calculator converts all values to float. PaperEquitySnapshot stores Decimal, so the future authoritative snapshot must preserve Decimal money values through valuation and only derive/report percentages after exact source calculations. Threshold boundary handling must be deterministic and versioned.
+
+### Current isolated prototype validation summary
+- risk intent fingerprint: 12 tests
+- THORChain quote guard: 17 tests
+- marketable paper execution model: 12 tests
+- independent market-data quorum wrapper: 8 tests
+- Combined local Python 3.13 reconstructed harness: **49/49 PASS**.
+All results are local isolated harnesses reconstructed from fetched committed source/test content, not byte-for-byte GitHub checkout and not CI. No PostgreSQL concurrency test or canonical test suite run. No local Postgres/Docker/Podman/driver is available; outbound DNS unavailable.
