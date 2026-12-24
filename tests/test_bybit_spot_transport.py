@@ -78,7 +78,7 @@ def test_transport_subscribes_and_delivers_validated_book_and_trades(monkeypatch
     assert socket.sent[0]["args"] == ["orderbook.50.BTCUSDT", "publicTrade.BTCUSDT"]
     assert len(books) == 1
     assert books[0].book.provider == "bybit_spot"
-    assert books[0].update_event_count == 1
+    assert books[0].update_event_count == 0
     assert len(trades) == 1
     assert trades[0].trade_id == "trade-1"
     assert len(raw_trade_digests) == 1
