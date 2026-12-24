@@ -41,3 +41,10 @@ Source files were committed to the research branch. Automated execution of this 
 ## Next step
 
 Design GAP-001 separately: shared capital reservation with PostgreSQL transaction locking and concurrency tests. Do not infer database correctness from a Python mock.
+
+
+## Canonical implementation comparison (verified 25 Dec 2026)
+
+The canonical controller already computes an intent fingerprint and the risk runtime persists it in the risk event payload. The current PaperBroker and `MarketStore.record_paper_fill` validate risk-event ID/key, NORMAL state, strategy and market evidence, but the storage method does not compare the persisted fingerprint against the attributes being recorded in the fill. The existing controller test for changing an order while reusing an event key is a risk-event idempotency test, not a direct fill-boundary fingerprint test.
+
+Therefore the correct adoption target is **not** to add another fingerprint generator. It is to verify the existing persisted fingerprint at the ledger write boundary, with a negative test that bypasses the controller and attempts a mismatched fill against a valid persisted risk event. This must be implemented only after user approval; canonical branch remains unchanged.
