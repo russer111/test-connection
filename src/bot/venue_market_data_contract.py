@@ -57,10 +57,20 @@ class VenueMarketIdentity:
     def __post_init__(self) -> None:
         if self.provider_id not in _PROVIDER_LINEAGE:
             raise ValueError("unsupported venue provider")
-        for field in ("instrument", "base_asset", "quote_asset", "endpoint_id"):
+        for field in ("instrument", "base_asset", "quote_asset"):
             value = getattr(self, field)
-            if not isinstance(value, str) or not value or value != value.strip().upper() if field != "endpoint_id" else not isinstance(value, str) or not value.strip():
+            if (
+                not isinstance(value, str)
+                or not value
+                or value != value.strip().upper()
+            ):
                 raise ValueError(f"{field} is invalid")
+        if (
+            not isinstance(self.endpoint_id, str)
+            or not self.endpoint_id
+            or self.endpoint_id != self.endpoint_id.strip()
+        ):
+            raise ValueError("endpoint_id is invalid")
         if self.market_type != "spot":
             raise ValueError("only Spot market identity is supported")
         if self.base_asset == self.quote_asset:
