@@ -2,7 +2,7 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0047_venue_spot_stream_checkpoints"
+revision = "0047_venue_stream_ckpt"
 down_revision = "0046_venue_spot_evidence"
 branch_labels = None
 depends_on = None
