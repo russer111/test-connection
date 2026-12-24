@@ -31,6 +31,7 @@ It is not a cache of arbitrary copied repositories, and it is not permission to 
 - [Research synthesis and adoption priorities](RESEARCH_SYNTHESIS_AND_ADOPTION_PRIORITIES.md)
 - [Canonical implementation gap analysis](CANONICAL_IMPLEMENTATION_GAP_ANALYSIS.md)
 - [Risk intent fingerprint reference model](RISK_INTENT_FINGERPRINT_REFERENCE_MODEL.md)
+- [Risk authorization to ledger-fill binding gap](RISK_AUTHORIZATION_TO_LEDGER_BINDING_GAP.md)
 - [Atomic shared-capital reservation design](ATOMIC_SHARED_CAPITAL_RESERVATIONS.md)
 - [THORChain quote validation and economics](THORCHAIN_QUOTE_VALIDATION_AND_ECONOMICS.md)
 - [Multi-currency ledger and valuation design](MULTI_CURRENCY_LEDGER_AND_VALUATION.md)
