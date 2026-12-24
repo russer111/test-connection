@@ -2478,6 +2478,19 @@ def test_okx_venue_selection_recomputes_book_and_raw_trade_integrity(monkeypatch
         assert valid.status_code == 200
         assert valid.json()["active_provider"] == "okx_spot"
 
+        # Native OKX sequence metadata must agree with the snapshot/update state.
+        book.sequence_metadata["prev_seq_id"] = 99
+        invalid_prev = client.get(url)
+        assert invalid_prev.status_code == 200
+        assert invalid_prev.json()["active_provider"] is None
+        book.sequence_metadata["prev_seq_id"] = -1
+
+        book.sequence_metadata["action"] = "update"
+        invalid_action = client.get(url)
+        assert invalid_action.status_code == 200
+        assert invalid_action.json()["active_provider"] is None
+        book.sequence_metadata["action"] = "snapshot"
+
         trade.trade_payload["px"] = "50001"
         raw_tampered = client.get(url)
         assert raw_tampered.status_code == 200
