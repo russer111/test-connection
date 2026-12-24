@@ -1,6 +1,6 @@
 # Multi-venue evidence persistence design
 
-Status: design checkpoint; implementation not yet enabled.
+Status: provider-neutral evidence storage and several read-only collectors are implemented. Kraken Spot v2 adapter/collector is wired behind an opt-in flag; Kraken and Coinbase remain disabled for automatic failover pending API-side integrity qualification and public-feed soak.
 
 ## Scope and safety boundary
 
@@ -119,6 +119,17 @@ These provider rules are based on the official public WebSocket documentation an
 - Preserve the native trade identifier, symbol, side, price, quantity and RFC3339 timestamp from each trade message. Treat the trade ID as a Kraken-local identifier; do not require Binance-style contiguous IDs.
 - The v2 public market-data channels require no account authentication. No order-entry or private channel is in scope.
 - As with other providers, publish healthy only after a checksum-valid book and fresh persisted trade evidence both exist in the current connection session. A reconnect resets readiness.
+
+### Kraken Spot v2 implementation checkpoint
+
+The following read-only implementation is now present on \`feature/multi-venue-market-data-failover\`:
+
+- \`src/bot/kraken_spot_v2_adapter.py\` parses the exact Kraken v2 \`book\` and \`trade\` channels, preserves Decimal precision, maintains a venue-local L2 book, applies all level changes in message order, removes zero-quantity levels, and validates the provider CRC32 checksum over the top 10 asks followed by the top 10 bids.
+- \`src/bot/kraken_spot_v2_evidence_collector.py\` supplies the public WebSocket v2 session supervisor, reconnect/reset handling, provider-scoped L2/trade evidence conversion, and persist-before-healthy callbacks.
+- \`src/bot/collector.py\` wires independent per-symbol sessions behind \`KRAKEN_SPOT_COLLECTOR_ENABLED=false\` by default; \`KRAKEN_SPOT_MARKETS\` accepts explicit \`BASE:QUOTE\` values (default \`BTC:USD\`). Native USD is preserved and never substituted with USDT.
+- Parser, checksum, evidence-bridge and opt-in configuration tests are included.
+
+This checkpoint is not a failover qualification. The Kraken quality policy remains \`enabled=False\`; no API-side independent re-computation of Kraken raw trade and book checksum evidence has been added in this step, and no public-feed soak has been completed. Do not enable the collector in Railway or production. First pass CI, then add persisted-row integrity verification, run isolated local/public-feed tests, and complete a soak before considering DEMO eligibility. No credentials, private channels, order-entry methods, CEX execution or Railway changes are part of this work.
 
 ### Shared adapter acceptance gates
 
