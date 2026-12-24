@@ -89,8 +89,8 @@ VENUE_QUALITY_POLICIES: dict[str, VenueQualityPolicy] = {
     "binance": VenueQualityPolicy(
         provider_id="binance",
         book_source_id="binance_spot_l2",
-        trade_source_id="binance_spot_aggtrade",
-        upstream_root="binance.com",
+        trade_source_id="binance_spot_trades",
+        upstream_root="exchange:binance",
         market_type="spot",
         book_endpoint_id="binance_spot_ws_diff_depth+rest_depth_snapshot",
         trade_endpoint_ids=("binance_spot_ws_aggtrade", "binance_spot_rest_aggtrades"),
