@@ -120,3 +120,34 @@ Pinned commit: `98b7264b67284b0d5b50d6886e88d46528e5be31`.
 | `tests/plugins/test_protections.py` | `2c8ef2c2d26630dbf248353f3e0fe81c4f3920b2` | TEST-VERIFIED |
 
 Selected implementation and test paths only. GPL-3.0 restrictions apply to source reuse; no code copied.
+
+
+## Position sizing, order-book integrity and storage review (25 Dec 2026)
+
+### Freqtrade stake callback failure semantics
+
+Pinned commit: `98b7264b67284b0d5b50d6886e88d46528e5be31`.
+- `freqtrade/freqtradebot.py` — `dd174e20ea68c8cde41ba2476b79e29f387bfbdc`: `custom_stake_amount` is wrapped with `default_retval=stake_amount`.
+- `freqtrade/strategy/strategy_wrapper.py` — `dd4827ec8b486773b4a638e99db68f51d427dc6e`: wrapper returns the configured default after callback exceptions.
+- `tests/freqtradebot/test_freqtradebot.py` — `852441259706fc081c5728c4fefec6a915ead037`: explicit division-by-zero callback test confirms entry proceeds with the proposed stake fallback.
+- `freqtrade/strategy/interface.py` — `8e8460f60849273f022e286f6e7d451f5d1b50a3`: callback and position-adjustment contract.
+- License: GPL-3.0. No source copied. Finding is a negative design example: our risk gateway must fail closed.
+
+### Hummingbot order-book integrity
+
+Pinned commit: `3351adad0a09f6a57a202219d3e52fe794672421`.
+- `hummingbot/core/data_type/order_book_tracker.py` — `5292380f04f91d3fba2ec377eada4f3ed16b54ed`.
+- `hummingbot/core/data_type/order_book_message.py` — `a158f4eb82ea6918ee80ae86eaebe284f454b8e2`.
+- `hummingbot/core/data_type/order_book.pyx` — `8142e432913935456b2dea8fdcb0b5859cb5359e`.
+- `test/hummingbot/core/data_type/test_order_book_tracker.py` — `a2217afc35eb3a2179c406e7c868eb2f93589434`.
+- License: Apache-2.0 (reconfirm exact revision and dependency obligations before reuse).
+- Selected core tracker checks stale diffs relative to snapshot UID and tracks feed/latency metrics, but its generic `apply_diffs` path does not impose a universal contiguous sequence contract. Adapter-specific sequence/checksum validation is mandatory. This is a scoped observation, not a finding that every Hummingbot connector is unsafe.
+
+### Apache Arrow / Parquet
+
+Pinned commit: `eaeda98717406b0a312af4433412153993ea7192`.
+- `python/pyarrow/parquet/core.py` — `6721eab9a06b5cc6feef947949d69e227db12b18`.
+- Apache-2.0 source header.
+- Official docs reviewed: Parquet writer, dataset API, partitioned datasets. Findings: row-group statistics support pruning but create metadata; record-batch iterables enable bounded-memory writes; partition cardinality/tiny files are workload-sensitive; compression and row-group settings need benchmarks.
+
+No third-party source copied. No packages installed. No production data/storage configuration changed.
