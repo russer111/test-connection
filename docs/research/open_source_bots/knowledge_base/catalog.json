@@ -354,6 +354,51 @@
         "Adapter conformance is venue-specific and can differ from core contracts",
         "No source code copied"
       ]
+    },
+    {
+      "id": "freqtrade-protection-guards",
+      "project": "Freqtrade",
+      "category": [
+        "risk-protection",
+        "circuit-breaker",
+        "drawdown",
+        "stoploss-guard",
+        "cooldown"
+      ],
+      "repository": "freqtrade/freqtrade",
+      "license": "GPL-3.0 (previously identified; verify exact revision and dependency obligations before reuse)",
+      "confidence": "SOURCE-VERIFIED",
+      "revision": "98b7264b67284b0d5b50d6886e88d46528e5be31",
+      "files": [
+        {
+          "path": "freqtrade/plugins/protections/stoploss_guard.py",
+          "blob_sha": "4a7271cfecb5fb703ea03425d9bd387de59e41e6",
+          "url": "https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/plugins/protections/stoploss_guard.py"
+        },
+        {
+          "path": "freqtrade/plugins/protections/max_drawdown_protection.py",
+          "blob_sha": "b528e2892579a9522259735384b9e44f4dd9cc10",
+          "url": "https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/plugins/protections/max_drawdown_protection.py"
+        },
+        {
+          "path": "tests/plugins/test_protections.py",
+          "blob_sha": "2c8ef2c2d26630dbf248353f3e0fe81c4f3920b2",
+          "url": "https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/tests/plugins/test_protections.py"
+        }
+      ],
+      "findings": [
+        "StoplossGuard counts selected closed stoploss/trailing-stop/stoploss-on-exchange/liquidation exits in a lookback window",
+        "Supports global or pair-level locks and optional long/short-side filter; does not close open positions",
+        "MaxDrawdown has ratios and equity modes with different semantics; threshold comparison is strictly greater-than",
+        "ValueError during drawdown calculation returns no lock, a fail-open behavior not recommended for our project"
+      ],
+      "project_use": "Design and test matrix for layered entry circuit breakers and equity drawdown gates.",
+      "adoption": "DESIGN_REQUIREMENT",
+      "limits": [
+        "Entry locks do not protect existing open positions",
+        "Selected source/tests only; no full project audit",
+        "GPL-3.0; do not copy source without license review"
+      ]
     }
   ]
 }
