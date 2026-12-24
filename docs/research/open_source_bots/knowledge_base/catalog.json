@@ -681,7 +681,7 @@
       ],
       "repository": "russer111/test-connection",
       "branch": "research/knowledge-base-expansion",
-      "confidence": "LOCAL-HARNESS-15-OF-15-NOT-CI",
+      "confidence": "LOCAL-HARNESS-17-OF-17-NOT-CI",
       "revision": "canonical provider blob 574ed22b5be23c3903d6d316e9d8925d21c56e54; tests blob c0e6abfd9916f09bdd959046e9abf15259c285fd; research commits 9fea130e6de1a2cd6937f90e0e5f1fcc08d6b46c and 98bfc02a549814e7f9c2621698413a1ce8585167",
       "files": [
         {
@@ -707,7 +707,8 @@
         "streaming output and timing must remain separate from non-streaming output",
         "inbound addresses churn and must not be cached",
         "canonical provider has retry/backoff but returns raw quote JSON after minimal validation",
-        "15 local Python 3.13 tests passed; quote slippage, fee slippage and streaming slippage remain distinct, and provided fee components are reconciled to total"
+        "15 local Python 3.13 tests passed; quote slippage, fee slippage and streaming slippage remain distinct, and provided fee components are reconciled to total",
+        "17 local Python 3.13 tests passed after strict required fee-component reconciliation and request field normalization; four isolated suites total 49/49 local passes"
       ],
       "project_use": "Read-only quote normalization and signal gating; future implementation must bind request/response, apply bounded liquidity tolerance, inspect halt/pause state and never persist ephemeral inbound addresses.",
       "adoption": "RESEARCH_ONLY",
