@@ -1,12 +1,12 @@
 import asyncio
 import hashlib
 import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+
 import httpx
 import pytest
-from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
-from decimal import Decimal
-
 from fastapi.testclient import TestClient
 
 from bot.api import (
@@ -16,9 +16,11 @@ from bot.api import (
     _redact_protection_payload,
     create_app,
 )
-from bot.storage import MarketStore
+from bot.okx_spot_adapter import OKXSpotBTCUSDTAdapter
+from bot.okx_spot_evidence_collector import run_okx_spot_evidence_collector
 from bot.paper_observer import start_paper_run
 from bot.providers.okx_copytrading import OKXLeadTrader, OKXLeaderboardPage
+from bot.storage import MarketStore
 
 
 class FakeThorchainClient:
