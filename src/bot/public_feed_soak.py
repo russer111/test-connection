@@ -300,7 +300,8 @@ async def run_soak(args: argparse.Namespace) -> Path:
             telemetry.write(json.dumps(final_snapshot, sort_keys=True, default=str) + "\n")
         await store.engine.dispose()
     if args.require_both_healthy:
-        failure = _preflight_failure(final_snapshot)
+        gate_snapshot = pre_shutdown_gate_snapshot or final_snapshot
+        failure = _preflight_failure(gate_snapshot)
         if failure is None and pre_shutdown_gate_snapshot is not None:
             failure = _final_cursor_failure(final_snapshot)
         if failure is not None:
