@@ -106,6 +106,41 @@ async def test_kraken_l2_requires_validated_checksum(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_binance_aggtrade_evidence_round_trips_through_repository(tmp_path):
+    from bot.collector import build_binance_spot_trade_evidence
+    from bot.trade_flow import normalize_aggregate_trade
+
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'binance-trades.db'}")
+    await store.initialize()
+    now_ms = int(datetime.now(UTC).timestamp() * 1000) - 1000
+    for trade_id in (7001, 7002):
+        payload = {
+            "e": "aggTrade",
+            "E": now_ms + (trade_id - 7001),
+            "s": "BTCUSDT",
+            "a": trade_id,
+            "p": "65000",
+            "q": "0.001",
+            "T": now_ms + (trade_id - 7001),
+            "m": trade_id == 7002,
+        }
+        trade = normalize_aggregate_trade(payload, expected_symbol="BTCUSDT")
+        evidence = build_binance_spot_trade_evidence(trade)
+        saved_id = await store.save_venue_spot_trade_evidence(evidence)
+        assert saved_id > 0
+        assert await store.save_venue_spot_trade_evidence(evidence) == saved_id
+
+    rows = await store.get_venue_spot_trade_evidence(
+        "BTCUSDT", provider_id="binance", limit_per_provider=2,
+    )
+    assert [row.venue_trade_id for row in rows["binance"]] == ["7001", "7002"]
+    assert rows["binance"][0].trade_payload["e"] == "aggTrade"
+    assert rows["binance"][1].side == "sell"
+    assert rows["binance"][1].endpoint_id == "binance_spot_ws_aggtrade"
+    await store.engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_trade_ids_are_scoped_by_venue_and_replay_is_idempotent(tmp_path):
     store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'trades.db'}")
     await store.initialize()
