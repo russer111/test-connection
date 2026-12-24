@@ -139,6 +139,20 @@ class KrakenSpotV2Stream:
         self.trade_idle_timeout = trade_idle_timeout
         self.book_healthy = False
         self.trade_healthy = False
+        self.system_status: dict[str, Any] | None = None
+
+    @staticmethod
+    def _record_status_message(message: dict[str, Any]) -> dict[str, Any]:
+        """Validate and retain Kraken's unsolicited system status update."""
+        data = message.get("data")
+        if message.get("channel") != "status" or message.get("type") != "update":
+            raise ConnectionError("Malformed Kraken system status frame")
+        if not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict):
+            raise ConnectionError("Kraken system status payload is malformed")
+        status = data[0]
+        if status.get("system") not in {"online", "cancel_only", "maintenance", "post_only"}:
+            raise ConnectionError("Kraken system status value is invalid")
+        return dict(status)
 
     async def run_forever(self) -> None:
         backoff = 1.0
@@ -204,6 +218,9 @@ class KrakenSpotV2Stream:
                 acknowledged.add(channel)
             elif message.get("method") == "pong":
                 continue
+            elif message.get("channel") == "status" and message.get("type") == "update":
+                self.system_status = self._record_status_message(message)
+                continue
             elif message.get("channel") in expected or message.get("channel") == "heartbeat":
                 # Kraken may publish the first channel snapshot before the
                 # acknowledgement for the second subscription arrives.
@@ -256,6 +273,9 @@ class KrakenSpotV2Stream:
                 continue
             if message.get("channel") == "heartbeat":
                 continue
+            if message.get("channel") == "status" and message.get("type") == "update":
+                self.system_status = self._record_status_message(message)
+                continue
             received_at = datetime.now(UTC)
             if message.get("channel") == "book":
                 observation = self.adapter.apply_book_message(message, received_at=received_at)
@@ -289,6 +309,7 @@ class KrakenSpotV2Stream:
         self.adapter.reset()
         self.book_healthy = False
         self.trade_healthy = False
+        self.system_status = None
 
 
 async def run_kraken_spot_v2_evidence_collector(
