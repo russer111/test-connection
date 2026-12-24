@@ -125,3 +125,56 @@ No single objective is universally best. Compare each against equal-weight and c
 
 **Prototype candidate:** constrained portfolio allocation and turnover-aware rebalancing.  
 **Not approved:** automatic rebalancing, live order generation, use of model output as a standalone trade signal, or any relaxation of the central risk gateway.
+
+
+## Deeper source pass: skfolio and cvxportfolio execution-cost models (25 Dec 2026)
+
+### skfolio MeanRisk source
+
+- Pinned source commit: `f12502222bce8f38522a54537272beee593bdd20`
+- File: `src/skfolio/optimization/convex/_mean_risk.py`
+- Blob SHA: `56b2f3792b046537e548d99a6a18aef0f3f00e0f`
+- Source: https://github.com/skfolio/skfolio/blob/f12502222bce8f38522a54537272beee593bdd20/src/skfolio/optimization/convex/_mean_risk.py
+- SPDX header: BSD-3-Clause.
+- Confidence: **SOURCE-VERIFIED** for this file.
+
+The MeanRisk estimator explicitly supports multiple objective families: minimize risk, maximize expected return under risk limits, maximize utility and maximize a return/risk ratio. Its documented risk measures include CVaR, EVaR, worst realization, CDaR, maximum/average drawdown, EDaR and Ulcer Index, in addition to variance and downside measures. The parameter surface also exposes per-asset min/max weights, portfolio budget, long/short limits, cardinality/group-cardinality, transaction costs and maximum turnover.
+
+The source describes transaction costs as a linear weight-change penalty, and `max_turnover` as a per-investable-asset absolute weight-change cap relative to previous weights. For assets leaving the investment universe, it assumes full liquidation for costs/turnover and does not apply the normal turnover cap. This edge case matters: universe membership changes can create liquidation cost outside the usual rebalance limit.
+
+**Project value:** a broad risk-measure menu can help compare objectives, but we should begin with a small interpretable set (variance/volatility, CVaR, drawdown-sensitive measure) and keep hard limits independent. A CVaR limit is a historical/model-based tail-risk constraint, not a guarantee against a larger future gap.
+
+### skfolio backtesting evaluation semantics
+
+- File: `docs/user_guide/backtesting_and_evaluation.rst`
+- Blob SHA: `004f72450629e7d93de521035ef92dca4d8a76a4`
+- Source: https://github.com/skfolio/skfolio/blob/f12502222bce8f38522a54537272beee593bdd20/docs/user_guide/backtesting_and_evaluation.rst
+- Confidence: **DOC-VERIFIED** (official versioned source docs).
+
+The docs distinguish target-weight evaluation from drifted holdings between rebalances, and arithmetic accumulation from compounded wealth. They explicitly describe different goals: measuring allocation skill, estimating strategy implementation performance, relative comparison, and reconstructing historical holdings/trades/wealth/drawdown. For realized portfolio drawdown, drifted holdings and compounded wealth are the relevant reconstruction conventions; allocation-skill analysis may deliberately use target weights. These are not interchangeable reports.
+
+**Project value:** every backtest report must declare whether it measures target allocation skill or an implemented strategy, whether holdings drift between rebalance events, and whether returns compound. Otherwise two reports can produce different drawdowns from identical target weights without either being a code bug.
+
+### cvxportfolio cost model and simulator source
+
+Pinned source commit: `351c782b9b8b395c1a5f886b77e0d55f1bc9396e`.
+
+- `cvxportfolio/costs.py`, blob `4477807cbf6d17cb9ed2a4925eeffaf7bfd9e246`: https://github.com/cvxgrp/cvxportfolio/blob/351c782b9b8b395c1a5f886b77e0d55f1bc9396e/cvxportfolio/costs.py
+- `cvxportfolio/simulator.py`, blob `2db444754a937780764ed2974d972c57e0b6eed7`: https://github.com/cvxgrp/cvxportfolio/blob/351c782b9b8b395c1a5f886b77e0d55f1bc9396e/cvxportfolio/simulator.py
+- Confidence: **SOURCE-VERIFIED** for the files above; GPL-3.0 source header applies.
+
+The generic transaction-cost model describes three terms per asset: proportional traded value (fees/half-spread), a volatility- and volume-scaled nonlinear market-impact term proportional to `sigma * |x|^(3/2) / sqrt(V)`, and a bias term. Optimization uses forecast volume; simulation uses realized volume. The implementation refuses to use the impact term if required volume data are missing, rather than silently pretending the model is complete.
+
+The simulator separately exposes:
+- `max_fraction_liquidity`: cap trade size to a configured fraction of realized volume when volume data are available;
+- `reject_trades_below`: ignore tiny trades below a cash-value threshold;
+- optional trade rounding when prices are available;
+- configurable simulator costs applied to each backtest step.
+
+These are important distinctions: transaction-cost estimation is not the same thing as a hard participation cap, and both are different from actual order-book fill simulation. A volume participation limit based on historical bar volume is also not a substitute for live L2 executable depth or pool reserves.
+
+**Project value:** our paper/backtest engine should separately model (1) explicit fees/spread, (2) nonlinear impact as a function of size, volatility and available volume/depth, and (3) a hard participation ceiling. If required volume/depth is missing or stale, do not disable the risk term silently; mark the run invalid or fall back to a documented conservative bound.
+
+### Zipline Reloaded maintenance status correction
+
+The current Zipline Reloaded README says the project remains available for bug, security and compatibility fixes, while new feature development has moved to ML4T Backtest. This changes its priority: Zipline Reloaded remains a useful legacy/event-driven reference, but new feature work should evaluate the successor rather than assume Zipline itself is actively expanding. Source: https://github.com/stefan-jansen/zipline-reloaded (README blob `b0b6e2ad8215e4dbc4c9571d60a14f6b9e439bb7`).
