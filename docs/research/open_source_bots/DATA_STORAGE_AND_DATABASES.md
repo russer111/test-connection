@@ -36,6 +36,14 @@ Source: https://github.com/freqtrade/freqtrade/blob/develop/freqtrade/data/histo
 - The streaming writer stages records in Feather files and periodically promotes them into queryable Parquet catalog files. It can promote on close; configuration controls whether staged Feather files are deleted after promotion.
 - Documentation warns against overlapping operations on the same catalog instance where exclusive access is required.
 
+### Additional implementation details from current catalog documentation
+
+NautilusTrader documents Parquet defaults of Zstandard level 1, batch size 10,000 rows and maximum row-group size 131,072 rows. It supports explicit codecs (including Zstd, Snappy, gzip and LZ4), rejects overlapping writes by default, and provides catalog consolidation that validates gaps/overlaps before replacing files. These controls are directly relevant to a measured storage benchmark: codec, row-group size, batch size and file consolidation all affect disk footprint and query overhead.
+
+The catalog documentation also describes size limits for some merge/read operations (256 MiB stored and 512 MiB decoded Arrow buffers per file). This is an important reminder that compression reduces disk use but does not automatically bound peak RAM during compaction.
+
+Source: https://nautilustrader.io/docs/latest/concepts/data/catalog/
+
 ### Potential lessons
 - Separate high-volume analytical history from OLTP tables.
 - Batch/segment immutable event history into bounded time windows; promote closed segments into compressed analytical storage.
