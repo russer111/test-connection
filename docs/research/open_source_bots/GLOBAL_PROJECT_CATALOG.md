@@ -37,10 +37,10 @@ Counts below are fetched from the GitHub REST repository metadata on 2026-12-24;
 | [vectorbt](https://github.com/polakowo/vectorbt) | 10,294 | Python | Apache-2.0 + Commons Clause | 2026-12-24 | Fast vectorized portfolio simulation/analytics; source reviewed; commercial restriction warning |
 | [Jesse](https://github.com/jesse-ai/jesse) | 8,941 | Python | MIT | 2026-12-18 | Crypto strategy research/backtest/bot; candle research source reviewed |
 | [QuantStats](https://github.com/ranaroussi/quantstats) | 8,115 | Python | Apache-2.0 | 2026-11-02 | Performance/risk statistics and reports; source reviewed |
-| [OctoBot](https://github.com/Drakkar-Software/OctoBot) | 7,071 | Python | GPL-3.0 | 2026-12-22 | GUI crypto bot, Grid/DCA/basket; README/docs reviewed, deeper source review pending |
+| [OctoBot](https://github.com/Drakkar-Software/OctoBot) | 7,071 | Python | GPL-3.0 | 2026-12-22 | GUI crypto bot; backtesting, run DB pruning and atomic state dump source reviewed |
 | [RQAlpha](https://github.com/ricequant/rqalpha) | 6,954 | Python | NOASSERTION / custom terms | 2026-12-10 | China A-share/futures backtest engine; risk source reviewed; **commercial use requires authorization** |
 | [WonderTrader](https://github.com/wondertrader/wondertrader) | 6,495 | C++ | MIT | 2026-09-01 | China futures/equities, low-latency, data/replay/risk monitor; source reviewed |
-| [Superalgos](https://github.com/Superalgos/Superalgos) | 5,870 | JavaScript | Apache-2.0 | 2026-05-07 | Visual strategy/data/backtest platform; README reviewed, deeper source review pending |
+| [Superalgos](https://github.com/Superalgos/Superalgos) | 5,870 | JavaScript | Apache-2.0 | 2026-05-07 | Visual strategy, portfolio and social-signal workflows; source reviewed; eval/wallet risks noted |
 | [HFTBacktest](https://github.com/nkaz001/hftbacktest) | 5,268 | Rust | MIT | 2025-12-23 | L2 queue/latency/fill realism; source reviewed; maintenance freshness requires recheck |
 | [Hikyuu](https://github.com/fasiondog/hikyuu) | 3,884 | C++ | Apache-2.0 | 2026-12-24 | High-performance quantitative analysis/backtesting; source reviewed |
 | [AKShare](https://github.com/akfamily/akshare) | 23,883 | Python | MIT | 2026-12-23 | Multi-source market-data collection; shared HTTP resilience code reviewed |
@@ -102,6 +102,9 @@ This is a focused engineering review, not a line-by-line audit of every reposito
 - [RQAlpha risk module](https://github.com/ricequant/rqalpha/blob/4384c20ad791a2b72491eff3b8abfeefefb13b1f/rqalpha/mod/rqalpha_mod_sys_risk/mod.py)
 - [QUANTAXIS data structures](https://github.com/yutiansut/QUANTAXIS/blob/232aa7ac9869966108f02a8fff85f1f7b09a9ce2/QUANTAXIS/QAData/QADataStruct.py)
 - [Hikyuu StockManager](https://github.com/fasiondog/hikyuu/blob/2404ada013eaeb23583f23be47a49164c8342b55/hikyuu_cpp/hikyuu/StockManager.cpp)
+- [OctoBot run database pruning](https://github.com/Drakkar-Software/OctoBot/blob/55dbd2f48ae2613445cec85cf0efe4a01627bd3a/octobot/storage/db_databases_pruning.py)
+- [OctoBot atomic process-state dump](https://github.com/Drakkar-Software/OctoBot/blob/55dbd2f48ae2613445cec85cf0efe4a01627bd3a/octobot/storage/process_bot_state_dumper.py)
+- [OctoBot trading metadata aggregation](https://github.com/Drakkar-Software/OctoBot/blob/55dbd2f48ae2613445cec85cf0efe4a01627bd3a/octobot/storage/trading_metadata.py)
 
 ### Exchange data and portfolio risk
 - [CCXT BaseExchange request pacing and order-book helpers](https://github.com/ccxt/ccxt/blob/64ba2e767df81ef487d95b3d6e8a69cb77c84edf/python/ccxt/base/exchange.py)
@@ -125,6 +128,10 @@ This is a focused engineering review, not a line-by-line audit of every reposito
 - [Vibe-Trading API server/security wiring](https://github.com/HKUDS/Vibe-Trading/blob/47e1b89f3c5428e65f332a5e3d38603f652bc783/agent/api_server.py)
 - [Vibe-Trading research skill specification](https://github.com/HKUDS/Vibe-Trading/blob/47e1b89f3c5428e65f332a5e3d38603f652bc783/agent/SKILL.md)
 - [TradingAgents engine exports](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/engine/index.ts)
+- [Superalgos incoming trading signals](https://github.com/Superalgos/Superalgos/blob/9f0fb59edd4bae7afa08d06c366e0bcb48103aec/Projects/Trading-Signals/TS/Modules/IncomingTradingSignals.js)
+- [Superalgos outgoing trading signals](https://github.com/Superalgos/Superalgos/blob/9f0fb59edd4bae7afa08d06c366e0bcb48103aec/Projects/Trading-Signals/TS/Modules/OutgoingTradingSignals.js)
+- [Superalgos single-market trading bot](https://github.com/Superalgos/Superalgos/blob/9f0fb59edd4bae7afa08d06c366e0bcb48103aec/Projects/Algorithmic-Trading/TS/Bot-Modules/Trading-Bot/SingleMarketTradingBot.js)
+- [Superalgos DEX wallet module](https://github.com/Superalgos/Superalgos/blob/9f0fb59edd4bae7afa08d06c366e0bcb48103aec/Projects/Decentralized-Exchanges/SA/Modules/Wallets.js)
 
 ## Limits and cautions
 
