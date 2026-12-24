@@ -22,6 +22,12 @@
 - Freqtrade's `reduce_df_footprint` is not safe to copy into balances, execution prices, fees, or exact order-book price/quantity values.
 - Separate files/DBs prevent accidental state mixing but require explicit cross-run dataset and result lineage.
 
+### Source-code inspection: Freqtrade Feather handler
+
+The upstream `FeatherDataHandler` delegates to an Arrow data handler and writes Feather with `compression="lz4"` and `compression_level=9`. This is a concrete implementation detail, not merely a documentation option. It is a useful benchmark candidate for our historical analytical datasets, but we must measure compression ratio, CPU cost and read/write latency against the current data and against Zstandard/Parquet. Do not assume the numeric compression level has the same meaning across codecs or libraries.
+
+Source: https://github.com/freqtrade/freqtrade/blob/develop/freqtrade/data/history/datahandlers/featherdatahandler.py
+
 ## 2. NautilusTrader — Parquet catalog plus streaming promotion
 
 ### Observed upstream practices
