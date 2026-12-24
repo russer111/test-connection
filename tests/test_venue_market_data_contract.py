@@ -193,7 +193,6 @@ def test_l2_rejects_persist_time_before_receive_time():
             received_at=NOW + timedelta(seconds=1),
             persisted_at=NOW,
             persistence_receipt_id=202,
-        persistence_receipt_id=202,
             raw_payload_sha256=DIGEST,
             normalized_book_sha256="b" * 64,
             sequence_id="123",
