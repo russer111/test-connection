@@ -4166,3 +4166,24 @@ Controller выполняет reconcile до вызова ledger writer, но э
 Добавлен раздел 5 в `UPSTREAM_REVALIDATION_2026-12-25.md`, документ commit `53fda67e0cd9619960180b92348e92aa195e0286`, blob `aab4e4f03b20e4402cd5c35f56ea8efbfb15001a`. Источники upstream зафиксированы в самом документе.
 
 Тесты Hummingbot в этой работе не запускались; только прочитаны выбранные тестовые исходники. Никаких пакетов не устанавливали, chain/wallet не подключали, live trading не запускали; production/DB/schema/CI/Railway/secrets не менялись. GitLab backup актуального transcript не подтверждён.
+
+
+## 2026-12-25 — Freqtrade 2026.10 source revalidation
+
+Продолжен завершающий аудит актуальных upstream-компонентов. Через GitHub API найден tag Freqtrade `2026.10`, pinned commit `4cf0351e08d26e96a6429ef48103b726bb230cf8`.
+
+Прочитаны исходники и тесты:
+- `freqtrade/exchange/exchange_ws.py` blob `bff0fc585cbd6f5a762aa4c0fdaa6653466f04bf`;
+- `freqtrade/exchange/exchange.py` blob `2225e5a708512aeb004e9d389bbf9712bd8e554e`;
+- `freqtrade/freqtradebot.py` blob `1087e90854d4b3233e05f23c9b80098538626b57`;
+- `freqtrade/strategy/strategy_wrapper.py` blob `dd4827ec8b486773b4a638e99db68f51d427dc6e`;
+- `tests/exchange/test_exchange_ws.py` blob `9d00449614116aab7ba5048b348c5d72de3dc16a`;
+- online compatibility tests blob `546c50e418a57a236eed76e0d2ceee877fb52926`.
+
+Подтверждены полезные паттерны: WebSocket order book cache с per-pair freshness timestamp; snapshot copy на event-loop thread; timeout/cancel для зависшего snapshot; cleanup и REST fallback при отсутствии/устаревании WS. Однако inspected Freqtrade WS layer не содержит собственного explicit sequence-continuity/checksum gate; выбранные unit/online tests не показывают fault-injection gap/resnapshot assertions. Это не доказывает отсутствия venue-specific защиты внутри CCXT Pro, но означает, что Freqtrade слой сам такой гарантии не устанавливает. OrderBook type использует float price/amount tuples.
+
+Подтверждена ранее выявленная небезопасная для нас sizing-семантика на tag 2026.10: `custom_stake_amount` обёрнут с `default_retval=stake_amount`; `strategy_safe_wrapper` возвращает default после callback exception. Для нашего risk gateway это REJECTED behavior — должен быть fail-closed.
+
+Добавлен раздел 6 в `UPSTREAM_REVALIDATION_2026-12-25.md`, commit `9af95dffb3a78d829b07789d37ba748e5db0493f`, blob `23efa48afa288b6d9248822fa06a676f817e19c4`.
+
+Тесты Freqtrade в этой работе не запускались; только source/test review. Не устанавливались пакеты, не подключались биржи, не использовались ключи/кошельки, не менялись production/DB/schema/CI/Railway. GitLab backup актуального transcript не подтверждён.
