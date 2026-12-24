@@ -2422,40 +2422,56 @@ def test_binance_venue_selection_verifies_native_l2_checkpoint_hash(monkeypatch)
         applied_event_count=1,
         observation_payload={"bids": [["49999", "1"]], "asks": [["50001", "1"]]},
     )
-    trade = SimpleNamespace(
-        provider_id="binance",
-        instrument="BTCUSDT",
-        base_asset="BTC",
-        quote_asset="USDT",
-        market_type="spot",
-        source_id="binance_spot_trades",
-        endpoint_id="binance_spot_ws_aggtrade",
-        upstream_ids=["exchange:binance"],
-        venue_trade_id="binance-trade-1",
-        event_time=now - timedelta(seconds=1),
-        received_at=now,
-        persisted_at=now,
-        side="buy",
-        price="50000",
-        base_quantity="0.01",
-        quote_quantity="500",
-        raw_payload_sha256="c" * 64,
-        trade_payload={"id": "binance-trade-1"},
-    )
-    canonical_trade = {
-        "provider_id": "binance",
-        "instrument": "BTCUSDT",
-        "market_type": "spot",
-        "venue_trade_id": "binance-trade-1",
-        "side": "buy",
-        "price": "50000",
-        "base_quantity": "0.01",
-        "quote_quantity": "500",
-        "event_time": trade.event_time.isoformat(),
-    }
-    trade.normalized_payload_sha256 = hashlib.sha256(json.dumps(
-        canonical_trade, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-    ).encode("utf-8")).hexdigest()
+    def make_trade(trade_id: int, event_time: datetime):
+        payload = {
+            "e": "aggTrade", "E": int(event_time.timestamp() * 1000),
+            "s": "BTCUSDT", "a": trade_id, "p": "50000", "q": "0.01",
+            "T": int(event_time.timestamp() * 1000), "m": False,
+        }
+        raw_digest = hashlib.sha256(json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")).hexdigest()
+        row = SimpleNamespace(
+            provider_id="binance",
+            instrument="BTCUSDT",
+            base_asset="BTC",
+            quote_asset="USDT",
+            market_type="spot",
+            source_id="binance_spot_trades",
+            endpoint_id="binance_spot_ws_aggtrade",
+            upstream_ids=["exchange:binance"],
+            venue_trade_id=str(trade_id),
+            event_time=event_time,
+            received_at=now,
+            persisted_at=now,
+            side="buy",
+            price="50000",
+            base_quantity="0.01",
+            quote_quantity="500",
+            raw_payload_sha256=raw_digest,
+            trade_payload=payload,
+        )
+        canonical_trade = {
+            "provider_id": "binance",
+            "instrument": "BTCUSDT",
+            "market_type": "spot",
+            "venue_trade_id": str(trade_id),
+            "side": "buy",
+            "price": "50000",
+            "base_quantity": "0.01",
+            "quote_quantity": "500",
+            "event_time": event_time.isoformat(),
+        }
+        row.normalized_payload_sha256 = hashlib.sha256(json.dumps(
+            canonical_trade, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")).hexdigest()
+        return row
+
+    trades = [
+        make_trade(101, now - timedelta(seconds=1)),
+        make_trade(102, now),
+    ]
     store = MarketStore("sqlite+aiosqlite:///:memory:")
 
     async def get_books(instrument):
@@ -2464,7 +2480,7 @@ def test_binance_venue_selection_verifies_native_l2_checkpoint_hash(monkeypatch)
 
     async def get_trades(instrument, *, provider_id=None, start=None, limit_per_provider=100):
         assert instrument == "BTCUSDT"
-        return {"binance": [trade]}
+        return {"binance": trades}
 
     monkeypatch.setattr(store, "get_venue_spot_l2_evidence", get_books)
     monkeypatch.setattr(store, "get_venue_spot_trade_evidence", get_trades)
