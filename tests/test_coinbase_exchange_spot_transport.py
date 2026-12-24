@@ -242,3 +242,36 @@ def test_transport_can_persist_bounded_top_ten_book_for_soak(monkeypatch):
     assert len(books) == 1
     assert len(books[0].bids) == 10
     assert len(books[0].asks) == 10
+
+
+
+def test_transport_emits_exact_native_book_frame_to_optional_shadow_callback(monkeypatch):
+    from bot import coinbase_exchange_spot_transport as module
+
+    frames = market_frames()
+    socket = FakeWebSocket(frames)
+    monkeypatch.setattr(module.websockets, "connect", lambda *args, **kwargs: socket)
+    native = []
+    stop_event = asyncio.Event()
+
+    async def on_book(observation):
+        return None
+
+    async def on_trades(batch, received_at, raw_digest):
+        return None
+
+    async def on_native_book(frame_payload, observation):
+        native.append((frame_payload, observation))
+        stop_event.set()
+
+    async def on_heartbeat(*args):
+        return None
+
+    asyncio.run(CoinbaseExchangeSpotWebSocketTransport().run_once(
+        "BTC-USD", on_book, on_trades, on_heartbeat,
+        stop_event=stop_event, on_native_book=on_native_book,
+    ))
+    assert len(native) == 1
+    assert native[0][0]["type"] == "snapshot"
+    assert native[0][0]["product_id"] == "BTC-USD"
+    assert native[0][1].raw_payload_sha256 == canonical_payload_sha256(native[0][0])
