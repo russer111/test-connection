@@ -489,6 +489,11 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             or latest_update_id != int(raw_book["lastUpdateId"])
         ):
             raise ValueError("Invalid Binance L2 native update-ID checkpoint")
+        # The complete bridged observation is available only after both the
+        # REST snapshot and the buffered WebSocket event have arrived.
+        evidence_received_at = max(
+            receive_timestamp.astimezone(UTC), snapshot_received.astimezone(UTC),
+        )
         persisted_at = datetime.now(UTC)
         await store.save_venue_spot_l2_evidence({
             "provider_id": "binance",
@@ -508,7 +513,7 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
                 "checkpoint_event_payload_sha256": event_digests,
             },
             "event_time": event_time,
-            "received_at": receive_timestamp,
+            "received_at": evidence_received_at,
             "snapshot_received_at": snapshot_received,
             "persisted_at": persisted_at,
             "snapshot_payload_sha256": raw_book["snapshot_payload_sha256"],
