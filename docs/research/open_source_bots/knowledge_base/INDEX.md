@@ -108,3 +108,5 @@ The library reduces repeated discovery work; it does not eliminate the need to r
 - [Historical market-data providers, coverage and usage rights — 25 Dec 2026](HISTORICAL_MARKET_DATA_PROVIDERS_AND_RIGHTS.md)
 
 - [Conservative component adoption shortlist — 25 Dec 2026](COMPONENT_ADOPTION_SHORTLIST.md)
+
+- [Local Windows 10 + PostgreSQL test stand plan — 25 Dec 2026](WINDOWS_POSTGRESQL_TEST_STAND_PLAN.md)
