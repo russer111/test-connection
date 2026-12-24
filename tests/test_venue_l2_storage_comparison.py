@@ -1,13 +1,14 @@
-"""Synthetic, disposable SQLite comparison for legacy full-book rows vs compact L2 deltas.
+"""Deterministic disposable-SQLite benchmark: repeated books vs compact L2 deltas.
 
-This is a deterministic storage experiment, not a live-feed or production benchmark.
-Both tables share the same identity/timestamp/hash columns; only the book payload differs.
+This is a synthetic workload, not a live-feed or production benchmark. It uses
+multi-change messages and a deeper book than the minimal codec unit tests.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 from bot.venue_l2_event_codec import (
     make_snapshot_event,
@@ -23,47 +24,40 @@ def _sha(value: str) -> str:
 def test_compact_l2_sqlite_storage_comparison(tmp_path):
     db_path = tmp_path / "l2-storage-comparison.sqlite3"
     connection = sqlite3.connect(db_path)
-    connection.execute(
-        """CREATE TABLE legacy_full_book (
-            event_index INTEGER PRIMARY KEY,
-            provider_id TEXT NOT NULL, instrument TEXT NOT NULL,
-            market_type TEXT NOT NULL, base_asset TEXT NOT NULL,
-            quote_asset TEXT NOT NULL, connection_epoch TEXT NOT NULL,
-            event_time TEXT NOT NULL, received_at TEXT NOT NULL,
-            raw_payload_sha256 TEXT NOT NULL, previous_hash TEXT,
-            event_hash TEXT NOT NULL, payload TEXT NOT NULL
-        )"""
-    )
-    connection.execute(
-        """CREATE TABLE compact_delta (
-            event_index INTEGER PRIMARY KEY,
-            provider_id TEXT NOT NULL, instrument TEXT NOT NULL,
-            market_type TEXT NOT NULL, base_asset TEXT NOT NULL,
-            quote_asset TEXT NOT NULL, connection_epoch TEXT NOT NULL,
-            event_time TEXT NOT NULL, received_at TEXT NOT NULL,
-            raw_payload_sha256 TEXT NOT NULL, previous_hash TEXT,
-            event_hash TEXT NOT NULL, payload TEXT NOT NULL
-        )"""
-    )
+    for table in ("legacy_full_book", "compact_delta"):
+        connection.execute(
+            f"""CREATE TABLE {table} (
+                event_index INTEGER PRIMARY KEY,
+                provider_id TEXT NOT NULL, instrument TEXT NOT NULL,
+                market_type TEXT NOT NULL, base_asset TEXT NOT NULL,
+                quote_asset TEXT NOT NULL, connection_epoch TEXT NOT NULL,
+                event_time TEXT NOT NULL, received_at TEXT NOT NULL,
+                raw_payload_sha256 TEXT NOT NULL, previous_hash TEXT,
+                event_hash TEXT NOT NULL, payload TEXT NOT NULL
+            )"""
+        )
 
-    bids = [[f"{100 - i}.00", "1.0000"] for i in range(10)]
-    asks = [[f"{101 + i}.00", "1.0000"] for i in range(10)]
-    epoch = "synthetic-epoch-1"
+    depth = 100
+    bids = [[f"{10000 - i}.00", "1.00000000"] for i in range(depth)]
+    asks = [[f"{10001 + i}.00", "1.00000000"] for i in range(depth)]
+    epoch = "synthetic-epoch-deep-book"
+    start = datetime(2026, 12, 24, tzinfo=timezone.utc)
     snapshot = make_snapshot_event(
         provider_id="coinbase_exchange",
         instrument="BTC-USD",
         base_asset="BTC",
         quote_asset="USD",
         connection_epoch=epoch,
-        event_time="2026-12-24T00:00:00.000Z",
-        received_at="2026-12-24T00:00:00.001Z",
+        event_time=start.isoformat(),
+        received_at=(start + timedelta(milliseconds=1)).isoformat(),
         raw_payload_sha256=_sha("snapshot"),
         bids=bids,
         asks=asks,
     )
     events = [snapshot]
+    book = {"bids": [row[:] for row in bids], "asks": [row[:] for row in asks]}
 
-    def persist_pair(event, book):
+    def persist_pair(event, current_book):
         index = event.event_index
         identity = (
             index, event.provider_id, event.instrument, event.market_type,
@@ -72,18 +66,16 @@ def test_compact_l2_sqlite_storage_comparison(tmp_path):
             event.previous_event_sha256, event.event_sha256,
         )
         full_payload = json.dumps(
-            {"bids": book["bids"], "asks": book["asks"]},
+            {"bids": current_book["bids"], "asks": current_book["asks"]},
             separators=(",", ":"), sort_keys=True,
         )
-        # In a normalized table, identity/hash fields are columns shared by both
-        # representations. Store only the compact payload, not repeated metadata.
-        compact_body = event.body()
+        body = event.body()
         compact_payload = json.dumps(
             {
                 "event_type": event.event_type,
-                "snapshot": compact_body["snapshot"],
-                "delta": compact_body["delta"],
-                "checksum": compact_body["checksum"],
+                "snapshot": body["snapshot"],
+                "delta": body["delta"],
+                "checksum": body["checksum"],
             },
             separators=(",", ":"), sort_keys=True,
         )
@@ -96,25 +88,35 @@ def test_compact_l2_sqlite_storage_comparison(tmp_path):
             (*identity, compact_payload),
         )
 
-    book = {"bids": [row[:] for row in bids], "asks": [row[:] for row in asks]}
     persist_pair(snapshot, book)
 
-    # Repeatedly alter quantities at existing levels, avoiding depth-boundary
-    # effects so the comparison isolates payload encoding rather than policy.
-    for i in range(1, 2001):
-        side = "bid" if i % 2 else "ask"
-        level = (i * 7) % 10
-        price = book["bids" if side == "bid" else "asks"][level][0]
-        quantity = f"1.{i % 97 + 1:02d}"
+    # 3,000 source messages, each with 3-5 ordered level changes. Changes target
+    # existing levels so this measures representation size without depth policy
+    # or price-level truncation affecting the result.
+    update_count = 3000
+    for i in range(1, update_count + 1):
+        changes = []
+        for j in range(3 + (i % 3)):
+            side = "bid" if (i + j) % 2 else "ask"
+            side_key = "bids" if side == "bid" else "asks"
+            level = (i * 13 + j * 17) % depth
+            price = book[side_key][level][0]
+            quantity = f"{1 + ((i * 7 + j * 11) % 9000) / 10000:.4f}"
+            changes.append((side, price, quantity))
+
+        event_time = start + timedelta(milliseconds=i * 50)
         event = make_update_event(
             events[-1],
-            event_time=f"2026-12-24T00:{i // 60:02d}:{i % 60:02d}.000Z",
-            received_at=f"2026-12-24T00:{i // 60:02d}:{i % 60:02d}.001Z",
-            raw_payload_sha256=_sha(f"update-{i}"),
-            changes=[(side, price, quantity)],
+            event_time=event_time.isoformat(),
+            received_at=(event_time + timedelta(milliseconds=2)).isoformat(),
+            raw_payload_sha256=_sha(f"market-message-{i}"),
+            changes=changes,
         )
-        levels = book["bids" if side == "bid" else "asks"]
-        levels[level][1] = quantity
+        # Apply in original message order, including repeated updates to a level.
+        for side, price, quantity in changes:
+            side_key = "bids" if side == "bid" else "asks"
+            level_row = next(row for row in book[side_key] if row[0] == price)
+            level_row[1] = quantity
         events.append(event)
         persist_pair(event, book)
 
@@ -125,8 +127,8 @@ def test_compact_l2_sqlite_storage_comparison(tmp_path):
         expected_instrument="BTC-USD",
         expected_base_asset="BTC",
         expected_quote_asset="USD",
-        max_events=2500,
-        max_levels=10,
+        max_events=update_count + 1,
+        max_levels=depth,
     )
     assert list(replayed.bids) == [tuple(row) for row in book["bids"]]
     assert list(replayed.asks) == [tuple(row) for row in book["asks"]]
@@ -137,7 +139,7 @@ def test_compact_l2_sqlite_storage_comparison(tmp_path):
     compact_rows = connection.execute(
         "SELECT COUNT(*) FROM compact_delta"
     ).fetchone()[0]
-    assert legacy_rows == compact_rows == 2001
+    assert legacy_rows == compact_rows == update_count + 1
 
     def table_bytes(table):
         return connection.execute(
@@ -152,7 +154,10 @@ def test_compact_l2_sqlite_storage_comparison(tmp_path):
         "L2_STORAGE_COMPARISON "
         + json.dumps(
             {
-                "workload": "synthetic Coinbase Spot, 1 snapshot + 2000 single-level updates",
+                "workload": (
+                    "synthetic Coinbase Spot, 100 levels per side, 1 snapshot + "
+                    f"{update_count} messages with 3-5 ordered changes each"
+                ),
                 "rows_each": legacy_rows,
                 "legacy_full_book_table_bytes": legacy_bytes,
                 "compact_delta_table_bytes": compact_bytes,
