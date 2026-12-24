@@ -93,7 +93,6 @@ def test_bybit_l2_rejects_mismatched_sequence_metadata():
             received_at=NOW,
             persisted_at=NOW,
             persistence_receipt_id=202,
-        persistence_receipt_id=202,
             raw_payload_sha256=DIGEST,
             normalized_book_sha256="b" * 64,
             sequence_id="122",
@@ -176,6 +175,7 @@ def test_trade_contract_rejects_invalid_fields(changes):
         "event_time": NOW,
         "received_at": NOW,
         "persisted_at": NOW,
+        "persistence_receipt_id": 404,
         "raw_payload_sha256": DIGEST,
         "normalized_payload_sha256": "c" * 64,
     }
