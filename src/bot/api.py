@@ -891,6 +891,7 @@ def create_app(
                             and checkpoint.market_type == "spot"
                             and checkpoint.endpoint_id == "coinbase_exchange_public_ws"
                             and raw.get("type") == "heartbeat"
+                            and raw.get("product_id") == f"{base}-{quote}"
                             and raw.get("sequence") == checkpoint.sequence
                             and raw.get("last_trade_id") == checkpoint.last_trade_id
                             and raw_digest == checkpoint.raw_payload_sha256
