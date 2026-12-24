@@ -15,33 +15,32 @@ from bot.kraken_spot_v2_integrity import (
 
 
 def test_kraken_v2_checksum_matches_official_documentation_fixture():
-    # Kraken's published MATIC/USD snapshot fixture (checksum 2439117997).
+    # Kraken's published BTC/USD v2 checksum fixture (checksum 3310070434).
     bids = {
-        Decimal("0.5666"): Decimal("4831.75496356"),
-        Decimal("0.5665"): Decimal("6658.22734739"),
-        Decimal("0.5664"): Decimal("18724.91513344"),
-        Decimal("0.5663"): Decimal("11563.92544914"),
-        Decimal("0.5662"): Decimal("14006.65365711"),
-        Decimal("0.5661"): Decimal("17454.85679807"),
-        Decimal("0.566"): Decimal("18097.1547"),
-        Decimal("0.5659"): Decimal("33644.89175666"),
-        Decimal("0.5658"): Decimal("148.3464"),
-        Decimal("0.5657"): Decimal("606.70854372"),
+        Decimal("45283.5"): Decimal("0.10000000"),
+        Decimal("45283.4"): Decimal("1.54582015"),
+        Decimal("45282.1"): Decimal("0.10000000"),
+        Decimal("45281.0"): Decimal("0.10000000"),
+        Decimal("45280.3"): Decimal("1.54592586"),
+        Decimal("45279.0"): Decimal("0.07990000"),
+        Decimal("45277.6"): Decimal("0.03310103"),
+        Decimal("45277.5"): Decimal("0.30000000"),
+        Decimal("45277.3"): Decimal("1.54602737"),
+        Decimal("45276.6"): Decimal("0.15445238"),
     }
     asks = {
-        Decimal("0.5668"): Decimal("4410.79769741"),
-        Decimal("0.5669"): Decimal("4655.40412487"),
-        Decimal("0.567"): Decimal("49844.89424998"),
-        Decimal("0.5671"): Decimal("24306.41678"),
-        Decimal("0.5672"): Decimal("29783.25223475"),
-        Decimal("0.5673"): Decimal("57234.71239278"),
-        Decimal("0.5674"): Decimal("45065.04744"),
-        Decimal("0.5675"): Decimal("5912.76380354"),
-        Decimal("0.5676"): Decimal("42514.92434778"),
-        Decimal("0.5677"): Decimal("36304.0847022"),
+        Decimal("45285.2"): Decimal("0.00100000"),
+        Decimal("45286.4"): Decimal("1.54571953"),
+        Decimal("45286.6"): Decimal("1.54571109"),
+        Decimal("45289.6"): Decimal("1.54560911"),
+        Decimal("45290.2"): Decimal("0.15890660"),
+        Decimal("45291.8"): Decimal("1.54553491"),
+        Decimal("45294.7"): Decimal("0.04454749"),
+        Decimal("45296.1"): Decimal("0.35380000"),
+        Decimal("45297.5"): Decimal("0.09945542"),
+        Decimal("45299.5"): Decimal("0.18772827"),
     }
-    assert kraken_v2_book_checksum(bids, asks) == 2439117997
-
+    assert kraken_v2_book_checksum(bids, asks) == 3310070434
 def test_persisted_kraken_book_integrity_recomputes_checksum_and_chain():
     adapter = KrakenSpotV2Adapter()
     now = datetime.now(UTC)
