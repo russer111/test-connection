@@ -67,3 +67,17 @@ This is a research snapshot, not legal advice. License obligations depend on exa
 - Never use sampled market events as the authoritative audit/replay stream.
 - Never trust average per-venue drawdown as a substitute for combined portfolio drawdown.
 - Never trust a solver's returned weights until independently checked against all hard limits.
+
+
+## Additional pinned source revisions (25 Dec 2026)
+
+| Project | Pinned commit | File | Blob SHA | Notes |
+|---|---|---|---|---|
+| skfolio | `f12502222bce8f38522a54537272beee593bdd20` | `src/skfolio/optimization/convex/_mean_risk.py` | `56b2f3792b046537e548d99a6a18aef0f3f00e0f` | BSD-3-Clause SPDX; MeanRisk objectives and constraints |
+| skfolio | same | `docs/user_guide/backtesting_and_evaluation.rst` | `004f72450629e7d93de521035ef92dca4d8a76a4` | target vs drifted holdings; compounding semantics |
+| cvxportfolio | `351c782b9b8b395c1a5f886b77e0d55f1bc9396e` | `cvxportfolio/costs.py` | `4477807cbf6d17cb9ed2a4925eeffaf7bfd9e246` | transaction cost / market impact source; GPL-3.0 |
+| cvxportfolio | same | `cvxportfolio/simulator.py` | `2db444754a937780764ed2974d972c57e0b6eed7` | volume participation cap and simulator; GPL-3.0 |
+| cvxportfolio | same | `cvxportfolio/policies.py` | `426b44ff29f10d460e30cfed342e7d042fad02a6` | policy interface and multi-period optimization |
+| Zipline Reloaded | `main` README snapshot | `README.md` | `b0b6e2ad8215e4dbc4c9571d60a14f6b9e439bb7` | README says maintenance fixes only; new features moved to ML4T Backtest |
+
+The cvxportfolio revision is GPL-3.0 in the inspected source headers. Zipline README snapshot is a moving-branch observation; pin a release/commit before any deeper source work.
