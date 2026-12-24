@@ -49,8 +49,11 @@ Each run directory contains:
 
 - `evidence.sqlite3`: disposable, run-specific persisted evidence.
 - `telemetry.jsonl`: periodic provider-separated L2/trade row counts, Coinbase
-  heartbeat checkpoint count, service heartbeat states, SQLite page allocation,
+  heartbeat checkpoint count, latest service heartbeat states, SQLite page allocation,
   database file size, and timestamps.
+- `health-events.jsonl`: every collector starting/healthy/degraded transition, with
+  provider, exact market, timestamp, and non-secret diagnostic detail. This makes
+  reconnects and degraded periods reviewable even between periodic samples.
 
 Review connection uptime, healthy/degraded transitions, reconnect behavior,
 freshness, Coinbase heartbeat cursor confirmations/gaps, Kraken checksum and
