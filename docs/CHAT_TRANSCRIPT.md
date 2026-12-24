@@ -4277,3 +4277,15 @@ Disposition: 1inch/0x/Uniswap/Chainflip — reference only; THORChain — protoc
 - Created `docs/research/open_source_bots/knowledge_base/COMPONENT_ADOPTION_SHORTLIST.md`, commit `2cab3cc58c8a86f59ea02e5ada45ac5086a250f1`; indexed it in `INDEX.md`.
 - Updated transcript under the two-file rotation rule: first copied the complete prior `CHAT_TRANSCRIPT.md` into `CHAT_TRANSCRIPT_PREVIOUS.md`, then appended this confirmed milestone to current transcript.
 - Next: prepare the local Windows 10 + PostgreSQL test-stand plan (no installation yet), including resource limits and a safe workflow that does not alter the secondary Windows SSD.
+
+
+## 2026-12-25 — Local Windows/PostgreSQL test-stand plan
+
+- Researched official PostgreSQL/EDB Windows installation guidance, Docker Desktop/WSL2 prerequisites, PostgreSQL resource settings and Windows 10 lifecycle.
+- Recommended first option: native PostgreSQL 16 Windows installer, matching the project's current PostgreSQL 16 Compose major version; avoid Docker Desktop/WSL for the first DB-only test unless native installation proves incompatible.
+- Important new security constraint: Windows 10 Home/Pro normal support ended 14 Oct 2025. Consumer ESU can provide updates through 12 Oct 2027 for enrolled eligible devices. Before any internet-connected dev environment, confirm ESU/update status; no public/LAN exposure or secrets on an unpatched host.
+- Plan protects the secondary WD Blue SSD containing another Windows installation; no formatting, partitioning, mounting, boot changes or install there.
+- Drafted localhost-only PostgreSQL test database/role, manual service startup, conservative resource use, dependency-lock gate, synthetic fixtures, backups and 12 PostgreSQL concurrency/rollback/idempotency acceptance cases.
+- Created `docs/research/open_source_bots/knowledge_base/WINDOWS_POSTGRESQL_TEST_STAND_PLAN.md`, commit `b6d54510af1a3cad84d7125466f02cadf338db52`; indexed it in `INDEX.md`.
+- **No installation was performed.** No PostgreSQL/Python/Docker/WSL packages installed; no Windows features/services/config changed; no database created; no tests run; no secondary disk accessed.
+- Before any install, need the exact `winver` version/build, Windows ESU/security-update status, active system disk/free space and confirmation of no existing PostgreSQL port conflict; installation requires explicit user approval.
