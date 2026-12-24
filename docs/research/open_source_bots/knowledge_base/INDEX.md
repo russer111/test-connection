@@ -26,6 +26,7 @@ It is not a cache of arbitrary copied repositories, and it is not permission to 
 - [DEX swap safety, THORChain economics and arbitrage controls](DEX_SWAP_SAFETY_AND_ARBITRAGE.md)
 - [Original isolated risk-budget prototype](prototypes/risk_budget.py)
 - [Unit tests for the prototype](prototypes/test_risk_budget.py)
+- [Structured machine-readable catalog](catalog.json)
 - [Research and revalidation policy](RESEARCH_MAINTENANCE_POLICY.md)
 
 ## Confidence labels
