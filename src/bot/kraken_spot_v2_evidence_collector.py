@@ -205,9 +205,12 @@ class KrakenSpotV2Stream:
                 result = message.get("result")
                 if not isinstance(result, dict):
                     raise ConnectionError("Kraken subscription acknowledgement result is malformed")
-                if result.get("success") is not True:
-                    channel = result.get("channel", "unknown")
-                    reason = result.get("error") or "unspecified rejection"
+                success = message.get("success")
+                channel = result.get("channel") or result.get("symbol") or "unknown"
+                if type(success) is not bool:
+                    raise ConnectionError("Kraken subscription acknowledgement success flag is malformed")
+                if success is not True:
+                    reason = message.get("error") or "unspecified rejection"
                     raise ConnectionError(
                         f"Kraken rejected {channel} subscription: {str(reason)[:180]}"
                     )
