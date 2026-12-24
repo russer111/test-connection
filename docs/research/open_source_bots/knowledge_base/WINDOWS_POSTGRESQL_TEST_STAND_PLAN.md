@@ -1,7 +1,7 @@
 # Local Windows 10 + PostgreSQL test stand plan — 25 Dec 2026
 
 **Status:** preparation only. No installation or configuration was performed.
-**Host facts supplied earlier:** Windows 10 Pro x64; Intel Xeon 1650 (6 cores), 16 GB ECC RAM; SSD + HDD; a second WD Blue SSD contains another Windows installation and must not be modified.
+**Host facts supplied earlier:** Windows 10 Pro x64; Intel Xeon 1650 (6 cores), 16 GB ECC RAM; a separate WD Blue SSD has its own already-installed and genuinely activated Windows 10 Pro x64 with about 200 GB free. The primary SSD containing personal data must not be used for this test stand.
 **Project target:** PostgreSQL 16 major version, matching the current Compose image declaration (postgres:16-alpine).
 
 ## 1. Recommendation
@@ -39,9 +39,9 @@ Before installing any development tools:
 
 ## 4. Safe disk and service layout
 
-- Do not format, repartition, initialize, mount, alter boot configuration, or install anything onto the secondary WD Blue SSD that contains the other Windows installation.
-- Choose a dedicated project-lab folder on the currently running Windows installation's primary disk only after checking free space. Do not assume a drive letter.
-- Prefer database data on the active system SSD if adequate space is available; keep large market-history fixtures and backups on a separately selected data disk only after confirming its identity.
+- Use the WD Blue SSD as the dedicated test environment, booting into its existing Windows installation. Do not format it, repartition it, reinstall Windows, or overwrite its existing system. Keep the primary SSD containing personal data out of the workflow entirely.
+- After booting into the WD Blue Windows installation, identify its actual system drive letter and confirm the disk model/serial in Disk Management before writing anything. Put the project, Python virtual environment, PostgreSQL binaries/data directory, test fixtures and local backups on the WD Blue only. Do not assume a drive letter.
+- Place PostgreSQL data directory and test fixtures on the WD Blue SSD, keeping a reasonable free-space reserve. Do not place test data, caches or backups on the primary personal-data SSD.
 - Use a separate test database and role, e.g. database portal_test and role portal_test_user. The application role must not be a PostgreSQL superuser.
 - Keep PostgreSQL listening on localhost only. No inbound firewall rule and no LAN binding.
 - Use a dedicated test port (5433) if another local PostgreSQL instance already uses 5432; otherwise use the project default only after checking for conflicts.
@@ -114,7 +114,7 @@ Installation should not begin until these are confirmed:
 - [ ] Windows version/build is known.
 - [ ] Windows ESU/security-update status is known.
 - [ ] Active system disk and available free space are confirmed.
-- [ ] Secondary WD Blue SSD is positively identified and excluded.
+- [ ] WD Blue test SSD is positively identified as the active Windows system disk; primary personal-data SSD is positively excluded.
 - [ ] No existing PostgreSQL service/port conflict.
 - [ ] Dependency lockfile and install hashes are ready.
 - [ ] A dedicated test-only database and local-only network configuration are prepared.
@@ -134,4 +134,4 @@ Installation should not begin until these are confirmed:
 
 ## 11. Limits
 
-This is a plan only. No PostgreSQL, Python package, Docker Desktop, WSL feature or Windows service was installed or modified. No database was created, no tests were run, and no secondary disk was accessed. The plan must be adjusted after the exact Windows build, ESU status and active disk/free space are confirmed.
+This is a plan only. No PostgreSQL, Python package, Docker Desktop, WSL feature or Windows service was installed or modified. No database was created, no tests were run, and no disk was accessed or modified. The plan must be adjusted after the exact Windows build, ESU status and active disk/free space are confirmed.
