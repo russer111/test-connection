@@ -257,7 +257,7 @@ async def test_postgres_okx_l2_adapter_persistence_replay_and_race():
         assert await store.save_venue_spot_l2_evidence(payload) == first_id
 
         rows = await store.get_venue_spot_l2_evidence(
-            "BTC-USDT", provider_id="okx_spot",
+            "BTCUSDT", provider_id="okx_spot",
         )
         assert len(rows) == 1
         assert rows[0].id == first_id
