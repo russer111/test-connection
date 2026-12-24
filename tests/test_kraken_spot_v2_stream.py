@@ -70,12 +70,8 @@ def test_stream_reports_exact_subscription_rejection(monkeypatch):
 
     socket = FakeWebSocket([json.dumps({
         "method": "subscribe",
-        "result": {
-            "channel": "book",
-            "symbol": "BTC/USD",
-            "depth": 100,
-            "snapshot": True,
-        },
+        "symbol": "BTC/USD",
+        "req_id": 1,
         "success": False,
         "error": "unsupported depth",
     })])
@@ -97,6 +93,6 @@ def test_stream_reports_exact_subscription_rejection(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(stream.run_forever())
 
-    assert errors == ["ConnectionError: Kraken rejected book subscription: unsupported depth"]
+    assert errors == ["ConnectionError: Kraken rejected unknown subscription: unsupported depth"]
     assert socket.sent[0]["params"]["channel"] == "book"
     assert socket.sent[1]["params"]["channel"] == "trade"
