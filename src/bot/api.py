@@ -639,6 +639,7 @@ def create_app(
         )
         from bot.kraken_spot_v2_integrity import (
             kraken_spot_l2_integrity,
+            kraken_spot_l2_history_integrity,
             kraken_spot_trade_integrity,
         )
 
@@ -668,6 +669,12 @@ def create_app(
                 )
                 if "coinbase_exchange" in trades_by_provider else []
             )
+            kraken_l2_history = (
+                await market_store.get_venue_spot_l2_evidence_history(
+                    normalized, provider_id="kraken_spot", limit=5001,
+                )
+                if any(row.provider_id == "kraken_spot" for row in books) else []
+            )
         except (SQLAlchemyError, ValueError) as exc:
             raise HTTPException(status_code=503, detail="Venue evidence storage is unavailable.") from exc
 
@@ -688,7 +695,15 @@ def create_app(
             trade_rows = trades_by_provider.get(provider, [])
             trade = trade_rows[-1] if trade_rows else None
             trade_sequence_valid = True
+            kraken_book_history_valid = True
             if provider == "kraken_spot":
+                kraken_book_history_valid = bool(
+                    book is not None
+                    and kraken_spot_l2_history_integrity(
+                        kraken_l2_history, book, normalized, base, quote,
+                        history_limit=5001,
+                    )
+                )
                 trade_sequence_valid = bool(trade_rows)
                 previous_event_time: datetime | None = None
                 for row in trade_rows:
@@ -751,8 +766,9 @@ def create_app(
                 if provider == "binance":
                     book_integrity = _binance_l2_checkpoint_integrity(book, digest_valid)
                 elif provider == "kraken_spot":
-                    book_integrity = kraken_spot_l2_integrity(
-                        book, normalized, base, quote,
+                    book_integrity = (
+                        kraken_spot_l2_integrity(book, normalized, base, quote)
+                        and kraken_book_history_valid
                     )
                 elif provider == "okx_spot":
                     metadata = book.sequence_metadata
