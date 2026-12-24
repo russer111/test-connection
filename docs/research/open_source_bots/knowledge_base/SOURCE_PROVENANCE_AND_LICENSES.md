@@ -151,3 +151,16 @@ Pinned commit: `eaeda98717406b0a312af4433412153993ea7192`.
 - Official docs reviewed: Parquet writer, dataset API, partitioned datasets. Findings: row-group statistics support pruning but create metadata; record-batch iterables enable bounded-memory writes; partition cardinality/tiny files are workload-sensitive; compression and row-group settings need benchmarks.
 
 No third-party source copied. No packages installed. No production data/storage configuration changed.
+
+
+### Hummingbot Binance Spot adapter follow-up (25 Dec 2026)
+
+Pinned Hummingbot commit: `3351adad0a09f6a57a202219d3e52fe794672421`.
+- `hummingbot/connector/exchange/binance/binance_api_order_book_data_source.py` — `fd937ae4ea8fe52646e4ae96572c4e126ec3fa7c`.
+- `hummingbot/connector/exchange/binance/binance_order_book.py` — `ad2a0f11b60b5e9f2a0a2a53329a95ad7f6a5b56`.
+- `test/hummingbot/connector/exchange/binance/test_binance_api_order_book_data_source.py` — `ce1d56fb8ca97a860a009f67996d991e5326d48e`.
+- `test/hummingbot/connector/exchange/binance/test_binance_order_book.py` — `8f216c3c49973a7ee94029716b08356a9ec9f097`.
+
+The parser maps Binance Spot `U` and `u` into `first_update_id` and `update_id`; selected parser tests assert field mapping. No sequence-gap recovery gate was observed in the selected adapter + previously reviewed generic tracker path. Binance's official Spot docs specify snapshot buffering and resnapshot when `U > local_update_id + 1`: https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md
+
+This is a scoped integration-risk observation for the selected connector revision and tests, not a general statement about all Hummingbot connectors. No code copied.
