@@ -3962,3 +3962,22 @@ Continued research in research/knowledge-base-expansion. No canonical production
 **Commits from this work:** THORChain prototype 9fea130e6de1a2cd6937f90e0e5f1fcc08d6b46c; tests 98bfc02a549814e7f9c2621698413a1ce8585167; quote doc a0bd33bca0a19ea98d4515b617850ec79e159329; gap update 3972fe7ed096d9945577dcd0c01e6f5114e32f0a; index d760bf875ba0f8b8e0ab53e8262ebc378c9a3f02; catalog 6b7d39fe14b59403ca3fb40457cb4943947cc9cb; multi-currency doc 8ccee6d96158d8c6e84d83b959d547f85bdfaa04; gap update f9618e60524bba92d88c03e8392ab79fda2b1072; index cefd82f8f7ccdafebed991fd412e2840a1ebf0db; catalog 44512ecdceb84b4e8d25b078f44407f5a3c936db; atomic comparison doc 34b584406bf4178a75a969f1f834f467fc2f5662.
 
 Catalog has 18 records. GitLab external backup remains NOT CONFIRMED. No canonical production code, DB schema/migration, Railway, secrets, wallets or live execution changed. AIH and AI Model Intelligence/Orchestration remain paused.
+
+
+### 25.12.2026 — GAP-005/006/007; combined 49 local prototype tests
+
+Continued source audit in research/knowledge-base-expansion; canonical branch untouched.
+
+**GAP-005 paper simulation:** PaperBroker's estimated_slippage_bps is only a risk ceiling; simulated notional/fill uses reference_price (mock strategy uses last/mid). No side-aware ask/bid fill price, L2 consumption, partial fills, passive queue, latency distribution or cancel ambiguity. Separate market_liquidity analyzer is a REST snapshot-only indicator and explicitly excludes fees/latency/impact. Added PAPER_EXECUTION_SIMULATION_GAP_ANALYSIS.md plus Decimal depth-consuming marketable-order prototype and tests (12/12 local).
+
+**GAP-006 source quorum:** canonical market_data_sources.py already implements SourceLineage, independent upstream quorum and tests; do not rewrite. But reviewed active PaperExecutionController/risk_runtime path does not call it. QuorumAssessment.eligible checks source count only, not price dispersion; duplicate source IDs use first input observation (order-dependent); MarketDataObservation accepts float prices. Added MULTI_SOURCE_MARKET_DATA_QUORUM_INTEGRATION.md and fail-closed wrapper tests (8/8 local).
+
+**GAP-007 risk input provenance:** Risk policy has positive fail-closed checks, drawdown from equity curve, audit preflight/persistence downgrade, and controller ledger reconciliation. But daily_loss_pct and max_asset_exposure_pct are caller supplied through PaperRiskContext; they are not derived from an immutable current ledger/valuation snapshot. Equity history timestamps are ordered but not freshness-gated. RiskManager has no order-notional/reserved-exposure budget. EquityPoint stores float and drawdown converts money values to float; future authoritative snapshot must preserve Decimal. Added AUTHORITATIVE_RISK_INPUTS_AND_EXPOSURE.md.
+
+**Prototypes:** marketable execution model now validates synchronized/stale/crossed/ordered levels, Decimal VWAP, partial fill, limit price, fee and adverse buffer. THORChain quote guard requires all three fee components and exact sum, normalizes request amounts, validates expiry/minimum/dust/slippage, and distinguishes top-level, fee and streaming slippage. THORChain test suite expanded to 17 cases.
+
+**Combined local tests:** risk intent fingerprint 12/12; THORChain quote guard 17/17; paper execution 12/12; market-data quorum gate 8/8; total **49/49 PASS** under local Python 3.13. Qualification: outbound DNS prevented repository clone; harnesses were reconstructed from fetched committed source/test content. Not byte-for-byte checkout, not CI. No canonical test suite run, no PostgreSQL concurrency test.
+
+**Research docs added:** PAPER_EXECUTION_SIMULATION_GAP_ANALYSIS.md; MULTI_SOURCE_MARKET_DATA_QUORUM_INTEGRATION.md; AUTHORITATIVE_RISK_INPUTS_AND_EXPOSURE.md; prototypes/paper_execution_model.py + tests; prototypes/market_data_quorum_gate.py + tests. Catalog now 21 records.
+
+**Boundaries:** no production code, DB schema/migration, Railway, secrets, wallets or live execution changed. AIH and AI Model Intelligence/Orchestration remain paused. GitLab external backup remains NOT CONFIRMED.
