@@ -3718,3 +3718,43 @@ Commit реестра: `073d3ccf3c0b684760176ccff42ed2365e6a4195`. Commit обн
 - Для последнего transcript commit push-triggered workflow runs не обнаружены; GitHub Actions CI для этой ветки не запускался. Локально изолированный prototype test suite: 7/7 passed.
 - В доступных инструментах этой сессии не обнаружен GitLab/R2 backup connector; независимая резервная копия этой ветки не подтверждена. Не считать GitHub branch единственной достаточной backup-копией.
 - Текущий последний commit research branch до этой записи: `5401b4e00262241b620b630d7476758efb9dd372`; следующий commit — transcript status update.
+
+
+### 25.12.2026 — глубокий аудит NautilusTrader: риск-резервы, ambiguous orders и reconciliation
+
+Продолжено пополнение отдельной справочной базы в ветке `research/knowledge-base-expansion`. Выполнен source-level review выбранных файлов NautilusTrader на pinned revision `d0439428ccd48fc9440e75405822e468923edfcd`.
+
+**Изученные исходники и точные blob SHA:**
+- `crates/risk/src/engine/mod.rs` — `fbfff3a0c23ddc201c14ba441e7c0b1e7a5b9d51`: per-order reservations для свободного баланса и позиции; резервы удерживаются до отражения в account/cache state; повторная проверка заменяет прежний резерв; позиционные лимиты учитывают открытые leaves и уже зарезервированное количество.
+- `crates/execution/src/reconciliation/mod.rs` — `530e4886c97ab16e0475c9d2e13e052577a69118`: отдельные процедуры reconciliation order/fill/position, trade-ID dedup, synthetic adjustment IDs и position tolerance.
+- `docs/concepts/execution/policies.md` — `7820c764d91489c8a12da50932a494d72cdc3691`: submit/modify/cancel не гарантируют exactly-once; повтор безопасен только при доказанной idempotency/dedup гарантиях venue на весь retry window; cache persistence может быть асинхронной и отставать от отправки; restart reconciliation не гарантирует полную историю.
+- `docs/concepts/execution/reconciliation_runtime.md` — `5807db4c9114c1cdd2f60cdc21825d422c6429ec`: отдельные recovery budgets, RetainUnresolved, ambiguous submit не должен автоматически считаться закрытым по timeout.
+- `docs/concepts/execution/reconciliation_startup.md` — `b3dc08916b363370640e0c228c4aa919a69b32b3`: explicit position report/explicit flat — авторитетны; отсутствие/null report не означает нулевую позицию; unresolved mismatch блокирует старт стратегий.
+
+**Главные проектные выводы:**
+1. До любого будущего внешнего send intent/outbox должен быть durable; отправка не должна опережать гарантированную фиксацию намерения.
+2. После timeout — состояние UNKNOWN/UNRESOLVED, не REJECTED. Нельзя отправлять replacement, пока исходная заявка ещё может исполниться.
+3. Повторять state-changing command можно только при проверенной venue-specific idempotency. Один и тот же client_order_id сохраняется для reconciliation.
+4. Капитал резервируется атомарно до отправки; все стратегии используют общий budget/reservation ledger.
+5. Order status, individual trade fills, fees и positions — отдельные источники/слои доказательств. FILLED status сам по себе не доказывает, что все fill events попали в позицию и PnL.
+6. После restart сначала reconciliation; при существенной неопределённости risk-increasing деятельность не возобновлять.
+7. HALTED и REDUCING различны: полный HALTED может блокировать даже protective exits, поэтому аварийная политика должна отдельно описывать запрет нового риска и разрешённые reduce-only выходы.
+
+**Новый документ:** `knowledge_base/ORDER_SUBMISSION_AND_RECONCILIATION.md` с источниками, состояниями, failure matrix и требованиями к будущим тестам.
+
+**Новый оригинальный prototype:**
+- `prototypes/reconciliation_guard.py` — модель ambiguous submit, Decimal fills, dedup по trade ID, запрет overfill, проверка authoritative status и gating replacement.
+- `prototypes/test_reconciliation_guard.py` — 10 тестов.
+- Локальная изолированная проверка: `python -m unittest -v`, **10/10 PASS**. При старте Python показал не относящееся к тестам предупреждение warmup spreadsheet runtime; сам unittest завершился кодом 0. Ни сеть, ни биржи, ни кошельки не использовались.
+
+**Обновлена база:** INDEX, catalog.json (9 записей, JSON parse проверен) и SOURCE_PROVENANCE_AND_LICENSES. Никакой код NautilusTrader не копировался; prototype написан отдельно, стандартная библиотека Python.
+
+**Commits:**
+- eee9518b663b2417ecbab0da66c2e57d12c3e148 — reconciliation research note.
+- d0419699cb00c07e0917e48df29ee1695ec7a296 — original guard prototype.
+- 8ef0bbc8b40b5bbe8653c929e0b1e227f406a5fc — 10 unit tests.
+- 3460a52fcea7ec8169dc52ddca220b8d18ba4098 — index.
+- 10771c963f5b1ef7486f7f1bafd14cacd5896153 — catalog.
+- 5facc3beda92a987831affc772a610f71208946e — source provenance.
+
+No production code/config/schema, Railway, secrets, wallets or execution routes changed. No dependencies installed. No live execution. Independent backup of research branch remains unverified.
