@@ -227,7 +227,7 @@ async def test_collector_values_and_persists_btc_ledger_from_independent_quorum(
         risk_policy=_test_risk_policy(),
         risk_policy_store=FakeBtcRiskPolicyStore(_test_risk_policy()),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
-        observed_at=datetime.now(UTC),
+        observed_at=NOW,
     )
     assert result["persisted"] is True
     assert result["evidence"]["status"] == "complete"
@@ -252,7 +252,7 @@ async def test_collector_fails_closed_without_independent_quorum():
         risk_policy=_test_risk_policy(),
         risk_policy_store=FakeBtcRiskPolicyStore(_test_risk_policy()),
         approved_source_ids={"venue-a", "venue-b"},
-        observed_at=datetime.now(UTC),
+        observed_at=NOW,
     )
     assert result["persisted"] is False
     assert result["reason"] == "btc_quote_quorum_incomplete"
@@ -269,7 +269,7 @@ async def test_collector_does_not_persist_position_valuation_without_canonical_r
         risk_policy=_test_risk_policy(),
         risk_policy_store=FakeBtcRiskPolicyStore(_test_risk_policy()),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
-        observed_at=datetime.now(UTC),
+        observed_at=NOW,
     )
     assert result["persisted"] is False
     assert result["reason"] == "btc_quote_quorum_incomplete"
@@ -286,7 +286,7 @@ async def test_cash_only_btc_portfolio_can_be_valued_without_quote_sources():
         research_store=research,
         strategy_id="btc-collector-test",
         approved_source_ids=set(),
-        observed_at=datetime.now(UTC),
+        observed_at=NOW,
     )
     assert result["persisted"] is True
     assert result["valuation"]["equity"] == "0.1"
@@ -305,7 +305,7 @@ async def test_collector_rejects_usd_portfolio_and_does_not_persist():
             research_store=FakeResearchStore(),
             strategy_id="btc-collector-test",
             approved_source_ids={"venue-a", "venue-b", "venue-c"},
-            observed_at=datetime.now(UTC),
+            observed_at=NOW,
         )
     assert store.saved == []
 
@@ -320,7 +320,7 @@ async def test_collector_rejects_inactive_portfolio_without_persisting():
             research_store=FakeResearchStore(),
             strategy_id="btc-collector-test",
             approved_source_ids={"venue-a", "venue-b", "venue-c"},
-            observed_at=datetime.now(UTC),
+            observed_at=NOW,
         )
     assert store.saved == []
 
@@ -402,7 +402,7 @@ async def test_collector_rejects_unjournaled_paper_position_in_real_store(monkey
                 risk_policy=risk_policy,
                 risk_policy_store=risk_policy_store,
                 approved_source_ids={"venue-a", "venue-b", "venue-c"},
-                observed_at=datetime.now(UTC),
+                observed_at=NOW,
             )
         # A manually inserted materialized position without its immutable
         # risk-authorized fill event must never be treated as a valid portfolio.
@@ -424,7 +424,7 @@ async def test_collector_can_prepare_complete_btc_valuation_without_persisting()
         risk_policy=_test_risk_policy(),
         risk_policy_store=FakeBtcRiskPolicyStore(_test_risk_policy()),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
-        observed_at=datetime.now(UTC),
+        observed_at=NOW,
         persist_snapshot=False,
     )
     assert result["persisted"] is False
@@ -462,7 +462,7 @@ async def test_collector_rechecks_pin_before_persisting_snapshot():
         risk_policy=_test_risk_policy(),
         risk_policy_store=FakeBtcRiskPolicyStore(_test_risk_policy()),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
-        observed_at=datetime.now(UTC),
+        observed_at=NOW,
     )
     assert pin_store.calls >= 4
     assert result["persisted"] is False
@@ -482,7 +482,7 @@ async def test_collector_rejects_caller_override_of_approved_dispersion_policy()
         risk_policy=policy,
         risk_policy_store=FakeBtcRiskPolicyStore(policy),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
-        observed_at=datetime.now(UTC),
+        observed_at=NOW,
         max_deviation_bps="10000.0001",
     )
     assert result["persisted"] is False
@@ -498,7 +498,7 @@ async def test_collector_blocks_position_valuation_without_approved_policy():
         canonical_root_registry=_test_registry(),
         canonical_registry_store=FakeCanonicalRegistryStore(_test_registry()),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
-        observed_at=datetime.now(UTC),
+        observed_at=NOW,
     )
     assert result["persisted"] is False
     assert result["reason"] == "btc_quorum_risk_policy_unavailable"
@@ -530,7 +530,7 @@ async def test_collector_rejects_test_scope_policy_for_position_valuation():
         risk_policy=policy,
         risk_policy_store=FakeBtcRiskPolicyStore(policy),
         approved_source_ids={"venue-a", "venue-b", "venue-c"},
-        observed_at=datetime.now(UTC),
+        observed_at=NOW,
     )
     assert result["persisted"] is False
     assert result["reason"] == "btc_quorum_risk_policy_not_approved_for_production"
