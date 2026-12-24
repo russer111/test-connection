@@ -47,6 +47,7 @@ class WebSocketLike(Protocol):
 Connector = Callable[..., Any]
 BookCallback = Callable[[Any], Awaitable[None]]
 TradeCallback = Callable[[Any], Awaitable[None]]
+SessionStartCallback = Callable[[], Awaitable[None]]
 
 
 class OKXSpotStreamSupervisor:
@@ -63,6 +64,7 @@ class OKXSpotStreamSupervisor:
         connector: Connector | None = None,
         on_book: BookCallback | None = None,
         on_trade: TradeCallback | None = None,
+        on_session_start: SessionStartCallback | None = None,
         ack_timeout: float = 10.0,
         heartbeat_interval: float = 20.0,
         pong_timeout: float = 10.0,
@@ -84,6 +86,7 @@ class OKXSpotStreamSupervisor:
         self.connector = connector
         self.on_book = on_book
         self.on_trade = on_trade
+        self.on_session_start = on_session_start
         self.ack_timeout = ack_timeout
         self.heartbeat_interval = heartbeat_interval
         self.pong_timeout = pong_timeout
@@ -167,6 +170,8 @@ class OKXSpotStreamSupervisor:
     async def _run_session(self, websocket: WebSocketLike) -> None:
         """Run one socket session; any protocol fault exits for a clean reconnect."""
         self._invalidate_session()
+        if self.on_session_start is not None:
+            await self.on_session_start()
         self.state = OKXStreamState.SUBSCRIBING
         await websocket.send(json.dumps(self.adapter.subscription_message(self.adapter.INSTRUMENT), separators=(",", ":")))
         self.state = OKXStreamState.AWAITING_ACK
