@@ -3880,3 +3880,36 @@ Commits:
 - Независимая резервная копия research branch в GitLab/R2 не подтверждена. GitHub не считать единственной достаточной backup-копией.
 
 No production merge, no dependency installation, no production DB/config/Railway/credentials/wallet changes and no live execution.
+
+
+### 25.12.2026 — read-only gap analysis canonical implementation
+
+Проведён source-level gap analysis канонической ветки `foundation/modular-bot`, HEAD на момент проверки `7f3bd1e2ee7af3b9585fd9c42fb181267efe221d`. Проверены risk.py / risk_policy / risk_runtime / risk_integration, paper controller/broker/ledger/reconciliation/valuation, portfolio.py, orderbook_stream.py + collector supervisor, market_data_quality.py, THORChain provider и соответствующие тесты/документы.
+
+**Важно: ряд сильных защит уже реализован; не дублировать их как отсутствующие.**
+- Fail-closed risk states NORMAL/DEFENSIVE/PROTECT/EMERGENCY/BLOCKED, numeric validation and unhealthy control gates.
+- Risk decision audit persistence with read preflight; write failure downgrades to BLOCKED.
+- Paper controller performs ledger reconciliation before risk evaluation; paper ledger fill/cash/position/event update is one DB transaction.
+- Binance Spot stream already buffers before REST snapshot, bridges U/u sequence, ignores duplicates, rejects gaps, applies Decimal absolute quantities atomically, rejects crossed books, checks event freshness/future skew; collector discards local book and resynchronizes with exponential backoff.
+- Market-data quality report binds the market observation to source/symbol/time/stream evidence.
+- THORChain client is read-only and no signing/broadcast is present.
+
+**P0 findings:**
+1. No shared capital reservation across strategies; paper portfolios are keyed by strategy. `record_paper_fill` reads cash/position rows without visible explicit row lock or conditional atomic reservation. Risk audit and fill are separate transactions. Need PostgreSQL concurrency tests and shared portfolio/reservation primitives.
+2. Risk event stores intent fingerprint, but storage-level `record_paper_fill` checks NORMAL state/event ID/key/strategy/allow flag without comparing fingerprint against exact fill. Add DB transaction-level recomputation and adversarial tests.
+
+**P1 findings:**
+3. Multi-currency accounting unsupported: portfolio loader only accepts USD, paper ledger holds one base-currency cash account and requires fill quote currency to equal it.
+4. THORChain quote endpoint returns raw JSON; request validation does not strictly reject bool amount or validate streaming params, and response output/fees/min-out/expiry/route is not normalized into a typed risk object. Existing test file only covers 503 retry.
+5. Paper engine is fixed-size/immediate-fill deterministic simulation; queue position, latency, partial fills, cancel uncertainty, market impact and THORChain pool movement not represented.
+6. BTC source quality gate remains Binance-centric; no independent raw tick/L2 failover quorum.
+7. Binance order-book sequence correctness is implemented, but reusable native sequence/checksum adapter contract for multiple venues remains incomplete.
+
+**P2:** Arrow/Parquet benchmark not performed; risk profile caller-supplied daily-loss/exposure inputs need authoritative shared portfolio lineage/calibration; broaden strategy robustness matrix for no-lookahead, universe changes, missing data, warmup, holdout, multiple testing and stressed execution costs.
+
+Created `knowledge_base/CANONICAL_IMPLEMENTATION_GAP_ANALYSIS.md`, indexed and cataloged. This is a read-only review; no canonical code, migration, DB, Railway, secrets, wallets or runtime settings changed. No CI run as no code was modified. No CEX execution or wallet signing/broadcast authorized.
+
+Commit IDs:
+- `9b078c3409d0987e0e3e0c05221547b1b728deab` — gap analysis document.
+- `7964732b2d104dfe4c1c564ade08c69cf254fffa` — index.
+- `c26f45dba7ae5d21a443ab59d5be7fea1703f355` — catalog.
