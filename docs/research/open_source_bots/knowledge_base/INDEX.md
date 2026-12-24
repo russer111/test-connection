@@ -96,3 +96,5 @@ Before a new implementation:
 ## Important limitation
 
 The library reduces repeated discovery work; it does not eliminate the need to re-check volatile facts. API semantics, exchange behavior, licenses, vulnerabilities and upstream maintenance status can change. Revalidate those at the point of use.
+
+- [DEX aggregation, arbitrage and LP lifecycle audit](DEX_AGGREGATION_ARBITRAGE_AND_LP_LIFECYCLE.md)
