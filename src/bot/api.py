@@ -267,6 +267,88 @@ def _binance_spot_trade_evidence_integrity(
         return False
 
 
+def _coinbase_exchange_spot_trade_evidence_integrity(
+    row: Any, instrument: str, base_asset: str, quote_asset: str,
+) -> bool:
+    """Verify Coinbase raw match provenance and maker-to-taker side normalization."""
+    try:
+        if (
+            row.provider_id != "coinbase_exchange"
+            or row.instrument != instrument
+            or row.base_asset != base_asset
+            or row.quote_asset != quote_asset
+            or row.market_type != "spot"
+            or row.source_id != "coinbase_exchange_spot_trades"
+            or tuple(row.upstream_ids or ()) != ("exchange:coinbase",)
+            or row.endpoint_id != "coinbase_exchange_public_ws"
+            or not isinstance(row.trade_payload, dict)
+        ):
+            return False
+        raw = row.trade_payload
+        expected_raw_digest = hashlib.sha256(json.dumps(
+            raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")).hexdigest()
+        if expected_raw_digest != row.raw_payload_sha256:
+            return False
+        raw_id = raw.get("trade_id")
+        if (
+            isinstance(raw_id, bool) or not isinstance(raw_id, int)
+            or str(raw_id) != row.venue_trade_id
+            or raw.get("type") != "match"
+            or raw.get("product_id") != f"{base_asset}-{quote_asset}"
+            or raw.get("side") not in {"buy", "sell"}
+        ):
+            return False
+        raw_time = raw.get("time")
+        if not isinstance(raw_time, str):
+            return False
+        event_time = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+        if event_time.tzinfo is None or event_time.utcoffset() is None:
+            return False
+        event_time = event_time.astimezone(UTC)
+        row_event_time = row.event_time
+        if not isinstance(row_event_time, datetime):
+            return False
+        row_event_time = (
+            row_event_time.replace(tzinfo=UTC)
+            if row_event_time.tzinfo is None else row_event_time.astimezone(UTC)
+        )
+        price = Decimal(str(row.price))
+        quantity = Decimal(str(row.base_quantity))
+        quote_quantity = Decimal(str(row.quote_quantity))
+        raw_price = Decimal(str(raw.get("price")))
+        raw_quantity = Decimal(str(raw.get("size")))
+        expected_taker_side = "sell" if raw["side"] == "buy" else "buy"
+        if (
+            event_time != row_event_time
+            or not price.is_finite() or price <= 0
+            or not quantity.is_finite() or quantity <= 0
+            or not quote_quantity.is_finite() or quote_quantity <= 0
+            or raw_price != price or raw_quantity != quantity
+            or quote_quantity != price * quantity
+            or row.side != expected_taker_side
+        ):
+            return False
+        canonical = {
+            "provider_id": "coinbase_exchange",
+            "instrument": instrument,
+            "market_type": "spot",
+            "venue_trade_id": row.venue_trade_id,
+            "side": expected_taker_side,
+            "price": format(price, "f"),
+            "base_quantity": format(quantity, "f"),
+            "quote_quantity": format(quote_quantity, "f"),
+            "event_time": row_event_time.isoformat(),
+        }
+        expected_normalized_digest = hashlib.sha256(json.dumps(
+            canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")).hexdigest()
+        return expected_normalized_digest == row.normalized_payload_sha256
+    except (InvalidOperation, TypeError, ValueError, AttributeError, OverflowError):
+        return False
+
+
 def _binance_l2_checkpoint_integrity(book: Any, digest_valid: Any) -> bool:
     """Verify Binance's native snapshot/event/checkpoint chain and normalized book."""
     metadata = getattr(book, "sequence_metadata", None)
