@@ -2423,6 +2423,9 @@ def test_binance_venue_selection_verifies_native_l2_checkpoint_hash(monkeypatch)
         observation_payload={"bids": [["49999", "1"]], "asks": [["50001", "1"]]},
     )
     def make_trade(trade_id: int, event_time: datetime):
+        event_time = datetime.fromtimestamp(
+            int(event_time.timestamp() * 1000) / 1000, tz=UTC,
+        )
         payload = {
             "e": "aggTrade", "E": int(event_time.timestamp() * 1000),
             "s": "BTCUSDT", "a": trade_id, "p": "50000", "q": "0.01",
@@ -2491,6 +2494,13 @@ def test_binance_venue_selection_verifies_native_l2_checkpoint_hash(monkeypatch)
         assert valid.status_code == 200
         assert valid.json()["active_provider"] == "binance"
         assert valid.json()["providers"]["binance"]["trade_sequence_valid"] is True
+
+        trades[0].trade_payload["a"] = 999
+        earlier_row_tampered = client.get(url)
+        assert earlier_row_tampered.status_code == 200
+        assert earlier_row_tampered.json()["active_provider"] is None
+        assert earlier_row_tampered.json()["providers"]["binance"]["trade_sequence_valid"] is False
+        trades[0].trade_payload["a"] = 101
 
         trades[1].trade_payload["a"] = 999
         raw_tampered = client.get(url)
