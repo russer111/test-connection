@@ -43,6 +43,7 @@ def make_observations(instrument="BTC-USDT"):
         }],
     }
     trade = adapter.parse_trade_message(trade_message, received_at=now)
+    base, quote = instrument.split("-", 1)
     return book, trade, base, quote
 
 
