@@ -34,6 +34,9 @@ def test_normalize_aggtrade_maps_maker_flag_to_aggressor_side():
     assert seller_aggressor.aggressor_side == "sell"
     assert seller_aggressor.signed_quote_quantity == Decimal("-200")
     assert buyer_aggressor.trade_time == datetime.fromtimestamp(1, tz=UTC)
+    assert buyer_aggressor.raw_payload == payload(maker=False)
+    assert len(buyer_aggressor.raw_payload_sha256) == 64
+    assert buyer_aggressor.received_at.tzinfo is not None
 
 
 @pytest.mark.parametrize("changes", [
