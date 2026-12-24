@@ -2282,6 +2282,14 @@ def test_venue_selection_recomputes_persisted_trade_digest(monkeypatch):
     book_evidence_digest = hashlib.sha256(
         b"bybit_spot-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_digest)
     ).hexdigest()
+    normalized_book = {
+        "instrument": "BTCUSDT", "sequence_id": "500",
+        "bids": [["49999", "1"]], "asks": [["50001", "1"]],
+    }
+    normalized_book_digest = hashlib.sha256(json.dumps(
+        normalized_book, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
+    ).encode("utf-8")).hexdigest()
     book = SimpleNamespace(
         provider_id="bybit_spot",
         instrument="BTCUSDT",
@@ -2297,10 +2305,11 @@ def test_venue_selection_recomputes_persisted_trade_digest(monkeypatch):
         evidence_sha256=book_evidence_digest,
         snapshot_payload_sha256=snapshot_digest,
         raw_payload_sha256=snapshot_digest,
-        normalized_book_sha256="b" * 64,
+        normalized_book_sha256=normalized_book_digest,
         evidence_hash_semantics="provider_spot_l2_chain_v1",
         previous_evidence_sha256=None,
         applied_event_count=0,
+        observation_payload={"bids": normalized_book["bids"], "asks": normalized_book["asks"]},
     )
     trade = SimpleNamespace(
         provider_id="bybit_spot",
