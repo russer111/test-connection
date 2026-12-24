@@ -9,7 +9,6 @@ from decimal import Decimal
 from typing import Any, Awaitable, Callable
 
 from bot.kraken_spot_v2_adapter import (
-    KrakenProtocolError,
     KrakenSpotV2Adapter,
 )
 from bot.market_data_evidence import canonical_payload_sha256
