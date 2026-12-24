@@ -205,3 +205,40 @@ def test_transport_stops_only_after_heartbeat_confirms_final_trade(monkeypatch):
     assert len(books) == 1
     assert [trade.trade_id for trade in trades] == ["11"]
     assert heartbeats == [(11, 11, True)]
+
+
+def test_transport_can_persist_bounded_top_ten_book_for_soak(monkeypatch):
+    from bot import coinbase_exchange_spot_transport as module
+
+    bids = [[str(60000 - i), "1.0"] for i in range(12)]
+    asks = [[str(60001 + i), "1.0"] for i in range(12)]
+    now = datetime.now(UTC)
+    socket = FakeWebSocket([
+        subscription_ack(),
+        frame({"type": "snapshot", "product_id": "BTC-USD", "bids": bids, "asks": asks}),
+        frame({"type": "last_match", "product_id": "BTC-USD", "trade_id": 10}),
+        frame({
+            "type": "heartbeat", "product_id": "BTC-USD",
+            "sequence": 100, "last_trade_id": 10,
+            "time": now.isoformat().replace("+00:00", "Z"),
+        }),
+    ])
+    monkeypatch.setattr(module.websockets, "connect", lambda *args, **kwargs: socket)
+    stop_event = asyncio.Event()
+    stop_event.set()
+    books = []
+
+    async def on_book(observation):
+        books.append(observation)
+
+    async def unused(*args, **kwargs):
+        return None
+
+    asyncio.run(CoinbaseExchangeSpotWebSocketTransport(evidence_depth=10).run_once(
+        "BTC-USD", on_book, unused, unused, stop_event=stop_event,
+    ))
+
+    assert socket.closed
+    assert len(books) == 1
+    assert len(books[0].bids) == 10
+    assert len(books[0].asks) == 10
