@@ -28,6 +28,7 @@ It is not a cache of arbitrary copied repositories, and it is not permission to 
 - [Risk guards and circuit breakers](RISK_GUARDS_AND_CIRCUIT_BREAKERS.md)
 - [Order-book integrity and manipulation-resistant signals](ORDER_BOOK_INTEGRITY_AND_MANIPULATION_SIGNALS.md)
 - [Market-data storage and deterministic replay](MARKET_DATA_STORAGE_AND_REPLAY.md)
+- [Research synthesis and adoption priorities](RESEARCH_SYNTHESIS_AND_ADOPTION_PRIORITIES.md)
 - [Original order-book integrity prototype](prototypes/order_book_integrity.py)
 - [Unit tests for order-book integrity](prototypes/test_order_book_integrity.py)
 - [Original isolated risk-budget prototype](prototypes/risk_budget.py)
