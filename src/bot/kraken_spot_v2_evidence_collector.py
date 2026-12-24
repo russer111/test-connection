@@ -172,6 +172,7 @@ class KrakenSpotV2Stream:
         ))
         expected = {"book", "trade"}
         acknowledged: set[str] = set()
+        buffered: list[dict[str, Any]] = []
         deadline = asyncio.get_running_loop().time() + self.ack_timeout
         while acknowledged != expected:
             remaining = deadline - asyncio.get_running_loop().time()
@@ -190,8 +191,15 @@ class KrakenSpotV2Stream:
                 acknowledged.add(channel)
             elif message.get("method") == "pong":
                 continue
+            elif message.get("channel") in expected or message.get("channel") == "heartbeat":
+                # Kraken may publish the first channel snapshot before the
+                # acknowledgement for the second subscription arrives.
+                if message.get("channel") != "heartbeat":
+                    buffered.append(message)
+                    if len(buffered) > 1000:
+                        raise ConnectionError("Kraken pre-ack market-data buffer overflow")
             else:
-                raise ConnectionError("Kraken market data arrived before both subscription acknowledgements")
+                raise ConnectionError("Unexpected Kraken frame during subscription")
 
         loop = asyncio.get_running_loop()
         last_frame = last_book = last_trade = loop.time()
@@ -211,7 +219,11 @@ class KrakenSpotV2Stream:
                 (pong_deadline - now) if awaiting_pong else (self.heartbeat_interval - (now - last_frame)),
             )
             try:
-                raw = await asyncio.wait_for(websocket.recv(), timeout=max(0.001, wait_for))
+                if buffered:
+                    message = buffered.pop(0)
+                else:
+                    raw = await asyncio.wait_for(websocket.recv(), timeout=max(0.001, wait_for))
+                    message = self._decode(raw)
             except TimeoutError:
                 if awaiting_pong:
                     raise ConnectionError("Kraken application pong timed out")
@@ -220,7 +232,6 @@ class KrakenSpotV2Stream:
                 pong_deadline = loop.time() + self.pong_timeout
                 continue
             last_frame = loop.time()
-            message = self._decode(raw)
             if message.get("method") == "pong":
                 if not awaiting_pong or message.get("req_id") != 8675309:
                     raise ConnectionError("Unexpected Kraken application pong")
