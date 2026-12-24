@@ -21,6 +21,17 @@
 | Same causal pipeline for live and replay | OctoBot | Reduce research/live logic divergence | High | Architectural candidate | Deterministic replay and identical normalized event outputs |
 | Lower precision numeric feature frames | Freqtrade | Lower RAM and possibly disk footprint | Conditional | Do not copy yet | Error bounds and decision-equivalence tests; never use for financial ledger |
 
+
+| Pair/global loss locks after stop-out streaks | Freqtrade StoplossGuard / CooldownPeriod | Reduce repeated entries after local failure | High | Candidate; audit current risk rules first | Pair/global scope, lock reason, restart persistence, unlock policy |
+| Portfolio high-water drawdown circuit breaker | Freqtrade MaxDrawdown, LEAN drawdown model, WonderTrader risk monitor | Limit account-level drawdown | Critical | Design proposal only | Realized + unrealized equity, intraday/rolling windows, controlled exit, operator reset |
+| Central pre-trade risk gateway with capital reservations | NautilusTrader RiskEngine | Prevent oversized, duplicate or unaffordable actions | Critical | Architecture candidate | Reservation lifecycle, idempotency, exact precision, reject-path tests |
+| Exposure caps across asset, protocol, venue and quote currency | LEAN sector model, StockSharp NetExposureLimit | Limit concentration and correlated losses | High | Candidate | Pending orders included; multi-strategy shared-capital tests |
+| Persistent order-state reconciliation | Hummingbot ClientOrderTracker, Nautilus execution reports | Recover unknown/partial/lost orders safely | Critical | Audit current implementation first | Timeout, partial fill, restart, duplicate event and unknown-state tests |
+| Provider-specific rate-limit and ban handling | CCXT BaseExchange, AKShare shared HTTP layer | Avoid request storms and improve feed uptime | High | Candidate for collector audit | Shared venue budget, retry idempotency, backoff+jitter, ban circuit-breaker tests |
+| Conservative queue and historical latency models | HFTBacktest | Avoid optimistic paper/backtest fills | High for L2 execution research | Offline prototype only | Compare adverse/probabilistic queue models and real latency distributions |
+| Tail-risk and drawdown analytics (CVaR, CDaR, EDaR, risk contribution) | Riskfolio-Lib | Better downside and concentration measurement | High | Analytics candidate | Reconcile input returns, rolling out-of-sample, benchmark comparison |
+| Research-agent evidence reports with no execution authority | TradingAgents, Vibe-Trading | Structured research summaries and source traceability | Low now | Defer; AI modules paused | Human review, source provenance, uncertainty, no tool path to execution |
+
 ## Recommended order of work
 
 ### A. Audit before building
