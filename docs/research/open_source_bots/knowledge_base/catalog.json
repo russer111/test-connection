@@ -585,7 +585,7 @@
       ],
       "repository": "russer111/test-connection",
       "branch": "research/knowledge-base-expansion",
-      "confidence": "ORIGINAL-PROTOTYPE-NOT-YET-EXECUTED",
+      "confidence": "LOCAL-HARNESS-12-OF-12-NOT-CI",
       "revision": "research branch commits af23101e76fe0c4b59808ad4a3ec313020768e00 and 2a32c20bf42ae945f9d00de5e5a232cf5fb48e92",
       "files": [
         {
@@ -601,7 +601,8 @@
       "findings": [
         "Canonical sorted JSON and SHA-256 bind a risk authorization to portfolio, strategy, venue, market, side, assets, exact Decimal quantity/limit/fee, fee asset and quote version",
         "Fill validation checks identity equality, partial-fill quantity cap, BUY/SELL limit-price direction, maximum fee and Decimal finite/boolean rejection",
-        "Prototype tests are authored but have not yet been executed; no passing status claimed"
+        "Prototype tests are authored but have not yet been executed; no passing status claimed",
+        "12 local Python 3.13 test scenarios passed in a reconstructed isolated harness; not a byte-for-byte checkout or CI result"
       ],
       "project_use": "Reference design for transaction-level risk-event-to-fill binding; production must recompute inside the fill transaction and enforce cumulative constraints under DB locking/conditional updates.",
       "adoption": "RESEARCH_ONLY",
@@ -609,7 +610,8 @@
         "In-memory prototype; not production code or a security boundary",
         "SHA-256 is not authentication or access control",
         "Does not implement cumulative multi-fill accounting, persistent idempotency or PostgreSQL concurrency",
-        "No canonical production code, DB schema, Railway, secrets, wallets or live execution changed"
+        "No canonical production code, DB schema, Railway, secrets, wallets or live execution changed",
+        "No exact repository checkout/CI validation; local tests reconstructed from fetched committed sources"
       ]
     },
     {
@@ -679,7 +681,7 @@
       ],
       "repository": "russer111/test-connection",
       "branch": "research/knowledge-base-expansion",
-      "confidence": "DOC-VERIFIED-AND-LOCAL-HARNESS-13-OF-13-NOT-CI",
+      "confidence": "LOCAL-HARNESS-15-OF-15-NOT-CI",
       "revision": "canonical provider blob 574ed22b5be23c3903d6d316e9d8925d21c56e54; tests blob c0e6abfd9916f09bdd959046e9abf15259c285fd; research commits 9fea130e6de1a2cd6937f90e0e5f1fcc08d6b46c and 98bfc02a549814e7f9c2621698413a1ce8585167",
       "files": [
         {
@@ -704,7 +706,8 @@
         "recommended_min_amount_in and dust_threshold are separate input guards",
         "streaming output and timing must remain separate from non-streaming output",
         "inbound addresses churn and must not be cached",
-        "canonical provider has retry/backoff but returns raw quote JSON after minimal validation"
+        "canonical provider has retry/backoff but returns raw quote JSON after minimal validation",
+        "15 local Python 3.13 tests passed; quote slippage, fee slippage and streaming slippage remain distinct, and provided fee components are reconciled to total"
       ],
       "project_use": "Read-only quote normalization and signal gating; future implementation must bind request/response, apply bounded liquidity tolerance, inspect halt/pause state and never persist ephemeral inbound addresses.",
       "adoption": "RESEARCH_ONLY",
