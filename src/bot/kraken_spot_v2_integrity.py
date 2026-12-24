@@ -53,7 +53,6 @@ def kraken_spot_l2_integrity(book: Any, instrument: str, base: str, quote: str) 
             and tuple(book.upstream_ids or ()) == ("exchange:kraken",)
             and book.sequence_semantics == "kraken_v2_crc32_checksum"
             and book.sequence_id is None
-            and book.sequence_semantics == "kraken_crc32"
             and book.evidence_hash_semantics == "kraken_spot_l2_checksum_chain_v1"
             and isinstance(metadata, dict)
             and metadata.get("checksum_valid") is True
