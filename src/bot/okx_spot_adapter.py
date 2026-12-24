@@ -5,6 +5,7 @@ OKX's seqId/prevSeqId rules are intentionally implemented independently of Binan
 """
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping
@@ -63,6 +64,59 @@ def okx_l2_observation_to_storage_payload(observation: L2BookObservation) -> dic
         "bids": [[format(price, "f"), format(quantity, "f")] for price, quantity in observation.bids],
         "asks": [[format(price, "f"), format(quantity, "f")] for price, quantity in observation.asks],
         "raw_payload_sha256": observation.raw_payload_sha256,
+    }
+
+
+def okx_trade_observation_to_storage_payload(observation: AggregateTradeObservation) -> dict[str, Any]:
+    """Convert one validated OKX trade message to provider-scoped Spot evidence."""
+    if not isinstance(observation, AggregateTradeObservation):
+        raise ValueError("observation must be an AggregateTradeObservation")
+    lineage = observation.lineage
+    if (
+        observation.source_id != OKXSpotBTCUSDTAdapter.TRADE_SOURCE_ID
+        or lineage.provider_id != "okx_spot"
+        or lineage.upstream_ids != ("exchange:okx",)
+        or lineage.instrument != observation.instrument
+        or lineage.market_type != "spot"
+        or lineage.endpoint != OKXSpotBTCUSDTAdapter.TRADE_ENDPOINT
+        or not isinstance(observation.raw_payload, dict)
+    ):
+        raise ValueError("Trade observation does not match declared OKX Spot lineage")
+    price = observation.price
+    quantity = observation.quantity
+    quote_quantity = price * quantity
+    canonical = {
+        "provider_id": "okx_spot",
+        "instrument": observation.instrument,
+        "market_type": "spot",
+        "venue_trade_id": observation.trade_id,
+        "side": observation.taker_side,
+        "price": format(price, "f"),
+        "base_quantity": format(quantity, "f"),
+        "quote_quantity": format(quote_quantity, "f"),
+        "event_time": observation.event_time.astimezone(UTC).isoformat(),
+    }
+    normalized_digest = canonical_payload_sha256(canonical)
+    return {
+        "provider_id": "okx_spot",
+        "source_id": observation.source_id,
+        "instrument": observation.instrument,
+        "base_asset": observation.instrument.split("-", 1)[0],
+        "quote_asset": observation.instrument.split("-", 1)[1],
+        "market_type": "spot",
+        "endpoint_id": "okx_spot_public_ws",
+        "upstream_ids": ["exchange:okx"],
+        "venue_trade_id": observation.trade_id,
+        "event_time": observation.event_time.isoformat(),
+        "received_at": observation.received_at.isoformat(),
+        "persisted_at": datetime.now(UTC).isoformat(),
+        "side": observation.taker_side,
+        "price": format(price, "f"),
+        "base_quantity": format(quantity, "f"),
+        "quote_quantity": format(quote_quantity, "f"),
+        "raw_payload_sha256": observation.raw_payload_sha256,
+        "normalized_payload_sha256": normalized_digest,
+        "trade_payload": dict(observation.raw_payload),
     }
 
 
@@ -410,4 +464,5 @@ class OKXSpotBTCUSDTAdapter:
             aggregation_semantics="one_taker_order_message_may_aggregate_multiple_matches",
             raw_payload_sha256=canonical_payload_sha256(item),
             provider_metadata=(("okx.source", order_source),),
+            raw_payload=dict(item),
         )
