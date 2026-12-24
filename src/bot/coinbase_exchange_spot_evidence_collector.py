@@ -55,14 +55,8 @@ async def run_coinbase_exchange_spot_evidence_collector(
     last_checkpoint_id: int | None = None
 
     async def report_health() -> None:
-        if channel_ready["book"] and channel_ready["trades"]:
-            if heartbeat_confirmed:
-                await on_health(COINBASE_PROVIDER_ID, instrument, "healthy", None, last_checkpoint_id)
-            else:
-                await on_health(
-                    COINBASE_PROVIDER_ID, instrument, "degraded",
-                    "coinbase_trade_cursor_not_yet_confirmed_by_heartbeat", None,
-                )
+        if channel_ready["book"] and channel_ready["trades"] and heartbeat_confirmed:
+            await on_health(COINBASE_PROVIDER_ID, instrument, "healthy", None, last_checkpoint_id)
 
     async def on_book(observation) -> None:
         if observation.instrument != instrument:
@@ -121,11 +115,17 @@ async def run_coinbase_exchange_spot_evidence_collector(
         channel_ready["trades"] = False
         heartbeat_confirmed = False
         last_checkpoint_id = None
-        await client.run_once(
-            product_id, on_book, on_trades, on_heartbeat, stop_event=stop_event,
-        )
+        if stop_event is None:
+            await client.run_once(product_id, on_book, on_trades, on_heartbeat)
+        else:
+            await client.run_once(
+                product_id, on_book, on_trades, on_heartbeat, stop_event=stop_event,
+            )
 
     async def on_state(state: str, detail: str | None) -> None:
         await on_health(COINBASE_PROVIDER_ID, instrument, state, detail, None)
 
-    await supervise_public_transport(run_once, on_state, stop_event=stop_event)
+    if stop_event is None:
+        await supervise_public_transport(run_once, on_state)
+    else:
+        await supervise_public_transport(run_once, on_state, stop_event=stop_event)
