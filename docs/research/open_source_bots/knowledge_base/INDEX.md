@@ -56,6 +56,7 @@ It is not a cache of arbitrary copied repositories, and it is not permission to 
 - [Unit tests for the prototype](prototypes/test_risk_budget.py)
 - [Structured machine-readable catalog](catalog.json)
 - [Research and revalidation policy](RESEARCH_MAINTENANCE_POLICY.md)
+- [Upstream revalidation — 25 Dec 2026](UPSTREAM_REVALIDATION_2026-12-25.md)
 
 ## Confidence labels
 
