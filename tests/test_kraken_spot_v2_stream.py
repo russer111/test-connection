@@ -27,6 +27,42 @@ class FakeWebSocket:
         return self.frames.pop(0)
 
 
+
+def test_stream_accepts_unsolicited_status_updates_before_and_after_acknowledgements():
+    socket = FakeWebSocket([
+        json.dumps({
+            "channel": "status", "type": "update",
+            "data": [{
+                "api_version": "2.0.0", "connection_id": 123,
+                "system": "online", "version": "2.0.0",
+            }],
+        }),
+        json.dumps({
+            "method": "subscribe",
+            "result": {"channel": "book", "symbol": "BTC/USD", "success": True},
+        }),
+        json.dumps({
+            "method": "subscribe",
+            "result": {"channel": "trade", "symbol": "BTC/USD", "success": True},
+        }),
+        json.dumps({
+            "channel": "status", "type": "update",
+            "data": [{
+                "api_version": "2.0.0", "connection_id": 123,
+                "system": "maintenance", "version": "2.0.0",
+            }],
+        }),
+    ])
+    stream = KrakenSpotV2Stream(KrakenSpotV2Adapter(), connector=lambda *args, **kwargs: socket)
+
+    async def run():
+        with pytest.raises(ConnectionError, match="fake socket exhausted"):
+            await stream.run_session(socket)
+
+    asyncio.run(run())
+    assert stream.system_status is not None
+    assert stream.system_status["system"] == "maintenance"
+
 def test_stream_reports_exact_subscription_rejection(monkeypatch):
     from bot import kraken_spot_v2_evidence_collector as module
 
