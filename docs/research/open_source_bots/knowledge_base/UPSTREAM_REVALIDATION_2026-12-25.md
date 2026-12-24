@@ -119,3 +119,31 @@ Exact files inspected:
 **REFERENCE ONLY / DESIGN PATTERNS CANDIDATE.** Reuse the ideas of conservative identity recovery, distinct open-vs-close retry policies, fresh-state reconciliation, and explicit stranded-position state. Do not copy the executor or Gateway. For our DEX modules, design our own protocol-neutral position/transaction lifecycle with Decimal/base-unit exact accounting, durable intent and event evidence, provider-specific idempotency/recovery rules, and manual intervention when identity/state is ambiguous.
 
 Confidence: SOURCE-VERIFIED for the selected pinned files; TEST-REVIEWED for the selected test source only (not executed).
+
+
+## 6. Freqtrade 2026.10 — current order-book WebSocket source review
+
+Pinned release tag: `2026.10`, commit `4cf0351e08d26e96a6429ef48103b726bb230cf8` (release page date 30 Oct 2026).
+
+Exact files inspected:
+- `freqtrade/exchange/exchange_ws.py` — blob `bff0fc585cbd6f5a762aa4c0fdaa6653466f04bf`.
+- `freqtrade/exchange/exchange.py` — blob `2225e5a708512aeb004e9d389bbf9712bd8e554e`.
+- `freqtrade/freqtradebot.py` — blob `1087e90854d4b3233e05f23c9b80098538626b57`.
+- `freqtrade/strategy/strategy_wrapper.py` — blob `dd4827ec8b486773b4a638e99db68f51d427dc6e`.
+- `tests/exchange/test_exchange_ws.py` — blob `9d00449614116aab7ba5048b348c5d72de3dc16a`.
+- `tests/exchange_online/test_ccxt_ws_compat.py` — blob `546c50e418a57a236eed76e0d2ceee877fb52926`.
+
+### Findings
+
+1. **Order-book WebSocket cache and freshness gate.** ExchangeWS subscribes with CCXT Pro `watch_order_book`, maintains a per-pair refresh timestamp, returns a copied/truncated snapshot, and marks a book stale when no refresh arrives within the configured age. The caller falls back to REST when the WebSocket loop is unavailable, the snapshot copy fails/times out, or the cache is stale.
+2. **Thread/event-loop isolation.** The cached snapshot is copied on the WebSocket event-loop thread; a lock protects freshness state. Snapshot timeout cancels the outstanding copy rather than leaving an abandoned task. Tests exercise thread-loop scheduling, timeout, cancellation, stale detection, cleanup and REST fallback.
+3. **Important boundary: freshness is not sequence integrity.** The inspected `exchange_ws.py` contains no explicit sequence-continuity or checksum validation; its order-book representation is `float` price/amount tuples and it delegates stream semantics to CCXT Pro and venue-specific implementations. The selected unit tests do not assert gap detection/resnapshot/checksum behavior. The online compatibility test checks CCXT WebSocket operation, not a full sequence-gap fault-injection matrix. This is not proof that CCXT Pro lacks venue-specific protection; it means this Freqtrade layer does not establish that guarantee itself.
+4. **Failover is useful but not equivalent to a safe execution gate.** REST fallback prevents an exception or stale WebSocket cache from being returned as a fresh book, but a separate consumer still needs to know which source produced the data, when it was observed, whether the REST response itself is fresh, and whether venue-native sequence/checksum state is valid.
+5. **Current release preserves the previously observed sizing fallback.** In `freqtradebot.py`, `custom_stake_amount` is wrapped with `default_retval=stake_amount`; `strategy_safe_wrapper` returns the configured default after callback exceptions. This confirms the earlier negative design observation in this pinned release: a sizing callback exception can fall back to the proposed stake instead of fail-closed rejection. Do not copy this behavior into our risk gateway.
+6. **Numeric representation.** Freqtrade's `OrderBook` type uses float tuples. That is acceptable as a library's market-data representation only with careful downstream boundaries; our canonical raw evidence and authoritative accounting must preserve source strings/decimal values rather than promote binary floats into ledger data.
+
+### Project disposition
+
+**REFERENCE ONLY.** Useful patterns: explicit WebSocket freshness, atomic snapshot copy, bounded timeout/cancellation, cleanup of stale subscriptions and REST fallback. Missing requirements for our system: native venue sequence/checksum verification, source lineage and quality flags, exact decimal parsing, deterministic raw-event replay and a fail-closed policy when REST/WS evidence cannot be validated.
+
+The release tag and selected source files were inspected; no Freqtrade tests were executed in this research pass, no package installed, no exchange connected and no secrets used. This is not a full security audit of Freqtrade or CCXT Pro.
