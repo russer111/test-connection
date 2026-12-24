@@ -203,7 +203,7 @@ class OKXSpotBTCUSDTAdapter:
             or instrument.split("-")[0] == instrument.split("-")[1]
         ):
             raise ValueError("instrument must be an explicit uppercase BASE-QUOTE Spot pair")
-        if type(max_levels) is not int or not 1 <= max_levels <= 400,
+        if type(max_levels) is not int or not 1 <= max_levels <= 400:
             raise ValueError("max_levels must be an integer from 1 to 400")
         if not isinstance(max_event_age, timedelta) or max_event_age <= timedelta(0):
             raise ValueError("max_event_age must be a positive timedelta")
