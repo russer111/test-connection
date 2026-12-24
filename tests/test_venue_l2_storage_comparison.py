@@ -20,7 +20,7 @@ def _sha(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def test_compact_l2_sqlite_storage_comparison(tmp_path, capsys):
+def test_compact_l2_sqlite_storage_comparison(tmp_path):
     db_path = tmp_path / "l2-storage-comparison.sqlite3"
     connection = sqlite3.connect(db_path)
     connection.execute(
@@ -105,7 +105,7 @@ def test_compact_l2_sqlite_storage_comparison(tmp_path, capsys):
         side = "bid" if i % 2 else "ask"
         level = (i * 7) % 10
         price = book["bids" if side == "bid" else "asks"][level][0]
-        quantity = f"{1 + (i % 97) / 100:.2f}"
+        quantity = f"1.{i % 97 + 1:02d}"
         event = make_update_event(
             events[-1],
             event_time=f"2026-12-24T00:{i // 60:02d}:{i % 60:02d}.000Z",
