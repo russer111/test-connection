@@ -55,9 +55,14 @@ class VenueQualityPolicy:
         if self.sequence_semantics == "okx_seq_id_prev_seq_id":
             seq_id = sequence_metadata.get("seq_id")
             prev_seq_id = sequence_metadata.get("prev_seq_id")
+            action = sequence_metadata.get("action")
             return (
                 type(seq_id) is int and seq_id >= 0
-                and type(prev_seq_id) is int and prev_seq_id >= 0
+                and type(prev_seq_id) is int
+                and (
+                    action == "snapshot" and prev_seq_id == -1
+                    or action == "update" and prev_seq_id >= 0
+                )
                 and sequence_id == str(seq_id)
             )
         if self.sequence_semantics == "coinbase_sequence_continuity":
