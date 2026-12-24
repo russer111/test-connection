@@ -100,7 +100,9 @@ def _kraken_book_row(adapter, now, *, kind, bid_qty="1.25", row_id=1):
     }
     observation = adapter.apply_book_message(message, received_at=now)
     payload = build_kraken_l2_evidence(observation)
-    return SimpleNamespace(**payload, id=row_id, persisted_at=now)
+    payload["id"] = row_id
+    payload["persisted_at"] = now
+    return SimpleNamespace(**payload)
 
 
 def test_kraken_l2_history_accepts_reconnect_snapshot_segments():
