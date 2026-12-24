@@ -16,6 +16,19 @@ Evidence remains venue-local and is counted separately by provider ID. Coinbase
 `BTC-USD` and Kraken `BTC/USD` represent the same requested BTC/USD market; no
 quote-currency substitution or cross-venue book/trade merging is performed.
 
+For this disposable soak only, both adapters persist the top 10 book levels to
+bound SQLite growth while retaining the full received event/hash/checksum validation
+path. Coinbase and Kraken production collector defaults are unchanged. Kraken's
+native CRC32 checksum is defined over the top 10 levels on each side, so depth 10
+retains the complete checksum input. Coinbase's local evidence digest continues to
+cover each received L2 message; its persisted normalized book is a top-10 view.
+
+At the end of a gated run, Coinbase is stopped gracefully: the runner asks the
+transport to finish only after a native heartbeat confirms the latest persisted
+match cursor. It does not treat an unconfirmed final trade as healthy. Repeated
+trade callbacks do not cause health-state flapping; Coinbase health transitions
+are driven by heartbeat cursor confirmation and transport errors.
+
 ## Prerequisites
 
 Install the project and API dependencies in an isolated Python environment:
