@@ -4041,3 +4041,23 @@ GitLab backup по-прежнему не подтверждён: доступн�
 - catalog.json (23 records).
 
 GitHub commits: new finding doc 8b4ab2e074e3cc2e29308ec989e867e05914c6e4; GAP analysis 6282047e077647bfb30eb3718803cd148eda33a1; index be818a0f7cc70fce1db318850afe235bb54e1096; catalog a7521e4f79e60a0914b4843227b0b4c0cdbf1997. Current transcript snapshot rotated into CHAT_TRANSCRIPT_PREVIOUS.md before this entry. No canonical production code, database schema/migration, Railway, secrets, wallets or live execution changed. GitLab backup remains unconfirmed.
+
+
+### 25.12.2026 — Продолжение аудита: GAP-001, конкурентные paper fills
+
+Повторно изучены в GitHub исходники и тесты research/knowledge-base-expansion:
+- src/bot/storage.py, blob 4041df2d5db7f4ea1afd2e987ab64d9941886c3b;
+- tests/test_paper_ledger.py, blob 849d2ec81348b08c703e2231ba89e663ddddd438;
+- src/bot/paper_reconciliation.py, blob 42f58e9d540de221bda81ab94d35bff5c020e5f8.
+
+Подтверждён на уровне исходников GAP-001: record_paper_fill читает PaperPortfolio и PaperPosition обычными SELECT/session.get без FOR UPDATE, затем проверяет cash/quantity в Python и записывает абсолютные значения, рассчитанные по незаблокированным данным. Движок не задаёт isolation_level; для PostgreSQL обычно действует Read Committed. Разные event_key не сериализуют разные fill операции.
+
+Два реалистичных, но ещё не воспроизведённых сценария: (A) две покупки по 60 при cash=100 на разных активах обе читают 100 и обе записывают cash=40, хотя журнал фиксирует расходы 120; (B) две продажи по 0.75 при позиции 1 обе читают 1 и могут обе пройти проверку, в результате журнал продаёт 1.5 единицы. Это не утверждение о произошедшем инциденте: реальный PostgreSQL concurrency test не запускался.
+
+Paper reconciliation является детектором: может отметить negative_rebuilt_cash, sell_exceeds_rebuilt_position и расхождение хранимого состояния с журналом; но не предотвращает гонку.
+
+Официальная документация PostgreSQL перепроверена: Read Committed даёт statement-level snapshots; для consistency checks PostgreSQL рекомендует явные блокировки или Serializable с обработкой serialization failures. Ссылки: https://www.postgresql.org/docs/17/explicit-locking.html ; https://www.postgresql.org/docs/17/applevel-consistency.html ; https://www.postgresql.org/docs/17/transaction-iso.html
+
+Создан CONCURRENT_PAPER_FILL_ACCOUNTING_GAP.md с точными исходниками, двумя сценариями, предлагаемым repair и 10-кейсовой матрицей PostgreSQL-тестов. Обновлены CANONICAL_IMPLEMENTATION_GAP_ANALYSIS.md, INDEX.md и catalog.json (24 records). Предложение: SELECT ... FOR UPDATE по portfolio row до чтения cash/position; все writers обязаны использовать тот же порядок блокировок. Для будущего shared capital — общий portfolio/account row, независимый от strategy.
+
+GitHub commits: doc adbd4ee42dc9bb2cf50c78fdc0ab9222dbbb5b08; gap analysis ee1c5f902516d7e72f2f8e083b6cd6a05030065a; index ef45e0564e2917389ffe123ce8a439b1eb2a12b6; catalog c7e0e60e1efc4f721795ae27f0643af5b0488e0d. Transcript previous snapshot rotated before this entry. No production code, DB schema/migration, Railway, secrets, wallets or live execution changed. PostgreSQL reproduction, CI and GitLab backup remain unconfirmed.
