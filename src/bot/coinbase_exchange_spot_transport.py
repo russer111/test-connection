@@ -110,17 +110,41 @@ class CoinbaseExchangeSpotWebSocketTransport:
                 raw = await asyncio.wait_for(websocket.recv(), timeout=remaining)
                 message = _decode(raw)
                 if message.get("type") == "error":
-                    raise ConnectionError("Coinbase rejected public Spot subscription")
+                    reason = message.get("message") or message.get("reason") or "unspecified rejection"
+                    raise ConnectionError(
+                        f"Coinbase rejected public Spot subscription: {str(reason)[:180]}"
+                    )
                 if message.get("type") == "subscriptions":
                     channels = message.get("channels")
                     if not isinstance(channels, list):
                         raise ConnectionError("Coinbase subscription acknowledgement is malformed")
-                    names = {
-                        item.get("name") for item in channels if isinstance(item, dict)
-                    }
-                    if not {"level2_batch", "matches", "heartbeat"}.issubset(names):
-                        raise ConnectionError("Coinbase did not acknowledge all required channels")
-                    acknowledged = True
+                    acknowledged_products: dict[str, list[str]] = {}
+                    for item in channels:
+                        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                            continue
+                        products = item.get("product_ids")
+                        acknowledged_products[item["name"]] = (
+                            [value for value in products if isinstance(value, str)]
+                            if isinstance(products, list) else []
+                        )
+                    required = {"level2_batch", "matches", "heartbeat"}
+                    acknowledged = all(
+                        product_id in acknowledged_products.get(name, [])
+                        for name in required
+                    )
+                    if not acknowledged:
+                        missing = sorted(
+                            name for name in required
+                            if product_id not in acknowledged_products.get(name, [])
+                        )
+                        details = {
+                            name: acknowledged_products.get(name, [])
+                            for name in sorted(acknowledged_products)
+                        }
+                        raise ConnectionError(
+                            "Coinbase subscription acknowledgement incomplete; "
+                            f"missing_for_{product_id}={missing}; acknowledged={details}"
+                        )
 
             last_heartbeat_sequence: int | None = None
             heartbeat_last_trade_id: int | None = None
