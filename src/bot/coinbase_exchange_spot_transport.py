@@ -20,6 +20,7 @@ COINBASE_EXCHANGE_SPOT_WS = "wss://ws-feed.exchange.coinbase.com"
 
 BookCallback = Callable[[L2BookObservation], Awaitable[None]]
 TradeCallback = Callable[[tuple[AggregateTradeObservation, ...], datetime, str], Awaitable[None]]
+HeartbeatCallback = Callable[[int, int, datetime, bool], Awaitable[None]]
 
 
 def _decode(raw: str | bytes) -> dict[str, Any]:
@@ -76,6 +77,7 @@ class CoinbaseExchangeSpotWebSocketTransport:
         product_id: str,
         on_book: BookCallback,
         on_trades: TradeCallback,
+        on_heartbeat: HeartbeatCallback | None = None,
     ) -> None:
         if not isinstance(product_id, str) or not product_id or not callable(on_book) or not callable(on_trades):
             raise ValueError("product_id and async book/trade callbacks are required")
@@ -169,6 +171,16 @@ class CoinbaseExchangeSpotWebSocketTransport:
                         pending_trade_gap_sequence = sequence
                     else:
                         pending_trade_gap_sequence = None
+                    cursor_confirmed = (
+                        last_match_id is not None
+                        and last_trade == last_match_id
+                        and pending_trade_gap_sequence is None
+                    )
+                    if on_heartbeat is not None:
+                        await asyncio.wait_for(
+                            on_heartbeat(sequence, last_trade, received_at, cursor_confirmed),
+                            timeout=self.callback_timeout_seconds,
+                        )
                     continue
 
                 if kind in {"snapshot", "l2update"}:
