@@ -39,11 +39,13 @@ def test_stream_accepts_unsolicited_status_updates_before_and_after_acknowledgem
         }),
         json.dumps({
             "method": "subscribe",
-            "result": {"channel": "book", "symbol": "BTC/USD", "success": True},
+            "result": {"channel": "book", "symbol": "BTC/USD", "depth": 100, "snapshot": True},
+            "success": True,
         }),
         json.dumps({
             "method": "subscribe",
-            "result": {"channel": "trade", "symbol": "BTC/USD", "success": True},
+            "result": {"channel": "trade", "symbol": "BTC/USD", "snapshot": False},
+            "success": True,
         }),
         json.dumps({
             "channel": "status", "type": "update",
@@ -71,9 +73,11 @@ def test_stream_reports_exact_subscription_rejection(monkeypatch):
         "result": {
             "channel": "book",
             "symbol": "BTC/USD",
-            "success": False,
-            "error": "unsupported depth",
+            "depth": 100,
+            "snapshot": True,
         },
+        "success": False,
+        "error": "unsupported depth",
     })])
     errors = []
 
