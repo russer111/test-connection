@@ -4240,3 +4240,16 @@ Disposition: 1inch/0x/Uniswap/Chainflip — reference only; THORChain — protoc
 Ключевой проектный вывод: исторический replay сам по себе не доказывает market impact; не допускать повторного использования одной глубины разными paper-стратегиями; фиксировать fill model/version/seed/data manifest; default fills/slippage должны быть явно ужесточены. NautilusTrader — design reference/candidate; HftBacktest — reference only из-за отсутствия market-impact modeling; Freqtrade — bar screening only для execution-sensitive задач.
 
 Никаких установок/тестов/подключений аккаунтов/ключей/кошельков/ордеров не было. Production/DB/schema/CI/Railway не менялись. GitLab backup актуального transcript не подтверждён.
+
+
+## 2026-12-25 — Security and software-supply-chain audit
+
+- Continued the planned pre-installation audit in `research/knowledge-base-expansion`; no production branch or Railway resources changed.
+- Inspected exact project files at the research branch: `pyproject.toml` (blob `0a9f0349f6a954afb0aa213e46ba6181ac5df3f2`), `Dockerfile` (blob `b9c1cf28285a365f0fb874331e26f90856bc0ee9`), `docker-compose.yml` (blob `8ac755a3c6c2ebd282b54380403169fa1a132a65`), `.gitignore` (blob `691d39017a45854ee1d140261f941c4d81397e9a`), and `src/bot/api.py` (blob `1d385c73add72707f67b3d5395b858b1d28238a4`).
+- Identified reproducibility risks: dependency declarations are broad lower bounds; no lockfiles were found at the checked root paths; Docker installs from an unlocked resolver; Python and PostgreSQL images use mutable tags.
+- Identified deployment-hardening items: Compose publishes API as `8000:8000`; admin endpoints require a strong Bearer token (>=32 chars) but the API also intentionally exposes public read-only status/market/protection routes; no `.dockerignore` was found at the checked root path. These are configuration/security boundaries to harden, not proof of an exploitable vulnerability.
+- Confirmed Hummingbot Gateway handles wallet private keys and fund-moving endpoints; exclude it from the public analytics service. NautilusTrader's release/dependency controls provide a useful benchmark. Freqtrade source is GPL-3.0-only and remains design reference only pending legal review.
+- Researched OWASP secret handling, SSRF, unsafe deserialization; pip hash-checked installs; GitHub workflow dependency lockfiles, dependency review and artifact attestations.
+- Created `docs/research/open_source_bots/knowledge_base/SECURITY_AND_SUPPLY_CHAIN_AUDIT_2026-12-25.md`, commit `19e1e85b414cfef5ce6d50fa476a673f31ba3bde`; indexed it in `INDEX.md`.
+- No dependency resolver, package installation, image build/scan, runtime test, penetration test or dynamic analysis was performed. No third-party code was copied; no production source/config/schema/CI/Railway/wallet/exchange execution path was changed.
+- Next: verify current license files and dependency trees for shortlisted candidates; then research historical market-data providers, archival depth coverage, API limits, retention and redistribution rights before planning the local Windows/PostgreSQL test stand.
