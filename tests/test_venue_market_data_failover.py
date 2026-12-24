@@ -10,7 +10,7 @@ def _evidence(provider):
         "okx_spot": ("okx_spot_l2", "okx_spot_trades",
                      "okx_spot_public_ws", "okx_spot_public_ws",
                      ("exchange:okx",), "200",
-                     {"seq_id": 200, "prev_seq_id": 199}),
+                     {"seq_id": 200, "prev_seq_id": -1, "action": "snapshot"}),
         "bybit_spot": ("bybit_spot_l2", "bybit_spot_trades",
                        "bybit_v5_public_spot_ws", "bybit_v5_public_spot_ws",
                        ("exchange:bybit",), "300",
