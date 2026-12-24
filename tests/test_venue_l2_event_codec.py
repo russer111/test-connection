@@ -189,3 +189,57 @@ def test_kraken_checksum_is_recomputed_even_when_event_hash_is_resealed():
             expected_instrument="BTCUSD", expected_base_asset="BTC",
             expected_quote_asset="USD",
         )
+
+
+
+def test_replay_rejects_malformed_snapshot_as_controlled_error():
+    first = coinbase_snapshot()
+    malformed = replace(first, snapshot=(("bids", first.snapshot[0][1]),))
+    with pytest.raises(VenueL2ReplayError, match="snapshot"):
+        replay_events(
+            [malformed], expected_provider="coinbase_exchange",
+            expected_instrument="BTCUSD", expected_base_asset="BTC",
+            expected_quote_asset="USD",
+        )
+
+
+def test_update_requires_nonempty_timestamps_and_valid_predecessor():
+    first = coinbase_snapshot()
+    with pytest.raises(VenueL2ReplayError, match="event_time"):
+        make_update_event(
+            first, event_time=" ", received_at="r2", raw_payload_sha256="6" * 64,
+            changes=[("bid", "59998", "1")],
+        )
+    altered = replace(first, event_sha256="f" * 64)
+    with pytest.raises(VenueL2ReplayError, match="preceding event hash"):
+        make_update_event(
+            altered, event_time="t2", received_at="r2", raw_payload_sha256="6" * 64,
+            changes=[("bid", "59998", "1")],
+        )
+
+
+def test_replay_limits_must_be_positive_integers():
+    first = coinbase_snapshot()
+    kwargs = dict(expected_provider="coinbase_exchange", expected_instrument="BTCUSD",
+                  expected_base_asset="BTC", expected_quote_asset="USD")
+    with pytest.raises(VenueL2ReplayError, match="max_events"):
+        replay_events([first], **kwargs, max_events=True)
+    with pytest.raises(VenueL2ReplayError, match="max_levels"):
+        replay_events([first], **kwargs, max_levels=0)
+
+
+def test_replay_keeps_book_depth_bounded_after_new_levels():
+    first = coinbase_snapshot()
+    second = make_update_event(
+        first, event_time="t2", received_at="r2", raw_payload_sha256="7" * 64,
+        changes=[("bid", "60000.50", "0.5"), ("ask", "60000.50", "0.5")],
+    )
+    result = replay_events(
+        [first, second], expected_provider="coinbase_exchange",
+        expected_instrument="BTCUSD", expected_base_asset="BTC",
+        expected_quote_asset="USD", max_levels=2,
+    )
+    assert len(result.bids) == 2
+    assert len(result.asks) == 2
+    assert ("59999.00", "2.000") not in result.bids
+    assert ("60002.00", "3.000") not in result.asks
