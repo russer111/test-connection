@@ -58,7 +58,7 @@ async def test_real_okx_adapter_observation_converts_and_persists_without_lineag
         row_id = await store.save_venue_spot_l2_evidence(payload)
         replay_id = await store.save_venue_spot_l2_evidence(payload)
         assert replay_id == row_id
-        rows = await store.get_venue_spot_l2_evidence("BTC-USDT", provider_id="okx_spot")
+        rows = await store.get_venue_spot_l2_evidence("BTCUSDT", provider_id="okx_spot")
         assert len(rows) == 1
         latest = rows[0]
         assert latest.id == row_id
