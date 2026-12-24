@@ -3,9 +3,9 @@ from bot.venue_market_data_failover import select_active_venue, venue_is_eligibl
 
 def _evidence(provider):
     config = {
-        "binance": ("binance_spot_l2", "binance_spot_aggtrade",
+        "binance": ("binance_spot_l2", "binance_spot_trades",
                     "binance_spot_ws_diff_depth+rest_depth_snapshot",
-                    "binance_spot_ws_aggtrade", ("binance.com",), "100",
+                    "binance_spot_ws_aggtrade", ("exchange:binance",), "100",
                     {"update_id": 100}),
         "okx_spot": ("okx_spot_l2", "okx_spot_trades",
                      "okx_spot_public_ws", "okx_spot_public_ws",
