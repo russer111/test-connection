@@ -100,3 +100,5 @@ The library reduces repeated discovery work; it does not eliminate the need to r
 - [DEX aggregation, arbitrage and LP lifecycle audit](DEX_AGGREGATION_ARBITRAGE_AND_LP_LIFECYCLE.md)
 
 - [MEV, liquidity integrity and execution quality audit](MEV_LIQUIDITY_INTEGRITY_AND_EXECUTION_QUALITY.md)
+
+- [Historical replay and execution simulation audit](HISTORICAL_REPLAY_AND_EXECUTION_SIMULATION_AUDIT.md)
