@@ -3323,3 +3323,81 @@ Verification status at archive time:
 - The transport is not yet wired into the OIDC cache/provider adapter or any login/admin route. No production provider configuration, network egress, live authentication, deployment or trading capability was enabled.
 
 Next step: monitor CI #2072 for exact HEAD `c462075c48eb3bd0230f6a048ab74690f74f8ed5`; inspect logs and fix any failures. Then add local HTTPS integration coverage and review the exact aiohttp version/API behavior before integrating the transport with the JWKS cache.
+
+
+
+## 2026-12-24 — daily chronology review, multi-venue market data and first live public-feed soak
+
+The user asked to review the full chronology for 2026-12-24 so no work or decision would be missed, establish the exact project stage, and proceed with the review. The review reconciled prior conversation context with GitHub branches, commits, pull requests, CI logs, the actual public-feed soak artifact, Railway state and backup workflows.
+
+### Architecture decisions reaffirmed
+
+- DEX is the opportunity-discovery and execution path.
+- CEX venues (Binance, Coinbase, Kraken, OKX, Bybit) are market-data and analytics sources only; do not turn CEX data-source integration into CEX trading.
+- THORChain BTC Accumulator remains a distinct module inside the wider multi-asset platform.
+- Real transaction execution, signing and broadcasting remain disabled.
+- AIH and AI Model Intelligence/Orchestration remain paused.
+
+### Chronology and verified CI
+
+- Night stage: CI #2499 SUCCESS for Bybit work. The separate branch `feature/multi-venue-market-data-failover` added opt-in Bybit collection, per-pair health, reconnect/snapshot and order-book/trade evidence.
+- CI #2577 SUCCESS; CI #2579 SUCCESS with stricter OKX sequence/action checks.
+- CI #2582 FAILURE: 1,672 passed, 7 failed because evidence contract versions were inconsistent (adapter/API v2 versus storage v1 and incomplete legacy fixture); alignment fixes followed.
+- Coinbase test cycle found a missing `base_asset/quote_asset` propagation (`NameError`); commit `9122aa2` fixed it.
+- The latest confirmed full CI on `feature/multi-venue-market-data-failover` is #2675, commit `4826d9de1d051f95bc999e1484b7ef86680267a3`: **1,742 passed, 2 warnings**, all workflow stages succeeded (SQLite/PostgreSQL, lint, shell/JS, encrypted backup/isolated restore, Compose, DEMO and full-stack smoke). This branch is not merged into `foundation/modular-bot`.
+
+### First successful live public-feed soak
+
+Branch `feature/public-feed-soak-runner`, commit `6c59b4f7c2d090e227414874331458b4de6980f8`:
+- CI #2726 initially failed due to a missing `asyncio` import; commit fixed it and CI #2727 succeeded.
+- Public Feed Soak workflow run #29 (ID `51637677458`) succeeded.
+- A 4-minute preflight passed, followed by a separate 15-minute soak, both on isolated disposable SQLite databases. The runner does not read the production `DATABASE_URL`, start the application/API, activate failover or execute trades.
+- Scope: BTC:USD only, top-10 L2 depth, Coinbase Exchange and Kraken Spot v2.
+- Final 15-minute SQLite evidence: Coinbase 14,853 L2 rows and 32,454 trades; Kraken 137,565 L2 rows and 3,275 trades; 901 Coinbase heartbeat checkpoints.
+- All checkpoint records were marked confirmed; the final Coinbase cursor matched the latest persisted trade ID. Both service heartbeats ended healthy with no last error.
+- No duplicate L2 evidence hashes or trade IDs were found. L2 evidence-chain links were complete (14,852 Coinbase links and 137,564 Kraken links, zero mismatches); event/receive ordering was monotonic.
+- The isolated DB contained zero Paper Trading runs and no application portfolio activity. This is a market-data ingestion soak, not a Paper Trading or strategy test.
+- The 15-minute SQLite DB reached 277,147,648 bytes (about 264 MiB); compressed GitHub artifact size was 51,761,312 bytes. Storage growth is material and must be addressed before long-duration runs.
+- The 4-minute preflight persisted Coinbase 4,015 L2 / 5,424 trades and Kraken 20,712 L2 / 483 trades, plus 242 checkpoints.
+- GitHub artifact expires 2026-12-26 18:08:18 UTC. It was downloaded and inspected during the review; this is not proof of a separate permanent backup.
+
+### Compact L2 draft and latest failed CI
+
+Branch `design/compact-l2-evidence-storage`, PR #36, head `12b2f290bdd4`, base `feature/public-feed-soak-runner`, remains Draft/open and unmerged.
+- It prototypes a versioned compact L2 event codec/replay, preserves exact decimal strings and checks Kraken v2 CRC32. PR safety scope explicitly excludes production DB writes, failover activation, Railway changes and trading.
+- Earlier CI #2780 succeeded. CI #2790 and latest #2791 failed with 1,791 passed / 1 failed / 2 warnings.
+- The one failing test is `test_kraken_native_snapshot_rejects_malformed_level_instead_of_dropping_it`: its malformed fixture uses `quantity` instead of Kraken v2 `qty`. The adapter correctly rejects it immediately with `KrakenProtocolError`, while the test incorrectly expects a later `VenueL2ReplayError` from the compact-event bridge. Correct the test to assert the adapter-level rejection; do not weaken strict input validation.
+- CI #2791 is on the isolated PR #36 experiment branch, not on canonical `foundation/modular-bot` and not the successful public-feed soak run.
+
+### Repository branch and PR state
+
+- Canonical `foundation/modular-bot` was at `759abf4992de35aa10ef935aba92b1c3cbc547ef` before the documentation updates in this chronology review. Today's multi-venue, public-feed and compact-L2 code is still on separate branches and not merged.
+- `feature/multi-venue-market-data-failover`: head `4826d9de1d05...`, CI #2675 SUCCESS, not merged.
+- `feature/public-feed-soak-runner`: head `6c59b4f7c2d0...`, CI #2727 and soak #29 SUCCESS, not merged.
+- `design/compact-l2-evidence-storage`: head `12b2f290bdd4...`, PR #36 Draft/open, CI #2791 FAILURE.
+- PR #35 restore hardening, PR #34 BTC paper valuation and PR #32 transaction security guard remain Draft/open. PR #32 remains paused; do not merge it without explicit user permission.
+
+### Backup and Railway verification
+
+- GitLab source backup run #7 (ID `51627493081`) and monitor run #5 succeeded on 2026-12-24.
+- Exact GitLab remote SHA checks: `foundation/modular-bot` = `759abf4992de35aa10ef935aba92b1c3cbc547ef`; `feature/btc-paper-valuation-history` = `9b0ff3b3e84f2a6127c783ce0b7a7e46ab468ac7`.
+- Actual GitLab workflow schedule is 16:07 UTC daily and current `SOURCE_REFS` contains only those two branches plus tags. The three market-data branches above were not included in today's backup. The backup policy document had stale schedule/scope details and was corrected.
+- Cloudflare R2 workflow is manual-only; no deployed Worker, bucket upload or restore has been verified. A 30-day pruning command in workflow source is not proof of an active R2 backup.
+- Main Railway project API and PostgreSQL are Online with no active issues. Separate `btc-feed-soak-20261219` test environment has no active service deployments; Railway was not used for the soak. Workspace current-period usage was $0.09, current bill $0.00 and remaining trial credit $4.49.
+- AIH/Model Intelligence remain paused; no real trading or transaction execution was enabled.
+
+### Current project stage and next steps
+
+The project is at the stage of **independent market-data source qualification and isolated feed soak testing**. The first 15-minute Coinbase/Kraken BTC:USD public-feed soak passed, but long-run stability, multi-pair coverage, main-collector failover, Paper Trading and strategy profitability remain unproven.
+
+Next:
+1. Correct the one malformed-Kraken test expectation in PR #36 and rerun full CI to SUCCESS.
+2. Preserve important contents of soak artifact #29 before its two-day expiry; do not assume it is independently backed up.
+3. Review compact-L2 storage benchmark and address the observed ~264 MiB/15-minute DB growth.
+4. Extend isolated soak gradually (1h, 6h, 24h), measuring reconnects, heartbeat freshness, cursor continuity, missing/duplicate events, L2 chain integrity, latency and storage growth.
+5. Add the three experimental market-data branches to GitLab backup coverage and verify each remote SHA.
+6. Prove a single strict market-data quality/failover gate across Coinbase/Kraken/Bybit/OKX, with matching venue/instrument/quote lineage and fail-closed behavior when all sources are stale or invalid.
+7. Only then integrate validated feeds into the main analytics collector; keep CEX read-only and DEX execution separate.
+8. Return to long-duration Paper Trading only after market-data qualification. No live execution.
+
+A detailed audit is stored at `docs/PROJECT_STATUS_AUDIT_2026-12-24.md`. Backup policy and recovery pointer were updated in the same documentation maintenance sequence.
