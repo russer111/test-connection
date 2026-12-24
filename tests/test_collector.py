@@ -129,6 +129,11 @@ async def test_aggregate_trade_collector_flushes_queued_trade_on_cancellation():
             self.saved.extend(trades)
             return len(trades)
 
+        async def save_venue_spot_trade_evidence(self, trade):
+
+            return 1
+
+
         async def update_service_heartbeat(self, service_name, status, **kwargs):
             self.heartbeats.append((service_name, status, kwargs))
 
@@ -194,6 +199,11 @@ async def test_aggregate_trade_collector_rebaselines_after_restart_and_detects_l
 
         async def save_aggregate_trades(self, trades):
             return len(trades)
+
+        async def save_venue_spot_trade_evidence(self, trade):
+
+            return 1
+
 
         async def update_service_heartbeat(self, service_name, status, **kwargs):
             self.heartbeats.append((status, kwargs))
@@ -324,6 +334,9 @@ async def test_aggregate_trade_collector_backfills_persisted_gap_before_live_eve
             self.saved.extend(trades)
             self.latest_id = max(item.aggregate_trade_id for item in trades)
             return len(trades)
+        async def save_venue_spot_trade_evidence(self, trade):
+            return 1
+
         async def update_service_heartbeat(self, service_name, status, **kwargs):
             self.heartbeats.append((status, kwargs))
 
@@ -374,6 +387,9 @@ async def test_aggregate_trade_recovery_paginates_full_pages_and_delivers_live_t
             self.saved.extend(trades)
             self.latest_id = max(item.aggregate_trade_id for item in trades)
             return len(trades)
+        async def save_venue_spot_trade_evidence(self, trade):
+            return 1
+
         async def update_service_heartbeat(self, service_name, status, **kwargs):
             self.heartbeats.append((status, kwargs))
 
@@ -442,6 +458,9 @@ async def test_aggregate_trade_rest_backfill_alone_does_not_mark_live_heartbeat_
             return 10
         async def save_aggregate_trades(self, trades):
             return len(trades)
+        async def save_venue_spot_trade_evidence(self, trade):
+            return 1
+
         async def update_service_heartbeat(self, service_name, status, **kwargs):
             self.heartbeats.append((status, kwargs))
 
@@ -487,6 +506,9 @@ async def test_aggregate_trade_pending_batch_cannot_restore_healthy_after_discon
             return 10
         async def save_aggregate_trades(self, trades):
             return len(trades)
+        async def save_venue_spot_trade_evidence(self, trade):
+            return 1
+
         async def update_service_heartbeat(self, service_name, status, **kwargs):
             self.heartbeats.append((status, kwargs))
             if status == "degraded" and kwargs.get("last_error", "").startswith("RuntimeError:"):
@@ -527,6 +549,9 @@ async def test_aggregate_trade_recovery_fails_closed_on_rest_id_gap():
             return 10
         async def save_aggregate_trades(self, trades):
             pytest.fail("No rows may be persisted after an invalid REST recovery page")
+        async def save_venue_spot_trade_evidence(self, trade):
+            return 1
+
         async def update_service_heartbeat(self, service_name, status, **kwargs):
             pass
 
@@ -657,6 +682,11 @@ async def test_orderbook_collector_preserves_ws_receive_time_and_distinct_eviden
         async def save_order_book_sample(self, symbol, payload):
             self.samples.append((symbol, payload))
 
+        async def save_venue_spot_trade_evidence(self, trade):
+
+            return 1
+
+
         async def update_service_heartbeat(self, service_name, status, **kwargs):
             self.heartbeats.append((service_name, status, kwargs))
 
@@ -759,6 +789,11 @@ async def test_bybit_spot_market_collector_records_per_instrument_health(monkeyp
         def __init__(self):
             self.heartbeats = []
 
+        async def save_venue_spot_trade_evidence(self, trade):
+
+            return 1
+
+
         async def update_service_heartbeat(self, service_name, status, **kwargs):
             self.heartbeats.append((service_name, status, kwargs))
 
@@ -805,6 +840,11 @@ async def test_bybit_market_failure_isolated_and_retried_without_stopping_peer(m
     class HeartbeatStore:
         def __init__(self):
             self.heartbeats = []
+
+        async def save_venue_spot_trade_evidence(self, trade):
+
+            return 1
+
 
         async def update_service_heartbeat(self, service_name, status, **kwargs):
             self.heartbeats.append((service_name, status, kwargs))
