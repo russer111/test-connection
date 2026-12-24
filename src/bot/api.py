@@ -770,6 +770,15 @@ def create_app(
                         kraken_spot_l2_integrity(book, normalized, base, quote)
                         and kraken_book_history_valid
                     )
+                elif provider == "coinbase_exchange":
+                    metadata = book.sequence_metadata
+                    book_integrity = bool(
+                        book.sequence_id is None
+                        and book.sequence_semantics == "coinbase_exchange_level2_batch_no_sequence_v1"
+                        and book.evidence_hash_semantics == "coinbase_exchange_spot_l2_chain_v1"
+                        and metadata.get("channel") == "level2_batch"
+                        and metadata.get("native_sequence_available") is False
+                    )
                 elif provider == "okx_spot":
                     metadata = book.sequence_metadata
                     seq_id = metadata.get("seq_id")
@@ -849,7 +858,11 @@ def create_app(
                         stored_book = book.observation_payload
                         normalized_book = {
                             "instrument": book.instrument,
-                            "sequence_id": book.sequence_id,
+                            **(
+                                {}
+                                if provider == "coinbase_exchange"
+                                else {"sequence_id": book.sequence_id}
+                            ),
                             "bids": stored_book["bids"],
                             "asks": stored_book["asks"],
                         }
