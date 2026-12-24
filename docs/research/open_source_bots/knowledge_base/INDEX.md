@@ -104,3 +104,5 @@ The library reduces repeated discovery work; it does not eliminate the need to r
 - [Historical replay and execution simulation audit](HISTORICAL_REPLAY_AND_EXECUTION_SIMULATION_AUDIT.md)
 
 - [Security and software-supply-chain audit — 25 Dec 2026](SECURITY_AND_SUPPLY_CHAIN_AUDIT_2026-12-25.md)
+
+- [Historical market-data providers, coverage and usage rights — 25 Dec 2026](HISTORICAL_MARKET_DATA_PROVIDERS_AND_RIGHTS.md)
