@@ -16,6 +16,7 @@ Collect reusable, source-backed engineering and analytical practices from establ
 - [Source-code audit across bots, quant engines and research tools](SOURCE_CODE_AUDIT.md)
 - [Layered risk protection patterns and emergency controls](RISK_PROTECTION_PATTERNS.md)
 - [License, security and adoption gate](LICENSE_SECURITY_AND_ADOPTION.md)
+- [Exchange data resilience and portfolio-risk tooling](DATA_AND_PORTFOLIO_RESEARCH.md)
 - [Data storage, database lifecycle and retention](DATA_STORAGE_AND_DATABASES.md)
 - [Market-data ingestion, order books and feed integrity](MARKET_DATA_PIPELINES.md)
 - [Strategy analytics, backtesting and validation](ANALYTICS_AND_VALIDATION.md)
