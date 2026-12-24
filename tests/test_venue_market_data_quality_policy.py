@@ -52,6 +52,25 @@ def test_okx_policy_requires_both_native_sequence_cursors():
     })
 
 
+def test_coinbase_policy_identifiers_match_persisted_evidence_contract():
+    policy = get_venue_quality_policy("coinbase_exchange")
+    assert policy is not None
+    assert policy.book_source_id == "coinbase_exchange_spot_l2"
+    assert policy.trade_source_id == "coinbase_exchange_spot_trades"
+    assert policy.book_endpoint_id == "coinbase_exchange_public_ws"
+    assert policy.trade_endpoint_ids == ("coinbase_exchange_public_ws",)
+    assert policy.enabled is False
+    assert not policy.accepts_book(
+        provider_id="coinbase_exchange",
+        source_id=policy.book_source_id,
+        market_type="spot",
+        endpoint_id=policy.book_endpoint_id,
+        upstream_roots=("exchange:coinbase",),
+        sequence_id=None,
+        sequence_metadata={},
+    )
+
+
 def test_coinbase_and_kraken_remain_disabled_until_integrity_evidence_is_wired():
     for provider_id in ("coinbase_exchange", "kraken_spot"):
         policy = get_venue_quality_policy(provider_id)
