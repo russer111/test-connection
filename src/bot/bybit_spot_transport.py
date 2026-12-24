@@ -28,7 +28,7 @@ from bot.independent_orderbook_transports import (
 BYBIT_SPOT_WS = "wss://stream.bybit.com/v5/public/spot"
 
 BookCallback = Callable[[BookTransportSample], Awaitable[None]]
-TradeCallback = Callable[[tuple[Any, ...], datetime], Awaitable[None]]
+TradeCallback = Callable[[tuple[Any, ...], datetime, str], Awaitable[None]]
 
 
 def _decode_message(raw: str | bytes) -> dict[str, Any]:
