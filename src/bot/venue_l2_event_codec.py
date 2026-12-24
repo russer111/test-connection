@@ -347,7 +347,9 @@ def replay_events(events: Iterable[VenueL2Event], *,
                     mapping.pop(p, None)
                 else:
                     mapping[p] = qty
-                ordered = sorted(mapping.items(), reverse=(side == "bid"))[:max_levels]
+                if len(mapping) > max_levels:
+                    raise VenueL2ReplayError("replay exceeds configured book depth")
+                ordered = sorted(mapping.items(), reverse=(side == "bid"))
                 book["bids" if side == "bid" else "asks"] = [
                     [format(px, "f"), value] for px, value in ordered
                 ]
