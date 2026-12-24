@@ -53,11 +53,30 @@ def kraken_spot_l2_integrity(book: Any, instrument: str, base: str, quote: str) 
             and tuple(book.upstream_ids or ()) == ("exchange:kraken",)
             and book.sequence_semantics == "kraken_crc32"
             and book.sequence_id is None
+            and book.sequence_semantics == "kraken_crc32"
+            and book.evidence_hash_semantics == "kraken_spot_l2_checksum_chain_v1"
             and isinstance(metadata, dict)
             and metadata.get("checksum_valid") is True
             and type(metadata.get("checksum")) is int
             and isinstance(payload, dict)
             and _checksum(payload["bids"], payload["asks"]) == metadata["checksum"]
+            and (
+                book.applied_event_count == 0
+                and book.previous_evidence_sha256 is None
+                and book.raw_payload_sha256 == book.snapshot_payload_sha256
+                and book.evidence_sha256 == hashlib.sha256(
+                    b"kraken_spot-spot-l2-snapshot-v1:"
+                    + bytes.fromhex(book.snapshot_payload_sha256)
+                ).hexdigest()
+                or type(book.applied_event_count) is int
+                and book.applied_event_count > 0
+                and isinstance(book.previous_evidence_sha256, str)
+                and book.evidence_sha256 == hashlib.sha256(
+                    b"kraken_spot-spot-l2-update-v1:"
+                    + bytes.fromhex(book.previous_evidence_sha256)
+                    + bytes.fromhex(book.raw_payload_sha256)
+                ).hexdigest()
+            )
         )
     except (AttributeError, KeyError, TypeError, ValueError, InvalidOperation, OverflowError):
         return False
