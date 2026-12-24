@@ -572,6 +572,45 @@
         "No canonical code, DB schema, runtime or deployment changes",
         "No CI run in this review"
       ]
+    },
+    {
+      "id": "risk-intent-fingerprint-reference-model",
+      "project": "test-connection isolated research prototype",
+      "category": [
+        "risk-authorization",
+        "intent-integrity",
+        "paper-ledger",
+        "fingerprint",
+        "decimal-validation"
+      ],
+      "repository": "russer111/test-connection",
+      "branch": "research/knowledge-base-expansion",
+      "confidence": "ORIGINAL-PROTOTYPE-NOT-YET-EXECUTED",
+      "revision": "research branch commits af23101e76fe0c4b59808ad4a3ec313020768e00 and 2a32c20bf42ae945f9d00de5e5a232cf5fb48e92",
+      "files": [
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/prototypes/risk_intent_fingerprint.py"
+        },
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/prototypes/test_risk_intent_fingerprint.py"
+        },
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/RISK_INTENT_FINGERPRINT_REFERENCE_MODEL.md"
+        }
+      ],
+      "findings": [
+        "Canonical sorted JSON and SHA-256 bind a risk authorization to portfolio, strategy, venue, market, side, assets, exact Decimal quantity/limit/fee, fee asset and quote version",
+        "Fill validation checks identity equality, partial-fill quantity cap, BUY/SELL limit-price direction, maximum fee and Decimal finite/boolean rejection",
+        "Prototype tests are authored but have not yet been executed; no passing status claimed"
+      ],
+      "project_use": "Reference design for transaction-level risk-event-to-fill binding; production must recompute inside the fill transaction and enforce cumulative constraints under DB locking/conditional updates.",
+      "adoption": "RESEARCH_ONLY",
+      "limits": [
+        "In-memory prototype; not production code or a security boundary",
+        "SHA-256 is not authentication or access control",
+        "Does not implement cumulative multi-fill accounting, persistent idempotency or PostgreSQL concurrency",
+        "No canonical production code, DB schema, Railway, secrets, wallets or live execution changed"
+      ]
     }
   ]
 }
