@@ -233,7 +233,7 @@ class BybitSpotWebSocketTransport:
                             max_future_skew_seconds=self.max_future_skew_seconds,
                         )
                     await asyncio.wait_for(
-                        on_trades(parsed_trades, received_at),
+                        on_trades(parsed_trades, received_at, _raw_digest(raw)),
                         timeout=self.callback_timeout_seconds,
                     )
                 # Ignore unrelated system/ack topics; never treat them as market data.
