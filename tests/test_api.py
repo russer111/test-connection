@@ -2361,3 +2361,122 @@ def test_venue_selection_recomputes_persisted_trade_digest(monkeypatch):
         assert tampered.status_code == 200
         assert tampered.json()["active_provider"] is None
         assert tampered.json()["providers"]["bybit_spot"]["trade_integrity_valid"] is False
+
+
+def test_binance_venue_selection_verifies_native_l2_checkpoint_hash(monkeypatch):
+    now = datetime.now(UTC)
+    snapshot_digest = "a" * 64
+    event_digest = "b" * 64
+    snapshot_chain = hashlib.sha256(
+        b"binance-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_digest)
+    ).hexdigest()
+    event_chain = hashlib.sha256(
+        b"binance-spot-l2-bridge-v1:"
+        + bytes.fromhex(snapshot_chain)
+        + bytes.fromhex(event_digest)
+    ).hexdigest()
+    normalized_book = {
+        "symbol": "BTCUSDT",
+        "last_update_id": 101,
+        "bids": [["49999", "1"]],
+        "asks": [["50001", "1"]],
+    }
+    normalized_digest = hashlib.sha256(json.dumps(
+        normalized_book, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+    checkpoint_digest = hashlib.sha256(
+        b"binance-spot-l2-checkpoint-v1:"
+        + bytes.fromhex(event_chain)
+        + bytes.fromhex(normalized_digest)
+    ).hexdigest()
+    book = SimpleNamespace(
+        provider_id="binance",
+        instrument="BTCUSDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market_type="spot",
+        source_id="binance_spot_l2",
+        endpoint_id="binance_spot_ws_diff_depth+rest_depth_snapshot",
+        upstream_ids=["exchange:binance"],
+        sequence_semantics="binance_diff_depth_update_id_bridge_v1",
+        sequence_id="101",
+        sequence_metadata={
+            "snapshot_update_id": 100,
+            "first_update_id": 101,
+            "latest_update_id": 101,
+            "checkpoint_event_payload_sha256": [event_digest],
+        },
+        event_time=now - timedelta(seconds=1),
+        received_at=now,
+        snapshot_received_at=now - timedelta(seconds=2),
+        persisted_at=now,
+        snapshot_payload_sha256=snapshot_digest,
+        raw_payload_sha256=event_digest,
+        normalized_book_sha256=normalized_digest,
+        previous_evidence_sha256=None,
+        evidence_sha256=checkpoint_digest,
+        evidence_hash_semantics=(
+            "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3"
+        ),
+        applied_event_count=1,
+        observation_payload={"bids": [["49999", "1"]], "asks": [["50001", "1"]]},
+    )
+    trade = SimpleNamespace(
+        provider_id="binance",
+        instrument="BTCUSDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market_type="spot",
+        source_id="binance_spot_trades",
+        endpoint_id="binance_spot_ws_aggtrade",
+        upstream_ids=["exchange:binance"],
+        venue_trade_id="binance-trade-1",
+        event_time=now - timedelta(seconds=1),
+        received_at=now,
+        persisted_at=now,
+        side="buy",
+        price="50000",
+        base_quantity="0.01",
+        quote_quantity="500",
+        raw_payload_sha256="c" * 64,
+        trade_payload={"id": "binance-trade-1"},
+    )
+    canonical_trade = {
+        "provider_id": "binance",
+        "instrument": "BTCUSDT",
+        "market_type": "spot",
+        "venue_trade_id": "binance-trade-1",
+        "side": "buy",
+        "price": "50000",
+        "base_quantity": "0.01",
+        "quote_quantity": "500",
+        "event_time": trade.event_time.isoformat(),
+    }
+    trade.normalized_payload_sha256 = hashlib.sha256(json.dumps(
+        canonical_trade, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")).hexdigest()
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+
+    async def get_books(instrument):
+        assert instrument == "BTCUSDT"
+        return [book]
+
+    async def get_trades(instrument, *, provider_id=None, start=None, limit_per_provider=100):
+        assert instrument == "BTCUSDT"
+        return {"binance": [trade]}
+
+    monkeypatch.setattr(store, "get_venue_spot_l2_evidence", get_books)
+    monkeypatch.setattr(store, "get_venue_spot_trade_evidence", get_trades)
+    app = create_app(FakeThorchainClient(), FakeBTCClient(), store)
+    with TestClient(app) as client:
+        url = "/v1/market/venue-selection/BTCUSDT?base_asset=BTC&quote_asset=USDT"
+        valid = client.get(url)
+        assert valid.status_code == 200
+        assert valid.json()["active_provider"] == "binance"
+
+        book.sequence_metadata["checkpoint_event_payload_sha256"] = ["d" * 64]
+        tampered = client.get(url)
+        assert tampered.status_code == 200
+        assert tampered.json()["active_provider"] is None
+        assert tampered.json()["providers"]["binance"]["book_integrity_valid"] is False

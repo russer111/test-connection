@@ -180,6 +180,74 @@ def _redact_protection_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
     return public
 
 
+
+def _binance_l2_checkpoint_integrity(book: Any, digest_valid: Any) -> bool:
+    """Verify Binance's native snapshot/event/checkpoint chain and normalized book."""
+    metadata = getattr(book, "sequence_metadata", None)
+    if not isinstance(metadata, dict):
+        return False
+    if (
+        getattr(book, "sequence_semantics", None) != "binance_diff_depth_update_id_bridge_v1"
+        or getattr(book, "evidence_hash_semantics", None)
+        != "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3"
+    ):
+        return False
+    snapshot_update_id = metadata.get("snapshot_update_id")
+    first_update_id = metadata.get("first_update_id")
+    latest_update_id = metadata.get("latest_update_id")
+    event_digests = metadata.get("checkpoint_event_payload_sha256")
+    if (
+        type(snapshot_update_id) is not int or snapshot_update_id < 0
+        or type(first_update_id) is not int or first_update_id < 0
+        or type(latest_update_id) is not int or latest_update_id < snapshot_update_id
+        or not isinstance(event_digests, list) or len(event_digests) > 5000
+        or any(not digest_valid(value) for value in event_digests)
+        or type(getattr(book, "applied_event_count", None)) is not int
+        or book.applied_event_count != len(event_digests)
+        or getattr(book, "sequence_id", None) != str(latest_update_id)
+    ):
+        return False
+    if event_digests and getattr(book, "raw_payload_sha256", None) != event_digests[-1]:
+        return False
+    previous = getattr(book, "previous_evidence_sha256", None)
+    if previous is None:
+        chain = hashlib.sha256(
+            b"binance-spot-l2-snapshot-v1:"
+            + bytes.fromhex(book.snapshot_payload_sha256)
+        ).hexdigest()
+    elif digest_valid(previous):
+        chain = previous
+    else:
+        return False
+    for event_digest in event_digests:
+        chain = hashlib.sha256(
+            b"binance-spot-l2-bridge-v1:"
+            + bytes.fromhex(chain)
+            + bytes.fromhex(event_digest)
+        ).hexdigest()
+    payload = getattr(book, "observation_payload", None)
+    if not isinstance(payload, dict) or not {"bids", "asks"} <= set(payload):
+        return False
+    normalized_book = {
+        "symbol": book.instrument,
+        "last_update_id": latest_update_id,
+        "bids": payload["bids"],
+        "asks": payload["asks"],
+    }
+    normalized_digest = hashlib.sha256(json.dumps(
+        normalized_book, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+    if normalized_digest != book.normalized_book_sha256:
+        return False
+    expected_checkpoint = hashlib.sha256(
+        b"binance-spot-l2-checkpoint-v1:"
+        + bytes.fromhex(chain)
+        + bytes.fromhex(normalized_digest)
+    ).hexdigest()
+    return expected_checkpoint == book.evidence_sha256
+
+
 def create_app(
     thorchain_client: ThorchainClient | None = None,
     btc_client: BinanceMarketDataClient | None = None,
@@ -456,7 +524,9 @@ def create_app(
                 and isinstance(book.sequence_metadata, dict)
             )
             if book_integrity:
-                if book.applied_event_count == 0:
+                if provider == "binance":
+                    book_integrity = _binance_l2_checkpoint_integrity(book, digest_valid)
+                elif book.applied_event_count == 0:
                     expected_book_evidence = hashlib.sha256(
                         f"{provider}-spot-l2-snapshot-v1:".encode("ascii")
                         + bytes.fromhex(book.snapshot_payload_sha256)
@@ -464,6 +534,7 @@ def create_app(
                     book_integrity = (
                         book.previous_evidence_sha256 is None
                         and book.raw_payload_sha256 == book.snapshot_payload_sha256
+                        and book.evidence_sha256 == expected_book_evidence
                     )
                 else:
                     expected_book_evidence = (
@@ -474,10 +545,10 @@ def create_app(
                         ).hexdigest()
                         if digest_valid(book.previous_evidence_sha256) else None
                     )
-                    book_integrity = expected_book_evidence is not None
-                book_integrity = (
-                    book_integrity and book.evidence_sha256 == expected_book_evidence
-                )
+                    book_integrity = (
+                        expected_book_evidence is not None
+                        and book.evidence_sha256 == expected_book_evidence
+                    )
             trade_integrity = (
                 digest_valid(trade.raw_payload_sha256)
                 and digest_valid(trade.normalized_payload_sha256)

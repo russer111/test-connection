@@ -2093,10 +2093,16 @@ class MarketStore:
         bids, asks = normalize_side(book["bids"], bid=True), normalize_side(book["asks"], bid=False)
         if Decimal(bids[0][0]) >= Decimal(asks[0][0]):
             raise ValueError("Venue L2 order book is crossed")
-        normalized_book = {
-            "instrument": instrument, "sequence_id": sequence_id,
-            "bids": bids, "asks": asks,
-        }
+        if provider == "binance":
+            normalized_book = {
+                "symbol": instrument, "last_update_id": int(sequence_id),
+                "bids": bids, "asks": asks,
+            }
+        else:
+            normalized_book = {
+                "instrument": instrument, "sequence_id": sequence_id,
+                "bids": bids, "asks": asks,
+            }
         normalized_digest = hashlib.sha256(json.dumps(
             normalized_book, sort_keys=True, separators=(",", ":"),
             ensure_ascii=False, allow_nan=False,

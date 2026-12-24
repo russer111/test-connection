@@ -456,6 +456,75 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
         provenance["provenance_sha256"] = hashlib.sha256(provenance_bytes).hexdigest()
         metrics["evidence_provenance"] = provenance
         metrics["l2_observation"] = typed_observation_payload
+
+        # Dual-write the same venue-local, sequence-checked book into the
+        # provider-neutral evidence store. Fail this callback if the new write
+        # fails so the stream does not advance its durable checkpoint.
+        event_digests = raw_book.get("bridge_event_payload_sha256")
+        if (
+            not isinstance(event_digests, list)
+            or len(event_digests) > 5000
+            or any(
+                not isinstance(value, str)
+                or re.fullmatch(r"[0-9a-f]{64}", value) is None
+                for value in event_digests
+            )
+        ):
+            raise ValueError("Invalid Binance L2 checkpoint event digest list")
+        snapshot_received_raw = raw_book.get("snapshot_received_at")
+        if not isinstance(snapshot_received_raw, str):
+            raise ValueError("Missing Binance L2 snapshot receive timestamp")
+        snapshot_received = datetime.fromisoformat(
+            snapshot_received_raw.replace("Z", "+00:00")
+        )
+        if snapshot_received.tzinfo is None or snapshot_received.utcoffset() is None:
+            raise ValueError("Binance L2 snapshot receive timestamp must be timezone-aware")
+        snapshot_update_id = raw_book.get("bridge_snapshot_update_id")
+        first_update_id = raw_book.get("bridge_first_update_id")
+        latest_update_id = raw_book.get("bridge_latest_update_id")
+        if (
+            type(snapshot_update_id) is not int or snapshot_update_id < 0
+            or type(first_update_id) is not int or first_update_id < 0
+            or type(latest_update_id) is not int or latest_update_id < snapshot_update_id
+            or latest_update_id != int(raw_book["lastUpdateId"])
+        ):
+            raise ValueError("Invalid Binance L2 native update-ID checkpoint")
+        persisted_at = datetime.now(UTC)
+        await store.save_venue_spot_l2_evidence({
+            "provider_id": "binance",
+            "source_id": "binance_spot_l2",
+            "instrument": normalized_symbol,
+            "base_asset": base_asset,
+            "quote_asset": quote_asset,
+            "market_type": "spot",
+            "endpoint_id": "binance_spot_ws_diff_depth+rest_depth_snapshot",
+            "upstream_ids": ["exchange:binance"],
+            "sequence_semantics": "binance_diff_depth_update_id_bridge_v1",
+            "sequence_id": str(latest_update_id),
+            "sequence_metadata": {
+                "snapshot_update_id": snapshot_update_id,
+                "first_update_id": first_update_id,
+                "latest_update_id": latest_update_id,
+                "checkpoint_event_payload_sha256": event_digests,
+            },
+            "event_time": event_time,
+            "received_at": receive_timestamp,
+            "snapshot_received_at": snapshot_received,
+            "persisted_at": persisted_at,
+            "snapshot_payload_sha256": raw_book["snapshot_payload_sha256"],
+            "raw_payload_sha256": raw_book["latest_update_payload_sha256"],
+            "normalized_book_sha256": raw_book["normalized_book_sha256"],
+            "previous_evidence_sha256": raw_book["bridge_previous_evidence_sha256"],
+            "evidence_sha256": bridge_digest,
+            "evidence_hash_semantics": (
+                "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3"
+            ),
+            "applied_event_count": len(event_digests),
+            "observation_payload": {
+                "bids": raw_book["bids"],
+                "asks": raw_book["asks"],
+            },
+        })
         await store.save_order_book_sample(symbol, metrics)
         await store.update_service_heartbeat(service_name, "healthy", mark_success=True)
         if time.monotonic() - last_prune >= 3600:

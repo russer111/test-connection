@@ -161,3 +161,67 @@ async def test_okx_l2_uses_adapter_source_id_and_native_sequence(tmp_path):
     saved_id = await store.save_venue_spot_l2_evidence(observation)
     assert saved_id > 0
     await store.engine.dispose()
+
+
+def _binance_l2(now):
+    snapshot_digest = _digest("binance-snapshot")
+    event_digest = _digest("binance-event")
+    snapshot_chain = hashlib.sha256(
+        b"binance-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_digest)
+    ).hexdigest()
+    event_chain = hashlib.sha256(
+        b"binance-spot-l2-bridge-v1:"
+        + bytes.fromhex(snapshot_chain)
+        + bytes.fromhex(event_digest)
+    ).hexdigest()
+    book = {
+        "symbol": "BTCUSDT", "last_update_id": 101,
+        "bids": [["65000", "1"]], "asks": [["65001", "2"]],
+    }
+    normalized = hashlib.sha256(json.dumps(
+        book, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode()).hexdigest()
+    evidence = hashlib.sha256(
+        b"binance-spot-l2-checkpoint-v1:"
+        + bytes.fromhex(event_chain)
+        + bytes.fromhex(normalized)
+    ).hexdigest()
+    return {
+        "provider_id": "binance", "source_id": "binance_spot_l2",
+        "instrument": "BTCUSDT", "base_asset": "BTC", "quote_asset": "USDT",
+        "market_type": "spot",
+        "endpoint_id": "binance_spot_ws_diff_depth+rest_depth_snapshot",
+        "upstream_ids": ["exchange:binance"],
+        "sequence_semantics": "binance_diff_depth_update_id_bridge_v1",
+        "sequence_id": "101",
+        "sequence_metadata": {
+            "snapshot_update_id": 100, "first_update_id": 101,
+            "latest_update_id": 101,
+            "checkpoint_event_payload_sha256": [event_digest],
+        },
+        "event_time": now - timedelta(milliseconds=10), "received_at": now,
+        "snapshot_received_at": now - timedelta(seconds=1),
+        "persisted_at": now + timedelta(milliseconds=1),
+        "snapshot_payload_sha256": snapshot_digest,
+        "raw_payload_sha256": event_digest,
+        "normalized_book_sha256": normalized,
+        "previous_evidence_sha256": None, "evidence_sha256": evidence,
+        "evidence_hash_semantics": (
+            "binance_spot_l2_snapshot_ws_event_chain_normalized_book_checkpoint_v3"
+        ),
+        "applied_event_count": 1,
+        "observation_payload": {
+            "bids": book["bids"], "asks": book["asks"],
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_binance_l2_native_checkpoint_evidence_is_persisted_idempotently(tmp_path):
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'binance-l2.db'}")
+    await store.initialize()
+    observation = _binance_l2(datetime.now(UTC))
+    first = await store.save_venue_spot_l2_evidence(observation)
+    assert first > 0
+    assert await store.save_venue_spot_l2_evidence(observation) == first
+    await store.engine.dispose()
