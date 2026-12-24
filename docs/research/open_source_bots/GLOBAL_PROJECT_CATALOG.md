@@ -43,15 +43,17 @@ Counts below are fetched from the GitHub REST repository metadata on 2026-12-24;
 | [Superalgos](https://github.com/Superalgos/Superalgos) | 5,870 | JavaScript | Apache-2.0 | 2026-05-07 | Visual strategy/data/backtest platform; README reviewed, deeper source review pending |
 | [HFTBacktest](https://github.com/nkaz001/hftbacktest) | 5,268 | Rust | MIT | 2025-12-23 | L2 queue/latency/fill realism; source reviewed; maintenance freshness requires recheck |
 | [Hikyuu](https://github.com/fasiondog/hikyuu) | 3,884 | C++ | Apache-2.0 | 2026-12-24 | High-performance quantitative analysis/backtesting; source reviewed |
+| [AKShare](https://github.com/akfamily/akshare) | 23,883 | Python | MIT | 2026-12-23 | Multi-source market-data collection; shared HTTP resilience code reviewed |
+| [CCXT](https://github.com/ccxt/ccxt) | 45,363 | TypeScript/Python | MIT | 2026-12-24 | Unified exchange API; rate limiting, market cache and snapshot retry code reviewed |
+| [Riskfolio-Lib](https://github.com/dcajasn/Riskfolio-Lib) | 4,693 | Python | BSD-3-Clause | 2026-12-24 | Portfolio tail-risk and allocation analytics; source reviewed |
+| [Backtesting.py](https://github.com/kernc/backtesting.py) | 9,474 | Python | AGPL-3.0 | 2026-08-05 | Warmup and indicator visibility; core source reviewed |
 | [EA31337](https://github.com/EA31337/EA31337) | 1,414 | MQL/C++ | GPL-3.0 | 2026-04-07 | Multi-strategy MetaTrader forex EA; README and framework entry points reviewed |
 
 ### Other high-value candidates found, not yet fully source-audited
 
-- [CCXT](https://github.com/ccxt/ccxt) — unified exchange REST/WebSocket library; broad connector layer, but native venue sequence/market-depth details still need careful adapter-level validation.
 - [OpenBB](https://github.com/OpenBB-finance/OpenBB) — financial data/research platform, not a trading bot.
-- [AKShare](https://github.com/akfamily/akshare) — broad China and international financial data adapters.
-- [PyPortfolioOpt](https://github.com/PyPortfolio/PyPortfolioOpt), [Riskfolio-Lib](https://github.com/dcajasn/Riskfolio-Lib), [skfolio](https://github.com/skfolio/skfolio), [cvxportfolio](https://github.com/cvxgrp/cvxportfolio) — portfolio optimization/risk research candidates. cvxportfolio is GPL-3.0.
-- [Backtesting.py](https://github.com/kernc/backtesting.py), [zipline-reloaded](https://github.com/stefan-jansen/zipline-reloaded), [bt](https://github.com/pmorissette/bt) — backtesting candidates.
+- [PyPortfolioOpt](https://github.com/PyPortfolio/PyPortfolioOpt), [skfolio](https://github.com/skfolio/skfolio), [cvxportfolio](https://github.com/cvxgrp/cvxportfolio) — portfolio optimization/risk research candidates. cvxportfolio is GPL-3.0.
+- [zipline-reloaded](https://github.com/stefan-jansen/zipline-reloaded), [bt](https://github.com/pmorissette/bt) — backtesting candidates.
 - [Gekko](https://github.com/askmike/gekko) and [Zenbot](https://github.com/DeviaVir/zenbot) — historically popular crypto bots, but archived/stale; useful only as historical references unless maintenance is re-established.
 
 ## Geographic coverage
@@ -100,6 +102,13 @@ This is a focused engineering review, not a line-by-line audit of every reposito
 - [RQAlpha risk module](https://github.com/ricequant/rqalpha/blob/4384c20ad791a2b72491eff3b8abfeefefb13b1f/rqalpha/mod/rqalpha_mod_sys_risk/mod.py)
 - [QUANTAXIS data structures](https://github.com/yutiansut/QUANTAXIS/blob/232aa7ac9869966108f02a8fff85f1f7b09a9ce2/QUANTAXIS/QAData/QADataStruct.py)
 - [Hikyuu StockManager](https://github.com/fasiondog/hikyuu/blob/2404ada013eaeb23583f23be47a49164c8342b55/hikyuu_cpp/hikyuu/StockManager.cpp)
+
+### Exchange data and portfolio risk
+- [CCXT BaseExchange request pacing and order-book helpers](https://github.com/ccxt/ccxt/blob/64ba2e767df81ef487d95b3d6e8a69cb77c84edf/python/ccxt/base/exchange.py)
+- [AKShare shared HTTP retry and provider-specific circuit breakers](https://github.com/akfamily/akshare/blob/9cea01033bb4d11e14780bd55ff7a28d3346e7b8/akshare/utils/http.py)
+- [Riskfolio-Lib risk functions and tail-risk metrics](https://github.com/dcajasn/Riskfolio-Lib/blob/c710501582893bad08df3a9d02f804cb8bb8ef48/riskfolio/src/RiskFunctions.py)
+- [Riskfolio-Lib portfolio constraints](https://github.com/dcajasn/Riskfolio-Lib/blob/c710501582893bad08df3a9d02f804cb8bb8ef48/riskfolio/src/Portfolio.py)
+- [Backtesting.py indicator/warmup handling](https://github.com/kernc/backtesting.py/blob/ca2e2611621e472542ba90f7243a1fa06a7d7108/backtesting/backtesting.py)
 
 ### Research, simulation and statistics
 - [Jesse candle research API](https://github.com/jesse-ai/jesse/blob/84008032798fbb0a02da6297827f52d530da869f/jesse/research/candles.py)
