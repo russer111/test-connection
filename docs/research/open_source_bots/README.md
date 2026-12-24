@@ -22,6 +22,10 @@ Collect reusable, source-backed engineering and analytical practices from establ
 - [Strategy analytics, backtesting and validation](ANALYTICS_AND_VALIDATION.md)
 - [Adoption matrix and project-specific evaluation plan](ADOPTION_MATRIX.md)
 
+## Reusable knowledge base
+
+A structured, source-provenance-aware knowledge base and isolated original prototypes are being expanded on branch `research/knowledge-base-expansion`: [knowledge base index](knowledge_base/INDEX.md). This branch is intentionally separate from the canonical branch; no production adoption is implied.
+
 ## Projects and depth of review
 
 The catalogue records a GitHub stars snapshot fetched 2026-12-24. Stars indicate attention, not safety or profitability.
