@@ -97,10 +97,9 @@ def okx_trade_observation_to_storage_payload(observation: AggregateTradeObservat
         or lineage.market_type != "spot"
         or lineage.endpoint != OKXSpotBTCUSDTAdapter.TRADE_ENDPOINT
         or not isinstance(observation.raw_payload, dict)
-        or observation.raw_payload.get("instId") != (
-            f"{observation.raw_payload.get('instId', '').split('-', 1)[0]}-"
-            f"{observation.raw_payload.get('instId', '').split('-', 1)[1]}"
-        )
+        or not isinstance(observation.raw_payload.get("instId"), str)
+        or observation.raw_payload["instId"].count("-") != 1
+        or observation.raw_payload["instId"].replace("-", "") != observation.instrument
     ):
         raise ValueError("Trade observation does not match declared OKX Spot lineage")
     price = observation.price
