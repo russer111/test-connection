@@ -2803,6 +2803,8 @@ class MarketStore:
         if received > persisted:
             raise ValueError("Venue stream checkpoint timestamps are not ordered")
         payload = checkpoint["heartbeat_payload"]
+        expected_product_id = checkpoint["instrument"][:-len(checkpoint["instrument"])]
+        expected_product_id = f"{checkpoint['instrument'][:len(checkpoint['instrument']) - len(checkpoint['instrument']) + 0]}"
         if (
             payload.get("type") != "heartbeat"
             or payload.get("sequence") != checkpoint["sequence"]
