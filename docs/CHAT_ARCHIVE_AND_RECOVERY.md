@@ -1,6 +1,6 @@
 # THORCHAIN BTC ACCUMULATOR — Chat Archive & Recovery
 
-Last updated: 2026-12-22
+Last updated: 2026-12-24
 Repository: https://github.com/russer111/test-connection
 Working branch: `foundation/modular-bot`
 
@@ -157,3 +157,12 @@ The THORChain provider is read-only: Midgard pool data and THORNode swap quotes.
 ## Daily chronology review rule (added 2026-12-22)
 
 At the beginning of each new project-work day, review the available ChatGPT conversation chronology for the previous 2–3 days before continuing implementation. Reconcile user decisions, architecture constraints, paused work, repository changes, CI evidence, open questions and the last verified stopping point. This review is performed when the user returns and work resumes; it is not a background task and must not be described as autonomous monitoring. Record material project decisions and verified changes in `docs/CHAT_TRANSCRIPT.md`, then read the updated file back from GitHub before reporting success.
+
+
+## Latest verified recovery pointer — 2026-12-24
+
+Daily status and chronology audit: `docs/PROJECT_STATUS_AUDIT_2026-12-24.md`.
+
+Current canonical working branch: `foundation/modular-bot`; today's market-data work remains isolated in three unmerged branches: `feature/multi-venue-market-data-failover`, `feature/public-feed-soak-runner`, and `design/compact-l2-evidence-storage` (PR #36 is Draft). A 15-minute isolated Coinbase/Kraken BTC:USD public-feed soak passed, but no long-run soak, main-collector failover, or Paper Trading validation is complete. Live execution remains disabled; CEX are data-only, DEX execution is separate. AIH and AI Model Intelligence/Orchestration remain paused.
+
+The 2026-12-24 GitLab backup verified only `foundation/modular-bot` and `feature/btc-paper-valuation-history`; today's three experimental branches were not included. Cloudflare R2 remains inactive and unverified. Consult the daily status audit before resuming work, then recheck live GitHub branch/CI state.
