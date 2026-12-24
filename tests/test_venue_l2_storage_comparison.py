@@ -10,7 +10,6 @@ import json
 import sqlite3
 
 from bot.venue_l2_event_codec import (
-    event_to_json,
     make_snapshot_event,
     make_update_event,
     replay_events,
@@ -63,10 +62,8 @@ def test_compact_l2_sqlite_storage_comparison(tmp_path, capsys):
         asks=asks,
     )
     events = [snapshot]
-    previous_hash = None
 
     def persist_pair(event, book):
-        nonlocal previous_hash
         index = event.event_index
         identity = (
             index, event.provider_id, event.instrument, event.market_type,
@@ -98,7 +95,6 @@ def test_compact_l2_sqlite_storage_comparison(tmp_path, capsys):
             "INSERT INTO compact_delta VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (*identity, compact_payload),
         )
-        previous_hash = event.event_sha256
 
     book = {"bids": [row[:] for row in bids], "asks": [row[:] for row in asks]}
     persist_pair(snapshot, book)
