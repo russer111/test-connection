@@ -58,7 +58,7 @@ Only after raw sequence-correct L2 events are retained:
 
 The isolated prototype consumes visible levels for marketable BUY/SELL, calculates Decimal VWAP/notional/fee/slippage, supports a price limit and returns partial remainder. It rejects stale or unsynchronized snapshots, crossed books, invalid side, non-finite/float amounts and invalid fee/buffer values. It does not model passive queues, hidden liquidity, latency distributions, exchange fee tiers or future price movement. The adverse buffer is an explicit scenario input, not a measured prediction.
 
-Local Python 3.13 harness: 11/11 test cases passed. The repository could not be cloned because outbound DNS was unavailable; local tests were reconstructed from fetched committed content, not a byte-for-byte checkout and not CI.
+Local Python 3.13 harness: 12/12 test cases passed. The repository could not be cloned because outbound DNS was unavailable; local tests were reconstructed from fetched committed content, not a byte-for-byte checkout and not CI.
 
 ## Required acceptance tests
 
