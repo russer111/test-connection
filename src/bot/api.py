@@ -830,6 +830,32 @@ def create_app(
             coinbase_checkpoint_valid = False
             if provider == "coinbase_exchange":
                 try:
+                    trade_sequence_valid = len(trade_rows) >= 2
+                    previous_trade_id = None
+                    previous_trade_event_time = None
+                    for row in trade_rows:
+                        raw_id = row.venue_trade_id
+                        if (
+                            not isinstance(raw_id, str) or not raw_id.isascii()
+                            or not raw_id.isdigit() or str(int(raw_id)) != raw_id
+                            or not _coinbase_exchange_spot_trade_evidence_integrity(
+                                row, normalized, base, quote,
+                            )
+                        ):
+                            trade_sequence_valid = False
+                            break
+                        current_trade_id = int(raw_id)
+                        current_event_time = utc(row.event_time)
+                        if (
+                            previous_trade_id is not None
+                            and current_trade_id != previous_trade_id + 1
+                            or previous_trade_event_time is not None
+                            and current_event_time < previous_trade_event_time
+                        ):
+                            trade_sequence_valid = False
+                            break
+                        previous_trade_id = current_trade_id
+                        previous_trade_event_time = current_event_time
                     checkpoint_rows = list(reversed(coinbase_checkpoints))
                     previous_sequence = None
                     previous_digest = None
@@ -891,7 +917,7 @@ def create_app(
                         if latest_checkpoint is not None else float("inf")
                     )
                     coinbase_checkpoint_valid = bool(
-                        chain_valid and latest_checkpoint is not None
+                        chain_valid and trade_sequence_valid and latest_checkpoint is not None
                         and latest_checkpoint.cursor_confirmed is True
                         and latest_checkpoint.observed_trade_id == latest_trade_id
                         and latest_checkpoint.last_trade_id == latest_trade_id
@@ -1012,7 +1038,9 @@ def create_app(
                 "trade_ingest_age_seconds": round(max(0.0, trade_ingest_age), 3),
                 "book_integrity_valid": book_integrity,
                 "trade_integrity_valid": trade_integrity,
-                "trade_sequence_valid": trade_sequence_valid if provider == "binance" else None,
+                "trade_sequence_valid": (
+                    trade_sequence_valid if provider in {"binance", "coinbase_exchange"} else None
+                ),
                 "heartbeat_checkpoint_valid": (
                     coinbase_checkpoint_valid if provider == "coinbase_exchange" else None
                 ),
