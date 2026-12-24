@@ -259,3 +259,70 @@ The source provides a pluggable collection of risk rules and includes rules for 
 6. Exact decimal/tick/lot semantics must be preserved through data normalization, risk checks and audit.
 7. Research assistants should return sourced evidence and uncertainty; they should never be trusted with execution authority.
 8. No third-party source code should be copied until the exact license and intended distribution model are reviewed.
+
+
+## 11. OctoBot — run-database pruning and crash-safe state snapshots
+
+**Reviewed files:** IndependentBacktesting, MinimalDataImporter, db_databases_pruning, process_bot_state_dumper and trading_metadata at commit `55dbd2f48ae2613445cec85cf0efe4a01627bd3a`.
+
+### Observed implementation
+
+- IndependentBacktesting exposes an `enforce_total_databases_max_size_after_run` option, keeping run-database size enforcement explicit in the backtest lifecycle.
+- `db_databases_pruning.py` checks a feature flag and a maximum total run-database size, explores the run database collection and prunes the oldest run databases when the limit is exceeded.
+- `process_bot_state_dumper.py` periodically serializes a process/account snapshot including update time, next update time and process ID. It writes to a unique temporary file, then uses `os.replace` to atomically replace the previous state file. Failed writes attempt to remove the temporary file and leave the previous snapshot intact.
+- `MinimalDataImporter` creates an in-memory cache of candle arrays by timeframe and symbol and uses explicit timestamp filters for reads. The inspected minimal importer holds its imported candle set in memory; that is a trade-off, not a general large-history streaming solution.
+- `trading_metadata.py` combines several exchange managers and calculates summary profitability, win-rate and drawdown fields. The inspected aggregation uses averages across exchange-level values for some metrics.
+
+### Engineering interpretation
+
+Useful:
+- explicit run-database size budgets and age-based pruning for disposable backtest/run history;
+- crash-safe periodic state snapshot via temporary file + atomic replace;
+- state snapshots with update time and PID, so stale snapshots can be detected;
+- explicit data timestamp interval and time-range filters.
+
+Cautions:
+- only prune disposable run/backtest databases. Never use an oldest-database policy on authoritative fills, balances, fees, audit evidence or portfolio ledger.
+- averaging individual exchange drawdowns is not mathematically equivalent to calculating drawdown from the combined portfolio equity curve. Recompute combined portfolio equity from aligned time series before reporting a global risk metric.
+- a full in-memory candle cache may be unsuitable for long, high-resolution, multi-asset histories; bound it, partition it or stream it.
+- OctoBot is GPL-3.0; this is a design reference unless a license review authorizes reuse.
+
+## 12. Superalgos — visual trading workflow and social signal transport
+
+**Reviewed files:** SingleMarketTradingBot, SingleMarketPortfolioBot, PortfolioManagerTradingBotsInterface, IncomingTradingSignals, OutgoingTradingSignals and Decentralized-Exchanges Wallets module at commit `9f0fb59edd4bae7afa08d06c366e0bcb48103aec`.
+
+### Observed implementation
+
+- The single-market trading and portfolio bot modules initialize a session, validate required upstream task nodes, initialize data/log path roots and run a process loop.
+- The process loop publishes heartbeats, assigns a process timestamp and rotates the main-loop log module per loop.
+- PortfolioManagerTradingBotsInterface defines a message boundary between portfolio management and managed trading bots, including check-in/check-out candle messages and event/formula confirmation.
+- IncomingTradingSignals resolves referenced signal definitions, validates that references exist and gathers incoming signals against the current candle.
+- OutgoingTradingSignals packages a signal with unique ID, timestamp, formula value, optional context, candle OHLC/time and signal-definition metadata before broadcasting it.
+- The DEX Wallets module can create a wallet or import one from a mnemonic/private key using ethers.
+
+### Security finding
+
+OutgoingTradingSignals evaluates the configured signal-context formula using JavaScript `eval`. This is a code-execution boundary. It is not safe to run untrusted workspace content or third-party visual plugins without isolation and explicit trust controls.
+
+The Wallets module handles private keys and mnemonics directly. That is not a pattern to copy into our current platform. No private-key import, seed phrase storage or signing service is authorized by this research; live signing and transaction broadcast remain disabled.
+
+### Engineering interpretation
+
+Potentially useful:
+- a clear signal envelope with unique ID, source formula, candle context and timestamp;
+- explicit portfolio-manager ↔ trading-bot check-in/check-out boundary;
+- process heartbeat and loop-scoped logging.
+
+Not suitable to copy without redesign:
+- dynamic eval of workspace-provided code;
+- in-process private key/mnemonic handling;
+- any signal bus that can directly trigger an execution action without the platform's risk gateway and human authorization.
+
+Superalgos has Apache-2.0 repository metadata, but all module dependencies and any included plugins/data have to be checked independently.
+
+## Additional cross-project cautions
+
+- A storage pruning policy must know the semantic class of the data. A maximum-size cap is reasonable for reproducible disposable run databases, but not for an authoritative transaction ledger.
+- Atomic state snapshots protect against partial-file replacement; they are not a full backup. A snapshot needs checksum, schema/version, freshness and a separate restore test.
+- Cross-venue aggregate risk must be calculated from combined, time-aligned equity/exposure data. Averaging per-venue drawdown percentages can hide concentration and correlation.
+- Signal transport and wallet custody are separate trust domains. Signals may be portable; private keys must remain isolated from research, data and strategy processes.
