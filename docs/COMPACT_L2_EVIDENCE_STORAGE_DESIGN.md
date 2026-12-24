@@ -1,6 +1,6 @@
 # Compact L2 Evidence Storage — Design
 
-Status: design only; no runtime/storage behavior changed.
+Status: Phase 1 prototype added on this branch; collectors, persistence, API and runtime storage behavior remain unchanged.
 Base: `feature/public-feed-soak-runner` at `6c59b4f7c2d090e227414874331458b4de6980f8`.
 Design branch: `design/compact-l2-evidence-storage`.
 
@@ -144,13 +144,13 @@ The API should validate a bounded recent tail from a trusted checkpoint rather t
 No runtime changes. Confirm schema and API compatibility.
 
 ### Phase 1 — pure event codec and replay engine
-Implement pure provider-neutral types/functions and unit tests without database writes:
-- encode Coinbase update changes;
-- encode Kraken update changes;
-- deterministic delta hash and event hash;
-- replay snapshot + deltas;
-- Kraken checksum validation after each replayed update;
-- reject gaps, reordering, tampering, wrong venue/instrument, decimal corruption and unsupported versions.
+Prototype implementation added:
+- `src/bot/venue_l2_event_codec.py`: versioned snapshot/update event type, exact decimal-string delta representation, raw-payload digest reference, deterministic event hash chain, strict epoch/index/lineage checks and bounded replay.
+- Coinbase changes are represented as ordered bid/ask deltas; zero quantity deletes a level.
+- Kraken v2 checksum is independently recalculated for the snapshot and after every replayed update, preserving decimal scale/trailing zeros.
+- Replay rejects missing/reordered events, tampering, wrong venue/instrument/market, cross-epoch histories, invalid deltas, crossed/empty books, unsupported schema and replay-limit overflow.
+- `tests/test_venue_l2_event_codec.py`: focused tests for ordered same-price changes, deletes, decimal scale, identity, gaps, reordering, tampering and Kraken checksum validation.
+- This is a pure prototype only. It is not connected to the collectors, database, API or live feed. Automated tests have not yet been executed; CI trigger verification remains pending.
 
 ### Phase 2 — shadow persistence
 Add new tables and dual-write compact events alongside existing full-book evidence in the disposable soak database only. Compare replayed books byte-for-byte/canonical-hash-for-hash with existing observations. Keep existing API reading legacy rows. Do not remove old writes yet.
@@ -176,7 +176,7 @@ Only after export verification and recovery tests, evaluate Parquet partitioning
 - Two-hour soak is considered only after the above passes.
 - No production/Railway writes, no real trading, no CEX execution.
 
-## 8. Open decisions before implementation
+## 8. Open decisions
 
 1. Confirm whether Coinbase can use authenticated `level2` in the intended deployment without exposing credentials to the soak runner. Until then `level2_batch` remains explicitly weaker.
 2. Choose checkpoint interval from measured replay and disk results.
