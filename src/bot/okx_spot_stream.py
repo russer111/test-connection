@@ -168,7 +168,7 @@ class OKXSpotStreamSupervisor:
         """Run one socket session; any protocol fault exits for a clean reconnect."""
         self._invalidate_session()
         self.state = OKXStreamState.SUBSCRIBING
-        await websocket.send(json.dumps(self.adapter.subscription_message(), separators=(",", ":")))
+        await websocket.send(json.dumps(self.adapter.subscription_message(self.adapter.INSTRUMENT), separators=(",", ":")))
         self.state = OKXStreamState.AWAITING_ACK
         expected = {("books", self.adapter.INSTRUMENT), ("trades", self.adapter.INSTRUMENT)}
         acknowledged: set[tuple[str, str]] = set()
