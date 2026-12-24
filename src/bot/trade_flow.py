@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -32,6 +33,9 @@ class AggregateTrade:
     event_time: datetime
     buyer_is_maker: bool
     source: str = "binance_spot_aggtrade"
+    raw_payload: dict[str, Any] | None = None
+    raw_payload_sha256: str | None = None
+    received_at: datetime | None = None
 
     @property
     def aggressor_side(self) -> str:
@@ -64,6 +68,14 @@ def _event_datetime(value: Any, field: str) -> datetime:
         raise ValueError(f"Invalid aggregate-trade {field}") from exc
 
 
+def _canonical_payload_sha256(payload: dict[str, Any]) -> str:
+    """Hash the parsed provider payload using stable JSON serialization."""
+    return hashlib.sha256(json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+
+
 def normalize_aggregate_trade(payload: dict[str, Any], expected_symbol: str | None = None) -> AggregateTrade:
     """Validate Binance aggTrade payload; never infer aggressor side from price movement."""
     if not isinstance(payload, dict) or payload.get("e") != "aggTrade":
@@ -92,6 +104,9 @@ def normalize_aggregate_trade(payload: dict[str, Any], expected_symbol: str | No
         trade_time=_event_datetime(payload.get("T"), "trade time"),
         event_time=_event_datetime(payload.get("E"), "event time"),
         buyer_is_maker=buyer_is_maker,
+        raw_payload=dict(payload),
+        raw_payload_sha256=_canonical_payload_sha256(payload),
+        received_at=datetime.now(UTC),
     )
 
 
@@ -126,6 +141,9 @@ def normalize_rest_aggregate_trade(
         event_time=trade_time,
         buyer_is_maker=normalized.buyer_is_maker,
         source="binance_spot_aggtrade_rest",
+        raw_payload=dict(payload),
+        raw_payload_sha256=_canonical_payload_sha256(payload),
+        received_at=datetime.now(UTC),
     )
 
 
