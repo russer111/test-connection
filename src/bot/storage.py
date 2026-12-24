@@ -1270,6 +1270,7 @@ class MarketStore:
             "paper_portfolio_valuation_snapshots",
             "aggregate_trade_records", "market_source_versions", "raw_spot_observations",
             "venue_spot_l2_evidence", "venue_spot_trade_evidence",
+            "venue_spot_stream_checkpoint",
             "canonical_root_registry_snapshots", "canonical_source_version_pins",
             "btc_quorum_risk_policy_snapshots", "btc_quorum_risk_policy_pins",
             "btc_policy_reviewer_keys", "btc_policy_reviewer_key_events",
