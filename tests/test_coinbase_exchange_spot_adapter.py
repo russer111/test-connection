@@ -103,7 +103,8 @@ def test_coinbase_trade_parser_skips_initial_last_match_and_deduplicates_match()
     }
     trade = adapter.parse_match_message(message, received_at=t)
     assert trade.trade_id == "123"
-    assert trade.taker_side == "buy"
+    assert trade.taker_side == "sell"
+    assert dict(trade.provider_metadata)["maker_side"] == "buy"
     payload = coinbase_trade_observation_to_storage_payload(trade)
     assert payload["venue_trade_id"] == "123"
     assert payload["quote_quantity"] == "15000.375"
@@ -140,11 +141,11 @@ def test_coinbase_stale_and_future_events_are_rejected_and_invalidate_book():
         adapter.apply_book_message(future, received_at=t)
 
 
-def test_coinbase_subscription_is_public_exchange_level2_and_matches_only():
+def test_coinbase_subscription_uses_unauthenticated_batch_l2_and_matches():
     assert CoinbaseExchangeSpotAdapter.subscription_message() == {
         "type": "subscribe",
         "product_ids": ["BTC-USD"],
-        "channels": ["level2", "matches"],
+        "channels": ["level2_batch", "matches"],
     }
     assert CoinbaseExchangeSpotAdapter.WS_URL == "wss://ws-feed.exchange.coinbase.com"
 
