@@ -1,4 +1,4 @@
-"""Isolated, read-only OKX Spot BTC-USDT WebSocket protocol adapter.
+"""Read-only OKX Spot WebSocket protocol adapter for one explicit instrument.
 
 No socket lifecycle, credentials, order placement, or execution authorization lives here.
 OKX's seqId/prevSeqId rules are intentionally implemented independently of Binance.
@@ -37,16 +37,16 @@ def okx_l2_observation_to_storage_payload(observation: L2BookObservation) -> dic
     lineage = observation.lineage
     if (
         observation.source_id != OKXSpotBTCUSDTAdapter.BOOK_SOURCE_ID
-        or lineage.provider_id != "okx"
-        or lineage.upstream_ids != ("okx.com",)
-        or lineage.instrument != OKXSpotBTCUSDTAdapter.INSTRUMENT
+        or lineage.provider_id != "okx_spot"
+        or lineage.upstream_ids != ("exchange:okx",)
+        or lineage.instrument != observation.instrument
         or lineage.market_type != "spot"
         or lineage.endpoint != OKXSpotBTCUSDTAdapter.BOOK_ENDPOINT
-        or observation.instrument != OKXSpotBTCUSDTAdapter.INSTRUMENT
+        or observation.instrument != f"{observation.base_asset}-{observation.quote_asset}"
         or observation.base_asset != "BTC"
         or observation.quote_asset != "USDT"
     ):
-        raise ValueError("L2 observation does not match the declared OKX Spot BTC-USDT lineage")
+        raise ValueError("L2 observation does not match the declared OKX Spot instrument lineage")
     return {
         "schema_version": 1,
         "source_id": observation.source_id,
@@ -81,16 +81,28 @@ class OKXSpotBTCUSDTAdapter:
     def __init__(
         self,
         *,
+        instrument: str = INSTRUMENT,
         max_levels: int = 400,
         max_event_age: timedelta = timedelta(seconds=5),
         max_future_skew: timedelta = timedelta(seconds=1),
     ) -> None:
-        if type(max_levels) is not int or not 1 <= max_levels <= 400:
+        if (
+            not isinstance(instrument, str)
+            or not instrument.isascii()
+            or instrument.count("-") != 1
+            or any(not part or not part.isalnum() for part in instrument.split("-"))
+            or instrument != instrument.upper()
+            or instrument.split("-")[0] == instrument.split("-")[1]
+        ):
+            raise ValueError("instrument must be an explicit uppercase BASE-QUOTE Spot pair")
+        if type(max_levels) is not int or not 1 <= max_levels <= 400,
             raise ValueError("max_levels must be an integer from 1 to 400")
         if not isinstance(max_event_age, timedelta) or max_event_age <= timedelta(0):
             raise ValueError("max_event_age must be a positive timedelta")
         if not isinstance(max_future_skew, timedelta) or max_future_skew < timedelta(0):
             raise ValueError("max_future_skew must be a non-negative timedelta")
+        self.INSTRUMENT = instrument
+        self.base_asset, self.quote_asset = instrument.split("-", 1)
         self.max_levels = max_levels
         self.max_event_age = max_event_age
         self.max_future_skew = max_future_skew
@@ -99,14 +111,18 @@ class OKXSpotBTCUSDTAdapter:
         self.asks: dict[Decimal, Decimal] = {}
         self.event_time: datetime | None = None
         self._last_payload: Mapping[str, Any] | None = None
+        self._snapshot_payload_sha256: str | None = None
+        self._snapshot_received_at: datetime | None = None
+        self._evidence_sha256: str | None = None
+        self._applied_event_count = 0
 
     @staticmethod
-    def subscription_message() -> dict[str, Any]:
+    def subscription_message(instrument: str = INSTRUMENT) -> dict[str, Any]:
         return {
             "op": "subscribe",
             "args": [
-                {"channel": "books", "instId": "BTC-USDT"},
-                {"channel": "trades", "instId": "BTC-USDT"},
+                {"channel": "books", "instId": instrument},
+                {"channel": "trades", "instId": instrument},
             ],
         }
 
@@ -160,12 +176,11 @@ class OKXSpotBTCUSDTAdapter:
             parsed[price] = quantity
         return parsed
 
-    @staticmethod
-    def _validate_envelope(message: Any, channel: str) -> Mapping[str, Any]:
+    def _validate_envelope(self, message: Any, channel: str) -> Mapping[str, Any]:
         if not isinstance(message, Mapping):
             raise OKXProtocolError("OKX message must be an object")
         arg = message.get("arg")
-        if not isinstance(arg, Mapping) or arg.get("channel") != channel or arg.get("instId") != "BTC-USDT":
+        if not isinstance(arg, Mapping) or arg.get("channel") != channel or arg.get("instId") != self.INSTRUMENT:
             raise OKXProtocolError("unexpected OKX channel or instrument")
         data = message.get("data")
         if not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], Mapping):
@@ -179,6 +194,10 @@ class OKXSpotBTCUSDTAdapter:
         self.asks.clear()
         self.event_time = None
         self._last_payload = None
+        self._snapshot_payload_sha256 = None
+        self._snapshot_received_at = None
+        self._evidence_sha256 = None
+        self._applied_event_count = 0
 
     def _validate_event_freshness(self, event_time: datetime, received_at: datetime) -> None:
         if received_at.tzinfo is None or received_at.utcoffset() is None:
@@ -259,9 +278,36 @@ class OKXSpotBTCUSDTAdapter:
         self.event_time = event_time
         self._last_payload = item
         payload_hash = canonical_payload_sha256(item)
+        if action == "snapshot":
+            self._snapshot_payload_sha256 = payload_hash
+            self._snapshot_received_at = received_at.astimezone(UTC)
+            self._applied_event_count = 0
+            self._evidence_sha256 = hashlib.sha256(
+                b"okx_spot-spot-l2-snapshot-v1:" + bytes.fromhex(payload_hash)
+            ).hexdigest()
+            previous_evidence = None
+        else:
+            if self._evidence_sha256 is None:
+                raise OKXSequenceError("OKX update has no persisted evidence checkpoint")
+            previous_evidence = self._evidence_sha256
+            self._applied_event_count += 1
+            self._evidence_sha256 = hashlib.sha256(
+                b"okx_spot-spot-l2-update-v1:"
+                + bytes.fromhex(previous_evidence)
+                + bytes.fromhex(payload_hash)
+            ).hexdigest()
+        bids = tuple((price, qty) for price, qty in sorted(self.bids.items(), reverse=True))
+        asks = tuple((price, qty) for price, qty in sorted(self.asks.items()))
+        normalized = {
+            "instrument": self.INSTRUMENT,
+            "sequence_id": str(seq_id),
+            "bids": [[format(price, "f"), format(qty, "f")] for price, qty in bids],
+            "asks": [[format(price, "f"), format(qty, "f")] for price, qty in asks],
+        }
+        normalized_hash = canonical_payload_sha256(normalized)
         lineage = SourceLineage(
-            provider_id="okx",
-            upstream_ids=("okx.com",),
+            provider_id="okx_spot",
+            upstream_ids=("exchange:okx",),
             instrument=self.INSTRUMENT,
             market_type="spot",
             endpoint=self.BOOK_ENDPOINT,
@@ -270,14 +316,22 @@ class OKXSpotBTCUSDTAdapter:
             source_id=self.BOOK_SOURCE_ID,
             lineage=lineage,
             instrument=self.INSTRUMENT,
-            base_asset="BTC",
-            quote_asset="USDT",
+            base_asset=self.base_asset,
+            quote_asset=self.quote_asset,
             event_time=event_time,
             received_at=received_at,
             sequence_id=str(seq_id),
-            bids=tuple((price, qty) for price, qty in sorted(self.bids.items(), reverse=True)),
-            asks=tuple((price, qty) for price, qty in sorted(self.asks.items())),
+            bids=bids,
+            asks=asks,
             raw_payload_sha256=payload_hash,
+            sequence_semantics="okx_seq_id_prev_seq_id",
+            snapshot_payload_sha256=self._snapshot_payload_sha256,
+            snapshot_received_at=self._snapshot_received_at,
+            applied_event_count=self._applied_event_count,
+            previous_evidence_sha256=previous_evidence,
+            evidence_sha256=self._evidence_sha256,
+            evidence_hash_semantics="okx_spot_l2_seqid_chain_v1",
+            normalized_book_sha256=normalized_hash,
         )
 
     @staticmethod
@@ -336,8 +390,8 @@ class OKXSpotBTCUSDTAdapter:
         event_time = self._timestamp(item.get("ts"))
         self._validate_event_freshness(event_time, received_at)
         lineage = SourceLineage(
-            provider_id="okx",
-            upstream_ids=("okx.com",),
+            provider_id="okx_spot",
+            upstream_ids=("exchange:okx",),
             instrument=self.INSTRUMENT,
             market_type="spot",
             endpoint=self.TRADE_ENDPOINT,
