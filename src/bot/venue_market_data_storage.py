@@ -92,3 +92,35 @@ class VenueSpotTradeEvidence(Base):
     raw_payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     normalized_payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     trade_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+
+class VenueSpotStreamCheckpoint(Base):
+    """Immutable provider-native stream heartbeat/cursor checkpoint."""
+
+    __tablename__ = "venue_spot_stream_checkpoint"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider_id", "instrument", "market_type", "sequence",
+            name="uq_venue_spot_stream_checkpoint_sequence",
+        ),
+        Index(
+            "ix_venue_spot_stream_checkpoint_latest",
+            "provider_id", "instrument", "received_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    instrument: Mapped[str] = mapped_column(String(40), nullable=False)
+    market_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    endpoint_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    last_trade_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    observed_trade_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cursor_confirmed: Mapped[bool] = mapped_column(nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    persisted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    raw_payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    previous_evidence_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    evidence_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    heartbeat_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
