@@ -150,8 +150,8 @@ Prototype implementation added:
 - Kraken v2 checksum is independently recalculated for the snapshot and after every replayed update, preserving decimal scale/trailing zeros.
 - Replay rejects missing/reordered events, tampering, wrong venue/instrument/market, cross-epoch histories, invalid deltas, crossed/empty books, unsupported schema and replay-limit overflow.
 - `tests/test_venue_l2_event_codec.py`: focused tests for ordered same-price changes, deletes, decimal scale, identity, gaps, reordering, tampering and Kraken checksum validation.
-- Follow-up hardening adds controlled validation for malformed snapshots, timestamps, predecessor hashes, positive replay/depth limits, and bounded book depth after updates.
-- Targeted and full repository CI completed successfully for the initial Phase 1 implementation (runs `51643585605` and `51643599067`). Follow-up hardening changes are awaiting their own CI run.
+- Follow-up hardening adds controlled validation for malformed snapshots, timestamps, predecessor hashes, positive replay/depth limits, and fail-closed behavior if replay would exceed the configured depth. It deliberately does not silently truncate levels, which could make later replay incomplete.
+- Initial Phase 1 CI passed (runs `51643585605` and `51643599067`). The hardened follow-up is under CI in runs `51647490007` and `51647496323`; final status is pending.
 - This is a pure prototype only. It is not connected to the collectors, database, API or live feed.
 
 ### Phase 2 — shadow persistence
