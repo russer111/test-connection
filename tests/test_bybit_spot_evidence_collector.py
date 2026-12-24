@@ -132,5 +132,40 @@ async def test_bybit_collector_persists_both_channels_before_healthy_state():
     assert len(store.books) == 1
     assert len(store.trades) == 1
     assert store.trades[0]["raw_payload_sha256"] == raw_digest
-    assert [item[2] for item in health] == ["starting", "healthy", "healthy"]
-    assert [item[4] for item in health] == [None, 101, 202]
+    # One persisted book and one persisted trade batch are both required.
+    assert [item[2] for item in health] == ["starting", "healthy"]
+    assert [item[4] for item in health] == [None, 202]
+
+
+@pytest.mark.asyncio
+async def test_bybit_collector_does_not_report_healthy_from_book_alone():
+    sample = _book_sample()
+
+    class FakeStore:
+        async def save_venue_spot_l2_evidence(self, payload):
+            return 101
+
+        async def save_venue_spot_trade_evidence(self, payload):
+            raise AssertionError("trade persistence must not be called")
+
+    class BookOnlyTransport:
+        async def run_once(self, instrument, on_book, on_trades):
+            await on_book(sample)
+            raise __import__("asyncio").CancelledError
+
+    health = []
+
+    async def on_health(provider, instrument, state, detail, row_id):
+        health.append((state, row_id))
+
+    with pytest.raises(__import__("asyncio").CancelledError):
+        await run_bybit_spot_evidence_collector(
+            store=FakeStore(),
+            instrument="BTCUSDT",
+            base_asset="BTC",
+            quote_asset="USDT",
+            on_health=on_health,
+            transport=BookOnlyTransport(),
+        )
+
+    assert health == [("starting", None)]
