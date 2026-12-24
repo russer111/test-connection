@@ -3852,3 +3852,17 @@ Commit: `dca8fb73b6db5c133b1210c92502a0bdab09245c`. Источник: https://sk
 - `5592bbcf989a5c70bdb6e0eed57d97a79804406b` — provenance ledger update.
 
 Источник протокольного требования: Binance Spot API docs, https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md
+
+
+### 25.12.2026 — итоговый synthesis и приоритеты внедрения
+
+Создан итоговый документ `knowledge_base/RESEARCH_SYNTHESIS_AND_ADOPTION_PRIORITIES.md`. Он сводит результаты глобального каталога, source-code audit, risk/data/analytics/storage research и новые документы knowledge base в целевую архитектуру, P0/P1/P2 приоритеты, лицензионные ограничения, список трёх изолированных прототипов и открытые engineering gates.
+
+Главный итог: не импортировать монолитный торговый бот. Сохранить собственную модульную архитектуру с venue-specific data adapters, авторитетным OLTP ledger, независимым analytical store, центральным fail-closed risk gateway, атомарными общими резервами, durable order intent/reconciliation, paper execution и DEX-specific quote/fee controls. CEX остаются read-only; live signing/broadcast/execution не разрешены.
+
+Документ также явно перечисляет, что исследование не доказывает: прибыльность стратегий, отсутствие уязвимостей в upstream проектах, корректность всех venue connectors, производительность Parquet на наших данных или готовность к live trading. Следующий этап — gap analysis против собственного canonical кода и benchmark, а не дальнейшее бесконечное расширение списка проектов.
+
+Commits:
+- `30a297f282de6de76ca7f1ed0d39eb64491beb99` — итоговый synthesis.
+- `8366f8e1db2cb324a273ce9d3ac5315c3267639c` — ссылка из knowledge base index.
+
