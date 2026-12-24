@@ -20,6 +20,7 @@ from sqlalchemy.engine import URL
 from bot.coinbase_exchange_spot_evidence_collector import (
     run_coinbase_exchange_spot_evidence_collector,
 )
+from bot.coinbase_exchange_spot_transport import CoinbaseExchangeSpotWebSocketTransport
 from bot.kraken_spot_v2_evidence_collector import (
     run_kraken_spot_v2_evidence_collector,
 )
@@ -211,6 +212,8 @@ async def run_soak(args: argparse.Namespace) -> Path:
             LOGGER.info("%s %s %s %s", provider, market, state, detail or "")
             last_health_states[provider] = (state, detail)
 
+    coinbase_stop_event = asyncio.Event()
+
     async def run_coinbase() -> None:
         await run_coinbase_exchange_spot_evidence_collector(
             store=store,
@@ -218,11 +221,13 @@ async def run_soak(args: argparse.Namespace) -> Path:
             base_asset=base,
             quote_asset=quote,
             on_health=report_health,
+            transport=CoinbaseExchangeSpotWebSocketTransport(evidence_depth=10),
+            stop_event=coinbase_stop_event,
         )
 
     async def run_kraken() -> None:
         await run_kraken_spot_v2_evidence_collector(
-            store=store, symbol=kraken_symbol, on_health=report_health,
+            store=store, symbol=kraken_symbol, on_health=report_health, depth=10,
         )
 
     tasks = [
@@ -271,6 +276,16 @@ async def run_soak(args: argparse.Namespace) -> Path:
                     # Cancelling WebSockets can take several seconds, so checking
                     # freshness only after cleanup creates a false-negative gate.
                     pre_shutdown_gate_snapshot = settling
+                    # Stop Coinbase only after a healthy preflight snapshot, then
+                    # let its transport consume one final native heartbeat proving
+                    # that no trade was left unconfirmed during shutdown.
+                    coinbase_stop_event.set()
+                    try:
+                        await asyncio.wait_for(asyncio.shield(tasks[0]), timeout=10.0)
+                    except TimeoutError as exc:
+                        raise RuntimeError(
+                            "Coinbase did not reach a cursor-confirmed graceful stop"
+                        ) from exc
                     break
                 await asyncio.sleep(0.2)
     finally:
@@ -285,8 +300,7 @@ async def run_soak(args: argparse.Namespace) -> Path:
             telemetry.write(json.dumps(final_snapshot, sort_keys=True, default=str) + "\n")
         await store.engine.dispose()
     if args.require_both_healthy:
-        gate_snapshot = pre_shutdown_gate_snapshot or final_snapshot
-        failure = _preflight_failure(gate_snapshot)
+        failure = _preflight_failure(final_snapshot)
         if failure is None and pre_shutdown_gate_snapshot is not None:
             failure = _final_cursor_failure(final_snapshot)
         if failure is not None:
