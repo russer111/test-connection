@@ -79,3 +79,12 @@ Before schema design is finalized, resolve:
 ## Boundaries
 
 This is a design document only. No DB instance, schema, migration, production code, Railway service, secret, wallet or live execution was touched. No PostgreSQL concurrency test has been run yet. The next valid evidence step is a disposable local PostgreSQL test harness, not a production database experiment.
+
+
+## Canonical implementation comparison (verified 25 Dec 2026)
+
+The current PaperPortfolio is keyed by strategy_id, and the reviewed record_paper_fill method uses a transaction but loads the portfolio with session.get(PaperPortfolio, strategy) and the position with a normal SELECT. Neither read applies FOR UPDATE. It then calculates new balances in Python and writes absolute ORM field values. The event_key unique constraint prevents replay of the same key but not two distinct keys racing on the same portfolio.
+
+This makes the lost-update/overspend scenario credible under concurrent PostgreSQL Read Committed transactions, but it has not been reproduced. Current portfolios are strategy-isolated; the immediate risk is concurrent fills within one strategy portfolio. Future shared capital introduces a broader cross-strategy race unless all writers serialize on the same shared portfolio/account row.
+
+The local environment used for this audit has no psql, postgres server, Docker, Podman, psycopg or psycopg2. Outbound DNS is unavailable, so a PostgreSQL package/image could not be fetched. Therefore no real PostgreSQL concurrency result is claimed. The 10-case concurrency matrix remains pending. Do not treat SQLite unit tests as proof of PostgreSQL locking behavior.
