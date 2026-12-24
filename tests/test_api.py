@@ -2,11 +2,12 @@ import asyncio
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from decimal import Decimal
+from types import SimpleNamespace
 
-from fastapi.testclient import TestClient
 import httpx
+import pytest
+from fastapi.testclient import TestClient
 
 from bot.api import (
     _btc_data_quality,
@@ -15,8 +16,10 @@ from bot.api import (
     _redact_protection_payload,
     create_app,
 )
-from bot.storage import MarketStore
+from bot.okx_spot_adapter import OKXSpotBTCUSDTAdapter
+from bot.okx_spot_evidence_collector import run_okx_spot_evidence_collector
 from bot.paper_observer import start_paper_run
+from bot.storage import MarketStore
 from bot.providers.okx_copytrading import OKXLeadTrader, OKXLeaderboardPage
 
 
@@ -2377,8 +2380,15 @@ def test_okx_venue_selection_recomputes_book_and_raw_trade_integrity(monkeypatch
     now = datetime.now(UTC)
     event_time = datetime.fromtimestamp(int(now.timestamp() * 1000) / 1000, tz=UTC)
     snapshot_digest = "a" * 64
+    sequence_metadata = {"seq_id": 100, "prev_seq_id": -1, "action": "snapshot"}
+    metadata_digest = hashlib.sha256(json.dumps(
+        sequence_metadata, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
+    ).encode("utf-8")).hexdigest()
     book_chain = hashlib.sha256(
-        b"okx_spot-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_digest)
+        b"okx_spot-spot-l2-snapshot-v2:"
+        + bytes.fromhex(snapshot_digest)
+        + bytes.fromhex(metadata_digest)
     ).hexdigest()
     normalized_book = {
         "instrument": "BTCUSDT",
@@ -2401,7 +2411,7 @@ def test_okx_venue_selection_recomputes_book_and_raw_trade_integrity(monkeypatch
         upstream_ids=["exchange:okx"],
         sequence_semantics="okx_seq_id_prev_seq_id",
         sequence_id="100",
-        sequence_metadata={"seq_id": 100, "prev_seq_id": -1, "action": "snapshot"},
+        sequence_metadata=sequence_metadata,
         event_time=event_time,
         received_at=now,
         snapshot_received_at=now,
@@ -2411,7 +2421,7 @@ def test_okx_venue_selection_recomputes_book_and_raw_trade_integrity(monkeypatch
         normalized_book_sha256=normalized_digest,
         previous_evidence_sha256=None,
         evidence_sha256=book_chain,
-        evidence_hash_semantics="okx_spot_l2_seqid_chain_v1",
+        evidence_hash_semantics="okx_spot_l2_seqid_chain_v2",
         applied_event_count=0,
         observation_payload={"bids": normalized_book["bids"], "asks": normalized_book["asks"]},
     )
@@ -2487,10 +2497,13 @@ def test_okx_venue_selection_recomputes_book_and_raw_trade_integrity(monkeypatch
         book.sequence_metadata["prev_seq_id"] = -1
 
         book.sequence_metadata["action"] = "update"
+        book.sequence_metadata["prev_seq_id"] = 99
         invalid_action = client.get(url)
         assert invalid_action.status_code == 200
         assert invalid_action.json()["active_provider"] is None
+        assert invalid_action.json()["providers"]["okx_spot"]["book_integrity_valid"] is False
         book.sequence_metadata["action"] = "snapshot"
+        book.sequence_metadata["prev_seq_id"] = -1
 
         trade.trade_payload["px"] = "50001"
         raw_tampered = client.get(url)
