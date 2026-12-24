@@ -324,8 +324,9 @@ async def run_kraken_spot_v2_evidence_collector(
     symbol: str,
     on_health: HealthCallback,
     stream: KrakenSpotV2Stream | None = None,
+    depth: int = 100,
 ) -> None:
-    adapter = KrakenSpotV2Adapter(symbol=symbol)
+    adapter = KrakenSpotV2Adapter(symbol=symbol, depth=depth)
     ready = {"book": False, "trade": False}
     last_row_id: int | None = None
 
