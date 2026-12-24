@@ -293,7 +293,9 @@ def _coinbase_exchange_spot_trade_evidence_integrity(
             return False
         raw_id = raw.get("trade_id")
         if (
-            isinstance(raw_id, bool) or not isinstance(raw_id, int)
+            isinstance(raw_id, bool)
+            or not isinstance(raw_id, (int, str))
+            or not str(raw_id).isascii() or not str(raw_id).isdigit()
             or str(raw_id) != row.venue_trade_id
             or raw.get("type") != "match"
             or raw.get("product_id") != f"{base_asset}-{quote_asset}"
