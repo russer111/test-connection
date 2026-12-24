@@ -149,6 +149,8 @@ class CoinbaseExchangeSpotWebSocketTransport:
                     continue
 
                 if kind == "heartbeat":
+                    if message.get("product_id") != product_id:
+                        raise ConnectionError("Coinbase heartbeat product_id does not match subscription")
                     sequence = message.get("sequence")
                     last_trade = message.get("last_trade_id")
                     if type(sequence) is not int or sequence < 0:
