@@ -665,6 +665,24 @@ def create_app(
                         expected_book_evidence is not None
                         and book.evidence_sha256 == expected_book_evidence
                     )
+                if book_integrity and provider != "binance":
+                    try:
+                        stored_book = book.observation_payload
+                        normalized_book = {
+                            "instrument": book.instrument,
+                            "sequence_id": book.sequence_id,
+                            "bids": stored_book["bids"],
+                            "asks": stored_book["asks"],
+                        }
+                        expected_normalized_book = hashlib.sha256(json.dumps(
+                            normalized_book, sort_keys=True, separators=(",", ":"),
+                            ensure_ascii=False, allow_nan=False,
+                        ).encode("utf-8")).hexdigest()
+                        book_integrity = (
+                            expected_normalized_book == book.normalized_book_sha256
+                        )
+                    except (KeyError, TypeError, ValueError):
+                        book_integrity = False
             trade_integrity = (
                 digest_valid(trade.raw_payload_sha256)
                 and digest_valid(trade.normalized_payload_sha256)
@@ -711,7 +729,7 @@ def create_app(
                         and bool(trade.venue_trade_id)
                         and expected_trade_digest == trade.normalized_payload_sha256
                     )
-                    if provider == "binance":
+                    if provider in {"binance", "okx_spot"}:
                         expected_raw_digest = hashlib.sha256(json.dumps(
                             trade.trade_payload, sort_keys=True, separators=(",", ":"),
                             ensure_ascii=False, allow_nan=False,
@@ -719,7 +737,29 @@ def create_app(
                         trade_integrity = (
                             trade_integrity
                             and expected_raw_digest == trade.raw_payload_sha256
-                            and trade_sequence_valid
+                        )
+                    if provider == "binance":
+                        trade_integrity = trade_integrity and trade_sequence_valid
+                    elif provider == "okx_spot":
+                        raw = trade.trade_payload
+                        raw_ts = raw.get("ts")
+                        try:
+                            raw_event_time = datetime.fromtimestamp(int(raw_ts) / 1000, tz=UTC)
+                        except (TypeError, ValueError, OverflowError, OSError):
+                            raw_event_time = None
+                        trade_integrity = (
+                            trade_integrity
+                            and raw.get("instId") == normalized
+                            and raw.get("tradeId") == trade.venue_trade_id
+                            and raw.get("px") == format(price, "f")
+                            and raw.get("sz") == format(base_quantity, "f")
+                            and raw.get("side") == trade.side
+                            and isinstance(raw.get("count"), str)
+                            and raw["count"].isascii()
+                            and raw["count"].isdigit()
+                            and int(raw["count"]) >= 1
+                            and raw.get("source") in {"0", "1"}
+                            and raw_event_time == trade_event_time
                         )
                 except (InvalidOperation, TypeError, ValueError, AttributeError):
                     trade_integrity = False
