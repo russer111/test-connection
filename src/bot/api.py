@@ -652,6 +652,7 @@ def create_app(
         now = datetime.now(UTC)
         max_book_age_seconds = 15
         max_trade_ingest_age_seconds = 30
+        max_coinbase_heartbeat_age_seconds = 3
         try:
             books = await market_store.get_venue_spot_l2_evidence(normalized)
             trades_by_provider = await market_store.get_venue_spot_trade_evidence(
@@ -925,7 +926,7 @@ def create_app(
                         and latest_checkpoint.observed_trade_id == latest_trade_id
                         and latest_checkpoint.last_trade_id == latest_trade_id
                         and latest_trade_id is not None
-                        and -1 <= checkpoint_age <= max_trade_ingest_age_seconds
+                        and -1 <= checkpoint_age <= max_coinbase_heartbeat_age_seconds
                     )
                 except (InvalidOperation, TypeError, ValueError, AttributeError, OverflowError):
                     coinbase_checkpoint_valid = False
