@@ -64,10 +64,20 @@ def test_kraken_v2_snapshot_and_update_validate_crc32_and_preserve_decimal_scale
     next_bids = dict(bids)
     next_bids.pop(Decimal("59999.00"))
     next_bids[Decimal("59998.00")] = Decimal("4.00000000")
-    update = book_message(
-        adapter, "update", bids=next_bids,
-        asks=asks, event_time=received - timedelta(milliseconds=50),
-    )
+    update = {
+        "channel": "book",
+        "type": "update",
+        "data": [{
+            "symbol": adapter.symbol,
+            "bids": [
+                {"price": "59999.00", "qty": "0"},
+                {"price": "59998.00", "qty": "4.00000000"},
+            ],
+            "asks": [],
+            "checksum": kraken_v2_book_checksum(next_bids, asks),
+            "timestamp": stamp(received - timedelta(milliseconds=50)),
+        }],
+    }
     updated = adapter.apply_book_message(update, received_at=received)
     assert updated.applied_event_count == 1
     assert updated.previous_evidence_sha256 == evidence.evidence_sha256
