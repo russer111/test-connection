@@ -270,3 +270,33 @@ Added read-only prototype prototypes/thorchain_quote_guard.py and 13 tests. Loca
 Deeper source review confirms the current boundary: portfolio config permits only USD base currency; paper portfolio has one cash_balance; a fill is rejected unless market quote currency equals that portfolio's base currency; positions do not carry quote/cost currency; ledger cash_delta and realized_pnl have no first-class currency columns; equity snapshots and valuation are USD-only. This is an explicit current limitation, not a defect if the single-currency mode is intended.
 
 Added MULTI_CURRENCY_LEDGER_AND_VALUATION.md with an architecture based on native currency cashbooks, settled/unsettled/reserved balances, immutable double-entry postings, explicit FX conversion events, per-currency cost basis, multi-hop conversion provenance and fail-closed NAV coverage. QuantConnect LEAN CashBook documentation is used as a design reference (not code copied). No schema or runtime changes.
+
+
+## Audit checkpoint 25 Dec 2026 — source-boundary refinements and prototype validation
+
+### GAP-002 refined
+Canonical code already computes an intent fingerprint in PaperExecutionController and persists it in the risk event. The missing control is a comparison of that stored fingerprint with the exact fill attributes at PaperBroker/storage persistence boundary. record_paper_fill checks risk event ID/key, NORMAL state, strategy and allowed flag but does not inspect payload.intent_fingerprint. The current controller regression test for changed order with reused event key tests risk-event idempotency, not direct fingerprint comparison at the ledger boundary. A negative storage-boundary test is required.
+
+### GAP-001 refined
+record_paper_fill reads PaperPortfolio and PaperPosition without FOR UPDATE, computes updated cash/position in Python and writes absolute ORM values. Unique event_key only prevents duplicate same-key replay, not concurrent different intents. This is a credible lost-update/overspend risk under PostgreSQL Read Committed, not a reproduced exploit. Portfolios are currently strategy-keyed, so present risk is concurrent fills within one strategy; future shared portfolio increases scope. Environment had no psql/postgres/Docker/Podman/psycopg and outbound DNS was unavailable; real PostgreSQL concurrency tests remain pending.
+
+### GAP-003
+Confirmed USD-only paper portfolio config/valuation, one cash_balance per strategy, one quote currency per portfolio, no quote currency on position cost basis, and USD-only equity snapshots. Added MULTI_CURRENCY_LEDGER_AND_VALUATION.md with native-currency cashbooks, explicit FX events, multi-currency postings and fail-closed FX provenance. QuantConnect LEAN CashBook docs used as design reference only.
+
+### GAP-004
+Added THORCHAIN_QUOTE_VALIDATION_AND_ECONOMICS.md and read-only quote guard prototype. THORChain official docs: 1e8 base units; 10-minute quote lifetime; 1 quote request/sec/IP; fees in multiple currencies/steps; minimum input and dust; liquidity_tolerance_bps; streaming output/timing; no caching inbound addresses; halt/pause checks. Existing canonical provider has retry/backoff but returns raw quote JSON after minimal checks.
+
+### Local isolated prototype tests
+- GAP-002 intent fingerprint: 12/12 passed.
+- GAP-004 THORChain quote guard: 15/15 passed.
+- Combined local run: **27/27 passed** under Python 3.13.
+- Qualification: repository checkout was unavailable due outbound DNS; harnesses were reconstructed from fetched committed source/test content. These are not byte-for-byte GitHub checkout tests and not CI. No PostgreSQL test was run.
+
+### New research files
+- THORCHAIN_QUOTE_VALIDATION_AND_ECONOMICS.md
+- MULTI_CURRENCY_LEDGER_AND_VALUATION.md
+- prototypes/thorchain_quote_guard.py
+- prototypes/test_thorchain_quote_guard.py
+- Updated ATOMIC_SHARED_CAPITAL_RESERVATIONS.md with canonical race comparison.
+
+Catalog: 18 records. Research branch remains isolated; no merge. No canonical production code, DB schema/migration, Railway, secrets, wallets or live execution changed. GitLab external backup remains NOT CONFIRMED.
