@@ -38,6 +38,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--market", default="BTC:USD", help="Exact BASE:QUOTE market; default BTC:USD")
     parser.add_argument("--duration-seconds", type=int, default=900)
     parser.add_argument("--sample-interval-seconds", type=int, default=15)
+    parser.add_argument("--require-both-healthy", action="store_true", help="Fail unless both providers persist book and trade evidence; Coinbase must also persist heartbeat checkpoints.")
     args = parser.parse_args()
     args.market = args.market.strip().upper()
     parts = args.market.split(":")
@@ -91,6 +92,22 @@ async def _snapshot(store: MarketStore, db_path: Path, market: str) -> dict[str,
         "sqlite_page_bytes": page_size * page_count,
         "database_file_bytes": db_path.stat().st_size if db_path.exists() else 0,
     }
+
+
+def _preflight_failure(snapshot: dict[str, Any]) -> str | None:
+    heartbeats = {row["service_name"]: row for row in snapshot["heartbeats"]}
+    for provider, service in (("coinbase_exchange", "soak_coinbase_exchange_spot"), ("kraken_spot", "soak_kraken_spot")):
+        heartbeat = heartbeats.get(service)
+        if heartbeat is None or heartbeat["status"] != "healthy":
+            status = "missing" if heartbeat is None else str(heartbeat["status"])
+            return f"{provider} is not healthy at preflight end (status={status})"
+        if snapshot["l2_rows_by_provider"].get(provider, 0) < 1:
+            return f"{provider} has no persisted L2 evidence"
+        if snapshot["trade_rows_by_provider"].get(provider, 0) < 1:
+            return f"{provider} has no persisted trade evidence"
+    if snapshot["checkpoint_rows"] < 1:
+        return "Coinbase has no persisted heartbeat checkpoint evidence"
+    return None
 
 
 async def run_soak(args: argparse.Namespace) -> Path:
@@ -177,6 +194,10 @@ async def run_soak(args: argparse.Namespace) -> Path:
         with telemetry_path.open("a", encoding="utf-8") as telemetry:
             telemetry.write(json.dumps(final_snapshot, sort_keys=True, default=str) + "\n")
         await store.engine.dispose()
+    if args.require_both_healthy:
+        failure = _preflight_failure(final_snapshot)
+        if failure is not None:
+            raise RuntimeError(f"Public-feed health gate failed: {failure}; artifacts saved to {run_dir}")
     return run_dir
 
 
