@@ -41,7 +41,7 @@ def build_kraken_l2_evidence(observation: Any) -> dict[str, Any]:
         "market_type": "spot",
         "endpoint_id": ENDPOINT_ID,
         "upstream_ids": list(UPSTREAM_IDS),
-        "sequence_semantics": "kraken_crc32",
+        "sequence_semantics": observation.sequence_semantics,
         "sequence_id": None,
         "sequence_metadata": {
             "checksum_valid": True,
