@@ -72,6 +72,31 @@ async def _snapshot(store: MarketStore, db_path: Path, market: str) -> dict[str,
         checkpoint_count = int((await connection.execute(
             text("SELECT COUNT(*) FROM venue_spot_stream_checkpoint")
         )).scalar_one())
+        latest_coinbase_trade_id = (await connection.execute(text(
+            "SELECT CAST(venue_trade_id AS INTEGER) FROM venue_spot_trade_evidence "
+            "WHERE provider_id = 'coinbase_exchange' AND instrument = :instrument "
+            "ORDER BY id DESC LIMIT 1"
+        ), {"instrument": market.replace(":", "")})).scalar_one_or_none()
+        latest_coinbase_checkpoint = (await connection.execute(text(
+            "SELECT last_trade_id, observed_trade_id, cursor_confirmed, received_at "
+            "FROM venue_spot_stream_checkpoint "
+            "WHERE provider_id = 'coinbase_exchange' AND instrument = :instrument "
+            "AND market_type = 'spot' ORDER BY received_at DESC, id DESC LIMIT 1"
+        ), {"instrument": market.replace(":", "")})).mappings().first()
+        coinbase_cursor_confirmed = False
+        if latest_coinbase_trade_id is not None and latest_coinbase_checkpoint is not None:
+            checkpoint_time = latest_coinbase_checkpoint["received_at"]
+            if isinstance(checkpoint_time, str):
+                checkpoint_time = datetime.fromisoformat(checkpoint_time.replace("Z", "+00:00"))
+            if checkpoint_time.tzinfo is None:
+                checkpoint_time = checkpoint_time.replace(tzinfo=UTC)
+            checkpoint_age = (datetime.now(UTC) - checkpoint_time.astimezone(UTC)).total_seconds()
+            coinbase_cursor_confirmed = bool(
+                latest_coinbase_checkpoint["cursor_confirmed"] is True
+                and latest_coinbase_checkpoint["observed_trade_id"] == latest_coinbase_trade_id
+                and latest_coinbase_checkpoint["last_trade_id"] == latest_coinbase_trade_id
+                and 0 <= checkpoint_age <= 5
+            )
         heartbeats = (await connection.execute(text(
             "SELECT service_name, status, last_heartbeat_at, last_success_at, last_error "
             "FROM service_heartbeats WHERE service_name IN "
@@ -87,6 +112,7 @@ async def _snapshot(store: MarketStore, db_path: Path, market: str) -> dict[str,
         "l2_rows_by_provider": {row["provider_id"]: int(row["row_count"]) for row in l2_counts},
         "trade_rows_by_provider": {row["provider_id"]: int(row["row_count"]) for row in trade_counts},
         "checkpoint_rows": checkpoint_count,
+        "coinbase_cursor_confirmed": coinbase_cursor_confirmed,
         "health_events_file": "health-events.jsonl",
         "heartbeats": [dict(row) for row in heartbeats],
         "sqlite_page_bytes": page_size * page_count,
@@ -107,6 +133,8 @@ def _preflight_failure(snapshot: dict[str, Any]) -> str | None:
             return f"{provider} has no persisted trade evidence"
     if snapshot["checkpoint_rows"] < 1:
         return "Coinbase has no persisted heartbeat checkpoint evidence"
+    if not snapshot.get("coinbase_cursor_confirmed", False):
+        return "Coinbase latest persisted trade cursor is not confirmed by a fresh heartbeat"
     return None
 
 
@@ -185,6 +213,21 @@ async def run_soak(args: argparse.Namespace) -> Path:
                 if remaining <= 0:
                     break
                 await asyncio.sleep(min(args.sample_interval_seconds, remaining))
+        if args.require_both_healthy:
+            # A trade may arrive just after the final periodic heartbeat. Keep
+            # collectors running briefly so the next native heartbeat can prove
+            # that the latest persisted match cursor is complete.
+            settle_deadline = asyncio.get_running_loop().time() + 10.0
+            while asyncio.get_running_loop().time() < settle_deadline:
+                settling = await _snapshot(store, db_path, args.market)
+                states = {row["service_name"]: row["status"] for row in settling["heartbeats"]}
+                if (
+                    settling["coinbase_cursor_confirmed"]
+                    and states.get("soak_coinbase_exchange_spot") == "healthy"
+                    and states.get("soak_kraken_spot") == "healthy"
+                ):
+                    break
+                await asyncio.sleep(0.2)
     finally:
         for task in tasks:
             task.cancel()
