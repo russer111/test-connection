@@ -33,6 +33,7 @@ It is not a cache of arbitrary copied repositories, and it is not permission to 
 - [Risk intent fingerprint reference model](RISK_INTENT_FINGERPRINT_REFERENCE_MODEL.md)
 - [Atomic shared-capital reservation design](ATOMIC_SHARED_CAPITAL_RESERVATIONS.md)
 - [THORChain quote validation and economics](THORCHAIN_QUOTE_VALIDATION_AND_ECONOMICS.md)
+- [Multi-currency ledger and valuation design](MULTI_CURRENCY_LEDGER_AND_VALUATION.md)
 - [THORChain quote guard prototype](prototypes/thorchain_quote_guard.py)
 - [THORChain quote guard tests](prototypes/test_thorchain_quote_guard.py)
 - [Risk intent fingerprint prototype](prototypes/risk_intent_fingerprint.py)
