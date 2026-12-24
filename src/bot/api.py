@@ -767,7 +767,7 @@ def create_app(
             trade_event_age = (now - utc(trade.event_time)).total_seconds()
             trade_fresh = (
                 -1 <= trade_ingest_age <= max_trade_ingest_age_seconds
-                and (provider != "binance" or -1 <= trade_event_age <= max_trade_ingest_age_seconds)
+                and (provider not in {"binance", "okx_spot"} or -1 <= trade_event_age <= max_trade_ingest_age_seconds)
             )
             roots_book = tuple(book.upstream_ids or ())
             roots_trade = tuple(trade.upstream_ids or ())
