@@ -4206,3 +4206,20 @@ Controller выполняет reconcile до вызова ledger writer, но э
 Источники: https://help.1inch.com/en/articles/16881469-understanding-partial-fills-and-split-routes-in-your-swap ; https://docs.0x.org/docs/introduction/quickstart/swap-tokens-with-0x-swap-api ; https://docs.0x.org/docs/introduction/api-issues ; https://developers.uniswap.org/docs/trading/swapping-api/start-building/integration-guide ; https://dev.thorchain.org/concepts/delays.html ; https://dev.thorchain.org/swap-guide/fees-and-wait-times.html ; https://docs.chainflip.io/protocol/swapping-basics ; https://docs.uniswap.org/docs/liquidity/overview .
 
 Disposition: 1inch/0x/Uniswap/Chainflip — reference only; THORChain — protocol-specific adapter candidate; concentrated LP — future experimental module, not initial trading scope. Review based on official docs, not complete source/security audit. No package install, no SDK/test run, no wallets/keys/approvals/signing/broadcast, no production changes, no Railway spend. GitLab transcript backup not confirmed.
+
+
+## 2026-12-25 — MEV, liquidity integrity and execution quality audit
+
+Продолжено исследование MEV/sandwich, ликвидности и качества рыночных данных.
+
+Проверены официальные источники:
+- ethereum.org MEV: transaction ordering/inclusion/exclusion создают MEV; sandwich использует ожидаемое price impact сделки и ухудшает исполнение пользователя. https://ethereum.org/developers/docs/mev/
+- Flashbots Protect: приватный mempool path скрывает транзакцию от public-mempool frontrunners/sandwich bots, доступны настройки приватности/скорости/возвратов. Это Ethereum-specific mitigation, не универсальная гарантия защиты от всех MEV/сетей/строителей. https://docs.flashbots.net/flashbots-protect/overview
+- Binance Spot WebSocket: diff-depth с U/u sequence IDs; snapshot+buffered events должны собираться по venue rules; SBE depth 10ms, BBO SBE auto-culling под нагрузкой означает, что промежуточные устаревшие события могут быть отброшены. https://developers.binance.com/docs/binance-spot-api-docs/web-socket-streams ; https://github.com/binance/binance-spot-api-docs/blob/master/sbe-market-data-streams.md
+- Uniswap: price impact зависит от размера сделки и pool liquidity, меняется с состоянием пула. https://support.uniswap.org/hc/en-us/articles/40074715860365-What-is-price-impact
+
+Создан документ `MEV_LIQUIDITY_INTEGRITY_AND_EXECUTION_QUALITY.md`, commit `0f4f46c2329f113f5656b39e8e3ea442b2c6476a`; добавлен в INDEX (отдельный commit). Документ фиксирует требования: private routing не считать гарантией и не делать fallback на public RPC незаметно; строить DEX price-impact curve по размерам; CEX BBO/snapshot/diff/trades не смешивать; book sequence gaps инвалидируют книгу до resnapshot; хранить event/receive/process timestamps; manipulation signals (cancel intensity, order lifetime, persistence, trade-to-book, refill, pool churn) вероятностные, не доказательство spoofing; реалистичный paper simulator учитывает latency, adverse price move, partial fills, refunds, capital lock, fees/gas.
+
+Добавлена 15-case paper test matrix (не запускалась). CEX остаётся read-only, никаких ордеров CEX не размещаем. Flashbots/MEV — только reference/design candidate; live transaction signing/broadcast не разрешены.
+
+Никакие пакеты/тесты не запускались, exchange accounts/RPC/wallets/keys не подключались, транзакции не подписывались и не отправлялись. Production/DB/schema/CI/Railway не менялись. GitLab backup актуального transcript не подтверждён.
