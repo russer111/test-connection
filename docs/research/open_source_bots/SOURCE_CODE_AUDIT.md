@@ -326,3 +326,76 @@ Superalgos has Apache-2.0 repository metadata, but all module dependencies and a
 - Atomic state snapshots protect against partial-file replacement; they are not a full backup. A snapshot needs checksum, schema/version, freshness and a separate restore test.
 - Cross-venue aggregate risk must be calculated from combined, time-aligned equity/exposure data. Averaging per-venue drawdown percentages can hide concentration and correlation.
 - Signal transport and wallet custody are separate trust domains. Signals may be portable; private keys must remain isolated from research, data and strategy processes.
+
+
+## 13. Freqtrade — strategy contract, backtest safeguards and FreqAI
+
+**Reviewed files:** IStrategy, Backtesting and IFreqaiModel at commit `98b7264b67284b0d5b50d6886e88d46528e5be31`.
+
+### Strategy contract
+
+The strategy interface makes key risk/behavior choices explicit:
+- minimal ROI, stoploss, trailing-stop parameters and custom stoploss callbacks;
+- maximum open trades and long/short capability;
+- entry/exit order type and time-in-force;
+- `process_only_new_candles` to avoid recalculating every candle when not needed;
+- `startup_candle_count` for indicator warmup;
+- position adjustment disabled by default and bounded by a configurable max adjustment count;
+- data provider and wallet access are explicit strategy dependencies.
+
+This is useful because strategy assumptions are declarative and can be validated before the strategy starts. Position adjustment should not be enabled without a separate exposure cap and test plan.
+
+### Backtest contract
+
+The backtesting class sets `dry_run = True`, builds per-pair tick-size data, stores strategy run IDs and result content, and contains paths for rejected signals, exited trades and analysis results. It also updates liquidation prices for leveraged modes.
+
+Potential adaptation:
+- make every strategy's warmup, order type, max positions, stop rules, adjustment policy and data dependencies visible in the registry;
+- record rejected signals, not just filled trades;
+- pin tick/lot rules over time;
+- treat dry-run as a distinct runtime mode with explicit guardrails.
+
+### FreqAI
+
+IFreqaiModel wraps feature transforms/pipelines, model metadata, training queues, correlation dataframes, train/inference timing and model persistence. This is a useful offline research pattern, but model persistence and continual learning can create storage and reproducibility issues. For our project, AI remains paused; no FreqAI component or provider is being introduced.
+
+## 14. RQAlpha — pre-trade price and cash validators
+
+**Reviewed files:** PriceValidator and CashValidator at commit `4384c20ad791a2b72491eff3b8abfeefefb13b1f`.
+
+Observed:
+- PriceValidator checks limit orders against instrument limit-up and limit-down values before submission.
+- CashValidator computes cash occupation from instrument, frozen price, quantity, position direction and trading date, then adds estimated transaction costs and compares against available cash.
+- The validators return explicit rejection reasons instead of silently adjusting orders.
+- The price validator rounds price limits to four decimal places and contains a TODO about moving rounding into the data source.
+
+Interpretation:
+- Pre-trade affordability should include estimated commissions/transaction costs and instrument-specific rules.
+- Reject with a reason when the proposed order violates a price collar or capital limit.
+- Do not copy the four-decimal rounding into crypto. Our instruments have venue-specific tick size and lot size, and exact decimal precision must be used.
+- RQAlpha's custom commercial-use restriction remains binding; this is design analysis only.
+
+## 15. vn.py — pluggable historical database boundary
+
+**Reviewed file:** BaseDatabase at commit `799f1db7b46e9d71e1362927a0af9eab00c62ae4`.
+
+Observed:
+- The database layer is an abstract interface for saving/loading bars and ticks, deleting ranges and retrieving bar/tick overviews.
+- A configured database driver is dynamically imported by name; if the driver is missing, the code falls back to a SQLite driver.
+- Database timezone is explicit; incoming datetimes are converted to configured DB timezone and stored without timezone metadata.
+- Load methods return Python lists of BarData/TickData for the requested time range.
+
+Interpretation:
+- A pluggable storage-driver boundary and data-overview APIs are useful.
+- The fallback-to-SQLite behavior should be explicit in operational health so an unexpected driver failure does not silently change storage performance.
+- Returning a full list can use large memory for high-resolution history; prefer paginated/streaming reads for long time ranges.
+- Converting aware datetimes to naive database timestamps can create ambiguity unless the configured timezone and normalization contract are persisted with the dataset.
+
+## New source links
+
+- [Freqtrade strategy interface](https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/strategy/interface.py)
+- [Freqtrade backtesting](https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/optimize/backtesting.py)
+- [FreqAI model interface](https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/freqai/freqai_interface.py)
+- [RQAlpha price validator](https://github.com/ricequant/rqalpha/blob/4384c20ad791a2b72491eff3b8abfeefefb13b1f/rqalpha/mod/rqalpha_mod_sys_risk/validators/price_validator.py)
+- [RQAlpha cash validator](https://github.com/ricequant/rqalpha/blob/4384c20ad791a2b72491eff3b8abfeefefb13b1f/rqalpha/mod/rqalpha_mod_sys_risk/validators/cash_validator.py)
+- [vn.py database abstraction](https://github.com/vnpy/vnpy/blob/799f1db7b46e9d71e1362927a0af9eab00c62ae4/vnpy/trader/database.py)
