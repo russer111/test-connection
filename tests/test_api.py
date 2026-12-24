@@ -2782,3 +2782,104 @@ async def test_okx_real_adapter_collector_storage_and_api_selection_end_to_end(t
         assert payload["providers"]["okx_spot"]["trade_integrity_valid"] is True
     finally:
         await store.close()
+
+
+@pytest.mark.parametrize("break_history", [False, True])
+def test_kraken_venue_selection_requires_complete_persisted_l2_history(
+    monkeypatch, break_history,
+):
+    from decimal import Decimal
+    from bot.kraken_spot_v2_adapter import (
+        KrakenSpotV2Adapter, kraken_v2_book_checksum,
+    )
+    from bot.kraken_spot_v2_evidence_collector import (
+        build_kraken_l2_evidence, build_kraken_trade_evidence,
+    )
+
+    now = datetime.now(UTC)
+    adapter = KrakenSpotV2Adapter()
+    bids = {Decimal("60000.00"): Decimal("1.25")}
+    asks = {Decimal("60001.00"): Decimal("2.5")}
+    message = {
+        "channel": "book", "type": "snapshot", "data": [{
+            "symbol": "BTC/USD",
+            "bids": [{"price": "60000.00", "qty": "1.25"}],
+            "asks": [{"price": "60001.00", "qty": "2.5"}],
+            "checksum": kraken_v2_book_checksum(bids, asks),
+            "timestamp": now.isoformat(),
+        }],
+    }
+    observation = adapter.apply_book_message(message, received_at=now)
+    book_payload = build_kraken_l2_evidence(observation)
+    book_payload["id"] = 10
+    book_payload["persisted_at"] = now
+    book = SimpleNamespace(**book_payload)
+
+    trade_message = {
+        "channel": "trade", "type": "update", "data": [{
+            "symbol": "BTC/USD", "trade_id": 321, "side": "buy",
+            "price": "60000.5", "qty": "0.01",
+            "timestamp": now.isoformat(), "ord_type": "market",
+        }],
+    }
+    trade_observation = adapter.parse_trade_message(
+        trade_message, received_at=now,
+    )[0]
+    trade = SimpleNamespace(**build_kraken_trade_evidence(
+        trade_observation, base_asset="BTC", quote_asset="USD",
+    ))
+
+    history = [book]
+    if break_history:
+        # The latest persisted update has no preceding snapshot in the bounded history.
+        update_message = {
+            "channel": "book", "type": "update", "data": [{
+                "symbol": "BTC/USD",
+                "bids": [{"price": "60000.00", "qty": "1.3"}],
+                "asks": [{"price": "60001.00", "qty": "2.5"}],
+                "checksum": kraken_v2_book_checksum(
+                    {Decimal("60000.00"): Decimal("1.3")}, asks,
+                ),
+                "timestamp": (now + timedelta(milliseconds=1)).isoformat(),
+            }],
+        }
+        update_observation = adapter.apply_book_message(
+            update_message, received_at=now + timedelta(milliseconds=1),
+        )
+        update_payload = build_kraken_l2_evidence(update_observation)
+        update_payload["id"] = 11
+        update_payload["persisted_at"] = now + timedelta(milliseconds=1)
+        book = SimpleNamespace(**update_payload)
+        history = [book]
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+
+    async def get_books(instrument):
+        assert instrument == "BTCUSD"
+        return [book]
+
+    async def get_history(instrument, *, provider_id, limit=5001):
+        assert instrument == "BTCUSD"
+        assert provider_id == "kraken_spot"
+        return history
+
+    async def get_trades(instrument, *, provider_id=None, start=None, limit_per_provider=100):
+        assert instrument == "BTCUSD"
+        return {"kraken_spot": [trade]}
+
+    monkeypatch.setattr(store, "get_venue_spot_l2_evidence", get_books)
+    monkeypatch.setattr(store, "get_venue_spot_l2_evidence_history", get_history)
+    monkeypatch.setattr(store, "get_venue_spot_trade_evidence", get_trades)
+    app = create_app(FakeThorchainClient(), FakeBTCClient(), store)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/v1/market/venue-selection/BTCUSD?base_asset=BTC&quote_asset=USD",
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["providers"]["kraken_spot"]["book_integrity_valid"] is (
+        not break_history
+    )
+    assert body["active_provider"] is None
+    assert body["execution_enabled"] is False
