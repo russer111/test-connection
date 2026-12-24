@@ -123,7 +123,7 @@ async def run_soak(args: argparse.Namespace) -> Path:
         )
         event = {"timestamp": _utc_now(), "provider": provider, "market": market, "state": state, "detail": detail}
         with health_events_path.open("a", encoding="utf-8") as events:
-            events.write(json.dumps(event, sort_keys=True) + "\\n")
+            events.write(json.dumps(event, sort_keys=True) + "\n")
         LOGGER.info("%s %s %s %s", provider, market, state, detail or "")
 
     async def run_coinbase() -> None:
