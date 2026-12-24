@@ -7,6 +7,9 @@ from bot.collector import (
     collect_once,
     bybit_spot_collector_enabled,
     parse_bybit_spot_markets,
+    okx_spot_collector_enabled,
+    parse_okx_spot_markets,
+    run_okx_spot_market_collector,
     parse_orderbook_symbols,
     run_bybit_spot_market_collector,
     parse_trade_flow_symbols,
@@ -886,3 +889,69 @@ async def test_bybit_market_failure_isolated_and_retried_without_stopping_peer(m
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+def test_okx_spot_collector_is_disabled_by_default_and_requires_explicit_flag():
+    assert okx_spot_collector_enabled(None) is False
+    assert okx_spot_collector_enabled("true") is True
+    assert okx_spot_collector_enabled("1") is True
+    assert okx_spot_collector_enabled("off") is False
+    with pytest.raises(ValueError, match="must be a boolean"):
+        okx_spot_collector_enabled("sometimes")
+
+
+def test_okx_spot_market_parser_requires_explicit_base_and_quote():
+    assert parse_okx_spot_markets("BTC:USDT, ETH:USDC, BTC:USDT") == [
+        "BTC-USDT", "ETH-USDC",
+    ]
+    with pytest.raises(ValueError, match="BASE:QUOTE"):
+        parse_okx_spot_markets("BTCUSDT")
+    with pytest.raises(ValueError, match="must differ"):
+        parse_okx_spot_markets("BTC:BTC")
+
+
+@pytest.mark.asyncio
+async def test_okx_spot_market_collector_records_per_instrument_health(monkeypatch):
+    import bot.collector as collector_module
+
+    class HeartbeatStore:
+        def __init__(self):
+            self.heartbeats = []
+
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            self.heartbeats.append((service_name, status, kwargs))
+
+    ready_markets = set()
+    all_ready = asyncio.Event()
+
+    async def fake_evidence_collector(*, store, instrument, on_health):
+        await on_health("okx_spot", instrument, "starting", "connecting", None)
+        await on_health("okx_spot", instrument, "healthy", None, 123)
+        ready_markets.add(instrument)
+        if len(ready_markets) == 2:
+            all_ready.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(
+        collector_module, "run_okx_spot_evidence_collector", fake_evidence_collector
+    )
+    store = HeartbeatStore()
+    task = asyncio.create_task(
+        run_okx_spot_market_collector(store, ["BTC-USDT", "ETH-USDC"])
+    )
+    try:
+        await asyncio.wait_for(all_ready.wait(), timeout=3.0)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert {(name, status) for name, status, _ in store.heartbeats} == {
+        ("venue_okx_spot_btc-usdt", "starting"),
+        ("venue_okx_spot_btc-usdt", "healthy"),
+        ("venue_okx_spot_eth-usdc", "starting"),
+        ("venue_okx_spot_eth-usdc", "healthy"),
+    }
+    assert all(
+        kwargs["mark_success"] is (status == "healthy")
+        for _, status, kwargs in store.heartbeats
+    )
+
