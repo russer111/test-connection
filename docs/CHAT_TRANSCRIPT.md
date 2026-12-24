@@ -3421,3 +3421,60 @@ A detailed audit is stored at `docs/PROJECT_STATUS_AUDIT_2026-12-24.md`. Backup 
 
 ### Текущая оговорка
 Найденные commits подтверждают ограничение роста notification outbox и оптимизацию RAM Paper Observer. Они не подтверждают пока конкретную цифру, насколько пользовательская база данных или общий объём GitHub artifacts был сокращён. Следующий аудит должен пройти по всем таблицам с временными рядами, логам, outbox, snapshots, order-book evidence, CI artifacts и Actions retention; отдельно измерить объём до/после и проверить, что retention не удаляет нужные аудиторские данные.
+
+
+## 2026-12-24 — Повторное исследование открытых торговых систем: аналитика, рыночные данные и хранение
+
+### Запрос пользователя
+Повторно изучить исходники и документацию доступных торговых ботов — принципы аналитики, архитектуру кода, сохранение и использование баз данных и входящей информации. Полезные находки складывать отдельно для последующего рационального применения.
+
+### Источники и проверенные практики
+Проведён повторный поиск по официальной документации Freqtrade, Hummingbot, NautilusTrader, Jesse и OctoBot. Сохранены ссылки на первоисточники в исследовательских документах.
+
+1. **Freqtrade:** исторические OHLCV/trades поддерживают Feather/Arrow, JSON, gzip JSON и Parquet для OHLCV; обновление истории может докачивать недостающие диапазоны. Есть reduce_df_footprint для float32/int32 аналитических dataframe, но это не следует переносить на финансовый ledger/точные цены/количества. Есть lookahead-analysis и recursive-analysis для поиска утечки будущих данных и проверки устойчивости индикаторов к startup/warmup длине.
+2. **Hummingbot:** архитектура разделяет venue connector, источник данных, OrderBookTracker и order book; обновления snapshot/diff должны проверяться по native timestamp/nonce/sequence. Market Data Collector сохраняет настраиваемые снимки рынка и стакана в SQLite. Sampled snapshots для долгосрочной аналитики следует отделять от raw L2 evidence, нужных для точной реконструкции.
+3. **NautilusTrader:** ParquetDataCatalog использует Arrow-схемы и сжатое колоночное хранение для research/backtest/live data; потоковый writer может staging в Feather и продвигать завершённые данные в Parquet. Важны схема, UTC и точность timestamp; SQL mapping может обрезать субмикросекундную точность.
+4. **Jesse:** research API импортирует, хранит, читает и строит графики свечей; каноническая база — 1m candles, более высокие таймфреймы генерируются. Backtest отчёт включает net profit, max drawdown, Sharpe/Calmar/Sortino, equity/underwater графики, monthly heatmap и trade P&L distribution.
+5. **OctoBot:** replay исторических данных использует те же каналы, что live pipeline, с управляемым симуляционным временем и порядком обработки; исторические наборы — SQLite .data, запись через временный .part и атомарное переименование после завершения; replay использует хронологические кэши, которые можно сбрасывать между прогонами.
+
+### Созданная отдельная исследовательская папка
+Путь: docs/research/open_source_bots/ в foundation/modular-bot.
+
+Файлы:
+- README.md — обзор библиотеки, источники и ограничения.
+- DATA_STORAGE_AND_DATABASES.md — разделение OLTP ledger и аналитической истории, Parquet/Arrow, SQLite, atomic publish, cache, retention, benchmark checklist.
+- MARKET_DATA_PIPELINES.md — venue-native sequence gates, snapshot/diff state machine, sampled vs raw L2, causal replay, canonical event envelope и quality metrics.
+- ANALYTICS_AND_VALIDATION.md — no-lookahead, recursive indicator stability, warmup, fees/slippage, out-of-sample, drawdown/tail risk и воспроизводимость.
+- ADOPTION_MATRIX.md — приоритеты, условия внедрения, тесты, метрики и запреты.
+
+GitHub commits:
+- README: 8048fa58dd8d6d254365c69fd8b042dc7a00bc54
+- Storage: fb1591456d1761a5912e88de5dcffdf21ca72c16
+- Market data: f77fde688b7e09e4ed940acec3ddc6c6e1be6b34
+- Analytics: e056583276716359220b12ae44f0c387d4c1f9ff
+- Adoption matrix: 7d85f9e0f7f067904b5dc5cb79142e4cc7d36031
+
+Все пять файлов прочитаны обратно из GitHub после записи; заголовки и содержимое получены. Это подтверждает сохранение файлов в канонической ветке, но не подтверждает независимый backup: GitLab/R2 coverage отдельно проверить.
+
+### Важные выводы для нашего проекта
+- Не смешивать authoritative transactional ledger (точные денежные значения, fills, fees, P&L, audit) с высокообъёмной аналитической историей.
+- Рассмотреть Parquet/Arrow для закрытых исторических сегментов OHLCV/trades/L2 после benchmark, но не заменять им активное OLTP состояние.
+- Для L2 разделять raw evidence (replay/incident/qualification) и sampled depth (долгосрочные liquidity analytics).
+- Ввести manifest/version/checksum/coverage для исторических датасетов; staging и atomic promotion для завершённых файлов.
+- Инкрементально докачивать только пропуски; не скачивать повторно всю историю.
+- Сохранить строгие native sequence/checksum gates по каждому venue; fail-closed при stale/gap/malformed book.
+- Добавить стратегиям автоматические no-lookahead и warmup/recursive stability tests.
+- Все storage-оптимизации измерять на одном representative dataset: bytes, CPU, RAM, write/read latency, compaction overhead, exact decimal/timestamp fidelity, replay equality and recovery.
+
+### Ограничения этой работы
+- Никакой код приложения, схема production DB, настройки Railway или торговое исполнение не менялись.
+- Ни один сторонний бот/пакет/контейнер не устанавливался и не запускался.
+- Исследовательские документы — не разрешение на внедрение. Для каждого кандидата нужен точный source/version/license/security review, отдельное предложение, тесты, benchmark, CI и подтверждённый backup.
+- Наблюдавшийся 15-минутный soak (~264 MiB DB и ~49.4 MiB compressed artifact) остаётся baseline для будущего storage benchmark; никаких новых цифр экономии не заявлено.
+
+### Следующие шаги
+1. Сверить текущие таблицы и файловые хранилища проекта с adoption matrix; найти уже реализованные меры, не дублировать их.
+2. Измерить рост по классам данных и выделить самые объёмные таблицы/артефакты.
+3. Сравнить текущий compact-L2 подход с сегментированным Parquet/Arrow прототипом на идентичной выборке.
+4. Проверить GitLab backup coverage для новой исследовательской папки и экспериментальных веток; не считать R2 действующим до подтверждения upload/restore.
+5. Только после измерений подготовить отдельный план изменений; production code и merge не трогать без явного согласования.
