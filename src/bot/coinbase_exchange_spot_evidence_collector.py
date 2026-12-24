@@ -52,11 +52,12 @@ async def run_coinbase_exchange_spot_evidence_collector(
     channel_ready = {"book": False, "trades": False}
     heartbeat_confirmed = False
     last_row_id: int | None = None
+    last_checkpoint_id: int | None = None
 
     async def report_health() -> None:
         if channel_ready["book"] and channel_ready["trades"]:
             if heartbeat_confirmed:
-                await on_health(COINBASE_PROVIDER_ID, instrument, "healthy", None, last_row_id)
+                await on_health(COINBASE_PROVIDER_ID, instrument, "healthy", None, last_checkpoint_id)
             else:
                 await on_health(
                     COINBASE_PROVIDER_ID, instrument, "degraded",
@@ -92,17 +93,31 @@ async def run_coinbase_exchange_spot_evidence_collector(
     async def on_heartbeat(
         sequence: int, last_trade_id: int, received_at: datetime, cursor_confirmed: bool,
     ) -> None:
-        nonlocal heartbeat_confirmed
-        del sequence, last_trade_id, received_at
+        nonlocal heartbeat_confirmed, last_checkpoint_id
+        checkpoint = {
+            "provider_id": COINBASE_PROVIDER_ID,
+            "instrument": instrument,
+            "market_type": "spot",
+            "endpoint_id": "coinbase_exchange_public_ws",
+            "sequence": sequence,
+            "last_trade_id": last_trade_id,
+            "observed_trade_id": observed_trade_id,
+            "cursor_confirmed": cursor_confirmed,
+            "received_at": received_at.isoformat(),
+            "persisted_at": datetime.now(received_at.tzinfo).isoformat(),
+            "heartbeat_payload": dict(raw_payload),
+        }
+        last_checkpoint_id = await store.save_venue_spot_stream_checkpoint(checkpoint)
         heartbeat_confirmed = cursor_confirmed
         await report_health()
 
     async def run_once() -> None:
-        nonlocal last_row_id, heartbeat_confirmed
+        nonlocal last_row_id, last_checkpoint_id, heartbeat_confirmed
         channel_ready["book"] = False
         channel_ready["trades"] = False
         heartbeat_confirmed = False
         last_row_id = None
+        last_checkpoint_id = None
         await client.run_once(product_id, on_book, on_trades, on_heartbeat)
 
     async def on_state(state: str, detail: str | None) -> None:
