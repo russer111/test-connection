@@ -57,14 +57,14 @@ Official references:
 
 Protocol-specific constraints:
 - Coinbase documents that `level2` guarantees delivery, while `level2_batch` batches updates every 50 ms. Coinbase's WebSocket overview warns that feeds can drop messages and recommends `level2` when guaranteed delivery is required. The current collector uses `level2_batch`; local hash chaining cannot prove that the upstream feed did not omit a message. Do not silently upgrade claims of completeness. Investigate authenticated `level2` access separately; until then keep Coinbase failover disabled.
-- Kraken Spot WebSocket v2 book messages carry CRC32 checksums on snapshots and updates. The checksum validates the maintained book; the current adapter verifies it before persistence. The compact replay path must re-apply all changes in message order and validate the checksum after each update, not merely verify a final checksum.
+- Kraken Spot WebSocket v2 book messages carry CRC32 checksums on snapshots and updates. The checksum covers the top 10 levels regardless of subscribed depth. The current adapter verifies it before persistence. The compact replay path must apply all changes in message order, preserve the exact decimal scale received from the server (trailing zeros matter), truncate to subscribed depth as documented, and validate the checksum after each update, not merely verify a final checksum.
 - Kraken's v2 documentation distinguishes the v2 book checksum from the v1 checksum guide. Do not copy v1 formatting rules without verifying v2-specific behavior.
 
 References:
 - https://docs.cdp.coinbase.com/exchange/websocket-feed/channels
 - https://docs.cdp.coinbase.com/exchange/websocket-feed/overview
 - https://docs.kraken.com/exchange/api-reference/spot-websocket
-- https://docs.kraken.com/exchange/guides/websockets/book-checksum-v1
+- https://docs.kraken.com/exchange/guides/websockets/book-checksum-v2
 
 ## 4. Target architecture
 
