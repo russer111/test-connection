@@ -179,7 +179,7 @@ async def run_bybit_spot_evidence_collector(
         row_id = await store.save_venue_spot_l2_evidence(payload)
         await on_health(BYBIT_PROVIDER_ID, instrument, "healthy", None, row_id)
 
-    async def on_trades(batch: tuple[Any, ...], received_at: datetime) -> None:
+    async def on_trades(batch: tuple[Any, ...], received_at: datetime, raw_payload_sha256: str) -> None:
         for trade in batch:
             payload = build_bybit_trade_evidence(
                 trade,
@@ -187,7 +187,7 @@ async def run_bybit_spot_evidence_collector(
                 base_asset=base_asset,
                 quote_asset=quote_asset,
                 received_at=received_at,
-                raw_payload_sha256=getattr(trade, "raw_payload_sha256", None) or "0" * 64,
+                raw_payload_sha256=raw_payload_sha256,
             )
             row_id = await store.save_venue_spot_trade_evidence(payload)
             await on_health(BYBIT_PROVIDER_ID, instrument, "healthy", None, row_id)
