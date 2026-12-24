@@ -222,3 +222,35 @@ Recommended first candidate: one stable shared portfolio row as the serializatio
 Reservation lifecycle explicitly distinguishes RESERVED, CONSUMED, RELEASED and UNKNOWN. Unknown external side effects must keep capital reserved until authoritative reconciliation; timeout is not proof of no side effect. For current paper-only operation, reservation and simulated fill can be committed together.
 
 **Validation status:** design-only. No disposable PostgreSQL instance or concurrency tests were run. The required 10-case concurrency matrix is documented. No production schema, migration or DB was touched.
+
+
+### Deeper verification against canonical storage boundary (25 Dec 2026)
+
+Re-read the canonical files at `foundation/modular-bot` (exact paths under `src/bot/`):
+- `src/bot/paper_controller.py` blob `30296f0fc84523a387e5c9ed79cd1627ecd71b9d`
+- `src/bot/risk_runtime.py` blob `4291375492486ca8845b574c73e6fa2d30923dcd`
+- `src/bot/paper.py` blob `67c6fb894dd3f8c893135e33aba05f8405df4a24`
+- `src/bot/paper_ledger.py` blob `3b3c6de77197afcefbdcb89f209d51cc66a969fb`
+- `src/bot/storage.py` blob `4041df2d5db7f4ea1afd2e987ab64d9941886c3b`
+- tests `tests/test_paper_controller.py` blob `c061a32cbace4eee1192f8a073528672721e9175`; `tests/test_paper_ledger.py` blob `849d2ec81348b08c703e2231ba89e663ddddd438`.
+
+Confirmed behavior:
+1. Controller computes `_intent_fingerprint(proposal, market, fill_event_key)` and passes it into risk runtime. Risk runtime stores it as `payload.intent_fingerprint` in the persisted risk event.
+2. PaperBroker checks audit persistence, risk event key, strategy identity, market evidence binding, venue/symbol and policy state. It does **not** compare the persisted fingerprint with the proposal/fill attributes.
+3. `MarketStore.record_paper_fill` loads the risk event by ID + key, checks NORMAL state, strategy and allow_new_simulated_entries, but does **not** read/compare `risk_event.payload.intent_fingerprint`. Its fill payload/hash covers strategy, asset, quote currency, side, quantity, price, fee and risk event identity, but the fingerprint is absent.
+4. Existing controller test demonstrates that reusing the same risk key with changed order or fill key is rejected at risk-event persistence. This is not a direct test of the fill-storage boundary comparing the persisted fingerprint. A new valid risk key produces a new risk event, so the exact-intent invariant still needs to be enforced where the ledger accepts a fill.
+
+**Refined GAP-002:** fingerprint generation and audit persistence already exist in canonical code. Do not duplicate them. The missing control is a verified comparison at the paper-fill persistence boundary (and a test that deliberately calls the ledger with a valid NORMAL risk event but mismatched persisted fingerprint/attributes). This remains a defense-in-depth gap, not evidence that the current controller's normal sequential path can be trivially altered between calls.
+
+### Deeper verification of GAP-001: current paper-ledger concurrency
+
+In `MarketStore.record_paper_fill`, the transaction:
+- reads `PaperPortfolio` with `session.get(PaperPortfolio, strategy)` (no `with_for_update`);
+- reads `PaperPosition` using a normal `select(...)` (no `with_for_update`);
+- computes cash/position values in Python from the rows read;
+- writes absolute ORM attribute values and inserts a ledger event;
+- has a unique `event_key`, which protects replay of the same key but not two distinct intent keys.
+
+No explicit row lock, conditional balance update, version check or portfolio-wide serialization token was present in the reviewed method. Under PostgreSQL Read Committed, two distinct transactions can read the same cash/position state and both pass the precondition; subsequent ORM updates may overwrite one another's calculated state while both ledger events commit. This is a credible lost-update/overspend risk to reproduce with two PostgreSQL sessions; it is **not yet a reproduced exploit**. SQLite's write-lock behavior is not a substitute for PostgreSQL concurrency validation.
+
+**Refined GAP-001:** P0 for any concurrent paper strategies or shared portfolio; test the current method under real PostgreSQL before assuming safety. Current paper portfolios are keyed by strategy, so shared-capital cross-strategy contention is not yet a current shared-pool feature; the demonstrated concern is concurrent writes to the same strategy portfolio and the future shared-pool design.
