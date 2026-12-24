@@ -776,3 +776,49 @@ async def test_bybit_spot_market_collector_records_per_instrument_health(monkeyp
     ]
     assert store.heartbeats[1][2]["mark_success"] is True
     assert store.heartbeats[0][2]["started"] is True
+
+
+
+@pytest.mark.asyncio
+async def test_bybit_market_failure_isolated_and_retried_without_stopping_peer(monkeypatch):
+    import bot.collector as collector_module
+
+    class HeartbeatStore:
+        def __init__(self):
+            self.heartbeats = []
+
+        async def update_service_heartbeat(self, service_name, status, **kwargs):
+            self.heartbeats.append((service_name, status, kwargs))
+
+    store = HeartbeatStore()
+    healthy_markets = set()
+    retry_attempts = {"ETHUSDC": 0}
+    both_healthy = asyncio.Event()
+
+    async def fake_evidence_collector(*, store, instrument, base_asset, quote_asset, on_health):
+        if instrument == "ETHUSDC":
+            retry_attempts[instrument] += 1
+            if retry_attempts[instrument] == 1:
+                raise RuntimeError("simulated isolated persistence failure")
+        await on_health("bybit_spot", instrument, "healthy", None, 123)
+        healthy_markets.add(instrument)
+        if {"BTCUSDT", "ETHUSDC"}.issubset(healthy_markets):
+            both_healthy.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(
+        collector_module, "run_bybit_spot_evidence_collector", fake_evidence_collector
+    )
+    task = asyncio.create_task(run_bybit_spot_market_collector(
+        store, [("BTCUSDT", "BTC", "USDT"), ("ETHUSDC", "ETH", "USDC")]
+    ))
+    try:
+        await asyncio.wait_for(both_healthy.wait(), timeout=3.0)
+        assert retry_attempts["ETHUSDC"] >= 2
+        assert any(name == "venue_bybit_spot_btcusdt" and status == "healthy"
+                   for name, status, _ in store.heartbeats)
+        assert any(name == "venue_bybit_spot_ethusdc" and status == "healthy"
+                   for name, status, _ in store.heartbeats)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
