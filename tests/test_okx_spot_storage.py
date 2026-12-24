@@ -72,6 +72,75 @@ async def test_real_okx_adapter_observation_converts_and_persists_without_lineag
         await store.close()
 
 @pytest.mark.asyncio
+async def test_okx_snapshot_update_chain_and_trade_evidence_use_provider_neutral_store():
+    from bot.okx_spot_adapter import (
+        okx_l2_observation_to_venue_evidence_payload,
+        okx_trade_observation_to_storage_payload,
+    )
+
+    adapter = OKXSpotBTCUSDTAdapter(instrument="ETH-USDC")
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    try:
+        snapshot_message = {
+            "arg": {"channel": "books", "instId": "ETH-USDC"},
+            "action": "snapshot",
+            "data": [{
+                "ts": str(int((NOW - timedelta(milliseconds=100)).timestamp() * 1000)),
+                "seqId": 100, "prevSeqId": -1,
+                "bids": [["3000", "2"]], "asks": [["3001", "3"]],
+            }],
+        }
+        snapshot = adapter.apply_book_message(snapshot_message, received_at=NOW)
+        assert snapshot is not None
+        first_id = await store.save_venue_spot_l2_evidence(
+            okx_l2_observation_to_venue_evidence_payload(snapshot)
+        )
+        update_message = {
+            "arg": {"channel": "books", "instId": "ETH-USDC"},
+            "action": "update",
+            "data": [{
+                "ts": str(int((NOW - timedelta(milliseconds=50)).timestamp() * 1000)),
+                "seqId": 101, "prevSeqId": 100,
+                "bids": [["3000", "2.5"]], "asks": [],
+            }],
+        }
+        update = adapter.apply_book_message(update_message, received_at=NOW)
+        assert update is not None
+        second_id = await store.save_venue_spot_l2_evidence(
+            okx_l2_observation_to_venue_evidence_payload(update)
+        )
+        assert second_id != first_id
+        book_rows = await store.get_venue_spot_l2_evidence("ETH-USDC", provider_id="okx_spot")
+        assert len(book_rows) == 1
+        assert book_rows[0].sequence_id == "101"
+        assert book_rows[0].applied_event_count == 1
+        assert book_rows[0].previous_evidence_sha256 is not None
+
+        trade_message = {
+            "arg": {"channel": "trades", "instId": "ETH-USDC"},
+            "data": [{
+                "instId": "ETH-USDC", "tradeId": "987", "px": "3000.5",
+                "sz": "0.2", "side": "buy", "count": "2", "source": "0",
+                "ts": str(int((NOW - timedelta(milliseconds=25)).timestamp() * 1000)),
+            }],
+        }
+        trade = adapter.parse_trade_message(trade_message, received_at=NOW)
+        trade_id = await store.save_venue_spot_trade_evidence(
+            okx_trade_observation_to_storage_payload(trade)
+        )
+        rows = await store.get_venue_spot_trade_evidence(
+            "ETH-USDC", provider_id="okx_spot", limit_per_provider=5,
+        )
+        assert len(rows["okx_spot"]) == 1
+        assert rows["okx_spot"][0].id == trade_id
+        assert rows["okx_spot"][0].venue_trade_id == "987"
+        assert rows["okx_spot"][0].trade_payload["count"] == "2"
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
 async def test_okx_l2_observation_is_persisted_separately_and_idempotently():
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
