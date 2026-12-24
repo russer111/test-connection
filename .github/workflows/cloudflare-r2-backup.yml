@@ -114,3 +114,11 @@ jobs:
           rclone copy "$RUNNER_TEMP/upload" "$remote" --immutable
           rclone check "$RUNNER_TEMP/upload" "$remote" --one-way
           echo "Verified encrypted source backup: $remote"
+
+      - name: Prune encrypted R2 backups older than 30 days
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Keep a rolling 30-day recovery window; never touch the separate private-secrets object.
+          rclone delete "r2:$R2_BUCKET/project/daily" --min-age 30d
+          echo "Removed only daily backup objects older than 30 days."
