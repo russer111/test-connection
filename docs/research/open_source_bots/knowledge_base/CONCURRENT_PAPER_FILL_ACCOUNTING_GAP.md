@@ -92,3 +92,59 @@ Use at least two independent PostgreSQL connections and deterministic barriers:
 The source-level hazard is confirmed. The concrete outcomes above are concurrency scenarios to reproduce, not observed production incidents. The environment used for this audit has no local PostgreSQL server/client or Docker/Podman and cannot fetch packages/images due outbound DNS restrictions. No Railway or production database was used. No code, migration, configuration, wallet or live execution was changed.
 
 **Decision:** do not enable concurrent paper fills for the same strategy or any shared-capital multi-strategy mode until a PostgreSQL concurrency suite proves the chosen lock/transaction protocol. Continue with single-writer paper testing only, with reconciliation as a detector, not as a substitute for prevention.
+
+
+## Follow-up verification — current storage implementation (2026-12-25)
+
+The exact current research-branch source was re-fetched:
+
+- `src/bot/storage.py`, blob `4041df2d5db7f4ea1afd2e987ab64d9941886c3b`
+- `src/bot/paper.py`, blob `67c6fb894dd3f8c893135e33aba05f8405df4a24`
+- `src/bot/paper_controller.py`, blob `30296f0fc84523a387e5c9ed79cd1627ecd71b9d`
+- `src/bot/paper_ledger.py`, blob `3b3c6de77197afcefbdcb89f209d51cc66a969fb`
+
+### Clarification of the actual concurrency boundary
+
+The current schema is explicitly **strategy-isolated**, not a shared multi-strategy portfolio:
+
+- `PaperPortfolio.strategy_id` is the primary key and each row stores one cash balance and one base currency.
+- `PaperPosition` has unique `(strategy_id, asset)`.
+- `PaperLedgerEvent.event_key` is globally unique; it prevents exact event-key reuse, not concurrent different-key fills.
+- `record_paper_fill` opens a transaction, checks for an existing event, validates the risk event, then uses `session.get(PaperPortfolio, strategy)` and an ordinary `SELECT PaperPosition`. It performs Python-side cash/position checks and changes ORM values; there is no `with_for_update()`, conditional balance update or explicit Serializable transaction.
+- Both BUY and SELL write paths, and even the absent-position BUY insert, are therefore inside the same unsynchronized read/modify/write region. A per-strategy parent-row lock acquired before the position read would serialize all those operations for the existing strategy account and prevent the absent-position insert race between compliant writers.
+- `open_paper_portfolio` also does an existence check then inserts portfolio + initial deposit. Concurrent opens for the same strategy are protected by the primary key only; one caller may receive an integrity failure. This is a separate create/idempotency behavior, not an opening-deposit double-credit that has been reproduced.
+
+### What the current call path does and does not guarantee
+
+`PaperExecutionController` first calls `reconcile_paper_portfolio`, then later calls `simulate_and_record_paper_fill`; that preflight reconciliation is outside the ledger transaction and cannot serialize competing fills. `paper_ledger.py` obtains the portfolio for status/currency checks before calling `record_paper_fill`; that read is also not a lock. The authoritative mutation boundary is still `record_paper_fill`.
+
+The database transaction makes one fill's portfolio/position/event changes atomic. It does **not** make two different event keys serial with each other. A concurrent unique-key collision can also occur on `PaperPosition(strategy_id, asset)` when two buys create the same previously absent position, unless all writers serialize on the portfolio row or handle that constraint conflict deliberately.
+
+### Refined immediate repair candidate
+
+For the existing schema, use the existing `PaperPortfolio` row as the serialization point:
+
+1. Inside `record_paper_fill`'s transaction, select the portfolio row with `SELECT ... FOR UPDATE` by `strategy_id` before reading its cash balance or any position. Verify it is ACTIVE and quote currency matches after acquiring the lock.
+2. After lock acquisition, re-read the position and perform all availability, average-cost, cash-delta and event-payload calculations from the now-current rows.
+3. All operations that mutate this account must follow the same lock order: portfolio first, then positions ordered by asset. This includes future deposits/withdrawals, reservations, administrative status changes and corrections. A writer bypassing the protocol invalidates the guarantee.
+4. Insert/update/delete the position, update cash, and append the immutable event before the same transaction commits. Keep Decimal/Numeric values and unique event keys.
+5. For a duplicate event key: roll back the failed transaction, open a fresh transaction, fetch the existing event, compare its canonical payload hash and return its ID only for an exact match; otherwise reject. Do not continue in an aborted transaction.
+6. Treat SQLSTATE `40001` and `40P01` as bounded whole-transaction retries only when the operation is idempotent and contains no external side effect. A unique violation `23505` is not blindly retried: distinguish expected event/position races from a persistent conflicting payload.
+7. For future multi-strategy capital, do not reuse strategy_id as the lock identity. Add a portfolio/account row independent of strategy, and serialize all strategy reservations against that same account row. The current schema has no such shared-account primitive.
+
+### PostgreSQL-only concurrency acceptance criteria
+
+Run against disposable PostgreSQL with at least two independent sessions and deterministic barriers. The test should assert both final stored rows and journal-rebuilt state, not just return codes:
+
+- Concurrent BUYs of 60 and 60 against cash 100, different assets and event keys: only one may commit; final cash and event journal reconcile.
+- Concurrent SELLs of 0.75 and 0.75 against position 1: only one may commit; no oversell or negative rebuilt quantity.
+- Concurrent BUYs into the same existing asset: quantity and average cost equal a valid serial execution.
+- Concurrent BUYs into the same absent asset: no unhandled duplicate-position race; both may succeed only if serial capacity permits and resulting average cost is correct.
+- BUY and SELL of the same asset concurrently: final state equals one serial order and passes reconciliation.
+- Same event key/same payload: one event and one accounting effect; both callers resolve to the same event ID after recovery.
+- Same event key/different payload: one payload wins; the other is rejected without any accounting effect.
+- Injected failure after cash/position mutation but before event flush: transaction rolls back every mutation.
+- Concurrent open of the same strategy portfolio: one portfolio and one initial-deposit event; loser resolves deterministically or returns a documented conflict without a second deposit.
+- Reconciliation after every scenario returns `RECONCILED`.
+
+**Evidence boundary:** this follow-up is source-level analysis only. It does not prove that the interleavings have occurred. SQLite tests do not establish PostgreSQL row-lock behavior. No PostgreSQL server/client or container runtime was available in the prior environment; no database was provisioned for this update.
