@@ -331,6 +331,7 @@ async def run_kraken_spot_v2_evidence_collector(
     on_health: HealthCallback,
     stream: KrakenSpotV2Stream | None = None,
     depth: int = 100,
+    on_native_book: Any = None,
 ) -> None:
     adapter = KrakenSpotV2Adapter(symbol=symbol, depth=depth)
     ready = {"book": False, "trade": False}
@@ -368,11 +369,12 @@ async def run_kraken_spot_v2_evidence_collector(
         await on_health(PROVIDER_ID, adapter.instrument, "degraded", detail, None)
 
     client = stream or KrakenSpotV2Stream(
-        adapter, on_book=on_book, on_trade=on_trade,
+        adapter, on_book=on_book, on_native_book=on_native_book, on_trade=on_trade,
         on_session_start=on_session_start, on_error=on_stream_error,
     )
     if stream is not None:
         client.on_book = on_book
+        client.on_native_book = on_native_book
         client.on_trade = on_trade
         client.on_session_start = on_session_start
         client.on_error = on_stream_error
