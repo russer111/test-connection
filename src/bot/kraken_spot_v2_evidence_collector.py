@@ -119,6 +119,7 @@ class KrakenSpotV2Stream:
         on_book: Any = None,
         on_trade: Any = None,
         on_session_start: Any = None,
+        on_error: Any = None,
         ack_timeout: float = 10.0,
         heartbeat_interval: float = 20.0,
         pong_timeout: float = 10.0,
@@ -130,6 +131,7 @@ class KrakenSpotV2Stream:
         self.on_book = on_book
         self.on_trade = on_trade
         self.on_session_start = on_session_start
+        self.on_error = on_error
         self.ack_timeout = ack_timeout
         self.heartbeat_interval = heartbeat_interval
         self.pong_timeout = pong_timeout
@@ -153,7 +155,13 @@ class KrakenSpotV2Stream:
                 raise
             except Exception as exc:
                 self._invalidate()
-                logger.warning("Kraken Spot v2 stream degraded; reconnecting error=%s", type(exc).__name__)
+                detail = f"{type(exc).__name__}: {exc}"
+                logger.warning("Kraken Spot v2 stream degraded; reconnecting: %s", detail)
+                if self.on_error is not None:
+                    try:
+                        await self.on_error(detail)
+                    except Exception:
+                        logger.exception("Kraken Spot v2 error callback failed")
                 await asyncio.sleep(backoff)
                 backoff = min(30.0, backoff * 2.0)
 
@@ -181,8 +189,14 @@ class KrakenSpotV2Stream:
             message = self._decode(raw)
             if message.get("method") == "subscribe":
                 result = message.get("result")
-                if not isinstance(result, dict) or result.get("success") is not True:
-                    raise ConnectionError("Kraken rejected a public market-data subscription")
+                if not isinstance(result, dict):
+                    raise ConnectionError("Kraken subscription acknowledgement result is malformed")
+                if result.get("success") is not True:
+                    channel = result.get("channel", "unknown")
+                    reason = result.get("error") or "unspecified rejection"
+                    raise ConnectionError(
+                        f"Kraken rejected {channel} subscription: {str(reason)[:180]}"
+                    )
                 channel = result.get("channel")
                 symbol = result.get("symbol")
                 if channel not in expected or symbol != self.adapter.symbol or channel in acknowledged:
@@ -198,7 +212,11 @@ class KrakenSpotV2Stream:
                     if len(buffered) > 1000:
                         raise ConnectionError("Kraken pre-ack market-data buffer overflow")
             else:
-                raise ConnectionError("Unexpected Kraken frame during subscription")
+                raise ConnectionError(
+                    "Unexpected Kraken frame during subscription: "
+                    f"method={message.get('method')!r}, channel={message.get('channel')!r}, "
+                    f"type={message.get('type')!r}"
+                )
 
         loop = asyncio.get_running_loop()
         last_frame = last_book = last_trade = loop.time()
@@ -312,9 +330,16 @@ async def run_kraken_spot_v2_evidence_collector(
             "Waiting for a fresh checksum-valid book and persisted trade", None,
         )
 
+    async def on_stream_error(detail: str) -> None:
+        await on_health(PROVIDER_ID, adapter.instrument, "degraded", detail, None)
+
     client = stream or KrakenSpotV2Stream(
-        adapter, on_book=on_book, on_trade=on_trade, on_session_start=on_session_start,
+        adapter, on_book=on_book, on_trade=on_trade,
+        on_session_start=on_session_start, on_error=on_stream_error,
     )
     if stream is not None:
-        client.on_book, client.on_trade, client.on_session_start = on_book, on_trade, on_session_start
+        client.on_book = on_book
+        client.on_trade = on_trade
+        client.on_session_start = on_session_start
+        client.on_error = on_stream_error
     await client.run_forever()
