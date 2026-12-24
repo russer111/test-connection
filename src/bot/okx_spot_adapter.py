@@ -26,47 +26,6 @@ class OKXSequenceError(ConnectionError):
     """Sequence discontinuity; the caller must discard state and await a new snapshot."""
 
 
-def okx_l2_observation_to_storage_payload(observation: L2BookObservation) -> dict[str, Any]:
-    """Convert a validated OKX L2 envelope to the storage v1 contract.
-
-    Keep this adapter explicit: no provider, upstream root, instrument, or
-    endpoint is inferred from caller input or rewritten during conversion.
-    MarketStore independently validates the resulting payload at persistence.
-    """
-    if not isinstance(observation, L2BookObservation):
-        raise ValueError("observation must be an L2BookObservation")
-    lineage = observation.lineage
-    if (
-        observation.source_id != OKXSpotBTCUSDTAdapter.BOOK_SOURCE_ID
-        or lineage.provider_id != "okx_spot"
-        or lineage.upstream_ids != ("exchange:okx",)
-        or lineage.instrument != observation.instrument
-        or lineage.market_type != "spot"
-        or lineage.endpoint != OKXSpotBTCUSDTAdapter.BOOK_ENDPOINT
-        or observation.instrument != f"{observation.base_asset}-{observation.quote_asset}"
-        or observation.base_asset != "BTC"
-        or observation.quote_asset != "USDT"
-    ):
-        raise ValueError("L2 observation does not match the declared OKX Spot instrument lineage")
-    return {
-        "schema_version": 1,
-        "source_id": observation.source_id,
-        "provider_id": lineage.provider_id,
-        "upstream_ids": list(lineage.upstream_ids),
-        "instrument": observation.instrument,
-        "market_type": lineage.market_type,
-        "endpoint": lineage.endpoint,
-        "base_asset": observation.base_asset,
-        "quote_asset": observation.quote_asset,
-        "event_time": observation.event_time.isoformat(),
-        "received_at": observation.received_at.isoformat(),
-        "sequence_id": observation.sequence_id,
-        "bids": [[format(price, "f"), format(quantity, "f")] for price, quantity in observation.bids],
-        "asks": [[format(price, "f"), format(quantity, "f")] for price, quantity in observation.asks],
-        "raw_payload_sha256": observation.raw_payload_sha256,
-    }
-
-
 def okx_l2_observation_to_venue_evidence_payload(
     observation: L2BookObservation,
 ) -> dict[str, Any]:
@@ -138,11 +97,19 @@ def okx_trade_observation_to_storage_payload(observation: AggregateTradeObservat
         or lineage.market_type != "spot"
         or lineage.endpoint != OKXSpotBTCUSDTAdapter.TRADE_ENDPOINT
         or not isinstance(observation.raw_payload, dict)
+        or observation.raw_payload.get("instId") != (
+            f"{observation.raw_payload.get('instId', '').split('-', 1)[0]}-"
+            f"{observation.raw_payload.get('instId', '').split('-', 1)[1]}"
+        )
     ):
         raise ValueError("Trade observation does not match declared OKX Spot lineage")
     price = observation.price
     quantity = observation.quantity
     quote_quantity = price * quantity
+    native_instrument = observation.raw_payload["instId"]
+    base_asset, quote_asset = native_instrument.split("-", 1)
+    if observation.instrument != base_asset + quote_asset:
+        raise ValueError("OKX trade canonical instrument does not match native instId")
     canonical = {
         "provider_id": "okx_spot",
         "instrument": observation.instrument,
@@ -159,8 +126,8 @@ def okx_trade_observation_to_storage_payload(observation: AggregateTradeObservat
         "provider_id": "okx_spot",
         "source_id": observation.source_id,
         "instrument": observation.instrument,
-        "base_asset": observation.instrument.split("-", 1)[0],
-        "quote_asset": observation.instrument.split("-", 1)[1],
+        "base_asset": observation.raw_payload["instId"].split("-", 1)[0],
+        "quote_asset": observation.raw_payload["instId"].split("-", 1)[1],
         "market_type": "spot",
         "endpoint_id": "okx_spot_public_ws",
         "upstream_ids": ["exchange:okx"],
@@ -215,6 +182,7 @@ class OKXSpotBTCUSDTAdapter:
             raise ValueError("max_future_skew must be a non-negative timedelta")
         self.INSTRUMENT = instrument
         self.base_asset, self.quote_asset = instrument.split("-", 1)
+        self.market_instrument = self.base_asset + self.quote_asset
         self.max_levels = max_levels
         self.max_event_age = max_event_age
         self.max_future_skew = max_future_skew
@@ -411,7 +379,7 @@ class OKXSpotBTCUSDTAdapter:
         bids = tuple((price, qty) for price, qty in sorted(self.bids.items(), reverse=True))
         asks = tuple((price, qty) for price, qty in sorted(self.asks.items()))
         normalized = {
-            "instrument": self.INSTRUMENT,
+            "instrument": self.market_instrument,
             "sequence_id": str(seq_id),
             "bids": [[format(price, "f"), format(qty, "f")] for price, qty in bids],
             "asks": [[format(price, "f"), format(qty, "f")] for price, qty in asks],
@@ -420,14 +388,14 @@ class OKXSpotBTCUSDTAdapter:
         lineage = SourceLineage(
             provider_id="okx_spot",
             upstream_ids=("exchange:okx",),
-            instrument=self.INSTRUMENT,
+            instrument=self.market_instrument,
             market_type="spot",
             endpoint=self.BOOK_ENDPOINT,
         )
         return L2BookObservation(
             source_id=self.BOOK_SOURCE_ID,
             lineage=lineage,
-            instrument=self.INSTRUMENT,
+            instrument=self.market_instrument,
             base_asset=self.base_asset,
             quote_asset=self.quote_asset,
             event_time=event_time,
@@ -508,14 +476,14 @@ class OKXSpotBTCUSDTAdapter:
         lineage = SourceLineage(
             provider_id="okx_spot",
             upstream_ids=("exchange:okx",),
-            instrument=self.INSTRUMENT,
+            instrument=self.market_instrument,
             market_type="spot",
             endpoint=self.TRADE_ENDPOINT,
         )
         return AggregateTradeObservation(
             source_id=self.TRADE_SOURCE_ID,
             lineage=lineage,
-            instrument=self.INSTRUMENT,
+            instrument=self.market_instrument,
             trade_id=trade_id,
             event_time=event_time,
             received_at=received_at,
