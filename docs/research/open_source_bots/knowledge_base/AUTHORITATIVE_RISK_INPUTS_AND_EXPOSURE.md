@@ -69,3 +69,8 @@ All monetary values and underlying conversion amounts stay Decimal/base-unit exa
 10. Concurrent updates cannot change the underlying portfolio after the risk snapshot without invalidating the authorization or being caught by the fill-boundary check.
 
 No canonical code, DB schema, Railway, secrets, wallets or live execution changed.
+
+
+## Precision note
+
+The current EquityPoint contract stores equity as float and calculate_equity_risk_report converts all equity values to float before computing returns/drawdown. PaperEquitySnapshot itself stores Decimal, so a future authoritative risk snapshot should preserve Decimal amounts through valuation and only convert the final bounded percentage for display if necessary. Threshold comparisons near policy boundaries should be deterministic and explicitly rounded/versioned; do not make binary float the authoritative money source.
