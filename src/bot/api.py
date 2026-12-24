@@ -637,6 +637,10 @@ def create_app(
             VENUE_FAILOVER_PRIORITY,
             select_active_venue,
         )
+        from bot.kraken_spot_v2_integrity import (
+            kraken_spot_l2_integrity,
+            kraken_spot_trade_integrity,
+        )
 
         normalized = instrument.strip().upper()
         base = base_asset.strip().upper()
@@ -684,6 +688,19 @@ def create_app(
             trade_rows = trades_by_provider.get(provider, [])
             trade = trade_rows[-1] if trade_rows else None
             trade_sequence_valid = True
+            if provider == "kraken_spot":
+                trade_sequence_valid = bool(trade_rows)
+                previous_event_time: datetime | None = None
+                for row in trade_rows:
+                    current_event_time = utc(row.event_time)
+                    if (
+                        not kraken_spot_trade_integrity(row, normalized, base, quote)
+                        or previous_event_time is not None
+                        and current_event_time < previous_event_time
+                    ):
+                        trade_sequence_valid = False
+                        break
+                    previous_event_time = current_event_time
             if provider == "binance":
                 trade_sequence_valid = len(trade_rows) >= 2
                 previous_id: int | None = None
@@ -733,6 +750,10 @@ def create_app(
             if book_integrity:
                 if provider == "binance":
                     book_integrity = _binance_l2_checkpoint_integrity(book, digest_valid)
+                elif provider == "kraken_spot":
+                    book_integrity = kraken_spot_l2_integrity(
+                        book, normalized, base, quote,
+                    )
                 elif provider == "okx_spot":
                     metadata = book.sequence_metadata
                     seq_id = metadata.get("seq_id")
@@ -972,7 +993,7 @@ def create_app(
                         and bool(trade.venue_trade_id)
                         and expected_trade_digest == trade.normalized_payload_sha256
                     )
-                    if provider in {"binance", "okx_spot"}:
+                    if provider in {"binance", "okx_spot", "kraken_spot"}:
                         expected_raw_digest = hashlib.sha256(json.dumps(
                             trade.trade_payload, sort_keys=True, separators=(",", ":"),
                             ensure_ascii=False, allow_nan=False,
@@ -983,6 +1004,12 @@ def create_app(
                         )
                     if provider == "binance":
                         trade_integrity = trade_integrity and trade_sequence_valid
+                    elif provider == "kraken_spot":
+                        trade_integrity = (
+                            trade_integrity
+                            and trade_sequence_valid
+                            and kraken_spot_trade_integrity(trade, normalized, base, quote)
+                        )
                     elif provider == "okx_spot":
                         raw = trade.trade_payload
                         raw_ts = raw.get("ts")
@@ -1010,7 +1037,7 @@ def create_app(
             trade_event_age = (now - utc(trade.event_time)).total_seconds()
             trade_fresh = (
                 -1 <= trade_ingest_age <= max_trade_ingest_age_seconds
-                and (provider not in {"binance", "okx_spot", "coinbase_exchange"} or -1 <= trade_event_age <= max_trade_ingest_age_seconds)
+                and (provider not in {"binance", "okx_spot", "coinbase_exchange", "kraken_spot"} or -1 <= trade_event_age <= max_trade_ingest_age_seconds)
             )
             roots_book = tuple(book.upstream_ids or ())
             roots_trade = tuple(trade.upstream_ids or ())
@@ -1043,7 +1070,7 @@ def create_app(
                 "book_integrity_valid": book_integrity,
                 "trade_integrity_valid": trade_integrity,
                 "trade_sequence_valid": (
-                    trade_sequence_valid if provider in {"binance", "coinbase_exchange"} else None
+                    trade_sequence_valid if provider in {"binance", "coinbase_exchange", "kraken_spot"} else None
                 ),
                 "heartbeat_checkpoint_valid": (
                     coinbase_checkpoint_valid if provider == "coinbase_exchange" else None
