@@ -473,18 +473,40 @@
           "path": "test/hummingbot/core/data_type/test_order_book_tracker.py",
           "blob_sha": "a2217afc35eb3a2179c406e7c868eb2f93589434",
           "url": "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/test/hummingbot/core/data_type/test_order_book_tracker.py"
+        },
+        {
+          "path": "hummingbot/connector/exchange/binance/binance_api_order_book_data_source.py",
+          "blob_sha": "fd937ae4ea8fe52646e4ae96572c4e126ec3fa7c",
+          "url": "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/hummingbot/connector/exchange/binance/binance_api_order_book_data_source.py"
+        },
+        {
+          "path": "hummingbot/connector/exchange/binance/binance_order_book.py",
+          "blob_sha": "ad2a0f11b60b5e9f2a0a2a53329a95ad7f6a5b56",
+          "url": "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/hummingbot/connector/exchange/binance/binance_order_book.py"
+        },
+        {
+          "path": "test/hummingbot/connector/exchange/binance/test_binance_api_order_book_data_source.py",
+          "blob_sha": "ce1d56fb8ca97a860a009f67996d991e5326d48e",
+          "url": "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/test/hummingbot/connector/exchange/binance/test_binance_api_order_book_data_source.py"
+        },
+        {
+          "path": "test/hummingbot/connector/exchange/binance/test_binance_order_book.py",
+          "blob_sha": "8f216c3c49973a7ee94029716b08356a9ec9f097",
+          "url": "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/test/hummingbot/connector/exchange/binance/test_binance_order_book.py"
         }
       ],
       "findings": [
         "tracker rejects diffs older than snapshot UID and tracks queued/processed/rejected events",
         "central apply_diffs updates the book but does not itself enforce universal contiguous sequence ranges",
-        "native sequence/checksum rules must be enforced by venue-specific adapters"
+        "native sequence/checksum rules must be enforced by venue-specific adapters",
+        "Binance Spot parser maps U/u into message fields; selected adapter/tests show no sequence-gap recovery gate; official Binance Spot docs require gap-triggered resnapshot"
       ],
       "project_use": "Adapter integrity contract, stale-book suppression, sequence-gap recovery and telemetry design.",
       "adoption": "DESIGN_REQUIREMENT",
       "limits": [
         "Connector-specific semantics must be checked separately",
-        "No full connector audit; sampled latency is not raw evidence"
+        "No full connector audit; sampled latency is not raw evidence",
+        "Scoped observation for inspected Binance Spot path only; not a claim about every connector/release"
       ]
     },
     {
