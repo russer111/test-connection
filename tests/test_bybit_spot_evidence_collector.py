@@ -21,7 +21,6 @@ def _book_sample():
     now = datetime.now(UTC)
     snapshot_digest = hashlib.sha256(b"bybit-snapshot").hexdigest()
     evidence_seed = _seed_evidence_chain("bybit_spot", snapshot_digest)
-    evidence_digest = _advance_evidence_chain("bybit_spot", evidence_seed, snapshot_digest)
     book = BybitSpotBook(
         provider="bybit_spot",
         instrument="BTCUSDT",
