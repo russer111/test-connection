@@ -749,7 +749,7 @@ def create_app(
                             raw_event_time = None
                         trade_integrity = (
                             trade_integrity
-                            and raw.get("instId") == normalized
+                            and raw.get("instId") == f"{base}-{quote}"
                             and raw.get("tradeId") == trade.venue_trade_id
                             and raw.get("px") == format(price, "f")
                             and raw.get("sz") == format(base_quantity, "f")
