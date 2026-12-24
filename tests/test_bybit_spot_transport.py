@@ -63,8 +63,11 @@ def test_transport_subscribes_and_delivers_validated_book_and_trades(monkeypatch
     async def on_book(sample):
         books.append(sample)
 
-    async def on_trades(batch, received_at):
+    raw_trade_digests = []
+
+    async def on_trades(batch, received_at, raw_payload_sha256):
         trades.extend(batch)
+        raw_trade_digests.append(raw_payload_sha256)
 
     transport = BybitSpotWebSocketTransport()
     with pytest.raises(ConnectionError, match="fake socket exhausted"):
@@ -78,6 +81,8 @@ def test_transport_subscribes_and_delivers_validated_book_and_trades(monkeypatch
     assert books[0].update_event_count == 1
     assert len(trades) == 1
     assert trades[0].trade_id == "trade-1"
+    assert len(raw_trade_digests) == 1
+    assert len(raw_trade_digests[0]) == 64
 
 
 def test_transport_rejects_subscription_failure(monkeypatch):
