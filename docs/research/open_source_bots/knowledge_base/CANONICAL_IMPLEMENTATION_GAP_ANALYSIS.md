@@ -361,3 +361,14 @@ The unique ledger event key prevents duplicate reuse of one key but does not ser
 Recommended: lock the strategy portfolio row with `SELECT ... FOR UPDATE` before reading cash/position; require every writer to use the same lock order; keep the accounting transaction short; add compatible DB constraints and deterministic PostgreSQL multi-connection tests. For future shared capital across strategies, use a portfolio/account lock independent of strategy. Do not enable concurrent paper fills or shared-capital mode until tests pass.
 
 Added `CONCURRENT_PAPER_FILL_ACCOUNTING_GAP.md` with exact source evidence, scenarios, official PostgreSQL references, repair proposal and a 10-case concurrency matrix. No production code or schema changed. No PostgreSQL concurrency test or CI run was performed.
+
+
+### GAP-010 — concurrent identical idempotency replays can return transient persistence failures
+
+Both `MarketStore.record_risk_event` and `MarketStore.record_paper_fill` use a SELECT-then-insert sequence protected by a unique `event_key` constraint. Sequential exact replays return the existing row, and changed content under the same key is rejected. Two simultaneous exact requests can both observe no row; one insert wins and the other can hit the unique constraint. The code does not catch that specific conflict, roll back, re-read in a fresh transaction, compare canonical payload, and return the winning ID. Risk runtime downgrades the losing request to BLOCKED; paper controller reports `paper_ledger_write_failed`.
+
+For paper fills, the ledger insert and cash/position mutations are in one transaction, so the losing duplicate transaction should roll back its own accounting changes. The unique constraint therefore remains an important safety barrier; this finding is about retry reliability, not demonstrated duplicate accounting. Existing tests verify sequential replay and replay after SQLite restart, but not concurrent PostgreSQL requests.
+
+Recommended: preserve unique constraints and atomic transaction; on the expected unique-key conflict, roll back the failed transaction, re-read in a fresh transaction, compare exact canonical payload/state, and return the existing ID only for a match. Reject changed content and retain a bounded retryable error if no committed row is found. Add deterministic two-connection PostgreSQL tests for same/different payload, fill accounting, risk event, portfolio open and commit ambiguity.
+
+Added `CONCURRENT_IDEMPOTENCY_REPLAY_GAP.md`. Source-level only: no concurrent PostgreSQL reproduction, production code/schema change or CI run.
