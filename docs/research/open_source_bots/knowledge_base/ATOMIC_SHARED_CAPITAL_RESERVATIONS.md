@@ -88,3 +88,34 @@ The current PaperPortfolio is keyed by strategy_id, and the reviewed record_pape
 This makes the lost-update/overspend scenario credible under concurrent PostgreSQL Read Committed transactions, but it has not been reproduced. Current portfolios are strategy-isolated; the immediate risk is concurrent fills within one strategy portfolio. Future shared capital introduces a broader cross-strategy race unless all writers serialize on the same shared portfolio/account row.
 
 The local environment used for this audit has no psql, postgres server, Docker, Podman, psycopg or psycopg2. Outbound DNS is unavailable, so a PostgreSQL package/image could not be fetched. Therefore no real PostgreSQL concurrency result is claimed. The 10-case concurrency matrix remains pending. Do not treat SQLite unit tests as proof of PostgreSQL locking behavior.
+
+
+## Follow-up: mapping the protocol to the current schema (2026-12-25)
+
+The existing paper schema has `PaperPortfolio.strategy_id` as its primary key, `PaperPosition(strategy_id, asset)` as a unique pair, and a globally unique `PaperLedgerEvent.event_key`. Therefore the immediate safe step is not yet a new shared-account migration: first serialize the existing strategy account correctly.
+
+### Existing-account transaction order
+
+For each paper fill, use one SQLAlchemy transaction with this strict order:
+
+1. Check for an already-committed `event_key`; if found, compare the canonical payload hash and return only an exact replay.
+2. Lock the owning `PaperPortfolio` row by `strategy_id` using `select(PaperPortfolio).where(...).with_for_update()`. This row is the per-strategy mutex in PostgreSQL.
+3. Re-check portfolio ACTIVE state and quote currency while holding the lock.
+4. Read the current position row for the asset; compute cash, quantity, average cost and realized P&L only from this locked transaction's current reads.
+5. Apply position insert/update/delete, cash update and immutable ledger event insert in this same transaction.
+6. Commit. No network request, market-data call, quote wait, or slow calculation belongs inside the lock window.
+
+Every account mutator must lock the same portfolio row first. For operations touching several assets, lock position rows in sorted asset order after the parent account lock. A transaction that skips the parent lock is outside the serialization protocol.
+
+### Retry and idempotency contract
+
+- `40001` (serialization failure) and `40P01` (deadlock) may trigger a bounded retry of the **entire transaction**, with all database reads and calculations repeated.
+- `23505` (unique violation) requires constraint-aware handling. For `event_key`, rollback then re-read in a new transaction and compare payload hash. For `(strategy_id, asset)`, determine whether an uncoordinated writer violated the lock protocol; do not silently treat it as success.
+- A retry must not repeat external side effects. This paper path has no external send, but keep this rule for future outbox/DEX work.
+- The unique event key remains necessary even with a row lock; the lock and unique key protect different invariants.
+
+### Future shared account is a separate schema decision
+
+When multiple strategies are allowed to spend the same pool, introduce an account/portfolio identity independent of `strategy_id`, plus strategy-to-account membership and explicit cash/exposure reservation rows. Lock that common account row before calculating remaining capacity. A strategy-specific lock cannot prevent two different strategies from spending the same shared cash.
+
+Do not finalize the schema until multi-currency ledger design (GAP-003), strategy/portfolio limit nesting, DEX quote expiry and reservation lifecycle are resolved. No production migration is authorized by this research note.
