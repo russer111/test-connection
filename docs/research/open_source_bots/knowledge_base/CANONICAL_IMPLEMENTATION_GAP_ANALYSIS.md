@@ -372,3 +372,11 @@ For paper fills, the ledger insert and cash/position mutations are in one transa
 Recommended: preserve unique constraints and atomic transaction; on the expected unique-key conflict, roll back the failed transaction, re-read in a fresh transaction, compare exact canonical payload/state, and return the existing ID only for a match. Reject changed content and retain a bounded retryable error if no committed row is found. Add deterministic two-connection PostgreSQL tests for same/different payload, fill accounting, risk event, portfolio open and commit ambiguity.
 
 Added `CONCURRENT_IDEMPOTENCY_REPLAY_GAP.md`. Source-level only: no concurrent PostgreSQL reproduction, production code/schema change or CI run.
+
+
+
+#### GAP-009 audit confirmation — authoritative risk inputs, freshness and order budget (2026-12-25)
+
+The detailed follow-up is recorded in `AUTHORITATIVE_RISK_INPUTS_AND_EXPOSURE.md`. The review confirmed that the runtime accepts caller-supplied daily-loss and maximum-asset-exposure percentages without snapshot provenance; equity history is strictly chronological but not freshness-gated; and the active risk decision is not derived from the separately persisted valuation snapshot. A concrete existing test uses a 2026-12-01 hourly equity curve on the 2026-12-25 review date and still expects a NORMAL decision. The separate market-level RiskManager checks freshness/spread/slippage, while PaperBroker calculates notional but does not enforce a configured order-notional or remaining exposure budget. EquityPoint stores float, so future authoritative risk inputs must remain Decimal/base-unit exact until bounded policy metrics are derived.
+
+**Status refinement:** source and test fixture confirm missing freshness/provenance enforcement; no live exploit or production incident reproduced. No code change. Keep P0/P1 priority for unattended paper operation and mandatory before any future live execution.
