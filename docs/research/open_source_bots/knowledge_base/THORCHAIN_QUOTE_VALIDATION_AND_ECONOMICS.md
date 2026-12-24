@@ -40,7 +40,7 @@ The prototype:
 - keeps streaming output/time as optional unknown values;
 - deliberately does not return or retain inbound_address.
 
-Local validation: 15 test cases passed in a local Python 3.13 isolated harness. The harness keeps top-level quote slippage, fee-calculated slippage and streaming slippage as separate fields and checks fee-component sum when all three components are supplied. The repository was not cloned into the local runtime because outbound DNS/network access was unavailable; the test harness was reconstructed from the fetched committed source/test content, so this is not a byte-for-byte GitHub checkout run and not a CI result. The committed test file still requires CI or a checkout run for exact repository validation.
+Local validation: 17 test cases passed in a local Python 3.13 isolated harness. The guard now requires all three fee components and reconciles their sum to the fee total; it normalizes numeric-string request amounts and keeps quote/fee/streaming slippage fields distinct. Combined reconstructed local prototype suite: 49/49 passed. The harness keeps top-level quote slippage, fee-calculated slippage and streaming slippage as separate fields and checks fee-component sum when all three components are supplied. The repository was not cloned into the local runtime because outbound DNS/network access was unavailable; the test harness was reconstructed from the fetched committed source/test content, so this is not a byte-for-byte GitHub checkout run and not a CI result. The committed test file still requires CI or a checkout run for exact repository validation.
 
 ## Limits and production requirements
 
