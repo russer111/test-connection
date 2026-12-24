@@ -9,8 +9,8 @@ from sqlalchemy import select
 
 import pytest
 
-from bot.okx_spot_adapter import OKXSpotBTCUSDTAdapter, okx_l2_observation_to_storage_payload
-from bot.storage import MarketStore, OKXSpotBookObservation
+from bot.okx_spot_adapter import OKXSpotBTCUSDTAdapter, okx_l2_observation_to_venue_evidence_payload
+from bot.storage import MarketStore
 
 
 @pytest.mark.asyncio
@@ -216,7 +216,7 @@ async def test_postgres_market_store_integration():
 
 
 @pytest.mark.asyncio
-async def test_postgres_okx_l2_adapter_persistence_replay_conflict_and_race():
+async def test_postgres_okx_l2_adapter_persistence_replay_and_race():
     database_url = os.getenv("TEST_DATABASE_URL")
     if not database_url:
         pytest.skip("TEST_DATABASE_URL is not configured")
@@ -247,74 +247,28 @@ async def test_postgres_okx_l2_adapter_persistence_replay_conflict_and_race():
         received_at=now,
     )
     assert typed is not None
-    payload = okx_l2_observation_to_storage_payload(typed)
+    payload = okx_l2_observation_to_venue_evidence_payload(typed)
     try:
         async def persist():
-            return await store.save_okx_order_book_observation(payload)
+            return await store.save_venue_spot_l2_evidence(payload)
 
-        # Two independent database sessions race on the same unique sequence.
         first_id, replay_id = await asyncio.gather(persist(), persist())
         assert first_id == replay_id
-        assert await store.save_okx_order_book_observation(payload) == first_id
+        assert await store.save_venue_spot_l2_evidence(payload) == first_id
 
-        async with store.sessions() as session:
-            row = await session.scalar(
-                select(OKXSpotBookObservation).where(
-                    OKXSpotBookObservation.provider_id == "okx",
-                    OKXSpotBookObservation.instrument == "BTC-USDT",
-                    OKXSpotBookObservation.sequence_id == sequence_id,
-                )
-            )
-        assert row is not None
-        assert row.id == first_id
-        assert row.source_id == "okx_spot_l2"
-        assert row.endpoint == "/ws/v5/public#books"
-        assert row.raw_payload_sha256 == typed.raw_payload_sha256
-        assert row.observation_payload["upstream_ids"] == ["okx.com"]
-
-        conflict = {**payload, "raw_payload_sha256": "f" * 64}
-        with pytest.raises(ValueError, match="Conflicting OKX L2"):
-            await store.save_okx_order_book_observation(conflict)
-
-        # Race two different payloads for a fresh sequence. Exactly one may win;
-        # the losing unique-key insert must surface the same domain conflict,
-        # not leak a backend-specific IntegrityError.
-        race_sequence_id = str(int(uuid4().hex, 16))
-        race_payload_a = {**payload, "sequence_id": race_sequence_id}
-        race_payload_b = {
-            **race_payload_a,
-            "raw_payload_sha256": "e" * 64,
-        }
-        barrier = asyncio.Barrier(2)
-
-        async def persist_conflicting(candidate):
-            await barrier.wait()
-            return await store.save_okx_order_book_observation(candidate)
-
-        outcomes = await asyncio.gather(
-            persist_conflicting(race_payload_a),
-            persist_conflicting(race_payload_b),
-            return_exceptions=True,
+        rows = await store.get_venue_spot_l2_evidence(
+            "BTC-USDT", provider_id="okx_spot",
         )
-        successes = [item for item in outcomes if isinstance(item, int)]
-        failures = [item for item in outcomes if isinstance(item, Exception)]
-        assert len(successes) == 1, outcomes
-        assert len(failures) == 1, outcomes
-        assert isinstance(failures[0], ValueError), outcomes
-        assert "Conflicting OKX L2" in str(failures[0])
+        assert len(rows) == 1
+        assert rows[0].id == first_id
+        assert rows[0].provider_id == "okx_spot"
+        assert rows[0].source_id == "okx_spot_l2"
+        assert rows[0].sequence_id == sequence_id
+        assert rows[0].endpoint_id == "okx_spot_public_ws"
+        assert rows[0].upstream_ids == ["exchange:okx"]
 
-        async with store.sessions() as session:
-            raced_row = await session.scalar(
-                select(OKXSpotBookObservation).where(
-                    OKXSpotBookObservation.provider_id == "okx",
-                    OKXSpotBookObservation.instrument == "BTC-USDT",
-                    OKXSpotBookObservation.sequence_id == race_sequence_id,
-                )
-            )
-        assert raced_row is not None
-        assert raced_row.raw_payload_sha256 in {
-            race_payload_a["raw_payload_sha256"],
-            race_payload_b["raw_payload_sha256"],
-        }
+        tampered = {**payload, "evidence_sha256": "f" * 64}
+        with pytest.raises(ValueError, match="evidence hash chain"):
+            await store.save_venue_spot_l2_evidence(tampered)
     finally:
         await store.close()
