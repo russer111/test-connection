@@ -489,10 +489,14 @@ async def run_order_book_symbol(symbol: str, stream: BinanceOrderBookStream, sto
             or latest_update_id != int(raw_book["lastUpdateId"])
         ):
             raise ValueError("Invalid Binance L2 native update-ID checkpoint")
-        # The complete bridged observation is available only after both the
-        # REST snapshot and the buffered WebSocket event have arrived.
+        # Freshness belongs to the complete local book sample, not only to
+        # the last diff-depth event. Quiet books may have no recent update while
+        # the stream is healthy and the collector continues sampling them.
+        sampled_timestamp = datetime.fromisoformat(sampled_at.replace("Z", "+00:00"))
+        if sampled_timestamp.tzinfo is None or sampled_timestamp.utcoffset() is None:
+            raise ValueError("Binance L2 sample timestamp must be timezone-aware")
         evidence_received_at = max(
-            receive_timestamp.astimezone(UTC), snapshot_received.astimezone(UTC),
+            sampled_timestamp.astimezone(UTC), snapshot_received.astimezone(UTC),
         )
         persisted_at = datetime.now(UTC)
         await store.save_venue_spot_l2_evidence({
