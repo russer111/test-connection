@@ -98,6 +98,9 @@ def test_transport_subscribes_to_public_book_matches_and_heartbeat(monkeypatch):
     assert trades[0].trade_id == "11"
     # Coinbase side is maker side; buy maker means sell taker.
     assert trades[0].taker_side == "sell"
+    assert len(heartbeats) == 1
+    assert heartbeats[0][:4] == (100, 11, 11, True)
+    assert heartbeats[0][4]["type"] == "heartbeat"
     assert trade_digests == [canonical_payload_sha256({
         "type": "match", "product_id": "BTC-USD", "trade_id": 11,
         "side": "buy", "price": "60001", "size": "0.25",
