@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
+import httpx
 
 from bot.api import (
     _btc_data_quality,
@@ -2668,3 +2669,103 @@ def test_binance_venue_selection_verifies_native_l2_checkpoint_hash(monkeypatch)
         assert tampered.status_code == 200
         assert tampered.json()["active_provider"] is None
         assert tampered.json()["providers"]["binance"]["book_integrity_valid"] is False
+
+
+@pytest.mark.asyncio
+async def test_okx_real_adapter_collector_storage_and_api_selection_end_to_end(tmp_path):
+    """Exercise native OKX messages through persistence and the read-only selector."""
+    now = datetime.now(UTC)
+    event_ms = int(now.timestamp() * 1000)
+    instrument = "ETH-USDC"
+    adapter = OKXSpotBTCUSDTAdapter(instrument=instrument)
+
+    book = adapter.apply_book_message(
+        {
+            "arg": {"channel": "books", "instId": instrument},
+            "action": "snapshot",
+            "data": [{
+                "ts": str(event_ms),
+                "seqId": 501,
+                "prevSeqId": -1,
+                "bids": [["3000", "2"]],
+                "asks": [["3001", "3"]],
+            }],
+        },
+        received_at=now,
+    )
+    trade = adapter.parse_trade_message(
+        {
+            "arg": {"channel": "trades", "instId": instrument},
+            "data": [{
+                "instId": instrument,
+                "tradeId": "9001",
+                "px": "3000.5",
+                "sz": "0.25",
+                "side": "buy",
+                "count": "1",
+                "source": "0",
+                "ts": str(event_ms),
+            }],
+        },
+        received_at=now,
+    )
+    assert book is not None
+
+    class NativeObservationSupervisor:
+        def __init__(self):
+            self.on_book = None
+            self.on_trade = None
+            self.on_session_start = None
+
+        async def run_forever(self):
+            await self.on_session_start()
+            await self.on_book(book)
+            await self.on_trade(trade)
+
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'okx-e2e.db'}")
+    await store.initialize()
+    try:
+        health = []
+
+        async def on_health(provider, market, state, detail, row_id):
+            health.append((provider, market, state, row_id))
+
+        await run_okx_spot_evidence_collector(
+            store=store,
+            instrument=instrument,
+            on_health=on_health,
+            supervisor=NativeObservationSupervisor(),
+        )
+        assert [row[2] for row in health] == ["starting", "healthy"]
+
+        persisted_books = await store.get_venue_spot_l2_evidence(
+            "ETHUSDC", provider_id="okx_spot",
+        )
+        persisted_trades = await store.get_venue_spot_trade_evidence(
+            "ETHUSDC", provider_id="okx_spot", limit_per_provider=5,
+        )
+        assert len(persisted_books) == 1
+        assert len(persisted_trades["okx_spot"]) == 1
+        assert persisted_books[0].sequence_metadata == {
+            "seq_id": 501, "prev_seq_id": -1, "action": "snapshot",
+        }
+        assert persisted_trades["okx_spot"][0].trade_payload["tradeId"] == "9001"
+
+        app = create_app(FakeThorchainClient(), FakeBTCClient(), store)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            response = await client.get(
+                "/v1/market/venue-selection/ETHUSDC"
+                "?base_asset=ETH&quote_asset=USDC"
+            )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["active_provider"] == "okx_spot"
+        assert payload["execution_enabled"] is False
+        assert payload["providers"]["okx_spot"]["book_integrity_valid"] is True
+        assert payload["providers"]["okx_spot"]["trade_integrity_valid"] is True
+    finally:
+        await store.close()

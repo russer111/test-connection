@@ -5,7 +5,6 @@ OKX's seqId/prevSeqId rules are intentionally implemented independently of Binan
 """
 from __future__ import annotations
 
-import hashlib
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping
