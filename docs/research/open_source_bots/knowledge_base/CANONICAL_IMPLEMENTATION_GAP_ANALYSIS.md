@@ -342,3 +342,12 @@ All results are local isolated harnesses reconstructed from fetched committed so
 risk_snapshot.py already calculates BTC short-window volatility/move, THORChain pool liquidity change, pool-vs-Binance oracle divergence, stablecoin depeg and keyword-triaged protocol news. Its aggregate snapshot intentionally always returns new_risk_allowed=false and execution_authorized=false. This is a good observability-only boundary.
 
 The reviewed PaperRiskContext/RiskRuntime path does not consume or persist this aggregate snapshot. These calculations therefore do not currently influence paper risk decisions. Thresholds for oracle divergence/depeg are uncalibrated; stablecoin reserve attestations are not checked; news is keyword triage and human verification; float conversions are used in several signal calculations. Added CAPITAL_PROTECTION_SIGNAL_INTEGRATION.md with hard gates vs calibrated risk-state inputs vs human-review indicators. No production wiring.
+
+
+### GAP-009 — risk authorization is not bound to ledger fill fields at storage boundary
+
+Source-level review confirms that the controller calculates and persists an intent fingerprint, but the paper-ledger bridge does not pass it to storage. `MarketStore.record_paper_fill` verifies risk event ID/key, NORMAL state, strategy identity and allow flag; it does not compare the authorized fingerprint with the normalized asset, quote, side, quantity, price, fee or fill event key. The ledger payload hash only protects reuse of an already-created ledger event key; it does not bind a new fill event to the authorized order.
+
+This means a direct caller of the storage API can pair a valid NORMAL risk event for the same strategy with different fill fields under a new ledger event key, subject to cash/position checks. The ordinary controller route is stricter, but the persistence boundary does not independently enforce that authorization. This is a P1 paper-accounting integrity gap, not evidence of live-order exposure; the reviewed paper controller has no exchange/signing/live-order path.
+
+Added `RISK_AUTHORIZATION_TO_LEDGER_BINDING_GAP.md` with exact source blob SHAs, scope, limitations and a repair/test proposal. No production code or schema changed. No executable reproduction, PostgreSQL test or CI run was performed.
