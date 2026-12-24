@@ -123,7 +123,15 @@ class CoinbaseExchangeSpotWebSocketTransport:
                         if not isinstance(item, dict) or not isinstance(item.get("name"), str):
                             continue
                         products = item.get("product_ids")
-                        acknowledged_products[item["name"]] = (
+                        # Coinbase documents level2_50 as a legacy alias
+                        # for level2_batch. Both acknowledgements carry the
+                        # same channel payload contract; normalize only the
+                        # channel name, while retaining exact product checks.
+                        channel_name = (
+                            "level2_batch" if item["name"] == "level2_50"
+                            else item["name"]
+                        )
+                        acknowledged_products[channel_name] = (
                             [value for value in products if isinstance(value, str)]
                             if isinstance(products, list) else []
                         )
