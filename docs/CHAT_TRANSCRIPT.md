@@ -4085,3 +4085,16 @@ GitHub commits: doc bdaf80719c137793c3beed8e41e4ff25c394c51a; index 4b065bbb9314
 ### 25.12.2026 — GAP-010 внесён в сводный gap analysis
 
 После отдельного аудита конкурентных idempotency retries новый finding зафиксирован как GAP-010 в CANONICAL_IMPLEMENTATION_GAP_ANALYSIS.md. Уточнение: уникальный event_key и единая DB-транзакция остаются защитными механизмами; same-key concurrent race может вызвать IntegrityError у проигравшего запроса, но для paper fill его транзакционные изменения должны откатиться. Это P2 reliability issue, не подтверждённое двойное списание/дублирование сделки. Repair — обработать только ожидаемый unique-key conflict: rollback, новая транзакция, re-read, точное сравнение canonical payload, вернуть существующий ID только при совпадении. Добавить PostgreSQL two-connection tests. GitHub commit: 52c90c680faaf0eda032fc44e590f1a830cc3d3e. No source/schema/migration change, no CI or PostgreSQL concurrency reproduction.
+
+
+### 25.12.2026 — Продолжение GAP-006: market-data quorum comparability
+
+Проведён полный обзор всех 60 Python-модулей src/bot/ research-ветки. Не найдено ни одного runtime import/call assess_independent_quorum, MarketDataObservation или QuorumAssessment за пределами определения самого market_data_sources.py. Функция используется отдельными unit tests только. Активный paper controller/risk_runtime принимает MarketDataQualityReport, привязанный к одной BTC observation и quality-checked Binance Spot BTCUSDT L2 sample; независимый multi-source quorum в risk gate не участвует.
+
+В market_data_sources.py обнаружено дополнительное source-level ограничение: SourceLineage содержит instrument и market_type, но assess_independent_quorum не проверяет их однородность. После выбора по freshness и disjoint upstream roots функция вычисляет median по всем ценам. При передаче смешанных BTC/USD и BTC/USDT, spot и perpetual, либо разных base assets итоговая median не имеет сопоставимого смысла без явной нормализации. Также duplicate source_id обрабатывается через setdefault (first item wins), что зависит от порядка при конфликтующих ревизиях. QuorumAssessment.eligible проверяет только количество источников; dispersion threshold должен быть отдельной обязательной политикой.
+
+Existing tests: проверяют lineage independence, stale/future exclusion, dispersion reporting и дублирование одного и того же object; не проверяют разные instrument/market_type, conflicting duplicate revisions или интеграцию в risk path.
+
+Создан MARKET_DATA_QUORUM_COMPARABILITY_GAP.md. Обновлены MULTI_SOURCE_MARKET_DATA_QUORUM_INTEGRATION.md, INDEX.md, catalog.json (26 records). Рекомендации: canonical instrument/quote/market-type normalization; reject mixed instruments and spot/perpetual; deterministic duplicate resolution/rejection; Decimal/string price inputs; explicit max dispersion; bind full normalized set and policy version to risk event. Не подключать helper к execution authorization до этих исправлений.
+
+GitHub commits: finding doc 04063bcb8b719afbf5aa2551ea89537f43d90f62; integration update 23777decaeb01c57ba1ffd69ed89bebfdd5e13c0; index 5a47061efb98e1b354fa6e5e99e959a33c30e2a3; catalog bc84da8098e4743cafd06d347a2fe16d30231917. No production source/schema/migration change, no CI or live market data test, no Railway/secret/wallet/live execution access.
