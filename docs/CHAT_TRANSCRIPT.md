@@ -3934,3 +3934,12 @@ Commit IDs:
 - Catalog now has 16 records.
 
 **Boundaries:** no canonical production code, DB schema/migration, Railway, secrets, wallets, live transaction signing/broadcast or CEX execution changed. AIH and AI Model Intelligence/Orchestration remain paused. Research branch remains isolated; no merge.
+
+
+### 25.12.2026 — read-back verification and external backup status
+
+Повторно прочитаны с GitHub research branch: transcript, оба новых GAP-002 prototype files, оба design documents, gap analysis, index and catalog. Все файлы доступны и непустые; catalog успешно разобран как JSON, содержит 16 records; записи GAP-001 и GAP-002 присутствуют. Transcript append подтверждён blob SHA `aad0e543fc4ae5e5d23fc771847a21d44bc99944` перед этой записью.
+
+Сравнение `foundation/modular-bot...research/knowledge-base-expansion`: research branch **66 commits ahead, 0 behind**, merge base = canonical HEAD `7f3bd1e2ee7af3b9585fd9c42fb181267efe221d`. Ветка не слита.
+
+GitLab backup **NOT CONFIRMED**. В текущем доступном наборе интеграций GitLab connector/action отсутствует; поиск доступных plugins по GitLab не вернул подходящего приложения. Поэтому нельзя заявлять, что текущий transcript или research branch уже попали в GitLab. Внешняя резервная копия остаётся pending; при появлении доступного GitLab пути необходимо включить именно актуальный `docs/CHAT_TRANSCRIPT.md` и проверить read-back/backup ID.
