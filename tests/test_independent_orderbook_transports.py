@@ -490,3 +490,21 @@ async def test_kraken_reconnect_discards_previous_book_and_requires_new_snapshot
         + bytes.fromhex(samples[2].snapshot_payload_sha256)
     ).hexdigest()
     assert samples[3].previous_evidence_sha256 == expected_seed
+
+
+@pytest.mark.asyncio
+async def test_supervisor_returns_cleanly_after_stop_event_and_normal_session_end():
+    stop_event = asyncio.Event()
+    states = []
+
+    async def run_once():
+        stop_event.set()
+
+    async def on_state(status, error):
+        states.append((status, error))
+
+    await transports.supervise_public_transport(
+        run_once, on_state, stop_event=stop_event,
+    )
+
+    assert states == [("starting", "connecting")]
