@@ -4223,3 +4223,20 @@ Disposition: 1inch/0x/Uniswap/Chainflip — reference only; THORChain — protoc
 Добавлена 15-case paper test matrix (не запускалась). CEX остаётся read-only, никаких ордеров CEX не размещаем. Flashbots/MEV — только reference/design candidate; live transaction signing/broadcast не разрешены.
 
 Никакие пакеты/тесты не запускались, exchange accounts/RPC/wallets/keys не подключались, транзакции не подписывались и не отправлялись. Production/DB/schema/CI/Railway не менялись. GitLab backup актуального transcript не подтверждён.
+
+
+## 2026-12-25 — Historical replay and execution simulation audit
+
+Продолжено исследование достоверности backtest/paper execution.
+
+Проверены актуальные официальные docs:
+- NautilusTrader data/venues: L3 > L2 > L1 > trades > bars по детализации; bars не показывают intrabar order, spread, depth или queue; даже историческая книга не моделирует влияние гипотетического ордера на рынок. https://nautilustrader.io/docs/latest/concepts/backtesting/data-and-venues/
+- NautilusTrader fill models: L2/L3 walk levels; L1 требует slippage assumptions; permissive defaults могут считать touched limit fill eligible с probability 1 и slippage 0; historical book immutable, без liquidity_consumption одинаковая displayed depth может быть использована несколькими simulated orders. https://nautilustrader.io/docs/latest/concepts/backtesting/fill-models/ ; https://nautilustrader.io/docs/latest/concepts/backtesting/fill-prices-and-matching/
+- HftBacktest: отдельно моделирует feed latency, order-entry latency, order-response latency и queue; но replay не изменяет исторический рынок и не учитывает market impact, некоторые partial-fill cases нереалистичны. Accelerated mode может отключать queue estimation, order-response latency и partial fills. https://hft.readthedocs.io/en/latest/latency_models.html ; https://hft.readthedocs.io/en/latest/order_fill.html ; https://hftbacktest.readthedocs.io/en/latest/tutorials/Accelerated%20Backtesting.html
+- Freqtrade candle backtesting assumptions: ордера могут считаться исполненными по requested price при нахождении цены в high/low свечи, без slippage. https://www.freqtrade.io/en/stable/backtesting/ (документированная логика также сверена с source docs).
+
+Создан документ `HISTORICAL_REPLAY_AND_EXECUTION_SIMULATION_AUDIT.md`, commit `d33e1b65d9bfaf43022de75317c6b35361ff8162`; добавлен в INDEX (отдельный commit). Документ определяет multi-fidelity ladder: A OHLCV — signal hypothesis; B trades+L1 — spread screening; C L2+event replay — depth/partial-fill estimate; D L3+latency+queue — advanced estimate; E forward shadow без ордеров; F small live pilot — только после отдельного разрешения и security gates. Также добавлены 16 acceptance tests (не запускались).
+
+Ключевой проектный вывод: исторический replay сам по себе не доказывает market impact; не допускать повторного использования одной глубины разными paper-стратегиями; фиксировать fill model/version/seed/data manifest; default fills/slippage должны быть явно ужесточены. NautilusTrader — design reference/candidate; HftBacktest — reference only из-за отсутствия market-impact modeling; Freqtrade — bar screening only для execution-sensitive задач.
+
+Никаких установок/тестов/подключений аккаунтов/ключей/кошельков/ордеров не было. Production/DB/schema/CI/Railway не менялись. GitLab backup актуального transcript не подтверждён.
