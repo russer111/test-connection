@@ -1,0 +1,67 @@
+# Reusable trading-systems knowledge base
+
+**Status:** isolated research branch; reference and prototype material only.  
+**Created:** 2026-12-25  
+**Branch:** `research/knowledge-base-expansion`  
+**Parent:** `foundation/modular-bot`
+
+## Why this exists
+
+This is the project's durable technical reference library. It is intended to reduce repeated broad web searches by preserving:
+- project and component identity;
+- upstream source paths and exact inspected revisions/blob SHAs;
+- what was actually observed in source vs documentation;
+- license and security constraints;
+- reusable design patterns and their limits;
+- original, isolated test prototypes;
+- local validation requirements and adoption decisions.
+
+It is not a cache of arbitrary copied repositories, and it is not permission to integrate any external code. The goal is to preserve *knowledge and provenance*, not to vendor entire third-party projects.
+
+## Contents
+
+- [Portfolio optimization and portfolio-level risk](PORTFOLIO_OPTIMIZATION.md)
+- [Position sizing, execution costs and defensive controls](POSITION_SIZING_AND_EXECUTION_RISK.md)
+- [Source provenance, license and security ledger](SOURCE_PROVENANCE_AND_LICENSES.md)
+- [Original isolated risk-budget prototype](prototypes/risk_budget.py)
+- [Unit tests for the prototype](prototypes/test_risk_budget.py)
+- [Research and revalidation policy](RESEARCH_MAINTENANCE_POLICY.md)
+
+## Confidence labels
+
+Use these labels consistently:
+- **SOURCE-VERIFIED** — exact upstream source file fetched and inspected; record the blob SHA and URL.
+- **DOC-VERIFIED** — official documentation inspected, but implementation not inspected.
+- **INFERRED** — engineering conclusion derived from observed behavior; not an upstream claim.
+- **UNVERIFIED** — candidate or hypothesis that still needs source/test confirmation.
+- **REJECTED** — unsafe, incompatible or license-ineligible for the intended use.
+
+A repository homepage, star count or marketing feature list is never enough to label an implementation SOURCE-VERIFIED.
+
+## Project guardrails
+
+1. CEXs remain read-only market-data and analytics sources. No CEX order placement.
+2. DEX discovery and execution are distinct from CEX ingestion.
+3. No wallet key custody, signing, transaction broadcast or live execution in this research work.
+4. No third-party package is installed or executed by this research task.
+5. No external code is copied into production. The prototype in this folder is original, dependency-free reference code.
+6. Money, balances, prices, quantities, fees, fills and P&L must retain exact decimal representation in authoritative records.
+7. Risk models may use statistical floats internally, but outputs must be validated, bounded, explainable and translated to venue-valid decimal quantities before any future order path.
+8. No strategy is accepted on gross returns alone. Fees, spread, slippage, latency, partial fills, liquidity, data gaps, tail loss and drawdown must be modeled.
+9. Fail closed when data is stale, incomplete, out of sequence, malformed or not reproducible.
+10. AIH and AI Model Intelligence/Orchestration remain paused. No provider, API key, agent or AI spend is authorized.
+
+## How to use this library
+
+Before a new implementation:
+1. Search this folder and existing project docs for the relevant concept.
+2. Check whether the upstream repository has changed since the pinned revision.
+3. Read the exact source file and its tests; verify license at the exact revision.
+4. Compare the pattern with our own implementation before proposing a change.
+5. Write an isolated prototype with deterministic tests.
+6. Benchmark and failure-test it on recorded/demo data.
+7. Submit a separate adoption proposal. Do not merge or deploy without explicit approval.
+
+## Important limitation
+
+The library reduces repeated discovery work; it does not eliminate the need to re-check volatile facts. API semantics, exchange behavior, licenses, vulnerabilities and upstream maintenance status can change. Revalidate those at the point of use.
