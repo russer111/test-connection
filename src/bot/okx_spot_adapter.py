@@ -67,6 +67,60 @@ def okx_l2_observation_to_storage_payload(observation: L2BookObservation) -> dic
     }
 
 
+def okx_l2_observation_to_venue_evidence_payload(
+    observation: L2BookObservation,
+) -> dict[str, Any]:
+    """Build the provider-neutral persisted L2 evidence contract for OKX."""
+    if not isinstance(observation, L2BookObservation):
+        raise ValueError("observation must be an L2BookObservation")
+    if (
+        observation.source_id != OKXSpotBTCUSDTAdapter.BOOK_SOURCE_ID
+        or observation.lineage.provider_id != "okx_spot"
+        or observation.lineage.upstream_ids != ("exchange:okx",)
+        or observation.lineage.instrument != observation.instrument
+        or observation.lineage.market_type != "spot"
+        or observation.sequence_semantics != "okx_seq_id_prev_seq_id"
+        or observation.sequence_id is None
+        or observation.snapshot_payload_sha256 is None
+        or observation.snapshot_received_at is None
+        or observation.applied_event_count is None
+        or observation.evidence_sha256 is None
+        or observation.evidence_hash_semantics != "okx_spot_l2_seqid_chain_v1"
+        or observation.normalized_book_sha256 is None
+    ):
+        raise ValueError("L2 observation is missing the required OKX evidence chain")
+    return {
+        "provider_id": "okx_spot",
+        "source_id": "okx_spot_l2",
+        "instrument": observation.instrument,
+        "base_asset": observation.base_asset,
+        "quote_asset": observation.quote_asset,
+        "market_type": "spot",
+        "endpoint_id": "okx_spot_public_ws",
+        "upstream_ids": ["exchange:okx"],
+        "sequence_semantics": observation.sequence_semantics,
+        "sequence_id": observation.sequence_id,
+        "sequence_metadata": {"seq_id": int(observation.sequence_id)},
+        "event_time": observation.event_time.isoformat(),
+        "received_at": observation.received_at.isoformat(),
+        "snapshot_received_at": observation.snapshot_received_at.isoformat(),
+        "persisted_at": datetime.now(UTC).isoformat(),
+        "snapshot_payload_sha256": observation.snapshot_payload_sha256,
+        "raw_payload_sha256": observation.raw_payload_sha256,
+        "normalized_book_sha256": observation.normalized_book_sha256,
+        "previous_evidence_sha256": observation.previous_evidence_sha256,
+        "evidence_sha256": observation.evidence_sha256,
+        "evidence_hash_semantics": observation.evidence_hash_semantics,
+        "applied_event_count": observation.applied_event_count,
+        "observation_payload": {
+            "bids": [[format(price, "f"), format(quantity, "f")]
+                     for price, quantity in observation.bids],
+            "asks": [[format(price, "f"), format(quantity, "f")]
+                     for price, quantity in observation.asks],
+        },
+    }
+
+
 def okx_trade_observation_to_storage_payload(observation: AggregateTradeObservation) -> dict[str, Any]:
     """Convert one validated OKX trade message to provider-scoped Spot evidence."""
     if not isinstance(observation, AggregateTradeObservation):
