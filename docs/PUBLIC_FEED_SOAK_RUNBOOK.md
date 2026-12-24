@@ -75,3 +75,6 @@ A clean 15-minute, 2-hour, or 12–24 hour run is evidence for the next review s
 only. It does not enable Coinbase/Kraken failover, activate shared collector flags,
 authorize Railway deployment, or permit trading. Both provider quality policies
 must remain disabled until a separate reviewed decision.
+
+
+Workflow registration trigger: this isolated branch update registers and runs the dedicated 15-minute BTC/USD public-feed soak workflow. It uses only ephemeral GitHub-hosted runner storage and public Coinbase/Kraken WebSocket endpoints.
