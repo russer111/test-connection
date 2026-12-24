@@ -573,8 +573,11 @@ def create_app(
             trades_by_provider = await market_store.get_venue_spot_trade_evidence(
                 normalized, limit_per_provider=100,
             )
-            coinbase_checkpoints = await market_store.get_venue_spot_stream_checkpoints(
-                normalized, provider_id="coinbase_exchange", limit=100,
+            coinbase_checkpoints = (
+                await market_store.get_venue_spot_stream_checkpoints(
+                    normalized, provider_id="coinbase_exchange", limit=100,
+                )
+                if "coinbase_exchange" in trades_by_provider else []
             )
         except (SQLAlchemyError, ValueError) as exc:
             raise HTTPException(status_code=503, detail="Venue evidence storage is unavailable.") from exc
