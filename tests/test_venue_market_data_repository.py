@@ -106,6 +106,33 @@ async def test_kraken_l2_requires_validated_checksum(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_coinbase_sequence_less_l2_evidence_round_trips_through_repository(tmp_path):
+    from bot.coinbase_exchange_spot_adapter import (
+        CoinbaseExchangeSpotAdapter,
+        coinbase_l2_observation_to_venue_evidence_payload,
+    )
+
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'coinbase-l2.db'}")
+    await store.initialize()
+    now = datetime.now(UTC)
+    adapter = CoinbaseExchangeSpotAdapter("BTC-USD")
+    observation = adapter.apply_book_message({
+        "type": "snapshot",
+        "product_id": "BTC-USD",
+        "bids": [["65000", "1.25"], ["64999", "2"]],
+        "asks": [["65001", "1.5"], ["65002", "3"]],
+    }, received_at=now)
+    payload = coinbase_l2_observation_to_venue_evidence_payload(observation)
+    assert payload["sequence_id"] is None
+    assert payload["sequence_metadata"] == {
+        "channel": "level2_batch", "native_sequence_available": False,
+    }
+    saved_id = await store.save_venue_spot_l2_evidence(payload)
+    assert saved_id > 0
+    await store.engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_binance_aggtrade_evidence_round_trips_through_repository(tmp_path):
     from bot.collector import build_binance_spot_trade_evidence
     from bot.trade_flow import normalize_aggregate_trade
