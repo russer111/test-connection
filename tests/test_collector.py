@@ -970,7 +970,14 @@ def test_coinbase_spot_collector_is_opt_in_and_market_identity_is_explicit():
     ]
 
 
-@pytest.mark.parametrize("value", ["BTCUSD", "BTC:USD:USDT", "BTC:BTC", "btc:usd", "BTC:USD-PERP"])
+@pytest.mark.parametrize("value", ["BTCUSD", "BTC:USD:USDT", "BTC:BTC", "BTC:USD-PERP"])
 def test_coinbase_spot_collector_rejects_ambiguous_markets(value):
     with pytest.raises(ValueError):
         parse_coinbase_exchange_spot_markets(value)
+
+
+
+def test_coinbase_spot_market_parser_normalizes_lowercase_input():
+    assert parse_coinbase_exchange_spot_markets("btc:usd") == [
+        ("BTCUSD", "BTC", "USD"),
+    ]
