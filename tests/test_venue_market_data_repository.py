@@ -149,6 +149,15 @@ async def test_okx_l2_uses_adapter_source_id_and_native_sequence(tmp_path):
             b"okx_spot-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_digest)
         ).hexdigest(),
     })
+    normalized_book = {
+        "instrument": observation["instrument"],
+        "sequence_id": observation["sequence_id"],
+        "bids": observation["observation_payload"]["bids"],
+        "asks": observation["observation_payload"]["asks"],
+    }
+    observation["normalized_book_sha256"] = hashlib.sha256(json.dumps(
+        normalized_book, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode()).hexdigest()
     saved_id = await store.save_venue_spot_l2_evidence(observation)
     assert saved_id > 0
     await store.engine.dispose()
