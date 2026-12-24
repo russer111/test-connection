@@ -218,6 +218,7 @@ class AggregateTradeObservation:
     raw_payload_sha256: str
     provider_metadata: tuple[tuple[str, str], ...] = ()
     persisted_at: datetime | None = None
+    raw_payload: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         for name in ("source_id", "instrument", "trade_id"):
