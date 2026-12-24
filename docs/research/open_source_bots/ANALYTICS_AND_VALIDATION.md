@@ -31,6 +31,14 @@ Its research API supports importing, storing, retrieving and plotting candles. J
 - Preserve canonical base candles and define deterministic resampling rules if multiple timeframes are derived.
 - Include warmup data separately from the scored evaluation interval.
 
+### Source-code inspection: Jesse research candle API
+
+The upstream Jesse research API validates that stored candle input is a NumPy array and enforces a 1-minute timestamp interval before storing it as 1m data. Its retrieval API exposes explicit time bounds, warmup candle count and an optional cache flag. This is a useful pattern: validate canonical input cadence at the ingestion boundary and make warmup/caching explicit in research calls rather than implicit global behavior.
+
+Potential caution: the inspected implementation checks the first interval; our own validation must also check every subsequent timestamp for gaps, duplicates and out-of-order rows before accepting a dataset.
+
+Source: https://github.com/jesse-ai/jesse/blob/master/jesse/research/candles.py
+
 ## 3. OctoBot — same event channels for live and replay
 
 OctoBot's backtesting engine replays market/social inputs through the same channel system used by live processing, with a simulated clock and priority ordering.
