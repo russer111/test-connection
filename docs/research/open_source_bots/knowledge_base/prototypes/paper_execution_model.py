@@ -33,8 +33,8 @@ class BookLevel:
     quantity: Decimal
 
     def __post_init__(self):
-        dec(self.price, "price", positive=True)
-        dec(self.quantity, "quantity", positive=True)
+        object.__setattr__(self, "price", dec(self.price, "price", positive=True))
+        object.__setattr__(self, "quantity", dec(self.quantity, "quantity", positive=True))
 
 
 @dataclass(frozen=True)
@@ -58,6 +58,10 @@ class BookSnapshot:
             raise SimulationError("both sides of the book are required")
         if any(not isinstance(level, BookLevel) for level in (*self.bids, *self.asks)):
             raise SimulationError("book levels must be typed BookLevel values")
+        if any(left.price < right.price for left, right in zip(self.bids, self.bids[1:])):
+            raise SimulationError("bid levels must be sorted from highest to lowest")
+        if any(left.price > right.price for left, right in zip(self.asks, self.asks[1:])):
+            raise SimulationError("ask levels must be sorted from lowest to highest")
         if self.bids[0].price >= self.asks[0].price:
             raise SimulationError("book is crossed or locked")
 
