@@ -2372,6 +2372,126 @@ def test_venue_selection_recomputes_persisted_trade_digest(monkeypatch):
         assert tampered.json()["providers"]["bybit_spot"]["trade_integrity_valid"] is False
 
 
+def test_okx_venue_selection_recomputes_book_and_raw_trade_integrity(monkeypatch):
+    now = datetime.now(UTC)
+    event_time = datetime.fromtimestamp(int(now.timestamp() * 1000) / 1000, tz=UTC)
+    snapshot_digest = "a" * 64
+    book_chain = hashlib.sha256(
+        b"okx_spot-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_digest)
+    ).hexdigest()
+    normalized_book = {
+        "instrument": "BTCUSDT",
+        "sequence_id": "100",
+        "bids": [["49999", "1"]],
+        "asks": [["50001", "2"]],
+    }
+    normalized_digest = hashlib.sha256(json.dumps(
+        normalized_book, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+    book = SimpleNamespace(
+        provider_id="okx_spot",
+        instrument="BTCUSDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market_type="spot",
+        source_id="okx_spot_l2",
+        endpoint_id="okx_spot_public_ws",
+        upstream_ids=["exchange:okx"],
+        sequence_semantics="okx_seq_id_prev_seq_id",
+        sequence_id="100",
+        sequence_metadata={"seq_id": 100},
+        event_time=event_time,
+        received_at=now,
+        snapshot_received_at=now,
+        persisted_at=now,
+        snapshot_payload_sha256=snapshot_digest,
+        raw_payload_sha256=snapshot_digest,
+        normalized_book_sha256=normalized_digest,
+        previous_evidence_sha256=None,
+        evidence_sha256=book_chain,
+        evidence_hash_semantics="okx_spot_l2_seqid_chain_v1",
+        applied_event_count=0,
+        observation_payload={"bids": normalized_book["bids"], "asks": normalized_book["asks"]},
+    )
+    event_ms = int(event_time.timestamp() * 1000)
+    raw = {
+        "instId": "BTC-USDT", "tradeId": "987", "px": "50000.5",
+        "sz": "0.01", "side": "buy", "count": "2", "source": "0",
+        "ts": str(event_ms),
+    }
+    raw_digest = hashlib.sha256(json.dumps(
+        raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+    trade = SimpleNamespace(
+        provider_id="okx_spot",
+        instrument="BTCUSDT",
+        base_asset="BTC",
+        quote_asset="USDT",
+        market_type="spot",
+        source_id="okx_spot_trades",
+        endpoint_id="okx_spot_public_ws",
+        upstream_ids=["exchange:okx"],
+        venue_trade_id="987",
+        event_time=event_time,
+        received_at=now,
+        persisted_at=now,
+        side="buy",
+        price="50000.5",
+        base_quantity="0.01",
+        quote_quantity="500.005",
+        raw_payload_sha256=raw_digest,
+        trade_payload=raw,
+    )
+    canonical_trade = {
+        "provider_id": "okx_spot",
+        "instrument": "BTCUSDT",
+        "market_type": "spot",
+        "venue_trade_id": "987",
+        "side": "buy",
+        "price": "50000.5",
+        "base_quantity": "0.01",
+        "quote_quantity": "500.005",
+        "event_time": event_time.isoformat(),
+    }
+    trade.normalized_payload_sha256 = hashlib.sha256(json.dumps(
+        canonical_trade, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")).hexdigest()
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+
+    async def get_books(instrument):
+        assert instrument == "BTCUSDT"
+        return [book]
+
+    async def get_trades(instrument, *, provider_id=None, start=None, limit_per_provider=100):
+        assert instrument == "BTCUSDT"
+        return {"okx_spot": [trade]}
+
+    monkeypatch.setattr(store, "get_venue_spot_l2_evidence", get_books)
+    monkeypatch.setattr(store, "get_venue_spot_trade_evidence", get_trades)
+    app = create_app(FakeThorchainClient(), FakeBTCClient(), store)
+    with TestClient(app) as client:
+        url = "/v1/market/venue-selection/BTCUSDT?base_asset=BTC&quote_asset=USDT"
+        valid = client.get(url)
+        assert valid.status_code == 200
+        assert valid.json()["active_provider"] == "okx_spot"
+
+        trade.trade_payload["px"] = "50001"
+        raw_tampered = client.get(url)
+        assert raw_tampered.status_code == 200
+        assert raw_tampered.json()["active_provider"] is None
+        assert raw_tampered.json()["providers"]["okx_spot"]["trade_integrity_valid"] is False
+        trade.trade_payload["px"] = "50000.5"
+
+        book.observation_payload["bids"] = [["49998", "1"]]
+        book_tampered = client.get(url)
+        assert book_tampered.status_code == 200
+        assert book_tampered.json()["active_provider"] is None
+        assert book_tampered.json()["providers"]["okx_spot"]["book_integrity_valid"] is False
+
+
 def test_binance_venue_selection_verifies_native_l2_checkpoint_hash(monkeypatch):
     now = datetime.now(UTC)
     snapshot_digest = "a" * 64
