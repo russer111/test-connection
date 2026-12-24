@@ -335,3 +335,10 @@ The canonical EquityPoint model stores equity as float and the drawdown calculat
 - independent market-data quorum wrapper: 8 tests
 - Combined local Python 3.13 reconstructed harness: **49/49 PASS**.
 All results are local isolated harnesses reconstructed from fetched committed source/test content, not byte-for-byte GitHub checkout and not CI. No PostgreSQL concurrency test or canonical test suite run. No local Postgres/Docker/Podman/driver is available; outbound DNS unavailable.
+
+
+### GAP-008 — capital-protection signal integration
+
+risk_snapshot.py already calculates BTC short-window volatility/move, THORChain pool liquidity change, pool-vs-Binance oracle divergence, stablecoin depeg and keyword-triaged protocol news. Its aggregate snapshot intentionally always returns new_risk_allowed=false and execution_authorized=false. This is a good observability-only boundary.
+
+The reviewed PaperRiskContext/RiskRuntime path does not consume or persist this aggregate snapshot. These calculations therefore do not currently influence paper risk decisions. Thresholds for oracle divergence/depeg are uncalibrated; stablecoin reserve attestations are not checked; news is keyword triage and human verification; float conversions are used in several signal calculations. Added CAPITAL_PROTECTION_SIGNAL_INTEGRATION.md with hard gates vs calibrated risk-state inputs vs human-review indicators. No production wiring.
