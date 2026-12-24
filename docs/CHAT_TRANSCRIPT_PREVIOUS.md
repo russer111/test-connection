@@ -4253,3 +4253,15 @@ Disposition: 1inch/0x/Uniswap/Chainflip — reference only; THORChain — protoc
 - Created `docs/research/open_source_bots/knowledge_base/SECURITY_AND_SUPPLY_CHAIN_AUDIT_2026-12-25.md`, commit `19e1e85b414cfef5ce6d50fa476a673f31ba3bde`; indexed it in `INDEX.md`.
 - No dependency resolver, package installation, image build/scan, runtime test, penetration test or dynamic analysis was performed. No third-party code was copied; no production source/config/schema/CI/Railway/wallet/exchange execution path was changed.
 - Next: verify current license files and dependency trees for shortlisted candidates; then research historical market-data providers, archival depth coverage, API limits, retention and redistribution rights before planning the local Windows/PostgreSQL test stand.
+
+
+## 2026-12-25 — Historical market-data providers and usage rights
+
+- Continued provider research after the security/supply-chain audit. No paid subscription, account signup, API key, data download or integration was used.
+- Compared Binance public archives/API, THORChain Midgard/THORNode, CoinMarketCap API, Coin Metrics Community, CoinAPI and Kaiko using official documentation and current provider pages.
+- Key findings: Binance public archives are a no-subscription starting point for candles and trades but do not provide the historical L2 evidence required for high-fidelity queue/depth replay; THORChain Midgard is suitable for indexed time-series analytics while THORNode remains the protocol-critical source; Coin Metrics Community is non-commercial; CoinMarketCap commercial API plans have restrictions on standalone redistribution and user/product scope; CoinAPI's current pricing page advertises full L2 at about $500/month; Kaiko uses custom enterprise quotes.
+- Recommended staged path: use official free archives for candles/trades, capture and validate our own forward L2 snapshots/diffs for a small liquid universe, and only price a narrow historical-L2 pilot if a measured need justifies it.
+- Created `docs/research/open_source_bots/knowledge_base/HISTORICAL_MARKET_DATA_PROVIDERS_AND_RIGHTS.md`, commit `5691da3f91e53b2f8fab17a48bb3547018d75d79`; indexed it in `INDEX.md`.
+- This is provider documentation research, not a legal opinion. Exact terms, redistribution/display rights, coverage, price and rate limits must be confirmed against the contract before commercial use.
+- No production code, schema, CI, Railway, CEX order path, wallet or live transaction path was changed.
+- Next: consolidate license eligibility and data-source selection into a short-list matrix, then finish the local Windows/PostgreSQL test-stand plan only after security and provider research is complete.
