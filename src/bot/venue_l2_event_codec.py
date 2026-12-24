@@ -82,6 +82,50 @@ def _kraken_checksum(book: Mapping[str, list[list[str]]]) -> int:
     return zlib.crc32(payload.encode("ascii")) & 0xFFFFFFFF
 
 
+def _required_text(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise VenueL2ReplayError(f"{field} must be a non-empty string")
+    return value
+
+
+def _positive_limit(value: Any, field: str) -> int:
+    if type(value) is not int or value <= 0:
+        raise VenueL2ReplayError(f"{field} must be a positive integer")
+    return value
+
+
+def _snapshot_book(event: "VenueL2Event") -> dict[str, list[list[str]]]:
+    if not isinstance(event.snapshot, (tuple, list)):
+        raise VenueL2ReplayError("snapshot must contain bids and asks")
+    try:
+        pairs = list(event.snapshot)
+        if len(pairs) != 2 or {item[0] for item in pairs} != {"bids", "asks"}:
+            raise VenueL2ReplayError("snapshot must contain exactly bids and asks")
+        data = dict(pairs)
+        return {"bids": _book_levels(data["bids"], "bid"),
+                "asks": _book_levels(data["asks"], "ask")}
+    except (TypeError, ValueError, IndexError, KeyError) as exc:
+        if isinstance(exc, VenueL2ReplayError):
+            raise
+        raise VenueL2ReplayError("malformed snapshot structure") from exc
+
+
+def _validate_event_metadata(event: "VenueL2Event") -> None:
+    if type(event.schema_version) is not int or event.schema_version != SCHEMA_VERSION:
+        raise VenueL2ReplayError("unsupported event schema version")
+    if event.provider_id not in SUPPORTED_PROVIDERS:
+        raise VenueL2ReplayError("unsupported provider")
+    for field in ("instrument", "market_type", "base_asset", "quote_asset",
+                  "connection_epoch", "event_time", "received_at"):
+        _required_text(getattr(event, field), field)
+    if event.market_type != "spot":
+        raise VenueL2ReplayError("only Spot events are supported")
+    if type(event.event_index) is not int or event.event_index < 0:
+        raise VenueL2ReplayError("event_index must be a non-negative integer")
+    _digest(event.raw_payload_sha256, "raw_payload_sha256")
+    _digest(event.event_sha256, "event_sha256")
+
+
 def _event_body(*, provider_id: str, instrument: str, market_type: str,
                 base_asset: str, quote_asset: str, connection_epoch: str,
                 event_index: int, event_type: str, event_time: str,
@@ -163,6 +207,8 @@ def make_snapshot_event(*, provider_id: str, instrument: str, base_asset: str,
                         checksum: int | None = None) -> VenueL2Event:
     if provider_id not in SUPPORTED_PROVIDERS:
         raise VenueL2ReplayError("unsupported provider")
+    _required_text(event_time, "event_time")
+    _required_text(received_at, "received_at")
     _digest(raw_payload_sha256, "raw_payload_sha256")
     if not all(isinstance(x, str) and x for x in
                (instrument, base_asset, quote_asset, connection_epoch, event_time, received_at)):
@@ -193,6 +239,11 @@ def make_update_event(previous: VenueL2Event, *, event_time: str, received_at: s
                       checksum: int | None = None) -> VenueL2Event:
     if not isinstance(previous, VenueL2Event) or not previous.event_sha256:
         raise VenueL2ReplayError("a sealed preceding event is required")
+    _validate_event_metadata(previous)
+    if _seal(previous.body()) != previous.event_sha256:
+        raise VenueL2ReplayError("preceding event hash is invalid")
+    _required_text(event_time, "event_time")
+    _required_text(received_at, "received_at")
     _digest(raw_payload_sha256, "raw_payload_sha256")
     normalized: list[tuple[str, str, str]] = []
     for change in changes:
@@ -237,26 +288,33 @@ class ReplayedVenueBook:
 def replay_events(events: Iterable[VenueL2Event], *,
                   expected_provider: str, expected_instrument: str,
                   expected_base_asset: str, expected_quote_asset: str,
-                  max_events: int = 5000) -> ReplayedVenueBook:
+                  max_events: int = 5000,
+                  max_levels: int = 1000) -> ReplayedVenueBook:
+    max_events = _positive_limit(max_events, "max_events")
+    max_levels = _positive_limit(max_levels, "max_levels")
     rows = list(events)
     if not rows or len(rows) > max_events:
         raise VenueL2ReplayError("event history is empty or exceeds replay limit")
     first = rows[0]
-    if (first.schema_version != SCHEMA_VERSION or first.event_type != "snapshot"
-            or first.event_index != 0 or first.previous_event_sha256 is not None):
-        raise VenueL2ReplayError("history must begin with a versioned snapshot at index zero")
+    _validate_event_metadata(first)
+    if (first.event_type != "snapshot" or first.event_index != 0
+            or first.previous_event_sha256 is not None or first.delta
+            or (first.checksum is not None and first.provider_id != "kraken_spot")):
+        raise VenueL2ReplayError("history must begin with a valid snapshot at index zero")
     identity = (first.provider_id, first.instrument, first.market_type,
                 first.base_asset, first.quote_asset, first.connection_epoch)
     expected = (expected_provider, expected_instrument, "spot",
                 expected_base_asset, expected_quote_asset, first.connection_epoch)
     if identity != expected:
         raise VenueL2ReplayError("provider/instrument/market/asset identity mismatch")
-    book = {"bids": [list(x) for x in dict(first.snapshot)["bids"]],
-            "asks": [list(x) for x in dict(first.snapshot)["asks"]]}
+    book = _snapshot_book(first)
+    if len(book["bids"]) > max_levels or len(book["asks"]) > max_levels:
+        raise VenueL2ReplayError("snapshot exceeds configured book depth")
+    if Decimal(book["bids"][0][0]) >= Decimal(book["asks"][0][0]):
+        raise VenueL2ReplayError("snapshot book is crossed")
     previous_hash: str | None = None
     for index, event in enumerate(rows):
-        if event.schema_version != SCHEMA_VERSION or event.body().get("schema_version") != SCHEMA_VERSION:
-            raise VenueL2ReplayError("unsupported event schema version")
+        _validate_event_metadata(event)
         if (event.provider_id, event.instrument, event.market_type, event.base_asset,
                 event.quote_asset, event.connection_epoch) != identity:
             raise VenueL2ReplayError("event lineage or connection epoch changed")
@@ -268,12 +326,16 @@ def replay_events(events: Iterable[VenueL2Event], *,
         if _seal(event.body()) != event.event_sha256:
             raise VenueL2ReplayError("event hash mismatch")
         if event.event_type == "snapshot":
-            if index != 0:
-                raise VenueL2ReplayError("unexpected snapshot inside an epoch")
+            if index != 0 or event.delta:
+                raise VenueL2ReplayError("unexpected or malformed snapshot inside an epoch")
             if event.provider_id == "kraken_spot":
                 if type(event.checksum) is not int or _kraken_checksum(book) != event.checksum:
                     raise VenueL2ReplayError("Kraken snapshot checksum mismatch")
         elif event.event_type == "update":
+            if event.snapshot:
+                raise VenueL2ReplayError("update event must not contain a full snapshot")
+            if not event.delta:
+                raise VenueL2ReplayError("update event must contain at least one delta")
             for side, price, qty in event.delta:
                 if side not in SIDES:
                     raise VenueL2ReplayError("unknown delta side")
@@ -285,7 +347,7 @@ def replay_events(events: Iterable[VenueL2Event], *,
                     mapping.pop(p, None)
                 else:
                     mapping[p] = qty
-                ordered = sorted(mapping.items(), reverse=(side == "bid"))
+                ordered = sorted(mapping.items(), reverse=(side == "bid"))[:max_levels]
                 book["bids" if side == "bid" else "asks"] = [
                     [format(px, "f"), value] for px, value in ordered
                 ]
@@ -294,8 +356,12 @@ def replay_events(events: Iterable[VenueL2Event], *,
             if Decimal(book["bids"][0][0]) >= Decimal(book["asks"][0][0]):
                 raise VenueL2ReplayError("replay produced a crossed book")
             if event.provider_id == "kraken_spot":
-                if type(event.checksum) is not int or _kraken_checksum(book) != event.checksum:
+                if type(event.checksum) is not int or not 0 <= event.checksum <= 0xFFFFFFFF:
+                    raise VenueL2ReplayError("Kraken replay checksum is invalid")
+                if _kraken_checksum(book) != event.checksum:
                     raise VenueL2ReplayError("Kraken replay checksum mismatch")
+            elif event.checksum is not None:
+                raise VenueL2ReplayError("Coinbase event must not contain a checksum")
         else:
             raise VenueL2ReplayError("unknown event type")
         previous_hash = event.event_sha256
