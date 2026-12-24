@@ -164,6 +164,17 @@ class FakeStore:
                 {"asset": "ETH", "quantity": "2", "average_cost": "0.02"}
             ],
             "live_execution_enabled": False,
+            "events": [
+                {
+                    "event_type": "FILL",
+                    "asset": position["asset"],
+                    "side": "BUY",
+                    "quantity": position["quantity"],
+                }
+                for position in (positions if positions is not None else [
+                    {"asset": "ETH", "quantity": "2"}
+                ])
+            ],
         }
         self.saved = []
 
