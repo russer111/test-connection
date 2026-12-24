@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Awaitable, Callable
 
 import websockets
@@ -81,8 +81,8 @@ class CoinbaseExchangeSpotWebSocketTransport:
             raise ValueError("product_id and async book/trade callbacks are required")
         adapter = CoinbaseExchangeSpotAdapter(
             product_id,
-            max_event_age=__import__("datetime").timedelta(seconds=self.max_event_age_seconds),
-            max_future_skew=__import__("datetime").timedelta(seconds=self.max_future_skew_seconds),
+            max_event_age=timedelta(seconds=self.max_event_age_seconds),
+            max_future_skew=timedelta(seconds=self.max_future_skew_seconds),
         )
         subscription = adapter.subscription_message(product_id)
         # Heartbeat is essential: Coinbase documents it as the cursor used to
@@ -125,6 +125,7 @@ class CoinbaseExchangeSpotWebSocketTransport:
             heartbeat_last_trade_id: int | None = None
             last_match_id: int | None = None
             last_heartbeat_at = loop.time()
+            pending_trade_gap_sequence: int | None = None
             saw_snapshot = False
 
             while True:
@@ -161,9 +162,13 @@ class CoinbaseExchangeSpotWebSocketTransport:
                     heartbeat_last_trade_id = last_trade
                     last_heartbeat_at = loop.time()
                     if last_match_id is not None and last_trade > last_match_id:
-                        raise ConnectionError(
-                            "Coinbase heartbeat reports trades missing from matches; REST reconciliation required"
-                        )
+                        if pending_trade_gap_sequence is not None:
+                            raise ConnectionError(
+                                "Coinbase heartbeat confirms trades missing from matches; REST reconciliation required"
+                            )
+                        pending_trade_gap_sequence = sequence
+                    else:
+                        pending_trade_gap_sequence = None
                     continue
 
                 if kind in {"snapshot", "l2update"}:
@@ -184,7 +189,7 @@ class CoinbaseExchangeSpotWebSocketTransport:
                             raise ConnectionError("Coinbase last_match cursor is invalid")
                         last_match_id = int(cursor)
                         if heartbeat_last_trade_id is not None and heartbeat_last_trade_id > last_match_id:
-                            raise ConnectionError("Coinbase heartbeat cursor is ahead of last_match")
+                            pending_trade_gap_sequence = last_heartbeat_sequence
                         continue
 
                     trade = adapter.parse_match_message(message, received_at=received_at)
@@ -196,8 +201,8 @@ class CoinbaseExchangeSpotWebSocketTransport:
                     if current_id != last_match_id + 1:
                         raise ConnectionError("Coinbase matches trade-ID gap; REST reconciliation required")
                     last_match_id = current_id
-                    if heartbeat_last_trade_id is not None and heartbeat_last_trade_id > last_match_id:
-                        raise ConnectionError("Coinbase heartbeat confirms a missing match")
+                    if heartbeat_last_trade_id is not None and heartbeat_last_trade_id <= last_match_id:
+                        pending_trade_gap_sequence = None
                     await asyncio.wait_for(
                         on_trades((trade,), received_at, _raw_sha256(raw)),
                         timeout=self.callback_timeout_seconds,
