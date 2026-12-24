@@ -754,6 +754,46 @@
         "No historical FX conversion engine built",
         "No multi-currency concurrency test executed"
       ]
+    },
+    {
+      "id": "paper-execution-simulation-reference-model",
+      "project": "test-connection paper execution simulation audit",
+      "category": [
+        "paper-trading",
+        "market-impact",
+        "order-book",
+        "partial-fills",
+        "vwap",
+        "latency"
+      ],
+      "repository": "russer111/test-connection",
+      "branch": "research/knowledge-base-expansion",
+      "confidence": "LOCAL-HARNESS-11-OF-11-NOT-CI",
+      "revision": "canonical PaperBroker blob 67c6fb894dd3f8c893135e33aba05f8405df4a24; RiskManager c4f5cc8800dcedaed233a241af756555f547ac59; market liquidity analyzer 3318fcb54c9de5fc2af5c2861069e4398fd76063; research commits 1649d878fa3e42bc0d7f56c4ab239055fc9d14d0 and 15ff48eced4aa8feae14d20661fc1810d659745f",
+      "files": [
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/PAPER_EXECUTION_SIMULATION_GAP_ANALYSIS.md"
+        },
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/prototypes/paper_execution_model.py"
+        },
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/prototypes/test_paper_execution_model.py"
+        }
+      ],
+      "findings": [
+        "Canonical PaperBroker gates on estimated slippage but records fill at reference price; no slippage-adjusted price or L2 depth consumption",
+        "Current paper engine does not model partial fills, queue priority, latency distributions or cancel/replace ambiguity",
+        "Prototype consumes sequence-synchronized visible levels using Decimal, computes side-aware VWAP and partial remainder",
+        "CEX read-only book simulation must be separate from THORChain quote-based DEX simulation"
+      ],
+      "project_use": "A conservative next-stage paper fill model for read-only CEX book data; never a live execution component.",
+      "adoption": "RESEARCH_ONLY",
+      "limits": [
+        "Local tests reconstructed from fetched content, not byte-for-byte checkout or CI",
+        "No passive queue model, hidden liquidity, calibrated latency or live market replay",
+        "No canonical code/DB schema change"
+      ]
     }
   ]
 }
