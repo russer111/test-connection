@@ -904,6 +904,40 @@
         "No thresholds calibrated on historical user data",
         "No live execution"
       ]
+    },
+    {
+      "id": "risk-authorization-ledger-fill-binding",
+      "project": "test-connection paper-ledger authorization boundary audit",
+      "category": [
+        "risk-management",
+        "paper-trading",
+        "ledger-integrity",
+        "authorization-binding",
+        "idempotency"
+      ],
+      "repository": "russer111/test-connection",
+      "branch": "research/knowledge-base-expansion",
+      "confidence": "SOURCE-VERIFIED-DESIGN-ONLY",
+      "revision": "paper_controller blob 30296f0fc84523a387e5c9ed79cd1627ecd71b9d; risk_runtime blob 4291375492486ca8845b574c73e6fa2d30923dcd; paper_ledger blob 3b3c6de77197afcefbdcb89f209d51cc66a969fb; storage blob 4041df2d5db7f4ea1afd2e987ab64d9941886c3b; paper ledger tests blob 849d2ec81348b08c703e2231ba89e663ddddd438",
+      "files": [
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/RISK_AUTHORIZATION_TO_LEDGER_BINDING_GAP.md"
+        }
+      ],
+      "findings": [
+        "Controller and risk runtime persist a full intent fingerprint, but paper_ledger does not pass it to record_paper_fill",
+        "Storage verifies risk event ID/key, NORMAL state, strategy and allow flag but does not bind normalized fill fields to the authorized intent",
+        "Ledger event payload hash protects duplicate event-key reuse, not authorization of a new fill event",
+        "Direct storage callers can pair an existing same-strategy NORMAL authorization with different fill fields, subject to portfolio checks",
+        "Existing tests cover controller replay and storage validation but do not cover a direct storage-boundary fingerprint mismatch"
+      ],
+      "project_use": "Bind a versioned canonical ledger-fill digest to immutable risk authorization and recompute it inside record_paper_fill before any portfolio mutation.",
+      "adoption": "RESEARCH_ONLY",
+      "limits": [
+        "Source-level finding only; no executable reproduction or PostgreSQL test performed",
+        "No production code or schema change",
+        "No evidence of live-order exposure; reviewed paper controller has no live execution path"
+      ]
     }
   ]
 }
