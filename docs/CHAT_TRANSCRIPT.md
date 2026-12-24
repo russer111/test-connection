@@ -3835,3 +3835,20 @@ Commit: `dca8fb73b6db5c133b1210c92502a0bdab09245c`. Источник: https://sk
 - `7ee920027ec86b327fa77b3efc5acc2863bde69a` — source provenance update.
 
 Никаких изменений production-кода, DB schema, Railway, secrets, wallets, live execution или CEX execution. Исследовательская ветка остаётся отдельной; независимый GitLab/R2 backup ещё не подтверждён.
+
+
+### 25.12.2026 — Binance Spot adapter continuity cross-check
+
+Дополнительно проверен конкретный connector Hummingbot Binance Spot на pinned commit `3351adad0a09f6a57a202219d3e52fe794672421`:
+- `binance_api_order_book_data_source.py`, blob `fd937ae4ea8fe52646e4ae96572c4e126ec3fa7c`.
+- `binance_order_book.py`, blob `ad2a0f11b60b5e9f2a0a2a53329a95ad7f6a5b56`.
+- tests: `ce1d56fb8ca97a860a009f67996d991e5326d48e` and `8f216c3c49973a7ee94029716b08356a9ec9f097`.
+
+Парсер отображает Binance `U` -> `first_update_id`, `u` -> `update_id`, но в выбранном adapter + generic tracker/Cython apply path не обнаружена проверка sequence gap `U > local_update_id + 1` с обязательным resnapshot. Выбранные connector tests проверяют маппинг полей и получение snapshot, но не тестируют gap recovery. Официальная Binance Spot документация требует буферизовать websocket события вокруг snapshot, отбрасывать уже включённые в snapshot updates и сбрасывать книгу/перезапрашивать snapshot при пропуске sequence. Это записано как **scoped integration risk** для изученной версии, не как утверждение о всех Hummingbot connectors/releases. Никакой upstream код не копировался.
+
+Документы и реестр обновлены. Commit IDs:
+- `6664fc37c4a14bac75c5ea67669b3811419a2877` — Binance adapter gap audit in order-book document.
+- `657e740204225a4852146a38e7a3b8859f422e22` — catalog source files/findings update.
+- `5592bbcf989a5c70bdb6e0eed57d97a79804406b` — provenance ledger update.
+
+Источник протокольного требования: Binance Spot API docs, https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md
