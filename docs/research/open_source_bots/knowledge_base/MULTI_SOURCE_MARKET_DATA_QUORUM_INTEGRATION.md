@@ -36,7 +36,7 @@ The wrapper takes the canonical QuorumAssessment shape and requires:
 - finite positive median price;
 - finite non-negative max deviation within an explicit Decimal threshold.
 
-It blocks missing dispersion rather than silently allowing it. Eight test cases passed in a local Python 3.13 harness. The repository could not be cloned because outbound DNS was unavailable; local test harness was reconstructed from fetched committed content, not a byte-for-byte checkout and not CI.
+It blocks missing dispersion rather than silently allowing it. Eight test cases passed in a local Python 3.13 harness. Combined with the other isolated prototypes, the current reconstructed local test harness now reports 47/47 passing tests. The repository could not be cloned because outbound DNS was unavailable; local test harness was reconstructed from fetched committed content, not a byte-for-byte checkout and not CI.
 
 ## Recommended integration sequence
 
