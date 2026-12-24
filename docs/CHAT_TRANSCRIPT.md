@@ -3981,3 +3981,19 @@ Continued source audit in research/knowledge-base-expansion; canonical branch un
 **Research docs added:** PAPER_EXECUTION_SIMULATION_GAP_ANALYSIS.md; MULTI_SOURCE_MARKET_DATA_QUORUM_INTEGRATION.md; AUTHORITATIVE_RISK_INPUTS_AND_EXPOSURE.md; prototypes/paper_execution_model.py + tests; prototypes/market_data_quorum_gate.py + tests. Catalog now 21 records.
 
 **Boundaries:** no production code, DB schema/migration, Railway, secrets, wallets or live execution changed. AIH and AI Model Intelligence/Orchestration remain paused. GitLab external backup remains NOT CONFIRMED.
+
+
+### 25.12.2026 — GAP-008 and research branch boundary verification
+
+Added CAPITAL_PROTECTION_SIGNAL_INTEGRATION.md. The canonical risk_snapshot module already calculates BTC short-window volatility/move, THORChain pool liquidity change, pool-vs-Binance oracle divergence, stablecoin depeg and keyword-triaged protocol news. Its aggregate snapshot intentionally keeps new_risk_allowed=false and execution_authorized=false. The reviewed PaperRiskContext/RiskRuntime path does not consume or persist this aggregate; these remain observability/manual-review inputs, not active risk gates. Several thresholds are uncalibrated; stablecoin reserve attestations are not checked; news is keyword triage. No production wiring.
+
+Research branch read-only compare:
+- branch head: 6881e390ae07434bfd3d5efc0082981ab1e9662f
+- ahead of foundation/modular-bot: 119 commits
+- behind: 0
+- changed paths: 37, all under docs/ (no production source/config/test paths)
+- GitHub Actions push workflow runs for latest research HEAD: none returned; no CI result claimed.
+- Catalog: 22 records.
+- GitLab backup: NOT CONFIRMED; no GitLab connector/tool currently available. External backup pending.
+
+Local reconstructed prototype suite remains 49/49 PASS (Python 3.13); not byte-for-byte checkout and not CI. No PostgreSQL test. Research branch remains isolated; no merge. No canonical production code, DB schema/migration, Railway, secrets, wallets or live execution changed. AIH and AI Model Intelligence/Orchestration remain paused.
