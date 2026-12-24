@@ -3758,3 +3758,29 @@ Commit реестра: `073d3ccf3c0b684760176ccff42ed2365e6a4195`. Commit обн
 - 5facc3beda92a987831affc772a610f71208946e — source provenance.
 
 No production code/config/schema, Railway, secrets, wallets or execution routes changed. No dependencies installed. No live execution. Independent backup of research branch remains unverified.
+
+
+### 25.12.2026 — дополнительные тесты NautilusTrader и Freqtrade risk protections
+
+Проведён ещё один проход по upstream test suites, чтобы отличать реальные проверенные инварианты от описаний в документации.
+
+**NautilusTrader tests:**
+- `crates/execution/src/reconciliation/tests.rs`, pinned commit `d0439428ccd48fc9440e75405822e468923edfcd`, blob `80a7da5f806630e9b34e7a1aeb1ab1974b10dd05`: тесты reconciliation price precision, external order handling, inferred fills, position simulation и duplicate fill handling. В поиске обнаружен отдельный тест `test_reconcile_fill_report_duplicate_detected`.
+- `crates/live/tests/integration/execution/manager/submission.rs`, blob `228adf5d43e16c248368e12cf540c9838fbb76f2`: интеграционные тесты submission registry, bounded recovery queries, сохранения identity, delayed acceptance и RetainUnresolved/ResolveLocally поведения.
+- `crates/risk/src/engine/tests.rs`, blob `2fccc7e2f73de480ef770aeb664ad8623e7a2e95`: тесты арифметики risk increase, валютной совместимости, переполнений и invalid notional limit.
+
+**Freqtrade protections source + tests:**
+- pinned commit `98b7264b67284b0d5b50d6886e88d46528e5be31`.
+- StoplossGuard source blob `4a7271cfecb5fb703ea03425d9bd387de59e41e6`: считает только закрытые сделки с выбранными exit reason (stoploss, trailing stop, stoploss-on-exchange, liquidation), при ненулевой прибыли меньше required_profit; поддерживает global/per-pair и optional side-specific lock. Это entry lock, а не закрытие открытой позиции.
+- MaxDrawdown source blob `b528e2892579a9522259735384b9e44f4dd9cc10`: default ratios mode отличается от equity mode (абсолютные PnL и баланс на начало окна). Только global lock; порог строго `drawdown > max_allowed_drawdown`, равенство не блокирует. При ValueError функция возвращает None — fail-open поведение, которое нам копировать нельзя.
+- Test file blob `2c8ef2c2d26630dbf248353f3e0fe81c4f3920b2`: тестирует lookback, per-pair/side filters, global locks, ratio/equity mode, одинаковую последовательность сделок с разными результатами режимов и strict threshold boundary.
+
+Создан документ `knowledge_base/RISK_GUARDS_AND_CIRCUIT_BREAKERS.md`; обновлены INDEX, catalog.json (теперь 10 записей) и source provenance ledger. В реестре отражены уровень доказательности и ограничения лицензий. Freqtrade GPL-3.0: только идеи/тест-кейсы, исходный код не копировался.
+
+**Новые commits:**
+- 5ff81bbc0f0bd18d6a8dc7df040cd273f8e565b3 — Freqtrade risk guard audit.
+- 98578b1fedb1430671ab38ff92da70add4302967 — index.
+- 55d6206383b651a1774c2b692a5399f6ae6eeab9 — catalog.
+- 3cdd26c0ce60e126a5ce24ccbf8f0978f6852e0d — Freqtrade provenance.
+
+No production changes, no live trading, no new dependencies. Existing isolated reconciliation prototype tests remain 10/10 PASS.
