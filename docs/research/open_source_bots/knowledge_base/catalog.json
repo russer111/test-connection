@@ -794,6 +794,45 @@
         "No passive queue model, hidden liquidity, calibrated latency or live market replay",
         "No canonical code/DB schema change"
       ]
+    },
+    {
+      "id": "multi-source-market-data-quorum-integration",
+      "project": "test-connection source lineage/quorum audit",
+      "category": [
+        "market-data",
+        "source-lineage",
+        "independent-quorum",
+        "price-dispersion",
+        "failover"
+      ],
+      "repository": "russer111/test-connection",
+      "branch": "research/knowledge-base-expansion",
+      "confidence": "LOCAL-HARNESS-8-OF-8-NOT-CI",
+      "revision": "canonical market_data_sources blob f5c5062d6ce0eacff5969b1596fcd0b66765ccaf; tests blob c31280e93ebe33e86caf57ba0aa606a10b1dea2d; research commits 97d6c9c2b56294ab884d27bc9af3281f277054b5 and 5ed8f7d916b3f37d90cee38bf23ee4b1daa11348",
+      "files": [
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/MULTI_SOURCE_MARKET_DATA_QUORUM_INTEGRATION.md"
+        },
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/prototypes/market_data_quorum_gate.py"
+        },
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/prototypes/test_market_data_quorum_gate.py"
+        }
+      ],
+      "findings": [
+        "Canonical independent upstream quorum helper exists and has tests; do not rewrite it",
+        "Helper is not integrated into the reviewed active risk path",
+        "eligible currently checks count, not max price dispersion",
+        "duplicate source IDs use first observation in input order; float price inputs are accepted",
+        "new wrapper fails closed on insufficient quorum or excessive/missing dispersion"
+      ],
+      "project_use": "Integrate lineage quorum into market-data quality and bind it to risk intents; executable CEX book and THORChain quote remain separate.",
+      "adoption": "RESEARCH_ONLY",
+      "limits": [
+        "Local tests reconstructed from fetched committed content, not byte-for-byte checkout/CI",
+        "No provider failover integration or canonical code change"
+      ]
     }
   ]
 }
