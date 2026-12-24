@@ -665,6 +665,55 @@
         "No schema/migration or production database changes",
         "No external order sending or live execution authorized"
       ]
+    },
+    {
+      "id": "thorchain-quote-validation-economics",
+      "project": "THORChain Developer Documentation + test-connection read-only prototype",
+      "category": [
+        "thorchain",
+        "dex-quotes",
+        "swap-fees",
+        "quote-expiry",
+        "streaming-swaps",
+        "risk-controls"
+      ],
+      "repository": "russer111/test-connection",
+      "branch": "research/knowledge-base-expansion",
+      "confidence": "DOC-VERIFIED-AND-LOCAL-HARNESS-13-OF-13-NOT-CI",
+      "revision": "canonical provider blob 574ed22b5be23c3903d6d316e9d8925d21c56e54; tests blob c0e6abfd9916f09bdd959046e9abf15259c285fd; research commits 9fea130e6de1a2cd6937f90e0e5f1fcc08d6b46c and 98bfc02a549814e7f9c2621698413a1ce8585167",
+      "files": [
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/THORCHAIN_QUOTE_VALIDATION_AND_ECONOMICS.md"
+        },
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/prototypes/thorchain_quote_guard.py"
+        },
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/prototypes/test_thorchain_quote_guard.py"
+        }
+      ],
+      "sources": [
+        "https://dev.thorchain.org/swap-guide/quickstart-guide.html",
+        "https://dev.thorchain.org/swap-guide/fees-and-wait-times.html",
+        "https://dev.thorchain.org/concepts/fees.html",
+        "https://dev.thorchain.org/concepts/querying-thorchain.html"
+      ],
+      "findings": [
+        "THORChain uses 1e8 base units, documents 10-minute quote validity and 1 quote request per second per IP",
+        "Swap economics include inbound gas, liquidity/slip, optional affiliate and outbound fees",
+        "recommended_min_amount_in and dust_threshold are separate input guards",
+        "streaming output and timing must remain separate from non-streaming output",
+        "inbound addresses churn and must not be cached",
+        "canonical provider has retry/backoff but returns raw quote JSON after minimal validation"
+      ],
+      "project_use": "Read-only quote normalization and signal gating; future implementation must bind request/response, apply bounded liquidity tolerance, inspect halt/pause state and never persist ephemeral inbound addresses.",
+      "adoption": "RESEARCH_ONLY",
+      "limits": [
+        "Local tests were reconstructed from fetched committed sources, not a byte-for-byte repository checkout",
+        "No CI result",
+        "No destination-chain address validation, full fee currency conversion or chain-halt API integration",
+        "No transaction build/sign/broadcast"
+      ]
     }
   ]
 }
