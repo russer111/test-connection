@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from bot.okx_spot_adapter import OKXSpotBTCUSDTAdapter, okx_l2_observation_to_storage_payload
+from bot.okx_spot_adapter import OKXSpotBTCUSDTAdapter, okx_l2_observation_to_venue_evidence_payload
 from bot.storage import MarketStore
 
 
@@ -50,30 +50,26 @@ async def test_real_okx_adapter_observation_converts_and_persists_without_lineag
         received_at=NOW,
     )
     assert typed_observation is not None
-    payload = okx_l2_observation_to_storage_payload(typed_observation)
+    payload = okx_l2_observation_to_venue_evidence_payload(typed_observation)
 
     store = MarketStore("sqlite+aiosqlite:///:memory:")
     await store.initialize()
     try:
-        row_id = await store.save_okx_order_book_observation(payload)
-        replay_id = await store.save_okx_order_book_observation(payload)
+        row_id = await store.save_venue_spot_l2_evidence(payload)
+        replay_id = await store.save_venue_spot_l2_evidence(payload)
         assert replay_id == row_id
-        latest = await store.get_latest_okx_order_book_observation()
-        assert latest is not None
+        rows = await store.get_venue_spot_l2_evidence("BTC-USDT", provider_id="okx_spot")
+        assert len(rows) == 1
+        latest = rows[0]
         assert latest.id == row_id
-        assert latest.provider_id == typed_observation.lineage.provider_id == "okx"
+        assert latest.provider_id == typed_observation.lineage.provider_id == "okx_spot"
         assert latest.source_id == typed_observation.source_id == "okx_spot_l2"
-        assert latest.endpoint == typed_observation.lineage.endpoint == "/ws/v5/public#books"
+        assert latest.endpoint_id == "okx_spot_public_ws"
         assert latest.sequence_id == typed_observation.sequence_id == "987654321"
-        assert latest.observation_payload["upstream_ids"] == list(
-            typed_observation.lineage.upstream_ids
-        ) == ["okx.com"]
-        assert latest.observation_payload["raw_payload_sha256"] == (
-            typed_observation.raw_payload_sha256
-        )
+        assert latest.upstream_ids == ["exchange:okx"]
+        assert latest.observation_payload["bids"][0] == ["65000", "0.5"]
     finally:
         await store.close()
-
 
 @pytest.mark.asyncio
 async def test_okx_l2_observation_is_persisted_separately_and_idempotently():
