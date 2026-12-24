@@ -91,3 +91,16 @@ See `prototypes/risk_budget.py` and tests. This is newly authored standard-libra
 ## Adoption decision
 
 Prototype only. Any future order flow must recompute the sizing result inside a central atomic risk gateway immediately before order creation, using fresh market data and current portfolio reservations.
+
+
+## Deeper execution-cost findings (25 Dec 2026)
+
+The cvxportfolio simulator source makes a useful separation between estimated transaction costs and hard liquidity participation:
+- Proportional fee/spread term scales with absolute traded value.
+- Market-impact term scales with volatility and approximately `|trade value|^(3/2) / sqrt(forecast volume)`.
+- A separate maximum fraction of realized period volume can cap the simulated trade.
+- Missing volume data causes the impact model to reject the calculation rather than quietly omit a required input.
+
+For our platform, adapt the *conceptual separation*, not GPL code. On CEX market-data feeds, use depth at executable prices and conservative replenishment assumptions rather than blindly treating candle volume as available liquidity. For DEX/AMM routes, model pool reserves, fee tiers, price impact, outbound delay and route-state expiry separately; historical traded volume is not equivalent to current pool depth.
+
+A further skfolio finding: portfolio turnover limits may not apply to positions outside the investment universe, which are instead assumed to be fully liquidated and costed. Our own rebalancer must explicitly test delistings, pair deactivation and venue migration so that forced liquidation costs do not escape the normal turnover guard.
