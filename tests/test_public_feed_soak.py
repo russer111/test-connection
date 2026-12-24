@@ -4,7 +4,12 @@ import sys
 
 import pytest
 
-from bot.public_feed_soak import _preflight_failure, parse_args
+from bot.public_feed_soak import (
+    _final_cursor_failure,
+    _health_state_changed,
+    _preflight_failure,
+    parse_args,
+)
 
 
 def test_public_feed_soak_defaults_to_short_btc_usd_read_only_window(monkeypatch, tmp_path):
@@ -62,3 +67,17 @@ def test_preflight_gate_fails_closed_when_evidence_is_missing(change, expected):
     snapshot = {"heartbeats": [{"service_name": "soak_coinbase_exchange_spot", "status": "healthy"}, {"service_name": "soak_kraken_spot", "status": "healthy"}], "l2_rows_by_provider": {"coinbase_exchange": 1, "kraken_spot": 1}, "trade_rows_by_provider": {"coinbase_exchange": 1, "kraken_spot": 1}, "checkpoint_rows": 1, "coinbase_cursor_confirmed": True}
     snapshot.update(change)
     assert expected in _preflight_failure(snapshot)
+
+
+
+def test_health_event_journal_only_records_state_transitions():
+    previous = ("healthy", None)
+    assert not _health_state_changed(previous, "healthy", None)
+    assert _health_state_changed(previous, "degraded", "stale event")
+    assert _health_state_changed(("degraded", "stale event"), "degraded", "new diagnostic")
+
+
+def test_final_cursor_check_rejects_unconfirmed_trade_added_during_shutdown():
+    assert _final_cursor_failure({"coinbase_cursor_consistent": True}) is None
+    failure = _final_cursor_failure({"coinbase_cursor_consistent": False})
+    assert "after collector shutdown" in failure
