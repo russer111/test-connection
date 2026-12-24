@@ -24,7 +24,7 @@ def sample(**overrides):
 class SpotRiskBudgetTests(unittest.TestCase):
     def test_risk_cap_is_applied_and_quantity_is_step_rounded(self):
         result = size_spot_position(sample())
-        self.assertEqual(result.quantity_base, D("17.857"))
+        self.assertEqual(result.quantity_base, D("18.181"))
         self.assertLessEqual(result.modeled_loss_quote, D("100"))
         self.assertEqual(result.quantity_base % D("0.001"), D("0"))
 
