@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from bot.public_feed_soak import parse_args
+from bot.public_feed_soak import _preflight_failure, parse_args
 
 
 def test_public_feed_soak_defaults_to_short_btc_usd_read_only_window(monkeypatch, tmp_path):
@@ -50,3 +50,15 @@ def test_public_feed_soak_rejects_unsafe_or_ambiguous_arguments(monkeypatch, tmp
     )
     with pytest.raises(SystemExit):
         parse_args()
+
+
+def test_preflight_gate_requires_both_venues_and_persisted_evidence():
+    snapshot = {"heartbeats": [{"service_name": "soak_coinbase_exchange_spot", "status": "healthy"}, {"service_name": "soak_kraken_spot", "status": "healthy"}], "l2_rows_by_provider": {"coinbase_exchange": 1, "kraken_spot": 1}, "trade_rows_by_provider": {"coinbase_exchange": 1, "kraken_spot": 1}, "checkpoint_rows": 1}
+    assert _preflight_failure(snapshot) is None
+
+
+@pytest.mark.parametrize("change, expected", [({"heartbeats": [{"service_name": "soak_coinbase_exchange_spot", "status": "degraded"}]}, "coinbase_exchange is not healthy"), ({"l2_rows_by_provider": {"coinbase_exchange": 0, "kraken_spot": 1}}, "coinbase_exchange has no persisted L2"), ({"trade_rows_by_provider": {"coinbase_exchange": 1, "kraken_spot": 0}}, "kraken_spot has no persisted trade"), ({"checkpoint_rows": 0}, "heartbeat checkpoint")])
+def test_preflight_gate_fails_closed_when_evidence_is_missing(change, expected):
+    snapshot = {"heartbeats": [{"service_name": "soak_coinbase_exchange_spot", "status": "healthy"}, {"service_name": "soak_kraken_spot", "status": "healthy"}], "l2_rows_by_provider": {"coinbase_exchange": 1, "kraken_spot": 1}, "trade_rows_by_provider": {"coinbase_exchange": 1, "kraken_spot": 1}, "checkpoint_rows": 1}
+    snapshot.update(change)
+    assert expected in _preflight_failure(snapshot)
