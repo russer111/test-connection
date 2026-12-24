@@ -71,7 +71,7 @@ def test_coinbase_policy_identifiers_match_persisted_evidence_contract():
     )
 
 
-def test_coinbase_and_kraken_remain_disabled_until_integrity_evidence_is_wired():
+def test_coinbase_and_kraken_remain_disabled_until_full_live_qualification():
     for provider_id in ("coinbase_exchange", "kraken_spot"):
         policy = get_venue_quality_policy(provider_id)
         assert policy is not None
@@ -119,3 +119,13 @@ def test_binance_policy_matches_persisted_evidence_lineage():
         endpoint_id="binance_spot_ws_aggtrade",
         upstream_roots=("exchange:binance",),
     )
+
+
+def test_kraken_policy_uses_exact_v2_checksum_semantics():
+    policy = get_venue_quality_policy("kraken_spot")
+    assert policy is not None
+    assert policy.sequence_semantics == "kraken_v2_crc32_checksum"
+    assert policy.book_source_id == "kraken_spot_l2"
+    assert policy.trade_source_id == "kraken_spot_trades"
+    assert policy.book_endpoint_id == "kraken_spot_v2_public_ws"
+    assert policy.enabled is False
