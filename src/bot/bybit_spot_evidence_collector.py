@@ -210,6 +210,7 @@ async def run_bybit_spot_evidence_collector(
             await report_ready_if_complete()
 
     async def run_once() -> None:
+        nonlocal last_persisted_row_id
         # A reconnect must re-establish both channels from fresh evidence.
         channel_ready["book"] = False
         channel_ready["trades"] = False
