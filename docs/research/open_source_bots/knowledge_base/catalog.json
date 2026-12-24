@@ -399,6 +399,126 @@
         "Selected source/tests only; no full project audit",
         "GPL-3.0; do not copy source without license review"
       ]
+    },
+    {
+      "id": "freqtrade-stake-callback-fail-open",
+      "project": "Freqtrade",
+      "category": [
+        "position-sizing",
+        "risk-callback",
+        "fail-safe-semantics"
+      ],
+      "repository": "freqtrade/freqtrade",
+      "license": "GPL-3.0",
+      "confidence": "SOURCE-VERIFIED",
+      "revision": "98b7264b67284b0d5b50d6886e88d46528e5be31",
+      "files": [
+        {
+          "path": "freqtrade/freqtradebot.py",
+          "blob_sha": "dd174e20ea68c8cde41ba2476b79e29f387bfbdc",
+          "url": "https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/freqtradebot.py"
+        },
+        {
+          "path": "freqtrade/strategy/strategy_wrapper.py",
+          "blob_sha": "dd4827ec8b486773b4a638e99db68f51d427dc6e",
+          "url": "https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/strategy/strategy_wrapper.py"
+        },
+        {
+          "path": "tests/freqtradebot/test_freqtradebot.py",
+          "blob_sha": "852441259706fc081c5728c4fefec6a915ead037",
+          "url": "https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/tests/freqtradebot/test_freqtradebot.py"
+        }
+      ],
+      "findings": [
+        "custom_stake_amount is wrapped with default_retval=proposed stake",
+        "upstream test demonstrates callback exception still allows entry at fallback stake"
+      ],
+      "project_use": "Negative test case: our risk gateway must fail closed on sizing exceptions; no silent default stake.",
+      "adoption": "REJECTED_AS_DEFAULT_BEHAVIOR",
+      "limits": [
+        "Do not copy this fallback for capital-protection logic",
+        "Selected files/tests only; GPL-3.0 source not copied"
+      ]
+    },
+    {
+      "id": "hummingbot-order-book-integrity",
+      "project": "Hummingbot",
+      "category": [
+        "market-data",
+        "order-book",
+        "sequence-integrity",
+        "latency"
+      ],
+      "repository": "hummingbot/hummingbot",
+      "license": "Apache-2.0 (verify exact revision/dependencies before reuse)",
+      "confidence": "SOURCE-VERIFIED",
+      "revision": "3351adad0a09f6a57a202219d3e52fe794672421",
+      "files": [
+        {
+          "path": "hummingbot/core/data_type/order_book_tracker.py",
+          "blob_sha": "5292380f04f91d3fba2ec377eada4f3ed16b54ed",
+          "url": "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/hummingbot/core/data_type/order_book_tracker.py"
+        },
+        {
+          "path": "hummingbot/core/data_type/order_book_message.py",
+          "blob_sha": "a158f4eb82ea6918ee80ae86eaebe284f454b8e2",
+          "url": "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/hummingbot/core/data_type/order_book_message.py"
+        },
+        {
+          "path": "hummingbot/core/data_type/order_book.pyx",
+          "blob_sha": "8142e432913935456b2dea8fdcb0b5859cb5359e",
+          "url": "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/hummingbot/core/data_type/order_book.pyx"
+        },
+        {
+          "path": "test/hummingbot/core/data_type/test_order_book_tracker.py",
+          "blob_sha": "a2217afc35eb3a2179c406e7c868eb2f93589434",
+          "url": "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/test/hummingbot/core/data_type/test_order_book_tracker.py"
+        }
+      ],
+      "findings": [
+        "tracker rejects diffs older than snapshot UID and tracks queued/processed/rejected events",
+        "central apply_diffs updates the book but does not itself enforce universal contiguous sequence ranges",
+        "native sequence/checksum rules must be enforced by venue-specific adapters"
+      ],
+      "project_use": "Adapter integrity contract, stale-book suppression, sequence-gap recovery and telemetry design.",
+      "adoption": "DESIGN_REQUIREMENT",
+      "limits": [
+        "Connector-specific semantics must be checked separately",
+        "No full connector audit; sampled latency is not raw evidence"
+      ]
+    },
+    {
+      "id": "apache-arrow-parquet-dataset-layout",
+      "project": "Apache Arrow",
+      "category": [
+        "market-data-storage",
+        "parquet",
+        "columnar-analytics",
+        "replay"
+      ],
+      "repository": "apache/arrow",
+      "license": "Apache-2.0",
+      "confidence": "SOURCE-VERIFIED",
+      "revision": "eaeda98717406b0a312af4433412153993ea7192",
+      "files": [
+        {
+          "path": "python/pyarrow/parquet/core.py",
+          "blob_sha": "6721eab9a06b5cc6feef947949d69e227db12b18",
+          "url": "https://github.com/apache/arrow/blob/eaeda98717406b0a312af4433412153993ea7192/python/pyarrow/parquet/core.py"
+        }
+      ],
+      "findings": [
+        "Parquet row groups and statistics affect pruning and metadata overhead",
+        "dataset writers accept record-batch iterables for bounded-memory writes",
+        "partition cardinality and tiny-file overhead require workload-specific tuning",
+        "compression codecs and row-group sizing must be benchmarked"
+      ],
+      "project_use": "Immutable analytical history and replay datasets; not transactional money ledger.",
+      "adoption": "BENCHMARK_CANDIDATE",
+      "limits": [
+        "Official docs and one source module only; no full Arrow audit",
+        "No project benchmark performed yet"
+      ]
     }
   ]
 }
