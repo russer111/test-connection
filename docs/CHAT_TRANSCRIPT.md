@@ -4289,3 +4289,11 @@ Disposition: 1inch/0x/Uniswap/Chainflip — reference only; THORChain — protoc
 - Created `docs/research/open_source_bots/knowledge_base/WINDOWS_POSTGRESQL_TEST_STAND_PLAN.md`, commit `b6d54510af1a3cad84d7125466f02cadf338db52`; indexed it in `INDEX.md`.
 - **No installation was performed.** No PostgreSQL/Python/Docker/WSL packages installed; no Windows features/services/config changed; no database created; no tests run; no secondary disk accessed.
 - Before any install, need the exact `winver` version/build, Windows ESU/security-update status, active system disk/free space and confirmation of no existing PostgreSQL port conflict; installation requires explicit user approval.
+
+
+## 2026-12-25 — Correction: dedicated WD Blue test SSD
+
+- User clarified the hardware layout: the test environment is the separate WD Blue SSD, which already has its own genuinely activated Windows 10 Pro x64 installation and about 200 GB free.
+- The primary SSD containing personal data must not be used for this project/test environment.
+- Corrected `WINDOWS_POSTGRESQL_TEST_STAND_PLAN.md`: use/boot the existing WD Blue Windows installation; do not format, repartition or reinstall it; place repository, Python environment, PostgreSQL binaries/data, fixtures and test backups on WD Blue only; positively identify its disk and actual drive letter before writes; keep the primary personal-data SSD completely out of the workflow.
+- No disk was accessed or modified, no installation performed, and no data was moved. This is a plan correction based on the user's clarification.
