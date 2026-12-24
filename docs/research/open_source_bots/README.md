@@ -8,25 +8,49 @@
 
 ## Purpose
 
-Collect reusable, source-backed engineering and analytical practices from established open-source trading systems. The goal is not to clone a bot. We should adopt only ideas that improve correctness, capital protection, reproducibility, data quality, storage efficiency or operating cost, after comparing them with our existing implementation.
+Collect reusable, source-backed engineering and analytical practices from established open-source trading systems worldwide. The goal is not to clone a bot. We should adopt only ideas that improve correctness, capital protection, reproducibility, data quality, storage efficiency or operating cost, after comparing them with our existing implementation.
 
 ## Research notes
 
+- [Global project catalogue and GitHub popularity snapshot](GLOBAL_PROJECT_CATALOG.md)
+- [Source-code audit across bots, quant engines and research tools](SOURCE_CODE_AUDIT.md)
+- [Layered risk protection patterns and emergency controls](RISK_PROTECTION_PATTERNS.md)
+- [License, security and adoption gate](LICENSE_SECURITY_AND_ADOPTION.md)
 - [Data storage, database lifecycle and retention](DATA_STORAGE_AND_DATABASES.md)
 - [Market-data ingestion, order books and feed integrity](MARKET_DATA_PIPELINES.md)
 - [Strategy analytics, backtesting and validation](ANALYTICS_AND_VALIDATION.md)
 - [Adoption matrix and project-specific evaluation plan](ADOPTION_MATRIX.md)
 
-## Projects reviewed
+## Projects and depth of review
 
-| Project | Relevant strengths | Research status |
+The catalogue records a GitHub stars snapshot fetched 2026-12-24. Stars indicate attention, not safety or profitability.
+
+| Project | Source / documentation inspected | Useful engineering areas |
 |---|---|---|
-| Freqtrade | OHLCV/trade history formats, incremental downloads, backtesting, lookahead and recursive-indicator analysis, dry-run | Official docs reviewed |
-| Hummingbot | Connector architecture, order-book tracker, snapshot/diff sequencing, market-data collection, modular venue connectors | Official docs and source entry points reviewed |
-| NautilusTrader | Parquet data catalog, Arrow schemas, streaming writer, deterministic event-driven research/backtest architecture | Official docs reviewed |
-| Jesse | Candle research API, canonical 1m candles, backtest result analysis and robustness/statistical validation | Official docs reviewed |
-| OctoBot | Same channel infrastructure for live and replay, SQLite historical datasets, atomic collection files, chronological caches | Official developer docs reviewed |
-| CCXT | Unified exchange API abstraction; not a strategy engine | Existing project evaluation retained; deeper source review pending |
+| Freqtrade | ProtectionManager, StoplossGuard, MaxDrawdown, CooldownPeriod, DataProvider | entry locks, drawdown protection, data caching |
+| Hummingbot | OrderBookTracker, ClientOrderTracker, ExecutorBase, PositionExecutor | feed metrics, lost-order handling, restart recovery, position lifecycle |
+| NautilusTrader | RiskEngine, DataEngine book subscriptions, protection price, execution reports | pre-trade risk gateway, book ownership, exact-price checks, reconciliation |
+| LEAN | portfolio drawdown and sector exposure models | portfolio stop, exposure concentration |
+| vn.py | MainEngine and core market/order/position/account models | event-driven engine, gateway provenance, normalized events |
+| WonderTrader | risk monitor, historical data reader, backtest MatchEngine | intraday/multi-day drawdown, versioned data blocks, replay/fill modeling |
+| HFTBacktest | queue and latency models | conservative queue position, historical latency, fill probability |
+| StockSharp | risk rules, P&L rule, order frequency, cacheable storage, exposure limit | rule taxonomy and cache invalidation; proprietary license, not open source |
+| Qlib | data provider and backtest executor | calendar/cache, provider abstraction, TWAP/VWAP execution-quality indicators |
+| vectorbt | Portfolio simulator | vectorized parameter sweeps and portfolio metrics; Commons Clause restriction |
+| Backtrader | strategy memory buffer and simulated broker | bounded memory, commission/slippage/volume-fill models; stale project |
+| QuantStats | statistics module | drawdown, benchmark pairing and portfolio reporting |
+| FinRL | data processor and DRL model wrapper | research-only data pipeline and ML experiments |
+| Jesse | candle research API | explicit date bounds, warmup and cache controls |
+| QUANTAXIS | data structures and MongoDB adjustment-data query | market data objects and historical factor data; watch DataFrame materialization |
+| Hikyuu | StockManager | scoped data loading and lifecycle patterns |
+| RQAlpha | system risk module | pre-trade validators; commercial use restricted by custom terms |
+| Vibe-Trading | API server security wiring and research skill spec | research-only workflows, auth boundaries and source breadth; AI paused |
+| TradingAgents | README and engine exports | specialist research roles and evidence-oriented reports; not execution authority |
+| OctoBot | README / developer docs | product UX, demo workflows, automation types; deeper source review pending |
+| Superalgos | README / developer docs | visual workflow, data mining and tutorials; deeper source review pending |
+| EA31337 | README and MQL framework/account entry points | multi-timeframe forex advisor design; GPL and platform-specific |
+
+See GLOBAL_PROJECT_CATALOG.md for repository popularity, license metadata, exact source links and pinned revisions. See SOURCE_CODE_AUDIT.md for observations and limitations.
 
 ## Project constraints that remain binding
 
@@ -38,6 +62,7 @@ Collect reusable, source-backed engineering and analytical practices from establ
 - No third-party code may be installed or executed before exact-version provenance, license, dependency, security, performance and isolation review.
 - Preserve exact decimals and financial/audit precision. Reduced-precision floats may be considered only for disposable analytical feature matrices after measurement, never for balances, fills, fees, P&L or ledger records.
 - Never delete evidence needed for audit, incident analysis, reproducibility or regulatory obligations merely to save disk space.
+- AIH and AI Model Intelligence/Orchestration remain paused. Researching agent systems does not authorize API keys, provider calls, expenses, background agents or integration.
 
 ## Evidence standard
 
@@ -66,7 +91,8 @@ A feature is not considered adopted because it appears in this folder. It become
 
 ## Next research passes
 
-1. Inspect upstream implementation and tests at pinned commits/releases, not just documentation.
-2. Compare our schema, ingestion pipeline, L2 evidence, paper history and CI artifacts against the patterns.
+1. Inspect upstream tests and additional modules at pinned commits/releases, especially deeper connector/reconciliation and OctoBot/Superalgos implementations.
+2. Compare our schema, ingestion pipeline, L2 evidence, paper history, risk checks and CI artifacts against the patterns.
 3. Benchmark representative data before selecting a format or retention rule.
 4. Produce a separate implementation proposal with explicit risks and rollback plan.
+5. Verify independent backup coverage for this new research material and all relevant project branches.
