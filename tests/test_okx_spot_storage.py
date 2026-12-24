@@ -67,7 +67,7 @@ async def test_real_okx_adapter_observation_converts_and_persists_without_lineag
         assert latest.endpoint_id == "okx_spot_public_ws"
         assert latest.sequence_id == typed_observation.sequence_id == "987654321"
         assert latest.upstream_ids == ["exchange:okx"]
-        assert latest.observation_payload["bids"][0] == ["65000", "0.5"]
+        assert latest.observation_payload["bids"][0] == ["65000.0", "0.5"]
     finally:
         await store.close()
 
