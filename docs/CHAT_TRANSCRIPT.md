@@ -3708,3 +3708,13 @@ No production files, DB schema, Railway configuration, secrets, wallets or execu
 Индекс `knowledge_base/INDEX.md` обновлён ссылкой на JSON-реестр. JSON был повторно прочитан из GitHub и успешно разобран; в нём 8 записей, schema_version=1. Это делает базу пригодной для будущего поиска/автоматизированного аудита без повторного сбора одних и тех же сведений. Реестр не является allowlist на интеграцию.
 
 Commit реестра: `073d3ccf3c0b684760176ccff42ed2365e6a4195`. Commit обновления индекса: `7decee858d999627d276c384e905f9fd4798334d`.
+
+
+### Проверка состояния базы знаний перед паузой (25.12.2026)
+
+- Повторно прочитаны из GitHub все 11 ключевых файлов research README, knowledge base, prototype/tests и transcript; каждый непустой, blob SHA получены.
+- `catalog.json` повторно разобран как JSON: 8 структурированных записей.
+- Сравнение веток: `research/knowledge-base-expansion` ahead of `foundation/modular-bot` by 20 commits, behind 0; base commit `7f3bd1e2ee7af3b9585fd9c42fb181267efe221d`. Изменения изолированы в research branch, merge не выполнялся.
+- Для последнего transcript commit push-triggered workflow runs не обнаружены; GitHub Actions CI для этой ветки не запускался. Локально изолированный prototype test suite: 7/7 passed.
+- В доступных инструментах этой сессии не обнаружен GitLab/R2 backup connector; независимая резервная копия этой ветки не подтверждена. Не считать GitHub branch единственной достаточной backup-копией.
+- Текущий последний commit research branch до этой записи: `5401b4e00262241b620b630d7476758efb9dd372`; следующий commit — transcript status update.
