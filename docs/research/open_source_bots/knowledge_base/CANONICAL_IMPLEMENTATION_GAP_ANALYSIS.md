@@ -254,3 +254,12 @@ In `MarketStore.record_paper_fill`, the transaction:
 No explicit row lock, conditional balance update, version check or portfolio-wide serialization token was present in the reviewed method. Under PostgreSQL Read Committed, two distinct transactions can read the same cash/position state and both pass the precondition; subsequent ORM updates may overwrite one another's calculated state while both ledger events commit. This is a credible lost-update/overspend risk to reproduce with two PostgreSQL sessions; it is **not yet a reproduced exploit**. SQLite's write-lock behavior is not a substitute for PostgreSQL concurrency validation.
 
 **Refined GAP-001:** P0 for any concurrent paper strategies or shared portfolio; test the current method under real PostgreSQL before assuming safety. Current paper portfolios are keyed by strategy, so shared-capital cross-strategy contention is not yet a current shared-pool feature; the demonstrated concern is concurrent writes to the same strategy portfolio and the future shared-pool design.
+
+
+### GAP-004 — THORChain quote validation and economics
+
+Reviewed canonical src/bot/providers/thorchain.py and tests/test_thorchain.py at pinned blob SHAs recorded in THORCHAIN_QUOTE_VALIDATION_AND_ECONOMICS.md. Retry/backoff exists, but quote_swap returns raw JSON after minimal request checks. Runtime validation of integer base units (including bool rejection), streaming argument bounds, expiry, expected output, fees, recommended minimum input, dust threshold, slippage, chain halt state and quote/request binding is incomplete. Only one existing test covers a transient 503 retry.
+
+Official THORChain docs specify 1e8 base units, a 10-minute quote validity window, quote endpoint 1 req/sec/IP, multiple fee components, recommended minimum input/dust threshold, streaming estimates and chain pause/halt checks. Inbound addresses must not be cached. Prefer bounded liquidity_tolerance_bps; do not treat an unbounded-slip quote as risk-approved.
+
+Added read-only prototype prototypes/thorchain_quote_guard.py and 13 tests. Local Python 3.13 isolated harness: 13/13 passed. **Qualification:** local runtime could not clone GitHub due network/DNS restriction; the test harness was reconstructed from fetched committed source/test content, so not a byte-for-byte checkout and not CI. No canonical implementation changed.
