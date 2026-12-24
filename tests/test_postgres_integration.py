@@ -5,8 +5,6 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import select
-
 import pytest
 
 from bot.okx_spot_adapter import OKXSpotBTCUSDTAdapter, okx_l2_observation_to_venue_evidence_payload
