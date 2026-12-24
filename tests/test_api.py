@@ -2400,7 +2400,7 @@ def test_okx_venue_selection_recomputes_book_and_raw_trade_integrity(monkeypatch
         upstream_ids=["exchange:okx"],
         sequence_semantics="okx_seq_id_prev_seq_id",
         sequence_id="100",
-        sequence_metadata={"seq_id": 100},
+        sequence_metadata={"seq_id": 100, "prev_seq_id": -1, "action": "snapshot"},
         event_time=event_time,
         received_at=now,
         snapshot_received_at=now,
