@@ -345,8 +345,8 @@ def coinbase_l2_observation_to_venue_evidence_payload(
         "provider_id": CoinbaseExchangeSpotAdapter.PROVIDER_ID,
         "source_id": observation.source_id,
         "instrument": observation.instrument,
-        "base_asset": observation.base_asset,
-        "quote_asset": observation.quote_asset,
+        "base_asset": base_asset,
+        "quote_asset": quote_asset,
         "market_type": "spot",
         "endpoint_id": CoinbaseExchangeSpotAdapter.ENDPOINT_ID,
         "upstream_ids": list(CoinbaseExchangeSpotAdapter.UPSTREAM_IDS),
@@ -382,9 +382,14 @@ def coinbase_trade_observation_to_storage_payload(
         or observation.lineage.upstream_ids != CoinbaseExchangeSpotAdapter.UPSTREAM_IDS
         or observation.lineage.endpoint != CoinbaseExchangeSpotAdapter.TRADE_ENDPOINT
         or not isinstance(observation.raw_payload, dict)
-        or observation.raw_payload.get("product_id") != observation.base_asset + "-" + observation.quote_asset
+        or not isinstance(observation.raw_payload.get("product_id"), str)
+        or observation.raw_payload.get("product_id").count("-") != 1
+        or observation.raw_payload.get("product_id").replace("-", "") != observation.instrument
     ):
         raise ValueError("trade observation does not match Coinbase Exchange Spot lineage")
+    base_asset, quote_asset = observation.raw_payload["product_id"].split("-", 1)
+    if base_asset + quote_asset != observation.instrument:
+        raise ValueError("Coinbase trade canonical instrument does not match native product_id")
     price, quantity = observation.price, observation.quantity
     canonical = {
         "provider_id": CoinbaseExchangeSpotAdapter.PROVIDER_ID,
