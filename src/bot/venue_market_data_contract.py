@@ -95,6 +95,7 @@ class VenueL2Sample:
     event_time: datetime
     received_at: datetime
     persisted_at: datetime
+    persistence_receipt_id: int
     raw_payload_sha256: str
     normalized_book_sha256: str
     sequence_id: str | None
@@ -114,6 +115,8 @@ class VenueL2Sample:
             _require_aware(getattr(self, field), field)
         if not self.event_time <= self.received_at <= self.persisted_at:
             raise ValueError("L2 timestamps must be event <= receive <= persist")
+        if type(self.persistence_receipt_id) is not int or self.persistence_receipt_id <= 0:
+            raise ValueError("L2 persistence receipt ID must be a positive database row ID")
         _require_digest(self.raw_payload_sha256, "raw_payload_sha256")
         _require_digest(self.normalized_book_sha256, "normalized_book_sha256")
         provider = self.identity.provider_id
@@ -160,6 +163,7 @@ class VenueTradeSample:
     event_time: datetime
     received_at: datetime
     persisted_at: datetime
+    persistence_receipt_id: int
     raw_payload_sha256: str
     normalized_payload_sha256: str
 
@@ -178,5 +182,43 @@ class VenueTradeSample:
             _require_aware(getattr(self, field), field)
         if not self.event_time <= self.received_at <= self.persisted_at:
             raise ValueError("trade timestamps must be event <= receive <= persist")
+        if type(self.persistence_receipt_id) is not int or self.persistence_receipt_id <= 0:
+            raise ValueError("trade persistence receipt ID must be a positive database row ID")
         _require_digest(self.raw_payload_sha256, "raw_payload_sha256")
         _require_digest(self.normalized_payload_sha256, "normalized_payload_sha256")
+
+
+
+@dataclass(frozen=True, slots=True)
+class VenueMarketDataBundle:
+    """One venue's fresh, persisted book+trade pair; never a cross-venue composite.
+
+    persistence_receipt_id must be the actual positive row ID returned by the
+    corresponding storage save method. This bundle validates the receipt marker,
+    identity and freshness; it does not independently query the database.
+    """
+
+    book: VenueL2Sample
+    trade: VenueTradeSample
+    checked_at: datetime
+    max_book_age_seconds: int = 15
+    max_trade_age_seconds: int = 30
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.book, VenueL2Sample) or not isinstance(self.trade, VenueTradeSample):
+            raise ValueError("bundle requires one L2 sample and one trade sample")
+        if self.book.identity != self.trade.identity:
+            raise ValueError("book and trade must have the exact same venue and Spot market identity")
+        _require_aware(self.checked_at, "checked_at")
+        for field in ("max_book_age_seconds", "max_trade_age_seconds"):
+            value = getattr(self, field)
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"{field} must be a positive integer")
+        if self.book.persisted_at > self.checked_at or self.trade.persisted_at > self.checked_at:
+            raise ValueError("persisted market evidence cannot be from the future")
+        book_age = (self.checked_at - self.book.received_at).total_seconds()
+        trade_age = (self.checked_at - self.trade.received_at).total_seconds()
+        if book_age < 0 or book_age > self.max_book_age_seconds:
+            raise ValueError("venue L2 evidence is stale or future-dated")
+        if trade_age < 0 or trade_age > self.max_trade_age_seconds:
+            raise ValueError("venue trade evidence is stale or future-dated")
