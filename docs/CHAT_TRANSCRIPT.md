@@ -3784,3 +3784,11 @@ No production code/config/schema, Railway, secrets, wallets or execution routes 
 - 3cdd26c0ce60e126a5ce24ccbf8f0978f6852e0d — Freqtrade provenance.
 
 No production changes, no live trading, no new dependencies. Existing isolated reconciliation prototype tests remain 10/10 PASS.
+
+
+### 25.12.2026 — optimizer fallback caveat from current skfolio docs
+
+Дополнительно проверена актуальная официальная документация skfolio. Его fallback `previous_weights` при изменении investable universe исключает активы, которых больше нет, но сохраняет остальные веса без нормализации и без повторной проверки ограничений основного optimizer; часть капитала может остаться в cash. Это не следует автоматически считать безопасным fallback.
+
+Для проекта зафиксировано требование: любой fallback allocation должен отдельно пройти проверки gross/net exposure, концентрации, cash residual, liquidity, доступного universe и всех hard risk limits. Если не проходит — не применять его автоматически; сохранить прежнее безопасное распределение либо блокировать новый риск. Дополнение сохранено в `knowledge_base/PORTFOLIO_OPTIMIZATION.md`.
+Commit: `dca8fb73b6db5c133b1210c92502a0bdab09245c`. Источник: https://skfolio.org/user_guide/optimization.html (официальная документация, 25.12.2026).
