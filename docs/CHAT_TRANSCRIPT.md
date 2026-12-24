@@ -3478,3 +3478,18 @@ GitHub commits:
 3. Сравнить текущий compact-L2 подход с сегментированным Parquet/Arrow прототипом на идентичной выборке.
 4. Проверить GitLab backup coverage для новой исследовательской папки и экспериментальных веток; не считать R2 действующим до подтверждения upload/restore.
 5. Только после измерений подготовить отдельный план изменений; production code и merge не трогать без явного согласования.
+
+
+### Дополнительная проверка исходников (24.12.2026)
+После чтения документации выполнена точечная проверка upstream исходников GitHub:
+- Freqtrade `freqtrade/data/history/datahandlers/featherdatahandler.py`: Feather handler использует ArrowDataHandler и записывает Feather с LZ4 compression, level 9. Это кандидат на benchmark, не гарантия минимального размера и не перенос в денежный ledger. Source: https://github.com/freqtrade/freqtrade/blob/develop/freqtrade/data/history/datahandlers/featherdatahandler.py
+- Hummingbot `hummingbot/core/data_type/order_book_tracker.py`: реализованы ограниченные rolling latency samples (deque maxlen 100), выборочная запись детальной latency (по умолчанию 1 из 10 сообщений), при этом счётчики processed/rejected и min/max поддерживаются для потока. Подходит как идея для bounded telemetry, не для sampling raw market events/audit. Source: https://github.com/hummingbot/hummingbot/blob/master/hummingbot/core/data_type/order_book_tracker.py
+- Jesse `jesse/research/candles.py`: research API имеет явные временные границы, warmup count и caching flag; store_candles проверяет NumPy input и 1m cadence. Для нас полезна валидация canonical timeframe на входе; нужно усилить проверку всех последовательных timestamps на gaps/duplicates/out-of-order. Source: https://github.com/jesse-ai/jesse/blob/master/jesse/research/candles.py
+- NautilusTrader docs: Parquet catalog указывает Zstd level 1, batch size 10,000, max row group 131,072, защиту от overlapping writes, consolidation с gap/overlap checks и ограничения 256 MiB stored / 512 MiB decoded для некоторых file operations. Это задаёт конкретные параметры benchmark и показывает, что compressed files всё равно могут требовать существенную RAM при compaction. Source: https://nautilustrader.io/docs/latest/concepts/data/catalog/
+
+Исследовательские документы дополнены этими source-level findings и повторно прочитаны из GitHub:
+- Storage source findings commits: ed13f5f921594b11a580c5a54fead163fda61bf1, a52b1171ed120741a6f4260f98243fc95fbb1c41
+- Market-data source findings: 533fc517094ed4152311cd960da5b9bea7cde3c9
+- Analytics source findings: 437d686ef81f86974b4b67244d23e553f96ad7ab
+
+Ни один исходный код стороннего бота не копировался в приложение; ни один пакет не устанавливался и не запускался. Результаты остаются отдельной исследовательской библиотекой.
