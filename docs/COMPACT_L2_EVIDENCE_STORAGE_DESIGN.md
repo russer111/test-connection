@@ -1,6 +1,6 @@
 # Compact L2 Evidence Storage — Design
 
-Status: Phase 1 prototype added on this branch; collectors, persistence, API and runtime storage behavior remain unchanged.
+Status: Phase 1 prototype added and initial CI completed successfully; replay hardening follow-up is in progress. Collectors, persistence, API and runtime storage behavior remain unchanged.
 Base: `feature/public-feed-soak-runner` at `6c59b4f7c2d090e227414874331458b4de6980f8`.
 Design branch: `design/compact-l2-evidence-storage`.
 
@@ -150,7 +150,9 @@ Prototype implementation added:
 - Kraken v2 checksum is independently recalculated for the snapshot and after every replayed update, preserving decimal scale/trailing zeros.
 - Replay rejects missing/reordered events, tampering, wrong venue/instrument/market, cross-epoch histories, invalid deltas, crossed/empty books, unsupported schema and replay-limit overflow.
 - `tests/test_venue_l2_event_codec.py`: focused tests for ordered same-price changes, deletes, decimal scale, identity, gaps, reordering, tampering and Kraken checksum validation.
-- This is a pure prototype only. It is not connected to the collectors, database, API or live feed. Automated tests have not yet been executed; CI trigger verification remains pending.
+- Follow-up hardening adds controlled validation for malformed snapshots, timestamps, predecessor hashes, positive replay/depth limits, and bounded book depth after updates.
+- Targeted and full repository CI completed successfully for the initial Phase 1 implementation (runs `51643585605` and `51643599067`). Follow-up hardening changes are awaiting their own CI run.
+- This is a pure prototype only. It is not connected to the collectors, database, API or live feed.
 
 ### Phase 2 — shadow persistence
 Add new tables and dual-write compact events alongside existing full-book evidence in the disposable soak database only. Compare replayed books byte-for-byte/canonical-hash-for-hash with existing observations. Keep existing API reading legacy rows. Do not remove old writes yet.
