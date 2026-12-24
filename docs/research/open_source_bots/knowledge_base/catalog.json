@@ -611,6 +611,60 @@
         "Does not implement cumulative multi-fill accounting, persistent idempotency or PostgreSQL concurrency",
         "No canonical production code, DB schema, Railway, secrets, wallets or live execution changed"
       ]
+    },
+    {
+      "id": "postgresql-atomic-shared-capital-reservations",
+      "project": "PostgreSQL official documentation + project design",
+      "category": [
+        "postgresql",
+        "concurrency-control",
+        "row-locking",
+        "capital-reservations",
+        "idempotency"
+      ],
+      "repository": "postgres/postgres",
+      "license": "PostgreSQL License (documentation reference; no code copied)",
+      "confidence": "DOC-VERIFIED-DESIGN-NOT-EXECUTED",
+      "revision": "official PostgreSQL current docs accessed 2026-12-25",
+      "files": [
+        {
+          "path": "Transaction Isolation",
+          "url": "https://www.postgresql.org/docs/current/transaction-iso.html"
+        },
+        {
+          "path": "Explicit Locking",
+          "url": "https://www.postgresql.org/docs/17/explicit-locking.html"
+        },
+        {
+          "path": "SELECT locking clause",
+          "url": "https://www.postgresql.org/docs/current/sql-select.html"
+        },
+        {
+          "path": "Serialization Failure Handling",
+          "url": "https://www.postgresql.org/docs/17/mvcc-serialization-failure-handling.html"
+        },
+        {
+          "path": "Constraints",
+          "url": "https://www.postgresql.org/docs/current/ddl-constraints.html"
+        },
+        {
+          "path": "INSERT ON CONFLICT",
+          "url": "https://www.postgresql.org/docs/current/sql-insert.html"
+        }
+      ],
+      "findings": [
+        "Row-level FOR UPDATE serializes writers/lockers on the same shared portfolio row; it does not automatically lock unrelated rows",
+        "Serializable and Repeatable Read can require whole-transaction retry on SQLSTATE 40001; deadlocks may require retry on 40P01",
+        "Unique constraints are the final idempotency guard for reservation identity; they do not prevent overspending across distinct intents",
+        "Proposed protocol uses shared portfolio lock, deterministic subledger lock order, conditional balance updates, unique intent reservation, and atomic consume/release"
+      ],
+      "project_use": "Design candidate for a future shared paper-capital reservation service; must be validated on disposable PostgreSQL with real concurrent sessions before implementation.",
+      "adoption": "DESIGN_ONLY",
+      "limits": [
+        "No PostgreSQL concurrency tests executed",
+        "No schema/migration or production database changes",
+        "No external order sending or live execution authorized"
+      ]
     }
   ]
 }
