@@ -66,6 +66,9 @@ async def test_real_okx_adapter_observation_converts_and_persists_without_lineag
         assert latest.source_id == typed_observation.source_id == "okx_spot_l2"
         assert latest.endpoint_id == "okx_spot_public_ws"
         assert latest.sequence_id == typed_observation.sequence_id == "987654321"
+        assert latest.sequence_metadata == {
+            "seq_id": 987654321, "prev_seq_id": -1, "action": "snapshot",
+        }
         assert latest.upstream_ids == ["exchange:okx"]
         assert latest.observation_payload["bids"][0] == ["65000.0", "0.5"]
     finally:
@@ -114,6 +117,9 @@ async def test_okx_snapshot_update_chain_and_trade_evidence_use_provider_neutral
         book_rows = await store.get_venue_spot_l2_evidence("ETHUSDC", provider_id="okx_spot")
         assert len(book_rows) == 1
         assert book_rows[0].sequence_id == "101"
+        assert book_rows[0].sequence_metadata == {
+            "seq_id": 101, "prev_seq_id": 100, "action": "update",
+        }
         assert book_rows[0].applied_event_count == 1
         assert book_rows[0].previous_evidence_sha256 is not None
 
