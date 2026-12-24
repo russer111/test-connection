@@ -96,6 +96,45 @@ The existing deterministic priority policy remains: Binance, OKX Spot, Bybit Spo
 6. Run isolated SQLite/PostgreSQL CI and public-feed soak tests; only then consider enabling in DEMO.
 7. Production/Railway migration or deployment requires separate explicit approval.
 
+## Coinbase Exchange and Kraken Spot protocol implementation notes
+
+These provider rules are based on the official public WebSocket documentation and are mandatory adapter acceptance criteria. They do not imply that either adapter or collector has already been implemented.
+
+### Coinbase Exchange
+
+- Use the Coinbase Exchange public market-data endpoint `wss://ws-feed.exchange.coinbase.com`; do not confuse it with Coinbase Advanced Trade or Coinbase Prime.
+- Subscribe to the Exchange `level2` and `matches` channels for the same exact product ID (for example `BTC-USD`). Keep product IDs in Coinbase's native `BASE-QUOTE` format and map them explicitly to the canonical base/quote fields.
+- The Exchange `level2` channel supplies an authoritative snapshot followed by level updates and is documented as guaranteeing delivery of all updates. Apply messages in receive order; never sort them by timestamp. Keep the product-specific sequence cursor and invalidate the book on malformed messages, unexpected sequence behavior, disconnect, queue overflow or any uncertain state. Re-subscribe and rebuild from a fresh snapshot before reporting book readiness.
+- The `matches` channel supplies individual match/trade events. Preserve the native trade ID, product ID, side, price, size, exchange timestamp and full raw message digest. Treat trade IDs as venue-local strings; do not assume they are Binance-style contiguous aggregate-trade IDs.
+- The Coinbase Exchange public feed is unauthenticated for public market data. Do not introduce API keys or private channels for this read-only collector.
+- Persist the book and trade channels independently, and report healthy only after both have been durably persisted during the current session. A Coinbase level2 snapshot alone is not sufficient for failover eligibility.
+
+### Kraken Spot WebSocket v2
+
+- Use the Kraken Spot v2 public endpoint `wss://ws.kraken.com/v2`; do not use Kraken Futures endpoints or mix Spot v1 and v2 payload semantics.
+- Subscribe to the v2 `book` channel and `trade` channel for the exact native symbol (for example `BTC/USD`). Preserve the native `BASE/QUOTE` symbol and map it explicitly; do not convert USD into USDT.
+- A book snapshot initializes the local book. Apply every update in the exact message order, including multiple changes to the same price level in one message. Remove levels whose quantity becomes zero. The v2 book payload includes CRC32 checksum information for snapshots and updates; verify the provider-defined checksum over the required top levels after applying the complete message. Any mismatch invalidates the entire local book segment and requires a fresh snapshot.
+- Implement the Kraken v2 checksum algorithm from the v2 book-checksum specification, not the legacy v1 algorithm. Do not assume the checksum algorithm or payload field layout is interchangeable between versions.
+- Preserve the native trade identifier, symbol, side, price, quantity and RFC3339 timestamp from each trade message. Treat the trade ID as a Kraken-local identifier; do not require Binance-style contiguous IDs.
+- The v2 public market-data channels require no account authentication. No order-entry or private channel is in scope.
+- As with other providers, publish healthy only after a checksum-valid book and fresh persisted trade evidence both exist in the current connection session. A reconnect resets readiness.
+
+### Shared adapter acceptance gates
+
+- Protocol version, endpoint, channel names, native symbol, and message type must be explicit configuration/constants and covered by tests.
+- Parse numeric prices and quantities with `Decimal`; reject non-finite, zero/negative values and malformed timestamps.
+- Preserve raw provider messages and recompute raw and normalized digests from persisted fields in the API eligibility check.
+- Test snapshots, ordinary updates, multiple updates to one price level, zero-quantity deletion, duplicate/replayed events, invalid sequence/checksum, reconnect, malformed payloads, wrong symbols, stale/future timestamps and trade-ID collisions across venues.
+- Neither provider becomes eligible merely because its WebSocket is connected. Both book and trade evidence must be protocol-valid, fresh, persisted and independently verifiable.
+- Keep both collectors disabled by default until the full CI suite and isolated public-feed soak tests pass.
+
+Official protocol references:
+- Coinbase Exchange WebSocket overview: https://docs.cdp.coinbase.com/exchange/websocket-feed/overview
+- Coinbase Exchange WebSocket channels (including level2 and matches): https://docs.cdp.coinbase.com/exchange/websocket-feed/channels
+- Kraken Spot WebSocket v2 reference: https://docs.kraken.com/exchange/api-reference/spot-websocket
+- Kraken Spot WebSocket v2 book channel schema: https://docs-legacy.kraken.com/api/docs/websocket-v2/book/
+- Kraken Spot WebSocket introduction and v1/v2 distinctions: https://docs.kraken.com/exchange/guides/websockets/introduction
+
 ## Current implementation status
 
 - The DEX-first execution / CEX-read-only analytics boundary above is mandatory. The CEX selector is data-source failover only and is not an execution-venue selector.
