@@ -58,14 +58,16 @@ def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-async def _snapshot(store: MarketStore, db_path: Path) -> dict[str, Any]:
+async def _snapshot(store: MarketStore, db_path: Path, market: str) -> dict[str, Any]:
     async with store.engine.connect() as connection:
-        l2_count = int((await connection.execute(
-            text("SELECT COUNT(*) FROM venue_spot_l2_evidence")
-        )).scalar_one())
-        trade_count = int((await connection.execute(
-            text("SELECT COUNT(*) FROM venue_spot_trade_evidence")
-        )).scalar_one())
+        l2_counts = (await connection.execute(text(
+            "SELECT provider_id, COUNT(*) AS row_count FROM venue_spot_l2_evidence "
+            "GROUP BY provider_id ORDER BY provider_id"
+        ))).mappings().all()
+        trade_counts = (await connection.execute(text(
+            "SELECT provider_id, COUNT(*) AS row_count FROM venue_spot_trade_evidence "
+            "GROUP BY provider_id ORDER BY provider_id"
+        ))).mappings().all()
         checkpoint_count = int((await connection.execute(
             text("SELECT COUNT(*) FROM venue_spot_stream_checkpoint")
         )).scalar_one())
@@ -80,9 +82,9 @@ async def _snapshot(store: MarketStore, db_path: Path) -> dict[str, Any]:
     return {
         "timestamp": _utc_now(),
         "providers": list(PROVIDERS),
-        "market": "BTC:USD",
-        "l2_rows": l2_count,
-        "trade_rows": trade_count,
+        "market": market,
+        "l2_rows_by_provider": {row["provider_id"]: int(row["row_count"]) for row in l2_counts},
+        "trade_rows_by_provider": {row["provider_id"]: int(row["row_count"]) for row in trade_counts},
         "checkpoint_rows": checkpoint_count,
         "heartbeats": [dict(row) for row in heartbeats],
         "sqlite_page_bytes": page_size * page_count,
@@ -144,11 +146,14 @@ async def run_soak(args: argparse.Namespace) -> Path:
                 finished = [task for task in tasks if task.done()]
                 if finished:
                     for task in finished:
-                        exception = task.exception()
-                        if exception is not None:
-                            LOGGER.error("%s stopped: %s", task.get_name(), type(exception).__name__)
+                        if task.cancelled():
+                            LOGGER.error("%s was unexpectedly cancelled", task.get_name())
+                        else:
+                            exception = task.exception()
+                            if exception is not None:
+                                LOGGER.error("%s stopped: %s", task.get_name(), type(exception).__name__)
                     raise RuntimeError("A public-feed collector exited; soak aborted fail-closed")
-                snapshot = await _snapshot(store, db_path)
+                snapshot = await _snapshot(store, db_path, args.market)
                 snapshot["elapsed_seconds"] = args.duration_seconds - max(
                     0, int(deadline - asyncio.get_running_loop().time())
                 )
@@ -162,7 +167,7 @@ async def run_soak(args: argparse.Namespace) -> Path:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        final_snapshot = await _snapshot(store, db_path)
+        final_snapshot = await _snapshot(store, db_path, args.market)
         final_snapshot["final"] = True
         with telemetry_path.open("a", encoding="utf-8") as telemetry:
             telemetry.write(json.dumps(final_snapshot, sort_keys=True, default=str) + "\n")
