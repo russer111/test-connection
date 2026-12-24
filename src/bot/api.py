@@ -485,7 +485,7 @@ def create_app(
         try:
             books = await market_store.get_venue_spot_l2_evidence(normalized)
             trades_by_provider = await market_store.get_venue_spot_trade_evidence(
-                normalized, limit_per_provider=1,
+                normalized, limit_per_provider=100,
             )
         except (SQLAlchemyError, ValueError) as exc:
             raise HTTPException(status_code=503, detail="Venue evidence storage is unavailable.") from exc
@@ -506,6 +506,35 @@ def create_app(
             book = book_by_provider.get(provider)
             trade_rows = trades_by_provider.get(provider, [])
             trade = trade_rows[-1] if trade_rows else None
+            trade_sequence_valid = True
+            if provider == "binance":
+                trade_sequence_valid = len(trade_rows) >= 2
+                previous_id: int | None = None
+                previous_event_time: datetime | None = None
+                for row in trade_rows:
+                    raw_id = row.venue_trade_id
+                    if (
+                        not isinstance(raw_id, str) or not raw_id.isascii()
+                        or not raw_id.isdigit() or str(int(raw_id)) != raw_id
+                        or row.provider_id != "binance"
+                        or row.instrument != normalized
+                        or row.market_type != "spot"
+                        or row.source_id != "binance_spot_trades"
+                        or tuple(row.upstream_ids or ()) != ("exchange:binance",)
+                    ):
+                        trade_sequence_valid = False
+                        break
+                    current_id = int(raw_id)
+                    current_event_time = utc(row.event_time)
+                    if (
+                        previous_id is not None and current_id != previous_id + 1
+                        or previous_event_time is not None
+                        and current_event_time < previous_event_time
+                    ):
+                        trade_sequence_valid = False
+                        break
+                    previous_id = current_id
+                    previous_event_time = current_event_time
             if book is None or trade is None:
                 provider_reports[provider] = {
                     "status": "incomplete", "book_present": book is not None,
@@ -595,10 +624,24 @@ def create_app(
                         and bool(trade.venue_trade_id)
                         and expected_trade_digest == trade.normalized_payload_sha256
                     )
+                    if provider == "binance":
+                        expected_raw_digest = hashlib.sha256(json.dumps(
+                            trade.trade_payload, sort_keys=True, separators=(",", ":"),
+                            ensure_ascii=False, allow_nan=False,
+                        ).encode("utf-8")).hexdigest()
+                        trade_integrity = (
+                            trade_integrity
+                            and expected_raw_digest == trade.raw_payload_sha256
+                            and trade_sequence_valid
+                        )
                 except (InvalidOperation, TypeError, ValueError, AttributeError):
                     trade_integrity = False
             book_fresh = -1 <= book_age <= max_book_age_seconds
-            trade_fresh = -1 <= trade_ingest_age <= max_trade_ingest_age_seconds
+            trade_event_age = (now - utc(trade.event_time)).total_seconds()
+            trade_fresh = (
+                -1 <= trade_ingest_age <= max_trade_ingest_age_seconds
+                and (provider != "binance" or -1 <= trade_event_age <= max_trade_ingest_age_seconds)
+            )
             roots_book = tuple(book.upstream_ids or ())
             roots_trade = tuple(trade.upstream_ids or ())
             evidence[provider] = {
@@ -629,6 +672,7 @@ def create_app(
                 "trade_ingest_age_seconds": round(max(0.0, trade_ingest_age), 3),
                 "book_integrity_valid": book_integrity,
                 "trade_integrity_valid": trade_integrity,
+                "trade_sequence_valid": trade_sequence_valid if provider == "binance" else None,
                 "book_received_at": utc(book.received_at).isoformat(),
                 "trade_received_at": utc(trade.received_at).isoformat(),
             }
