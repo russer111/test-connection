@@ -650,6 +650,10 @@ async def test_orderbook_collector_preserves_ws_receive_time_and_distinct_eviden
             self.samples = []
             self.heartbeats = []
 
+        async def save_venue_spot_l2_evidence(self, evidence):
+            self.venue_evidence = getattr(self, "venue_evidence", [])
+            self.venue_evidence.append(evidence)
+
         async def save_order_book_sample(self, symbol, payload):
             self.samples.append((symbol, payload))
 
@@ -757,17 +761,31 @@ async def test_bybit_spot_market_collector_records_per_instrument_health(monkeyp
         async def update_service_heartbeat(self, service_name, status, **kwargs):
             self.heartbeats.append((service_name, status, kwargs))
 
+    ready_markets = set()
+    all_ready = asyncio.Event()
+
     async def fake_evidence_collector(*, store, instrument, base_asset, quote_asset, on_health):
         await on_health("bybit_spot", instrument, "starting", "connecting", None)
         await on_health("bybit_spot", instrument, "healthy", None, 123)
+        ready_markets.add(instrument)
+        if len(ready_markets) == 2:
+            all_ready.set()
+        # The real evidence collector is a long-running service. Keep the fake
+        # alive until the test explicitly cancels the supervisor.
+        await asyncio.Event().wait()
 
     monkeypatch.setattr(
         collector_module, "run_bybit_spot_evidence_collector", fake_evidence_collector
     )
     store = HeartbeatStore()
-    await run_bybit_spot_market_collector(
+    task = asyncio.create_task(run_bybit_spot_market_collector(
         store, [("BTCUSDT", "BTC", "USDT"), ("ETHUSDC", "ETH", "USDC")]
-    )
+    ))
+    try:
+        await asyncio.wait_for(all_ready.wait(), timeout=3.0)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
     assert [(name, status) for name, status, _ in store.heartbeats] == [
         ("venue_bybit_spot_btcusdt", "starting"),
         ("venue_bybit_spot_btcusdt", "healthy"),
