@@ -67,9 +67,9 @@ async def test_okx_collector_reports_healthy_only_after_both_channels_persist(tm
         assert [item[2] for item in health] == ["starting", "healthy"]
         assert health[-1][0:2] == ("okx_spot", "ETH-USDC")
         assert health[-1][4] is not None
-        books = await store.get_venue_spot_l2_evidence("ETH-USDC", provider_id="okx_spot")
+        books = await store.get_venue_spot_l2_evidence("ETHUSDC", provider_id="okx_spot")
         trades = await store.get_venue_spot_trade_evidence(
-            "ETH-USDC", provider_id="okx_spot", limit_per_provider=5,
+            "ETHUSDC", provider_id="okx_spot", limit_per_provider=5,
         )
         assert len(books) == 1
         assert len(trades["okx_spot"]) == 1
