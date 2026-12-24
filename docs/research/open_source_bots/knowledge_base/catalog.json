@@ -1,0 +1,302 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-25",
+  "purpose": "Structured index of source-backed research records. Not an implementation allowlist.",
+  "guardrails": {
+    "live_execution_enabled": false,
+    "cex_execution_allowed": false,
+    "wallet_signing_or_broadcasting_allowed": false,
+    "production_adoption_requires_explicit_approval": true,
+    "external_code_execution_requires_isolated_security_review": true
+  },
+  "records": [
+    {
+      "id": "pyportfolioopt-efficient-frontier",
+      "project": "PyPortfolioOpt",
+      "category": [
+        "portfolio-optimization",
+        "turnover",
+        "transaction-costs"
+      ],
+      "repository": "PyPortfolio/PyPortfolioOpt",
+      "license": "MIT (verify exact revision and dependencies before reuse)",
+      "confidence": "SOURCE-VERIFIED",
+      "revision": "main snapshot fetched 2026-12-25; immutable commit not captured in this connector response",
+      "files": [
+        {
+          "path": "pypfopt/efficient_frontier/efficient_frontier.py",
+          "blob_sha": "04e9d627deee532cbbdc366785809034f2b3f663",
+          "url": "https://github.com/PyPortfolio/PyPortfolioOpt/blob/main/pypfopt/efficient_frontier/efficient_frontier.py"
+        },
+        {
+          "path": "pypfopt/objective_functions.py",
+          "blob_sha": "b7d14ce1dcd4793bbf4f550e34f6a4af4d8457ad",
+          "url": "https://github.com/PyPortfolio/PyPortfolioOpt/blob/main/pypfopt/objective_functions.py"
+        }
+      ],
+      "findings": [
+        "Per-asset weight bounds and covariance validation",
+        "Variance, return, Sharpe, L2, quadratic utility, simple L1 turnover cost and tracking error objectives"
+      ],
+      "project_use": "Offline constrained allocation experiments; statistical floats only, never authoritative ledger arithmetic.",
+      "adoption": "PROTOTYPE_CANDIDATE",
+      "limits": [
+        "Simple turnover penalty is not an order-book fill simulator",
+        "No execution integration approved"
+      ]
+    },
+    {
+      "id": "skfolio-mean-risk",
+      "project": "skfolio",
+      "category": [
+        "portfolio-optimization",
+        "cvar",
+        "drawdown",
+        "turnover",
+        "backtest-semantics"
+      ],
+      "repository": "skfolio/skfolio",
+      "license": "BSD-3-Clause SPDX in inspected source",
+      "confidence": "SOURCE-VERIFIED",
+      "revision": "f12502222bce8f38522a54537272beee593bdd20",
+      "files": [
+        {
+          "path": "src/skfolio/optimization/convex/_mean_risk.py",
+          "blob_sha": "56b2f3792b046537e548d99a6a18aef0f3f00e0f",
+          "url": "https://github.com/skfolio/skfolio/blob/f12502222bce8f38522a54537272beee593bdd20/src/skfolio/optimization/convex/_mean_risk.py"
+        },
+        {
+          "path": "docs/user_guide/backtesting_and_evaluation.rst",
+          "blob_sha": "004f72450629e7d93de521035ef92dca4d8a76a4",
+          "url": "https://github.com/skfolio/skfolio/blob/f12502222bce8f38522a54537272beee593bdd20/docs/user_guide/backtesting_and_evaluation.rst"
+        }
+      ],
+      "findings": [
+        "MeanRisk supports CVaR, EVaR, worst realization, CDaR, max/average drawdown, EDaR and Ulcer Index",
+        "Per-asset weight, budget, long/short, cardinality, turnover and transaction-cost constraints",
+        "Backtest reports distinguish target weights, drifted holdings, arithmetic returns and compounded wealth"
+      ],
+      "project_use": "Compare a small set of tail/drawdown-aware objectives and make backtest reporting conventions explicit.",
+      "adoption": "RESEARCH_ONLY",
+      "limits": [
+        "Risk measures are model/history-based, not guarantees against future gaps",
+        "Full implementation and dependency review not complete"
+      ]
+    },
+    {
+      "id": "cvxportfolio-costs-simulator",
+      "project": "cvxportfolio",
+      "category": [
+        "portfolio-optimization",
+        "market-impact",
+        "liquidity-participation",
+        "simulation"
+      ],
+      "repository": "cvxgrp/cvxportfolio",
+      "license": "GPL-3.0 in inspected source headers",
+      "confidence": "SOURCE-VERIFIED",
+      "revision": "351c782b9b8b395c1a5f886b77e0d55f1bc9396e",
+      "files": [
+        {
+          "path": "cvxportfolio/costs.py",
+          "blob_sha": "4477807cbf6d17cb9ed2a4925eeffaf7bfd9e246",
+          "url": "https://github.com/cvxgrp/cvxportfolio/blob/351c782b9b8b395c1a5f886b77e0d55f1bc9396e/cvxportfolio/costs.py"
+        },
+        {
+          "path": "cvxportfolio/simulator.py",
+          "blob_sha": "2db444754a937780764ed2974d972c57e0b6eed7",
+          "url": "https://github.com/cvxgrp/cvxportfolio/blob/351c782b9b8b395c1a5f886b77e0d55f1bc9396e/cvxportfolio/simulator.py"
+        },
+        {
+          "path": "cvxportfolio/constraints/constraints.py",
+          "blob_sha": "9b12ffe722de5973c28269dd6b66ed98303b373a",
+          "url": "https://github.com/cvxgrp/cvxportfolio/blob/master/cvxportfolio/constraints/constraints.py"
+        },
+        {
+          "path": "cvxportfolio/risks.py",
+          "blob_sha": "0ba7c9d8ed48e072c44105ea308d20c4d0715279",
+          "url": "https://github.com/cvxgrp/cvxportfolio/blob/master/cvxportfolio/risks.py"
+        }
+      ],
+      "findings": [
+        "Transaction cost model includes proportional trade cost and nonlinear volatility/volume impact",
+        "Simulator has separate max realized-volume participation, minimum-trade and rounding controls",
+        "Missing required volume causes the market-impact term to reject calculation"
+      ],
+      "project_use": "Conceptual benchmark for separate fee/spread, impact and participation models.",
+      "adoption": "RESEARCH_ONLY",
+      "limits": [
+        "GPL-3.0; do not copy code without legal review",
+        "Equity volume is not equivalent to crypto L2 depth or AMM reserves"
+      ]
+    },
+    {
+      "id": "hummingbot-arbitrage-executor",
+      "project": "Hummingbot",
+      "category": [
+        "arbitrage",
+        "order-tracking",
+        "cross-venue-risk"
+      ],
+      "repository": "hummingbot/hummingbot",
+      "license": "Apache-2.0 (verify exact revision)",
+      "confidence": "SOURCE-VERIFIED",
+      "revision": "moving master snapshot; pin commit before any future revalidation",
+      "files": [
+        {
+          "path": "hummingbot/strategy_v2/executors/arbitrage_executor/arbitrage_executor.py",
+          "blob_sha": "140b546dc5afdfbc421c1c8eeb3e233bde3ffa68",
+          "url": "https://github.com/hummingbot/hummingbot/blob/master/hummingbot/strategy_v2/executors/arbitrage_executor/arbitrage_executor.py"
+        }
+      ],
+      "findings": [
+        "Amount-aware quotes, quote-asset conversion, estimated fees/gas and balance validation",
+        "Two market legs submitted concurrently and tracked independently",
+        "Leg risk remains if one side fills and the other fails or partially fills"
+      ],
+      "project_use": "Paper simulation and reconciliation test cases only.",
+      "adoption": "RESEARCH_ONLY",
+      "limits": [
+        "CEX execution prohibited by project design",
+        "No external executor code approved"
+      ]
+    },
+    {
+      "id": "thorchain-swap-quote-protocol",
+      "project": "THORChain",
+      "category": [
+        "dex",
+        "cross-chain-swaps",
+        "fees",
+        "streaming-swaps",
+        "quote-safety"
+      ],
+      "repository": "thorchain network documentation",
+      "license": "Documentation reference; no code copied",
+      "confidence": "DOC-VERIFIED",
+      "revision": "official developer docs accessed 2026-12-25",
+      "files": [
+        {
+          "path": "Swap Quickstart",
+          "url": "https://swap.thorchain.org/developers/quickstart"
+        },
+        {
+          "path": "Swap Guide",
+          "url": "https://dev.thorchain.org/swap-guide/quickstart-guide.html"
+        },
+        {
+          "path": "Fees",
+          "url": "https://dev.thorchain.org/concepts/fees.html"
+        },
+        {
+          "path": "Streaming Swaps",
+          "url": "https://dev.thorchain.org/swap-guide/streaming-swaps.html"
+        }
+      ],
+      "findings": [
+        "1e8 amount units, expiring indicative quotes, quote throttling",
+        "Separate inbound, liquidity, affiliate and outbound fees; refund can still cost source-chain outbound fee",
+        "Streaming swaps trade reduced slip for longer exposure and settlement time"
+      ],
+      "project_use": "Quote freshness, exact units, full fee normalization, recommended minimum and streaming risk gates.",
+      "adoption": "DESIGN_REQUIREMENT",
+      "limits": [
+        "No signing, broadcasting or wallet integration authorized"
+      ]
+    },
+    {
+      "id": "uniswap-swap-safety",
+      "project": "Uniswap",
+      "category": [
+        "dex",
+        "slippage",
+        "mev-protection",
+        "routing"
+      ],
+      "repository": "Uniswap protocol documentation",
+      "license": "Documentation reference; no code copied",
+      "confidence": "DOC-VERIFIED",
+      "revision": "official docs accessed 2026-12-25",
+      "files": [
+        {
+          "path": "Understanding swaps",
+          "url": "https://developers.uniswap.org/docs/get-started/concepts/traders/swaps"
+        },
+        {
+          "path": "Routing",
+          "url": "https://support.uniswap.org/hc/en-us/articles/46932289118733-How-does-routing-work"
+        },
+        {
+          "path": "Swap protection",
+          "url": "https://support.uniswap.org/hc/en-us/articles/18814993155853-What-is-swap-protection"
+        }
+      ],
+      "findings": [
+        "Minimum output, maximum input, deadline and route simulation",
+        "Gas-aware route selection and private submission protection where supported",
+        "Slippage tolerance is a hard acceptable bound; private relay is not a guarantee"
+      ],
+      "project_use": "DEX preflight and defensive execution policy design.",
+      "adoption": "DESIGN_REQUIREMENT",
+      "limits": [
+        "Chain/provider-specific behavior must be independently verified"
+      ]
+    },
+    {
+      "id": "ea31337-advisor",
+      "project": "EA31337",
+      "category": [
+        "forex",
+        "expert-advisor",
+        "position-sizing"
+      ],
+      "repository": "EA31337/EA31337",
+      "license": "GPL-3.0 stated in README",
+      "confidence": "DOC-VERIFIED",
+      "revision": "master README blob 07229ea1ad1c84e4559ad06d9ceacce269aabd55",
+      "files": [
+        {
+          "path": "README.md",
+          "blob_sha": "07229ea1ad1c84e4559ad06d9ceacce269aabd55",
+          "url": "https://github.com/EA31337/EA31337/blob/master/README.md"
+        }
+      ],
+      "findings": [
+        "Multi-timeframe strategies, filtering system and configurable risk/stop controls",
+        "README strongly recommends demo/backtesting before live use"
+      ],
+      "project_use": "Candidate for later MQL source review only.",
+      "adoption": "RESEARCH_ONLY",
+      "limits": [
+        "Not a deep source audit; GPL-3.0; platform-specific"
+      ]
+    },
+    {
+      "id": "zipline-reloaded-maintenance",
+      "project": "Zipline Reloaded",
+      "category": [
+        "event-driven-backtesting",
+        "execution-model"
+      ],
+      "repository": "stefan-jansen/zipline-reloaded",
+      "license": "Check repository license before any code reuse",
+      "confidence": "DOC-VERIFIED",
+      "revision": "main README blob b0b6e2ad8215e4dbc4c9571d60a14f6b9e439bb7",
+      "files": [
+        {
+          "path": "README.md",
+          "blob_sha": "b0b6e2ad8215e4dbc4c9571d60a14f6b9e439bb7",
+          "url": "https://github.com/stefan-jansen/zipline-reloaded/blob/main/README.md"
+        }
+      ],
+      "findings": [
+        "README says maintenance focuses on bug/security/compatibility; new features moved to ML4T Backtest"
+      ],
+      "project_use": "Legacy architecture reference; evaluate successor for new work.",
+      "adoption": "LOW_PRIORITY",
+      "limits": [
+        "Moving main branch snapshot; pin revision for source review"
+      ]
+    }
+  ]
+}
