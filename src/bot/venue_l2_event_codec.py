@@ -374,3 +374,80 @@ def replay_events(events: Iterable[VenueL2Event], *,
         tuple((p, q) for p, q in book["asks"]),
         _book_digest(book),
     )
+
+def event_to_json(event: VenueL2Event) -> str:
+    """Serialize one sealed event using its canonical, versioned JSON representation."""
+    if not isinstance(event, VenueL2Event):
+        raise VenueL2ReplayError("expected a VenueL2Event")
+    _validate_event_metadata(event)
+    if _seal(event.body()) != event.event_sha256:
+        raise VenueL2ReplayError("cannot serialize an event with an invalid hash")
+    return _canonical({**event.body(), "event_sha256": event.event_sha256}).decode("utf-8")
+
+
+def event_from_json(payload: str) -> VenueL2Event:
+    """Decode and authenticate one persisted compact event record."""
+    if not isinstance(payload, str):
+        raise VenueL2ReplayError("persisted event must be JSON text")
+    try:
+        data = json.loads(payload)
+        if not isinstance(data, dict):
+            raise VenueL2ReplayError("persisted event must be a JSON object")
+        expected_keys = {
+            "schema_version", "provider_id", "instrument", "market_type",
+            "base_asset", "quote_asset", "connection_epoch", "event_index",
+            "event_type", "event_time", "received_at", "raw_payload_sha256",
+            "delta", "snapshot", "checksum", "previous_event_sha256", "event_sha256",
+        }
+        if set(data) != expected_keys:
+            raise VenueL2ReplayError("persisted event fields do not match schema")
+        delta_data = data["delta"]
+        if delta_data is None:
+            delta: tuple[tuple[str, str, str], ...] = ()
+        else:
+            if not isinstance(delta_data, list):
+                raise VenueL2ReplayError("persisted delta must be a list")
+            delta = tuple(
+                (item["side"], item["price"], item["quantity"])
+                for item in delta_data
+                if isinstance(item, dict) and set(item) == {"side", "price", "quantity"}
+            )
+            if len(delta) != len(delta_data):
+                raise VenueL2ReplayError("persisted delta entry is malformed")
+        snapshot_data = data["snapshot"]
+        if snapshot_data is None:
+            snapshot: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
+        else:
+            if not isinstance(snapshot_data, dict) or set(snapshot_data) != {"bids", "asks"}:
+                raise VenueL2ReplayError("persisted snapshot is malformed")
+            snapshot = tuple(
+                (side, tuple((row[0], row[1]) for row in snapshot_data[side]))
+                for side in ("bids", "asks")
+            )
+        event = VenueL2Event(
+            schema_version=data["schema_version"],
+            provider_id=data["provider_id"],
+            instrument=data["instrument"],
+            market_type=data["market_type"],
+            base_asset=data["base_asset"],
+            quote_asset=data["quote_asset"],
+            connection_epoch=data["connection_epoch"],
+            event_index=data["event_index"],
+            event_type=data["event_type"],
+            event_time=data["event_time"],
+            received_at=data["received_at"],
+            raw_payload_sha256=data["raw_payload_sha256"],
+            delta=delta,
+            snapshot=snapshot,
+            checksum=data["checksum"],
+            previous_event_sha256=data["previous_event_sha256"],
+            event_sha256=data["event_sha256"],
+        )
+        _validate_event_metadata(event)
+        if _seal(event.body()) != event.event_sha256:
+            raise VenueL2ReplayError("persisted event hash mismatch")
+        return event
+    except VenueL2ReplayError:
+        raise
+    except (TypeError, ValueError, KeyError, IndexError) as exc:
+        raise VenueL2ReplayError("persisted event JSON is malformed") from exc
