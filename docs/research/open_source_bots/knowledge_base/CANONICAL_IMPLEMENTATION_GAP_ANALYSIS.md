@@ -300,3 +300,10 @@ Added THORCHAIN_QUOTE_VALIDATION_AND_ECONOMICS.md and read-only quote guard prot
 - Updated ATOMIC_SHARED_CAPITAL_RESERVATIONS.md with canonical race comparison.
 
 Catalog: 18 records. Research branch remains isolated; no merge. No canonical production code, DB schema/migration, Railway, secrets, wallets or live execution changed. GitLab external backup remains NOT CONFIRMED.
+
+
+### GAP-005 — realistic paper execution
+
+Reviewed canonical PaperBroker, RiskManager, MarketObservation, PaperExecutionController, market_liquidity analyzer and paper tests. PaperBroker checks spread and an estimated-slippage ceiling, but the fill notional/price uses proposal.reference_price; the estimated slippage is not applied to execution price. The deterministic mock uses last/mid. No L2 consumption, side-aware VWAP, partial fill, passive queue, latency distribution or cancel/replace ambiguity is modeled. Separate market_liquidity analyzer is explicitly REST snapshot-only and excludes fees/latency/impact; it is not the fill engine.
+
+Added PAPER_EXECUTION_SIMULATION_GAP_ANALYSIS.md and an isolated Decimal depth-consuming marketable-order simulator with 11 tests. Local Python 3.13 harness: 11/11 passed. Qualification: no byte-for-byte repository checkout and no CI due outbound DNS restriction. The prototype does not model passive queues or live execution. CEX read-only book simulation must remain separate from THORChain DEX quote simulation.
