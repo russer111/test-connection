@@ -4145,3 +4145,24 @@ Controller выполняет reconcile до вызова ledger writer, но э
 Аудит пока НЕ объявлен завершённым. Открытые пункты: source-level pin/review актуальных Hummingbot V2 executor/controller paths и тестов; текущие Freqtrade orderbook websocket/backtest source paths; дополнительная DEX/AMM/LP lifecycle matrix; итоговая cross-project license/security/maintenance suitability matrix; финальная таблица adoption decisions. Полный upstream security audit не заявляется.
 
 Никаких пакетов не устанавливали и не запускали; no production code/DB/schema/CI/deployment/secrets/wallet/live execution changes; Railway не использовался; GitLab backup актуального transcript не подтверждён.
+
+
+## 2026-12-25 — Hummingbot V2 / LP recovery source audit
+
+Продолжен этап закрытия аудита внешних торговых систем. Через GitHub API подтверждён Hummingbot master HEAD на 25.12.2026: commit `3351adad0a09f6a57a202219d3e52fe794672421` (18.11.2026). Ранее закреплённая ревизия совпадает с текущим master HEAD на момент проверки.
+
+Выполнен source-level review выбранных Hummingbot V2 LP/DEX файлов и тестов:
+- `lp_executor.py` blob `50935952453caafde86241d1759a2855452f63eb`;
+- `gateway.py` blob `640a3f0891ee63c747f37ddff02960f749032166`;
+- `lp_rebalancer.py` blob `645cc592cc40bdfd95e31d4336c522dd5cfb8103`;
+- `test_recovery_paths.py` blob `421786f686af3dd080a7e609e4172d34f39aa18e`;
+- `test_slippage_escalation.py` blob `5df024f670429681775ee734931cd3cf5bca08e0`;
+- arbitrage executor tests blob `e2e24f8fe2edce8c22680a14bca83d628798349c`.
+
+Подтверждённые положительные решения: LP open не повторяется, если позиция уже могла появиться on-chain; при потере метаданных executor пытается восстановить position address по списку позиций и bounds, но отказывается угадывать при неоднозначности; transient errors Gateway не приравнивает к отсутствию позиции; close retries используют fresh chain state, backoff и slippage escalation только при slippage-specific ошибке; при исчерпании попыток остаётся явный POSITION_HOLD и marker для ручного восстановления.
+
+Выявлено ограничение: модели Gateway для AMM/CLMM pool price, fee_pct и token amounts используют float; последующий Decimal(str(value)) не восстанавливает исходную точность. Для нашей платформы обязательны Decimal/base-unit exact данные на границе парсинга. Также этот LP код относится к Gateway/Solana AMM/CLMM и не является реализацией THORChain BTC swap; disposition — REFERENCE ONLY / DESIGN PATTERNS CANDIDATE, не переносить код напрямую.
+
+Добавлен раздел 5 в `UPSTREAM_REVALIDATION_2026-12-25.md`, документ commit `53fda67e0cd9619960180b92348e92aa195e0286`, blob `aab4e4f03b20e4402cd5c35f56ea8efbfb15001a`. Источники upstream зафиксированы в самом документе.
+
+Тесты Hummingbot в этой работе не запускались; только прочитаны выбранные тестовые исходники. Никаких пакетов не устанавливали, chain/wallet не подключали, live trading не запускали; production/DB/schema/CI/Railway/secrets не менялись. GitLab backup актуального transcript не подтверждён.
