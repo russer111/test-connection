@@ -2,7 +2,6 @@
 import hashlib
 import json
 from datetime import UTC, datetime
-from decimal import Decimal
 from types import SimpleNamespace
 
 from bot.api import _coinbase_exchange_spot_trade_evidence_integrity
