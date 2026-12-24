@@ -172,14 +172,29 @@ async def run_bybit_spot_evidence_collector(
         raise ValueError("on_health callback is required")
     client = transport or BybitSpotWebSocketTransport()
 
+    # A provider is not healthy until both its own book and its own trade
+    # channel have produced persisted evidence during the current connection.
+    channel_ready = {"book": False, "trades": False}
+    last_persisted_row_id: int | None = None
+
+    async def report_ready_if_complete() -> None:
+        if channel_ready["book"] and channel_ready["trades"]:
+            await on_health(
+                BYBIT_PROVIDER_ID, instrument, "healthy", None,
+                last_persisted_row_id,
+            )
+
     async def on_book(sample: BookTransportSample) -> None:
+        nonlocal last_persisted_row_id
         payload = build_bybit_l2_evidence(
             sample, base_asset=base_asset, quote_asset=quote_asset,
         )
-        row_id = await store.save_venue_spot_l2_evidence(payload)
-        await on_health(BYBIT_PROVIDER_ID, instrument, "healthy", None, row_id)
+        last_persisted_row_id = await store.save_venue_spot_l2_evidence(payload)
+        channel_ready["book"] = True
+        await report_ready_if_complete()
 
     async def on_trades(batch: tuple[Any, ...], received_at: datetime, raw_payload_sha256: str) -> None:
+        nonlocal last_persisted_row_id
         for trade in batch:
             payload = build_bybit_trade_evidence(
                 trade,
@@ -189,10 +204,16 @@ async def run_bybit_spot_evidence_collector(
                 received_at=received_at,
                 raw_payload_sha256=raw_payload_sha256,
             )
-            row_id = await store.save_venue_spot_trade_evidence(payload)
-            await on_health(BYBIT_PROVIDER_ID, instrument, "healthy", None, row_id)
+            last_persisted_row_id = await store.save_venue_spot_trade_evidence(payload)
+        if batch:
+            channel_ready["trades"] = True
+            await report_ready_if_complete()
 
     async def run_once() -> None:
+        # A reconnect must re-establish both channels from fresh evidence.
+        channel_ready["book"] = False
+        channel_ready["trades"] = False
+        last_persisted_row_id = None
         await client.run_once(instrument, on_book, on_trades)
 
     async def on_state(state: str, detail: str | None) -> None:
