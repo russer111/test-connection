@@ -81,3 +81,14 @@ This is a research snapshot, not legal advice. License obligations depend on exa
 | Zipline Reloaded | `main` README snapshot | `README.md` | `b0b6e2ad8215e4dbc4c9571d60a14f6b9e439bb7` | README says maintenance fixes only; new features moved to ML4T Backtest |
 
 The cvxportfolio revision is GPL-3.0 in the inspected source headers. Zipline README snapshot is a moving-branch observation; pin a release/commit before any deeper source work.
+
+
+## DEX and arbitrage source/documentation evidence (25 Dec 2026)
+
+| Project | Source | Revision / SHA | Review result |
+|---|---|---|---|
+| Hummingbot | `hummingbot/strategy_v2/executors/arbitrage_executor/arbitrage_executor.py` | blob `140b546dc5afdfbc421c1c8eeb3e233bde3ffa68` on moving `master` | Amount-aware quotes, quote conversion, fee/gas estimates, balance checks, two-leg market orders and tracked-order completion; SOURCE-VERIFIED, must pin commit before reuse |
+| THORChain | Swap Quickstart / Swap Guide | Official docs pages accessed 25 Dec 2026 | 1e8 units, quote expiry, quote rate limit, fee components, recommended minimum and streaming semantics; DOC-VERIFIED |
+| Uniswap | Swaps / Routing / Swap Protection docs | Official docs pages accessed 25 Dec 2026 | min output/max input, deadline, route simulation, gas-aware routing, private swap protection; DOC-VERIFIED |
+
+Hummingbot executor is not approved for integration or execution. Its use of concurrent two-leg market orders is a leg-risk example, not a guarantee of atomic arbitrage.
