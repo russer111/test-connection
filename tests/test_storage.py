@@ -1989,3 +1989,42 @@ async def test_venue_evidence_reads_remain_isolated_by_provider_and_instrument()
     assert all(len(rows) == 1 for rows in trades.values())
     assert await store.get_venue_spot_l2_evidence("ETHUSDT") == []
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_venue_spot_l2_history_returns_bounded_chronological_provider_rows():
+    from bot.venue_market_data_storage import VenueSpotL2Evidence
+
+    store = MarketStore("sqlite+aiosqlite:///:memory:")
+    await store.initialize()
+    start = datetime.now(UTC)
+    async with store.sessions() as session:
+        async with session.begin():
+            for index in (3, 1, 2):
+                session.add(VenueSpotL2Evidence(
+                    provider_id="kraken_spot", source_id="kraken_spot_l2",
+                    instrument="BTCUSD", base_asset="BTC", quote_asset="USD",
+                    market_type="spot", endpoint_id="kraken_spot_v2_public_ws",
+                    upstream_ids=["exchange:kraken"],
+                    sequence_semantics="kraken_v2_crc32_checksum", sequence_id=None,
+                    sequence_metadata={"checksum_valid": True},
+                    event_time=start + timedelta(seconds=index),
+                    received_at=start + timedelta(seconds=index),
+                    snapshot_received_at=start, persisted_at=start + timedelta(seconds=index),
+                    snapshot_payload_sha256="a" * 64, raw_payload_sha256="b" * 64,
+                    normalized_book_sha256="c" * 64,
+                    previous_evidence_sha256=None,
+                    evidence_sha256=str(index) * 64,
+                    evidence_hash_semantics="kraken_spot_l2_checksum_chain_v1",
+                    applied_event_count=index,
+                    observation_payload={"bids": [["60000", "1"]], "asks": [["60001", "1"]]},
+                ))
+    rows = await store.get_venue_spot_l2_evidence_history(
+        "BTCUSD", provider_id="kraken_spot", limit=2,
+    )
+    assert [row.applied_event_count for row in rows] == [2, 3]
+    assert all(row.persisted_at.tzinfo is UTC for row in rows)
+    assert await store.get_venue_spot_l2_evidence_history(
+        "BTCUSD", provider_id="bybit_spot",
+    ) == []
+    await store.close()
