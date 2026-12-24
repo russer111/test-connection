@@ -280,16 +280,20 @@ class KrakenSpotV2Adapter:
     ) -> list[AggregateTradeObservation]:
         if not isinstance(message, Mapping) or message.get("channel") != self.CHANNEL_TRADE:
             raise KrakenProtocolError("unexpected Kraken v2 trade envelope")
+        if message.get("type") != "update":
+            raise KrakenProtocolError("Kraken trade stream must contain live update messages")
         data = message.get("data")
         if not isinstance(data, list) or not data:
             raise KrakenProtocolError("Kraken trade message must contain trade data")
         observations = []
+        seen_trade_ids: set[int] = set()
         for item in data:
             if not isinstance(item, Mapping) or item.get("symbol") != self.symbol:
                 raise KrakenProtocolError("Kraken trade symbol mismatch")
             trade_id = item.get("trade_id")
-            if type(trade_id) is not int or trade_id <= 0:
-                raise KrakenProtocolError("Kraken trade_id must be a positive integer")
+            if type(trade_id) is not int or trade_id <= 0 or trade_id in seen_trade_ids:
+                raise KrakenProtocolError("Kraken trade_id must be a unique positive integer per message")
+            seen_trade_ids.add(trade_id)
             side = item.get("side")
             if side not in {"buy", "sell"}:
                 raise KrakenProtocolError("Kraken taker side is invalid")
