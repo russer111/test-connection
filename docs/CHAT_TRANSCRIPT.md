@@ -3626,3 +3626,43 @@ Freqtrade, Hummingbot, NautilusTrader, QuantConnect LEAN, vn.py, WonderTrader, H
 - 311bc003cc673312a7f0a9bca47aa249f30e3377 — catalogue: add exact source links for these modules.
 
 Исследовательская работа по-прежнему read-only: сторонние пакеты не устанавливались, никакой code execution на проектах не выполнялся, наши production modules/DB/Railway/credentials/execution не менялись.
+
+
+### 25.12.2026 — создание постоянной базы знаний и изолированных прототипов
+
+По прямому одобрению пользователя начато расширение справочной базы по открытым торговым/квантовым системам. Работа выполняется на отдельной ветке `research/knowledge-base-expansion`, созданной от `foundation/modular-bot`; изменения не влиты в каноническую ветку и не затрагивают production.
+
+**Новые материалы в `docs/research/open_source_bots/knowledge_base/`:**
+- `INDEX.md` — назначение базы, confidence labels, guardrails и порядок использования.
+- `PORTFOLIO_OPTIMIZATION.md` — source-level обзор PyPortfolioOpt и cvxportfolio, portfolio constraints, turnover, covariance risk, проектные предложения и validation checklist.
+- `POSITION_SIZING_AND_EXECUTION_RISK.md` — размер позиции, комиссии/проскальзывание, независимые защитные слои, сценарии отказов и ограничения stoploss.
+- `SOURCE_PROVENANCE_AND_LICENSES.md` — upstream пути, blob SHAs, license notes, границы фактической проверки и security checklist.
+- `RESEARCH_MAINTENANCE_POLICY.md` — правила повторного использования базы, pinning, revalidation и code prototype gates.
+- `prototypes/risk_budget.py` — оригинальный изолированный Decimal-based spot sizing reference prototype; не копия стороннего кода, не подключён к бирже/кошельку/платформе.
+- `prototypes/test_risk_budget.py` — детерминированные unit tests.
+
+**Source-level проверка в этом проходе:**
+- PyPortfolioOpt `efficient_frontier.py`, blob `04e9d627deee532cbbdc366785809034f2b3f663`: weight bounds, covariance/return validation и solver/objective structure.
+- PyPortfolioOpt `objective_functions.py`, blob `b7d14ce1dcd4793bbf4f550e34f6a4af4d8457ad`: variance, return, Sharpe, L2, quadratic utility, simple L1 turnover transaction-cost objective and tracking error.
+- cvxportfolio `constraints/constraints.py`, blob `9b12ffe722de5973c28269dd6b66ed98303b373a`: long-only, leverage, factor, weight, participation-rate and turnover constraints.
+- cvxportfolio `risks.py`, blob `0ba7c9d8ed48e072c44105ea308d20c4d0715279`: covariance model, PSD projection/factorization and time-varying forecast structure.
+- cvxportfolio source headers explicitly state GPL-3.0; do not copy implementation into the project without license review.
+- EA31337 README, blob `07229ea1ad1c84e4559ad06d9ceacce269aabd55`, documents multi-timeframe advisor structure, risk/stop controls and demo/backtest guidance; this is README-level review only, not a deep MQL source audit.
+- skfolio identified as a portfolio optimization / risk-model candidate (BSD-3-Clause advertised); source implementation not yet inspected.
+
+**Prototype validation:** code was executed in an isolated temporary directory with Python standard library only. 7 deterministic unit tests passed (risk cap, notional cap, available balance cap, step rounding, zero-risk rejection, invalid fraction, float rejection). An initially incorrect expected quantity in the test fixture was caught and corrected before finalizing. This test is not CI and is not production validation.
+
+**Important limitations:** sizing model is deliberately simplified; it does not include gap loss, nonlinear impact, partial fills, pool/THORChain-specific fees and delays, MEV, funding, borrow, liquidation or cross-asset correlation. It is not approved for live execution. No external packages installed, no third-party code executed, no production DB/schema/runtime/Railway/credentials changed, no transactions sent.
+
+**Commits on research branch:**
+- 71443c82cd7a634f99bef4dacd80a1e38d523075 — knowledge base index.
+- 5261a7489d598a79573f82976fc4ebd2af8dd24e — portfolio optimization source review.
+- df8f67826529dabd75e355687c0f3abaea6600a5 — position sizing and execution risk notes.
+- 29d2f05fe71b808df1c68f4a03e49218656a6db6 — source provenance/license ledger.
+- e5562a76d6c0c916b19d5aeee39cca811749f758 — research maintenance policy.
+- 54a35dea9ce5ed366d6a4df118ea547f783357fb — original Decimal sizing prototype.
+- 18f1c8e40d68baac12c446c922a3cc38160d23fb — unit test file (then corrected in a follow-up commit).
+- 330f0cf912f1312221485e642893779f37fbae19 — correct expected quantity test fixture.
+- b2ab8769027d16a754154e2149d4c2de8e8beebd — link knowledge base from research README.
+
+Следующий этап: глубже проверить source/tests для skfolio, PyPortfolioOpt constraints/HRP, cvxportfolio transaction costs and simulator, Zipline Reloaded execution/commission/slippage, EarnForex Position Sizer MQL logic, then DEX/AMM execution safety (slippage, pool depth, route expiry and defensive MEV handling). Continue updating this transcript during active work at approximately 20-minute intervals. Independent backup of this research branch is not yet verified.
