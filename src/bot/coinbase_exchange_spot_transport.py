@@ -23,6 +23,7 @@ from bot.market_data_evidence import (
 COINBASE_EXCHANGE_SPOT_WS = "wss://ws-feed.exchange.coinbase.com"
 
 BookCallback = Callable[[L2BookObservation], Awaitable[None]]
+NativeBookCallback = Callable[[dict[str, Any], L2BookObservation], Awaitable[None]]
 TradeCallback = Callable[[tuple[AggregateTradeObservation, ...], datetime, str], Awaitable[None]]
 HeartbeatCallback = Callable[[int, int, int | None, datetime, bool, dict[str, Any]], Awaitable[None]]
 
@@ -82,6 +83,7 @@ class CoinbaseExchangeSpotWebSocketTransport:
         on_trades: TradeCallback,
         on_heartbeat: HeartbeatCallback | None = None,
         stop_event: asyncio.Event | None = None,
+        on_native_book: NativeBookCallback | None = None,
     ) -> None:
         if not isinstance(product_id, str) or not product_id or not callable(on_book) or not callable(on_trades):
             raise ValueError("product_id and async book/trade callbacks are required")
@@ -240,6 +242,11 @@ class CoinbaseExchangeSpotWebSocketTransport:
                         saw_snapshot = True
                     elif not saw_snapshot:
                         raise ConnectionError("Coinbase L2 update arrived before initial snapshot")
+                    if on_native_book is not None:
+                        await asyncio.wait_for(
+                            on_native_book(dict(message), observation),
+                            timeout=self.callback_timeout_seconds,
+                        )
                     await asyncio.wait_for(on_book(observation), timeout=self.callback_timeout_seconds)
                     continue
 
