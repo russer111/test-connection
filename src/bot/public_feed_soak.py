@@ -83,20 +83,22 @@ async def _snapshot(store: MarketStore, db_path: Path, market: str) -> dict[str,
             "WHERE provider_id = 'coinbase_exchange' AND instrument = :instrument "
             "AND market_type = 'spot' ORDER BY received_at DESC, id DESC LIMIT 1"
         ), {"instrument": market.replace(":", "")})).mappings().first()
+        coinbase_cursor_consistent = bool(
+            latest_coinbase_trade_id is not None
+            and latest_coinbase_checkpoint is not None
+            and latest_coinbase_checkpoint["cursor_confirmed"] == 1
+            and latest_coinbase_checkpoint["observed_trade_id"] == latest_coinbase_trade_id
+            and latest_coinbase_checkpoint["last_trade_id"] == latest_coinbase_trade_id
+        )
         coinbase_cursor_confirmed = False
-        if latest_coinbase_trade_id is not None and latest_coinbase_checkpoint is not None:
+        if coinbase_cursor_consistent and latest_coinbase_checkpoint is not None:
             checkpoint_time = latest_coinbase_checkpoint["received_at"]
             if isinstance(checkpoint_time, str):
                 checkpoint_time = datetime.fromisoformat(checkpoint_time.replace("Z", "+00:00"))
             if checkpoint_time.tzinfo is None:
                 checkpoint_time = checkpoint_time.replace(tzinfo=UTC)
             checkpoint_age = (datetime.now(UTC) - checkpoint_time.astimezone(UTC)).total_seconds()
-            coinbase_cursor_confirmed = bool(
-                latest_coinbase_checkpoint["cursor_confirmed"] == 1
-                and latest_coinbase_checkpoint["observed_trade_id"] == latest_coinbase_trade_id
-                and latest_coinbase_checkpoint["last_trade_id"] == latest_coinbase_trade_id
-                and 0 <= checkpoint_age <= 5
-            )
+            coinbase_cursor_confirmed = 0 <= checkpoint_age <= 5
         heartbeats = (await connection.execute(text(
             "SELECT service_name, status, last_heartbeat_at, last_success_at, last_error "
             "FROM service_heartbeats WHERE service_name IN "
@@ -112,12 +114,34 @@ async def _snapshot(store: MarketStore, db_path: Path, market: str) -> dict[str,
         "l2_rows_by_provider": {row["provider_id"]: int(row["row_count"]) for row in l2_counts},
         "trade_rows_by_provider": {row["provider_id"]: int(row["row_count"]) for row in trade_counts},
         "checkpoint_rows": checkpoint_count,
+        "latest_coinbase_trade_id": latest_coinbase_trade_id,
+        "latest_coinbase_checkpoint_trade_id": (
+            latest_coinbase_checkpoint["last_trade_id"] if latest_coinbase_checkpoint else None
+        ),
+        "latest_coinbase_checkpoint_observed_trade_id": (
+            latest_coinbase_checkpoint["observed_trade_id"] if latest_coinbase_checkpoint else None
+        ),
+        "coinbase_cursor_consistent": coinbase_cursor_consistent,
         "coinbase_cursor_confirmed": coinbase_cursor_confirmed,
         "health_events_file": "health-events.jsonl",
         "heartbeats": [dict(row) for row in heartbeats],
         "sqlite_page_bytes": page_size * page_count,
         "database_file_bytes": db_path.stat().st_size if db_path.exists() else 0,
     }
+
+
+def _health_state_changed(
+    previous: tuple[str, str | None] | None, state: str, detail: str | None,
+) -> bool:
+    """Only emit health-event records when the provider state actually changes."""
+    return previous != (state, detail)
+
+
+def _final_cursor_failure(snapshot: dict[str, Any]) -> str | None:
+    """Reject any trade-cursor mismatch introduced while collectors shut down."""
+    if not snapshot.get("coinbase_cursor_consistent", False):
+        return "Coinbase latest persisted trade cursor is not confirmed after collector shutdown"
+    return None
 
 
 def _preflight_failure(snapshot: dict[str, Any]) -> str | None:
@@ -153,6 +177,9 @@ async def run_soak(args: argparse.Namespace) -> Path:
     store = MarketStore(database_url=database_url)
     await store.initialize()
 
+    last_health_states: dict[str, tuple[str, str | None]] = {}
+    last_heartbeat_updates: dict[str, float] = {}
+
     async def report_health(
         provider: str, market: str, state: str, detail: str | None, row_id: int | None,
     ) -> None:
@@ -162,14 +189,27 @@ async def run_soak(args: argparse.Namespace) -> Path:
             if provider == "coinbase_exchange"
             else "soak_kraken_spot"
         )
-        await store.update_service_heartbeat(
-            service_name, state, last_error=detail,
-            mark_success=state == "healthy", started=state == "starting",
-        )
-        event = {"timestamp": _utc_now(), "provider": provider, "market": market, "state": state, "detail": detail}
-        with health_events_path.open("a", encoding="utf-8") as events:
-            events.write(json.dumps(event, sort_keys=True) + "\n")
-        LOGGER.info("%s %s %s %s", provider, market, state, detail or "")
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        previous_state = last_health_states.get(provider)
+        changed = _health_state_changed(previous_state, state, detail)
+        last_update = last_heartbeat_updates.get(provider)
+        # Keep liveness fresh at least once per second, but do not write the
+        # same heartbeat row for every individual market-data message.
+        if changed or last_update is None or now - last_update >= 1.0:
+            await store.update_service_heartbeat(
+                service_name, state, last_error=detail,
+                mark_success=state == "healthy", started=state == "starting",
+            )
+            last_heartbeat_updates[provider] = now
+        # The event file and Actions log are transition journals, not per-frame
+        # market-data logs. Repeated healthy/degraded callbacks add no evidence.
+        if changed:
+            event = {"timestamp": _utc_now(), "provider": provider, "market": market, "state": state, "detail": detail}
+            with health_events_path.open("a", encoding="utf-8") as events:
+                events.write(json.dumps(event, sort_keys=True) + "\n")
+            LOGGER.info("%s %s %s %s", provider, market, state, detail or "")
+            last_health_states[provider] = (state, detail)
 
     async def run_coinbase() -> None:
         await run_coinbase_exchange_spot_evidence_collector(
@@ -190,6 +230,7 @@ async def run_soak(args: argparse.Namespace) -> Path:
         asyncio.create_task(run_kraken(), name="soak-kraken"),
     ]
     deadline = asyncio.get_running_loop().time() + args.duration_seconds
+    pre_shutdown_gate_snapshot: dict[str, Any] | None = None
     try:
         with telemetry_path.open("a", encoding="utf-8") as telemetry:
             while True:
@@ -226,6 +267,10 @@ async def run_soak(args: argparse.Namespace) -> Path:
                     and states.get("soak_coinbase_exchange_spot") == "healthy"
                     and states.get("soak_kraken_spot") == "healthy"
                 ):
+                    # Capture the fresh native-heartbeat proof before shutdown.
+                    # Cancelling WebSockets can take several seconds, so checking
+                    # freshness only after cleanup creates a false-negative gate.
+                    pre_shutdown_gate_snapshot = settling
                     break
                 await asyncio.sleep(0.2)
     finally:
@@ -234,11 +279,16 @@ async def run_soak(args: argparse.Namespace) -> Path:
         await asyncio.gather(*tasks, return_exceptions=True)
         final_snapshot = await _snapshot(store, db_path, args.market)
         final_snapshot["final"] = True
+        if pre_shutdown_gate_snapshot is not None:
+            final_snapshot["pre_shutdown_gate"] = pre_shutdown_gate_snapshot
         with telemetry_path.open("a", encoding="utf-8") as telemetry:
             telemetry.write(json.dumps(final_snapshot, sort_keys=True, default=str) + "\n")
         await store.engine.dispose()
     if args.require_both_healthy:
-        failure = _preflight_failure(final_snapshot)
+        gate_snapshot = pre_shutdown_gate_snapshot or final_snapshot
+        failure = _preflight_failure(gate_snapshot)
+        if failure is None and pre_shutdown_gate_snapshot is not None:
+            failure = _final_cursor_failure(final_snapshot)
         if failure is not None:
             raise RuntimeError(f"Public-feed health gate failed: {failure}; artifacts saved to {run_dir}")
     return run_dir
