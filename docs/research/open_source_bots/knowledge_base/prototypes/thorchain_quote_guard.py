@@ -79,7 +79,9 @@ class ValidatedQuote:
     expiry_epoch: int
     fee_asset: str
     fee_total_base_units: int
-    slippage_bps: int
+    quoted_slippage_bps: int
+    fees_slippage_bps: int
+    streaming_slippage_bps: int | None
     total_fee_bps: int
     streaming_expected_amount_out_base_units: int | None
     streaming_swap_seconds: int | None
@@ -115,10 +117,23 @@ def validate_quote(request: QuoteRequest, payload: dict[str, Any], *, now_epoch:
         raise QuoteValidationError("fees object is required")
     fee_asset = _text(fees.get("asset"), "fees.asset")
     fee_total = _integer(fees.get("total"), "fees.total", minimum=0)
-    slippage = _integer(fees.get("slippage_bps", payload.get("slippage_bps")), "fees.slippage_bps", minimum=0)
+    quoted_slippage = _integer(payload.get("slippage_bps"), "slippage_bps", minimum=0)
+    fees_slippage = _integer(fees.get("slippage_bps"), "fees.slippage_bps", minimum=0)
+    streaming_slippage_raw = payload.get("streaming_slippage_bps")
+    streaming_slippage = None if streaming_slippage_raw in (None, "") else _integer(
+        streaming_slippage_raw, "streaming_slippage_bps", minimum=0
+    )
     total_bps = _integer(fees.get("total_bps", 0), "fees.total_bps", minimum=0)
-    if slippage >= 10_000 or total_bps >= 10_000:
+    if any(value >= 10_000 for value in (quoted_slippage, fees_slippage, total_bps)) or (
+        streaming_slippage is not None and streaming_slippage >= 10_000
+    ):
         raise QuoteValidationError("slippage/fee basis points must be below 10000")
+    components = {}
+    for component in ("affiliate", "outbound", "liquidity"):
+        if component in fees:
+            components[component] = _integer(fees[component], f"fees.{component}", minimum=0)
+    if len(components) == 3 and sum(components.values()) != fee_total:
+        raise QuoteValidationError("fee components do not sum to fees.total")
 
     streaming_out = payload.get("expected_amount_out_streaming")
     if streaming_out in (None, ""):
@@ -140,7 +155,9 @@ def validate_quote(request: QuoteRequest, payload: dict[str, Any], *, now_epoch:
         expiry_epoch=expiry,
         fee_asset=fee_asset,
         fee_total_base_units=fee_total,
-        slippage_bps=slippage,
+        quoted_slippage_bps=quoted_slippage,
+        fees_slippage_bps=fees_slippage,
+        streaming_slippage_bps=streaming_slippage,
         total_fee_bps=total_bps,
         streaming_expected_amount_out_base_units=streaming_out_value,
         streaming_swap_seconds=streaming_seconds,
