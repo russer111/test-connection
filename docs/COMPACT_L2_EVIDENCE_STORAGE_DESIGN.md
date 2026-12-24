@@ -1,6 +1,6 @@
 # Compact L2 Evidence Storage — Design
 
-Status: Phase 1 prototype added and initial CI completed successfully; replay hardening follow-up is in progress. Collectors, persistence, API and runtime storage behavior remain unchanged.
+Status: Phase 1 codec/replay prototype and Phase 2 isolated SQLite shadow-persistence tests are implemented on the design branch. CI for the latest changes is pending. No collectors, production persistence, API, Railway or runtime storage behavior is changed.
 Base: `feature/public-feed-soak-runner` at `6c59b4f7c2d090e227414874331458b4de6980f8`.
 Design branch: `design/compact-l2-evidence-storage`.
 
@@ -151,11 +151,16 @@ Prototype implementation added:
 - Replay rejects missing/reordered events, tampering, wrong venue/instrument/market, cross-epoch histories, invalid deltas, crossed/empty books, unsupported schema and replay-limit overflow.
 - `tests/test_venue_l2_event_codec.py`: focused tests for ordered same-price changes, deletes, decimal scale, identity, gaps, reordering, tampering and Kraken checksum validation.
 - Follow-up hardening adds controlled validation for malformed snapshots, timestamps, predecessor hashes, positive replay/depth limits, and fail-closed behavior if replay would exceed the configured depth. It deliberately does not silently truncate levels, which could make later replay incomplete.
-- Initial Phase 1 CI passed (runs `51643585605` and `51643599067`). The hardened follow-up is under CI in runs `51647490007` and `51647496323`; final status is pending.
-- This is a pure prototype only. It is not connected to the collectors, database, API or live feed.
+- The latest hardening and adapter parity test commit passed both branch and PR CI (runs `51648272461` and `51648280942`).
+- This codec remains pure and is not connected to collectors, the application database, API or live feed.
 
-### Phase 2 — shadow persistence
-Add new tables and dual-write compact events alongside existing full-book evidence in the disposable soak database only. Compare replayed books byte-for-byte/canonical-hash-for-hash with existing observations. Keep existing API reading legacy rows. Do not remove old writes yet.
+### Phase 2 — isolated SQLite shadow persistence prototype
+- Added authenticated canonical JSON serialization/deserialization for compact events. Decoding validates the exact schema fields and event hash before returning an event.
+- Added disposable SQLite round-trip tests for Coinbase and Kraken event histories. They persist compact event JSON, reload it in event-index order, verify record equality, replay the book, and independently validate Kraken CRC32 on replay.
+- Added a tamper test proving a modified persisted snapshot is rejected during deserialization.
+- Adapter parity tests compare compact replay with the actual Coinbase and Kraken adapters after a snapshot and update.
+- This is test-only shadow persistence using temporary SQLite files. It does not create application tables, dual-write collectors, read Railway/production databases, or alter existing full-book evidence. It does not yet measure a live feed's storage reduction.
+- Latest Phase 2 changes are awaiting CI; only after those pass should we consider a separate disposable-feed soak harness.
 
 ### Phase 3 — API shadow validation
 Run the new replay validator beside the existing validator; record pass/fail and replay cost. Existing eligibility result remains authoritative until equivalence is demonstrated across reconnects and soak runs.
