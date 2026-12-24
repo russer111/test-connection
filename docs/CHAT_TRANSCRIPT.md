@@ -4018,3 +4018,26 @@ Local reconstructed prototype suite remains 49/49 PASS (Python 3.13); not byte-f
 Первый снимок CHAT_TRANSCRIPT_PREVIOUS.md создан копированием действующего CHAT_TRANSCRIPT.md целиком (407,340 символов; исходный blob SHA 4ab106c3e6ad051eaed75daa101f8176863b08cf). История в файлах не обрезалась. При каждом следующем обновлении сначала переносить текущий CHAT_TRANSCRIPT.md целиком в CHAT_TRANSCRIPT_PREVIOUS.md, затем обновлять CHAT_TRANSCRIPT.md; оба файла коммитить в ветку research/knowledge-base-expansion и проверять чтением/SHA. Файл PREVIOUS хранит ровно один предыдущий полный снимок; сам текущий журнал продолжает накапливать историю.
 
 GitLab backup по-прежнему не подтверждён: доступного GitLab-инструмента в этой сессии нет. Никаких production-кода, конфигурации, БД, Railway, секретов, кошельков или торгового исполнения эти действия не меняли.
+
+
+### 25.12.2026 — Продолжение аудита: GAP-009, привязка риск-авторизации к paper fill
+
+Проверены непосредственно в GitHub на ветке research/knowledge-base-expansion исходники:
+- src/bot/paper_controller.py, blob 30296f0fc84523a387e5c9ed79cd1627ecd71b9d;
+- src/bot/risk_runtime.py, blob 4291375492486ca8845b574c73e6fa2d30923dcd;
+- src/bot/paper_ledger.py, blob 3b3c6de77197afcefbdcb89f209d51cc66a969fb;
+- src/bot/storage.py, blob 4041df2d5db7f4ea1afd2e987ab64d9941886c3b;
+- tests/test_paper_controller.py, blob c061a32cbace4eee1192f8a073528672721e9175;
+- tests/test_paper_ledger.py, blob 849d2ec81348b08c703e2231ba89e663ddddd438.
+
+Подтверждён GAP-009 (P1 для целостности paper-учёта): контроллер формирует intent fingerprint и risk_runtime сохраняет его в риск-событии. Но paper_ledger не передаёт fingerprint в MarketStore.record_paper_fill. Storage проверяет risk event ID/key, NORMAL state, совпадение strategy_id и allow_new_simulated_entries, но не сравнивает fingerprint с фактическими asset/quote/side/quantity/price/fee/fill event key. Хэш payload ledger защищает повторное использование одного ledger event_key, но не связывает новое событие fill с точным авторизованным намерением. Прямой вызов storage для той же стратегии может связать другой fill с существующей NORMAL-авторизацией, если хватает виртуальных средств/позиции. Это не доказательство live trading уязвимости: рассмотренный paper controller не имеет exchange/signing/live-order path.
+
+Ограничение проверки: вывод подтверждён инспекцией точного кода и тестов; отдельный исполняемый reproduction, PostgreSQL concurrency test и CI не запускались. Исправление не внедрялось.
+
+Созданы/обновлены исследовательские документы:
+- RISK_AUTHORIZATION_TO_LEDGER_BINDING_GAP.md;
+- CANONICAL_IMPLEMENTATION_GAP_ANALYSIS.md (добавлен GAP-009);
+- INDEX.md;
+- catalog.json (23 records).
+
+GitHub commits: new finding doc 8b4ab2e074e3cc2e29308ec989e867e05914c6e4; GAP analysis 6282047e077647bfb30eb3718803cd148eda33a1; index be818a0f7cc70fce1db318850afe235bb54e1096; catalog a7521e4f79e60a0914b4843227b0b4c0cdbf1997. Current transcript snapshot rotated into CHAT_TRANSCRIPT_PREVIOUS.md before this entry. No canonical production code, database schema/migration, Railway, secrets, wallets or live execution changed. GitLab backup remains unconfirmed.
