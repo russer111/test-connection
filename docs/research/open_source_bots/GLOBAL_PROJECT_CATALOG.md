@@ -76,6 +76,9 @@ This is a focused engineering review, not a line-by-line audit of every reposito
 - [MaxDrawdown](https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/plugins/protections/max_drawdown_protection.py)
 - [CooldownPeriod](https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/plugins/protections/cooldown_period.py)
 - [DataProvider](https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/data/dataprovider.py)
+- [Strategy interface](https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/strategy/interface.py)
+- [Backtesting engine](https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/optimize/backtesting.py)
+- [FreqAI model interface](https://github.com/freqtrade/freqtrade/blob/98b7264b67284b0d5b50d6886e88d46528e5be31/freqtrade/freqai/freqai_interface.py)
 
 ### Hummingbot — order-book telemetry, order reconciliation and position execution
 - [OrderBookTracker metrics](https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/hummingbot/core/data_type/order_book_tracker.py)
@@ -96,10 +99,13 @@ This is a focused engineering review, not a line-by-line audit of every reposito
 ### Chinese platforms and additional engines
 - [vn.py MainEngine](https://github.com/vnpy/vnpy/blob/799f1db7b46e9d71e1362927a0af9eab00c62ae4/vnpy/trader/engine.py)
 - [vn.py market/order/position/account data models](https://github.com/vnpy/vnpy/blob/799f1db7b46e9d71e1362927a0af9eab00c62ae4/vnpy/trader/object.py)
+- [vn.py database abstraction](https://github.com/vnpy/vnpy/blob/799f1db7b46e9d71e1362927a0af9eab00c62ae4/vnpy/trader/database.py)
 - [WonderTrader simple risk monitor](https://github.com/wondertrader/wondertrader/blob/08b230dd05facf6d650d949bfe51054115a2ecb1/src/WtRiskMonFact/WtSimpRiskMon.cpp)
 - [WonderTrader historical data reader](https://github.com/wondertrader/wondertrader/blob/08b230dd05facf6d650d949bfe51054115a2ecb1/src/WtDataStorage/WtDataReader.cpp)
 - [WonderTrader backtest matching engine](https://github.com/wondertrader/wondertrader/blob/08b230dd05facf6d650d949bfe51054115a2ecb1/src/WtBtCore/MatchEngine.cpp)
 - [RQAlpha risk module](https://github.com/ricequant/rqalpha/blob/4384c20ad791a2b72491eff3b8abfeefefb13b1f/rqalpha/mod/rqalpha_mod_sys_risk/mod.py)
+- [RQAlpha price validator](https://github.com/ricequant/rqalpha/blob/4384c20ad791a2b72491eff3b8abfeefefb13b1f/rqalpha/mod/rqalpha_mod_sys_risk/validators/price_validator.py)
+- [RQAlpha cash validator](https://github.com/ricequant/rqalpha/blob/4384c20ad791a2b72491eff3b8abfeefefb13b1f/rqalpha/mod/rqalpha_mod_sys_risk/validators/cash_validator.py)
 - [QUANTAXIS data structures](https://github.com/yutiansut/QUANTAXIS/blob/232aa7ac9869966108f02a8fff85f1f7b09a9ce2/QUANTAXIS/QAData/QADataStruct.py)
 - [Hikyuu StockManager](https://github.com/fasiondog/hikyuu/blob/2404ada013eaeb23583f23be47a49164c8342b55/hikyuu_cpp/hikyuu/StockManager.cpp)
 - [OctoBot run database pruning](https://github.com/Drakkar-Software/OctoBot/blob/55dbd2f48ae2613445cec85cf0efe4a01627bd3a/octobot/storage/db_databases_pruning.py)
