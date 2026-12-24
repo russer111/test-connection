@@ -714,6 +714,43 @@
         "No destination-chain address validation, full fee currency conversion or chain-halt API integration",
         "No transaction build/sign/broadcast"
       ]
+    },
+    {
+      "id": "multi-currency-ledger-and-valuation-design",
+      "project": "QuantConnect LEAN CashBook docs + test-connection architecture research",
+      "category": [
+        "multi-currency",
+        "ledger",
+        "cashbook",
+        "fx-conversion",
+        "valuation",
+        "accounting"
+      ],
+      "repository": "russer111/test-connection",
+      "branch": "research/knowledge-base-expansion",
+      "confidence": "SOURCE-VERIFIED-DESIGN-ONLY",
+      "revision": "canonical blobs: portfolio cb3db40c73dbc2124b3fd4c6dd1d2d809aef9233; paper_ledger 3b3c6de77197afcefbdcb89f209d51cc66a969fb; paper_valuation 3bd8fec90af52a871df12815a8f60dc72bf3d566; storage 4041df2d5db7f4ea1afd2e987ab64d9941886c3b",
+      "files": [
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/MULTI_CURRENCY_LEDGER_AND_VALUATION.md"
+        }
+      ],
+      "sources": [
+        "https://www.quantconnect.com/docs/v2/writing-algorithms/portfolio/cashbook",
+        "https://www.quantconnect.com/docs/v2/writing-algorithms/key-concepts/multi-asset-modeling"
+      ],
+      "findings": [
+        "Canonical paper ledger is currently single quote currency per strategy portfolio and USD-only valuation",
+        "LEAN CashBook models native balances per currency and converts them to account currency; separate settled/unsettled cashbooks are useful design concepts",
+        "Recommended platform design uses native-currency postings, explicit FX events, per-currency cost basis, provenance-bearing conversion paths and fail-closed NAV"
+      ],
+      "project_use": "Future architecture for the general multi-asset/multi-currency platform; current USD-only paper flow remains unchanged until migration tests and user approval.",
+      "adoption": "DESIGN_ONLY",
+      "limits": [
+        "No schema/migration/runtime change",
+        "No historical FX conversion engine built",
+        "No multi-currency concurrency test executed"
+      ]
     }
   ]
 }
