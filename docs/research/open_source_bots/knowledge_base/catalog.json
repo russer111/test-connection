@@ -870,6 +870,40 @@
         "No stale-equity exploit reproduced",
         "No live execution"
       ]
+    },
+    {
+      "id": "capital-protection-signal-integration",
+      "project": "test-connection capital protection risk snapshot audit",
+      "category": [
+        "risk-snapshot",
+        "volatility",
+        "pool-liquidity",
+        "oracle-divergence",
+        "stablecoin-depeg",
+        "protocol-incidents"
+      ],
+      "repository": "russer111/test-connection",
+      "branch": "research/knowledge-base-expansion",
+      "confidence": "SOURCE-VERIFIED-DESIGN-ONLY",
+      "revision": "risk_snapshot blob a00a839383d36160bf3a06a447ff0f267b115bf6; risk_runtime blob 4291375492486ca8845b574c73e6fa2d30923dcd; paper_controller blob 30296f0fc84523a387e5c9ed79cd1627ecd71b9d",
+      "files": [
+        {
+          "path": "docs/research/open_source_bots/knowledge_base/CAPITAL_PROTECTION_SIGNAL_INTEGRATION.md"
+        }
+      ],
+      "findings": [
+        "Risk snapshot contains BTC volatility, THORChain pool liquidity, oracle divergence, stablecoin depeg and news triage functions",
+        "Aggregate snapshot deliberately keeps new_risk_allowed and execution_authorized false",
+        "Reviewed paper risk runtime does not consume or persist this risk snapshot",
+        "Oracle/depeg thresholds uncalibrated; stablecoin reserve attestation not checked; news is keyword triage"
+      ],
+      "project_use": "Integrate selected validated signals into a versioned RiskEvidenceBundle; keep human-review signals distinct from hard safety gates.",
+      "adoption": "DESIGN_ONLY",
+      "limits": [
+        "No production integration",
+        "No thresholds calibrated on historical user data",
+        "No live execution"
+      ]
     }
   ]
 }
