@@ -209,9 +209,15 @@ async def test_okx_l2_uses_adapter_source_id_and_native_sequence(tmp_path):
         "upstream_ids": ["exchange:okx"],
         "sequence_semantics": "okx_seq_id_prev_seq_id",
         "sequence_id": "9002",
-        "sequence_metadata": {"seq_id": 9002, "prev_seq_id": 0},
+        "sequence_metadata": {"seq_id": 9002, "prev_seq_id": -1, "action": "snapshot"},
+        "evidence_hash_semantics": "okx_spot_l2_seqid_chain_v2",
         "evidence_sha256": hashlib.sha256(
-            b"okx_spot-spot-l2-snapshot-v1:" + bytes.fromhex(snapshot_digest)
+            b"okx_spot-spot-l2-snapshot-v2:"
+            + bytes.fromhex(snapshot_digest)
+            + bytes.fromhex(hashlib.sha256(json.dumps(
+                {"seq_id": 9002, "prev_seq_id": -1, "action": "snapshot"},
+                sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            ).encode()).hexdigest())
         ).hexdigest(),
     })
     normalized_book = {

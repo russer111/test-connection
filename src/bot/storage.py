@@ -2049,7 +2049,51 @@ class MarketStore:
             or observation["applied_event_count"] < 0
         ):
             raise ValueError("Venue L2 applied event count must be non-negative")
-        if provider != "binance":
+        if provider == "okx_spot":
+            snapshot_digest = observation["snapshot_payload_sha256"]
+            raw_digest = observation["raw_payload_sha256"]
+            count = observation["applied_event_count"]
+            metadata = observation["sequence_metadata"]
+            seq_id = metadata.get("seq_id")
+            prev_seq_id = metadata.get("prev_seq_id")
+            action = metadata.get("action")
+            metadata_valid = (
+                observation["sequence_semantics"] == "okx_seq_id_prev_seq_id"
+                and observation["evidence_hash_semantics"] == "okx_spot_l2_seqid_chain_v2"
+                and type(seq_id) is int and seq_id >= 0
+                and str(seq_id) == observation["sequence_id"]
+                and type(prev_seq_id) is int
+                and (
+                    action == "snapshot" and prev_seq_id == -1 and count == 0
+                    or action == "update" and prev_seq_id >= 0 and count >= 1
+                )
+            )
+            if not metadata_valid:
+                raise ValueError("OKX seqId/action/prevSeqId evidence metadata is invalid")
+            metadata_digest = hashlib.sha256(json.dumps(
+                {"seq_id": seq_id, "prev_seq_id": prev_seq_id, "action": action},
+                sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+            ).encode("utf-8")).hexdigest()
+            if action == "snapshot":
+                if previous is not None or raw_digest != snapshot_digest:
+                    raise ValueError("Venue L2 snapshot checkpoint lineage is invalid")
+                expected_evidence = hashlib.sha256(
+                    b"okx_spot-spot-l2-snapshot-v2:"
+                    + bytes.fromhex(snapshot_digest)
+                    + bytes.fromhex(metadata_digest)
+                ).hexdigest()
+            else:
+                if previous is None:
+                    raise ValueError("Venue L2 update checkpoint requires previous evidence")
+                expected_evidence = hashlib.sha256(
+                    b"okx_spot-spot-l2-update-v2:"
+                    + bytes.fromhex(previous)
+                    + bytes.fromhex(raw_digest)
+                    + bytes.fromhex(metadata_digest)
+                ).hexdigest()
+            if observation["evidence_sha256"] != expected_evidence:
+                raise ValueError("Venue L2 evidence hash chain is invalid")
+        elif provider != "binance":
             snapshot_digest = observation["snapshot_payload_sha256"]
             raw_digest = observation["raw_payload_sha256"]
             count = observation["applied_event_count"]

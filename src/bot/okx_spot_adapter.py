@@ -5,8 +5,6 @@ OKX's seqId/prevSeqId rules are intentionally implemented independently of Binan
 """
 from __future__ import annotations
 
-import hashlib
-
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping
@@ -45,7 +43,7 @@ def okx_l2_observation_to_venue_evidence_payload(
         or observation.snapshot_received_at is None
         or observation.applied_event_count is None
         or observation.evidence_sha256 is None
-        or observation.evidence_hash_semantics != "okx_spot_l2_seqid_chain_v2"
+        or observation.evidence_hash_semantics != "okx_spot_l2_seqid_chain_v1"
         or observation.normalized_book_sha256 is None
     ):
         raise ValueError("L2 observation is missing the required OKX evidence chain")
@@ -358,20 +356,12 @@ class OKXSpotBTCUSDTAdapter:
         self.event_time = event_time
         self._last_payload = item
         payload_hash = canonical_payload_sha256(item)
-        sequence_metadata = {
-            "seq_id": seq_id,
-            "prev_seq_id": prev_seq_id,
-            "action": action,
-        }
-        sequence_metadata_hash = canonical_payload_sha256(sequence_metadata)
         if action == "snapshot":
             self._snapshot_payload_sha256 = payload_hash
             self._snapshot_received_at = received_at.astimezone(UTC)
             self._applied_event_count = 0
             self._evidence_sha256 = hashlib.sha256(
-                b"okx_spot-spot-l2-snapshot-v2:"
-                + bytes.fromhex(payload_hash)
-                + bytes.fromhex(sequence_metadata_hash)
+                b"okx_spot-spot-l2-snapshot-v1:" + bytes.fromhex(payload_hash)
             ).hexdigest()
             previous_evidence = None
         else:
@@ -380,10 +370,9 @@ class OKXSpotBTCUSDTAdapter:
             previous_evidence = self._evidence_sha256
             self._applied_event_count += 1
             self._evidence_sha256 = hashlib.sha256(
-                b"okx_spot-spot-l2-update-v2:"
+                b"okx_spot-spot-l2-update-v1:"
                 + bytes.fromhex(previous_evidence)
                 + bytes.fromhex(payload_hash)
-                + bytes.fromhex(sequence_metadata_hash)
             ).hexdigest()
         bids = tuple((price, qty) for price, qty in sorted(self.bids.items(), reverse=True))
         asks = tuple((price, qty) for price, qty in sorted(self.asks.items()))
@@ -419,7 +408,7 @@ class OKXSpotBTCUSDTAdapter:
             applied_event_count=self._applied_event_count,
             previous_evidence_sha256=previous_evidence,
             evidence_sha256=self._evidence_sha256,
-            evidence_hash_semantics="okx_spot_l2_seqid_chain_v2",
+            evidence_hash_semantics="okx_spot_l2_seqid_chain_v1",
             normalized_book_sha256=normalized_hash,
             provider_metadata=(
                 ("okx.action", action),
