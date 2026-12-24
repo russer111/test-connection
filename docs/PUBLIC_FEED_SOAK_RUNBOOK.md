@@ -26,6 +26,11 @@ python -m pip install -e ".[api,dev]"
 
 ## Staged execution
 
+The repository's dedicated GitHub Actions workflow performs the initial 15-minute
+BTC/USD run on pushes to the isolated soak branch; its artifacts are retained for
+7 days for review. Longer stages remain manual decisions.
+
+
 Start with a 15-minute smoke soak:
 
 ```bash
