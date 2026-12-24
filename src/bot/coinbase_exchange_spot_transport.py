@@ -24,7 +24,7 @@ COINBASE_EXCHANGE_SPOT_WS = "wss://ws-feed.exchange.coinbase.com"
 
 BookCallback = Callable[[L2BookObservation], Awaitable[None]]
 TradeCallback = Callable[[tuple[AggregateTradeObservation, ...], datetime, str], Awaitable[None]]
-HeartbeatCallback = Callable[[int, int, datetime, bool], Awaitable[None]]
+HeartbeatCallback = Callable[[int, int, int | None, datetime, bool, dict[str, Any]], Awaitable[None]]
 
 
 def _decode(raw: str | bytes) -> dict[str, Any]:
@@ -162,12 +162,13 @@ class CoinbaseExchangeSpotWebSocketTransport:
                     last_heartbeat_sequence = sequence
                     heartbeat_last_trade_id = last_trade
                     last_heartbeat_at = loop.time()
+                    confirmed_gap = (
+                        last_match_id is not None and last_trade > last_match_id
+                        and pending_trade_gap_sequence is not None
+                    )
                     if last_match_id is not None and last_trade > last_match_id:
-                        if pending_trade_gap_sequence is not None:
-                            raise ConnectionError(
-                                "Coinbase heartbeat confirms trades missing from matches; REST reconciliation required"
-                            )
-                        pending_trade_gap_sequence = sequence
+                        if pending_trade_gap_sequence is None:
+                            pending_trade_gap_sequence = sequence
                     else:
                         pending_trade_gap_sequence = None
                     cursor_confirmed = (
@@ -177,8 +178,15 @@ class CoinbaseExchangeSpotWebSocketTransport:
                     )
                     if on_heartbeat is not None:
                         await asyncio.wait_for(
-                            on_heartbeat(sequence, last_trade, received_at, cursor_confirmed),
+                            on_heartbeat(
+                                sequence, last_trade, last_match_id, received_at,
+                                cursor_confirmed, message,
+                            ),
                             timeout=self.callback_timeout_seconds,
+                        )
+                    if confirmed_gap:
+                        raise ConnectionError(
+                            "Coinbase heartbeat confirms trades missing from matches; REST reconciliation required"
                         )
                     continue
 
