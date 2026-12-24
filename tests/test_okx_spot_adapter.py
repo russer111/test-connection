@@ -57,7 +57,7 @@ def test_okx_snapshot_creates_provider_bound_btc_usdt_evidence():
     assert evidence.source_id == "okx_spot_l2"
     assert evidence.lineage.provider_id == "okx_spot"
     assert evidence.lineage.upstream_ids == ("exchange:okx",)
-    assert evidence.instrument == "BTC-USDT"
+    assert evidence.instrument == "BTCUSDT"
     assert evidence.quote_asset == "USDT"
     assert evidence.sequence_id == "100"
     assert evidence.bids[0] == (Decimal("60000"), Decimal("1.5"))
@@ -72,7 +72,7 @@ def test_okx_adapter_accepts_an_explicit_non_default_spot_instrument():
     message["arg"]["instId"] = "ETH-USDC"
     observation = adapter.apply_book_message(message, received_at=now)
     assert observation is not None
-    assert observation.instrument == "ETH-USDC"
+    assert observation.instrument == "ETHUSDC"
     assert observation.base_asset == "ETH"
     assert observation.quote_asset == "USDC"
     assert observation.lineage.provider_id == "okx_spot"
