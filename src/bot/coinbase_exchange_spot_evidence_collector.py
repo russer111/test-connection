@@ -11,7 +11,6 @@ from datetime import datetime
 from typing import Awaitable, Callable
 
 from bot.coinbase_exchange_spot_adapter import (
-    CoinbaseExchangeSpotAdapter,
     coinbase_l2_observation_to_venue_evidence_payload,
     coinbase_trade_observation_to_storage_payload,
 )
