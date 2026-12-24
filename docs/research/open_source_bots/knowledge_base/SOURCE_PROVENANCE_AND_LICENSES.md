@@ -1,0 +1,69 @@
+# Source provenance, licensing and security ledger
+
+**Last reviewed:** 2026-12-25  
+This is a research snapshot, not legal advice. License obligations depend on exact files, versions, dependencies, modifications, linking/distribution and hosted-service model.
+
+## Exact source files inspected in this pass
+
+| Project | File | Blob SHA | What was verified | License note |
+|---|---|---|---|---|
+| PyPortfolioOpt | `pypfopt/efficient_frontier/efficient_frontier.py` | `04e9d627deee532cbbdc366785809034f2b3f663` | Weight bounds, covariance/return validation, objective and solver structure | MIT advertised; verify exact LICENSE and dependency licenses |
+| PyPortfolioOpt | `pypfopt/objective_functions.py` | `b7d14ce1dcd4793bbf4f550e34f6a4af4d8457ad` | Variance, return, Sharpe, L2, quadratic utility, transaction-cost and tracking-error objectives | Same as above |
+| cvxportfolio | `cvxportfolio/constraints/constraints.py` | `9b12ffe722de5973c28269dd6b66ed98303b373a` | Long-only, leverage, factor, weight, participation and turnover constraints | GPL-3.0 in inspected file header |
+| cvxportfolio | `cvxportfolio/risks.py` | `0ba7c9d8ed48e072c44105ea308d20c4d0715279` | Covariance risk model, factorization, PSD projection and time-varying forecasts | GPL-3.0 in inspected file header |
+| EA31337 | `README.md` | `07229ea1ad1c84e4559ad06d9ceacce269aabd55` | Project architecture claims, multi-timeframe strategies, risk/stop features, demo/backtest guidance | GPL-3.0 stated in README |
+
+## Official project links
+
+- PyPortfolioOpt: https://github.com/PyPortfolio/PyPortfolioOpt
+- skfolio: https://github.com/skfolio/skfolio
+- cvxportfolio: https://github.com/cvxgrp/cvxportfolio
+- EA31337: https://github.com/EA31337/EA31337
+- EarnForex Position Sizer: https://github.com/EarnForex/PositionSizer
+- Zipline Reloaded: https://github.com/stefan-jansen/zipline-reloaded
+- NautilusTrader backtest engine: https://github.com/nautechsystems/nautilus_trader/blob/develop/crates/backtest/README.md
+
+## Source review boundaries
+
+- PyPortfolioOpt: two concrete source files inspected; no full test suite or runtime execution.
+- cvxportfolio: two concrete source files inspected; no full test suite or runtime execution.
+- EA31337: README inspected, not the full MQL strategy/position-sizing implementation.
+- skfolio: official repository description and docs-level discovery only; source implementation not inspected.
+- Zipline Reloaded: discovery only in this pass; exact implementation files not yet located/inspected.
+- NautilusTrader: docs/source docs inspected in prior research; no new runtime tests performed here.
+- This is not a security audit. No dependency tree, release artifact, build script, network behavior or binary was executed.
+
+## Licensing policy
+
+1. Preserve exact repository, commit/tag, blob SHA, file path and license text when any code is considered.
+2. Do not assume a repository's GitHub license badge covers every file, dataset, model, submodule or dependency.
+3. GPL/AGPL and custom commercial terms require a compatibility review before copying, linking, distributing or operating a derivative.
+4. vectorbt's Commons Clause means it is not equivalent to unrestricted Apache-2.0 for all commercial/hosted uses.
+5. StockSharp's custom proprietary license means it is a design reference, not an open-source code source.
+6. RQAlpha's custom commercial restrictions require separate review.
+7. When practical, prefer independent reimplementation of general ideas over copying implementation code. Still retain attribution to the source of the idea and check patents/other rights where relevant.
+8. New original prototype code in this folder is authored for this project; do not mix it with copied third-party code.
+
+## Security review checklist before any external code is tested
+
+- Pin an immutable commit SHA; no moving `main`, `master`, `develop` or `latest` references in a test manifest.
+- Inspect install/build scripts, setup hooks, post-install commands and native extensions.
+- Inspect outbound network calls, telemetry, update checks, subprocesses and filesystem access.
+- Search for dynamic execution (`eval`, `exec`), deserialization hazards, shell construction and unsafe pickle use.
+- Search for private-key, seed phrase, API-key and credential access; reject unexpected key custody.
+- Inspect authentication, authorization, webhook and API routes.
+- Inspect retry loops, unbounded queues, unbounded caches and memory/disk growth.
+- Inspect error handling, fail-open defaults and exception suppression.
+- Inspect decimal/float conversions and tick/lot rounding.
+- Inspect tests for failure paths, not just happy paths.
+- Run only in a disposable sandbox with no secrets, no wallet, no production database and outbound network disabled unless the test specifically requires a controlled mock.
+- Capture hashes, test outputs, resource consumption and cleanup results.
+
+## Rejected patterns / warnings
+
+- Never copy untrusted dynamic formula evaluation or `eval`-based strategy execution into a service handling user input.
+- Never import or store wallet seed phrases/private keys in the analytics process.
+- Never treat a stoploss trigger as proof of a completed exit.
+- Never use sampled market events as the authoritative audit/replay stream.
+- Never trust average per-venue drawdown as a substitute for combined portfolio drawdown.
+- Never trust a solver's returned weights until independently checked against all hard limits.
