@@ -19,6 +19,7 @@ class ThorchainQuoteGuardTests(unittest.TestCase):
                      "liquidity": "2037232", "total": "2092072",
                      "slippage_bps": 9, "total_bps": 10},
             "slippage_bps": 41,
+            "streaming_slippage_bps": 9,
             "expected_amount_out_streaming": "2035299208",
             "streaming_swap_seconds": 42,
             "total_swap_seconds": 1674,
@@ -31,6 +32,9 @@ class ThorchainQuoteGuardTests(unittest.TestCase):
         result = validate_quote(self.request(), self.payload(), now_epoch=1_800_000_100)
         self.assertEqual(result.expected_amount_out_base_units, 2_035_299_208)
         self.assertEqual(result.fee_total_base_units, 2_092_072)
+        self.assertEqual(result.quoted_slippage_bps, 41)
+        self.assertEqual(result.fees_slippage_bps, 9)
+        self.assertEqual(result.streaming_slippage_bps, 9)
         self.assertFalse(hasattr(result, "inbound_address"))
 
     def test_expired_quote_rejected(self):
@@ -64,6 +68,16 @@ class ThorchainQuoteGuardTests(unittest.TestCase):
     def test_excessive_slippage_rejected(self):
         with self.assertRaises(QuoteValidationError):
             validate_quote(self.request(), self.payload(fees={**self.payload()["fees"],"slippage_bps":10000}), now_epoch=1_800_000_100)
+
+    def test_fee_components_must_sum_to_total(self):
+        with self.assertRaises(QuoteValidationError):
+            validate_quote(self.request(), self.payload(fees={**self.payload()["fees"], "liquidity": "1"}), now_epoch=1_800_000_100)
+
+    def test_missing_quote_slippage_rejected(self):
+        payload = self.payload()
+        payload.pop("slippage_bps")
+        with self.assertRaises(QuoteValidationError):
+            validate_quote(self.request(), payload, now_epoch=1_800_000_100)
 
     def test_boolean_base_amount_rejected(self):
         with self.assertRaises(QuoteValidationError):
