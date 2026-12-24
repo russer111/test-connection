@@ -32,6 +32,10 @@ The repository's GitHub metadata is not sufficient by itself. The actual LICENSE
 | vectorbt | Apache-2.0 with Commons Clause | **Not an ordinary permissive Apache license.** Commons Clause excludes selling the software or a product/service whose value derives substantially from its functionality. Not suitable as a core of a paid hosted analytics product without a separate commercial license or legal clearance. |
 | StockSharp | StockSharp Custom License Notice | **Not open source.** The LICENSE explicitly calls the repository proprietary and directs users to StockSharp EULA. Research-only design reference; no code reuse absent written permission. |
 | cvxportfolio | GPL-3.0 | Candidate for independent research; do not embed without GPL review. |
+| Backtesting.py | AGPL-3.0 | Strong copyleft; no embedding or hosted use without a specific AGPL review. |
+| Riskfolio-Lib | BSD-3-Clause | Permissive at repository level; preserve notices and inspect dependencies. |
+| CCXT | MIT | Permissive at repository level; preserve notices and review exchange/data terms. |
+| AKShare | MIT | Permissive at repository level; preserve notices and respect each provider's access/data terms. |
 
 ### Specific traps discovered
 
