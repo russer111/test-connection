@@ -695,6 +695,7 @@ async def test_orderbook_collector_preserves_ws_receive_time_and_distinct_eviden
         )
 
     assert len(store.samples) == 1
+    assert store.venue_evidence[0]["received_at"] == datetime.fromisoformat(sampled_at)
     symbol, payload = store.samples[0]
     provenance = payload["evidence_provenance"]
     assert symbol == "BTCUSDT"
