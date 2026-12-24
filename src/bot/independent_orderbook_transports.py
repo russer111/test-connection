@@ -414,6 +414,7 @@ async def supervise_public_transport(
     jitter_ratio: float = 0.2,
     stable_session_seconds: float = 60.0,
     clock: Callable[[], float] = time.monotonic,
+    stop_event: asyncio.Event | None = None,
 ) -> None:
     """Retry a public read-only transport with bounded jittered backoff.
 
