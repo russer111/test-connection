@@ -23,10 +23,83 @@ from bot.market_data_sources import SourceLineage
 from bot.providers.defillama import DefiLlamaStablecoinClient
 from bot.providers.thorchain import ThorchainClient
 from bot.storage import MarketStore
+from bot.bybit_spot_evidence_collector import run_bybit_spot_evidence_collector
 
 logger = logging.getLogger("bot.collector")
 
 DEFAULT_ORDERBOOK_SYMBOLS = ("BTCUSDT", "ETHUSDT", "RUNEUSDT")
+
+
+def parse_bybit_spot_markets(raw: str | None = None) -> list[tuple[str, str, str]]:
+    """Parse explicit BASE:QUOTE Bybit Spot markets without guessing quote assets."""
+    values = [item.strip().upper() for item in (raw or "BTC:USDT").split(",") if item.strip()]
+    markets: list[tuple[str, str, str]] = []
+    for value in values:
+        parts = value.split(":")
+        if len(parts) != 2 or any(
+            re.fullmatch(r"[A-Z0-9]{2,12}", part) is None for part in parts
+        ):
+            raise ValueError(f"Invalid Bybit Spot market {value!r}; expected BASE:QUOTE")
+        base, quote = parts
+        if base == quote:
+            raise ValueError("Bybit Spot base and quote assets must differ")
+        markets.append((base + quote, base, quote))
+    unique = list(dict.fromkeys(markets))
+    if len(unique) > 20:
+        raise ValueError("At most 20 Bybit Spot markets may be enabled per collector")
+    return unique
+
+
+def bybit_spot_collector_enabled(raw: str | None = None) -> bool:
+    """Feature flag is deliberately opt-in and disabled by default."""
+    value = (raw or "false").strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off", ""}:
+        return False
+    raise ValueError("BYBIT_SPOT_COLLECTOR_ENABLED must be a boolean value")
+
+
+async def run_bybit_spot_market_collector(
+    store: MarketStore,
+    markets: list[tuple[str, str, str]],
+) -> None:
+    """Run isolated Bybit Spot book+trade collectors; never merge venue-local data."""
+    async def run_market(instrument: str, base_asset: str, quote_asset: str) -> None:
+        service_name = "venue_bybit_spot_" + instrument.lower()
+
+        async def report_health(
+            provider: str, market: str, state: str, detail: str | None, row_id: int | None,
+        ) -> None:
+            del row_id  # Persistence IDs remain in evidence tables, not heartbeat metadata.
+            await store.update_service_heartbeat(
+                service_name,
+                state,
+                last_error=detail,
+                mark_success=state == "healthy",
+                started=state == "starting",
+            )
+
+        await run_bybit_spot_evidence_collector(
+            store=store,
+            instrument=instrument,
+            base_asset=base_asset,
+            quote_asset=quote_asset,
+            on_health=report_health,
+        )
+
+    tasks = [
+        asyncio.create_task(run_market(instrument, base, quote), name=f"bybit-spot-{instrument.lower()}")
+        for instrument, base, quote in markets
+    ]
+    if not tasks:
+        return
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def parse_orderbook_symbols(raw: str | None = None) -> list[str]:
@@ -651,6 +724,8 @@ async def run_collector() -> None:
     ]
     orderbook_symbols = parse_orderbook_symbols(os.getenv("ORDERBOOK_SYMBOLS"))
     trade_flow_symbols = parse_trade_flow_symbols(os.getenv("TRADE_FLOW_SYMBOLS"))
+    bybit_enabled = bybit_spot_collector_enabled(os.getenv("BYBIT_SPOT_COLLECTOR_ENABLED"))
+    bybit_markets = parse_bybit_spot_markets(os.getenv("BYBIT_SPOT_MARKETS")) if bybit_enabled else []
     if store.is_sqlite:
         await store.initialize()
     else:
@@ -669,6 +744,19 @@ async def run_collector() -> None:
         run_aggregate_trade_collector(store, trade_flow_symbols, bitcoin),
         name="aggregate-trade-collector",
     )
+    bybit_task = (
+        asyncio.create_task(
+            run_bybit_spot_market_collector(store, bybit_markets),
+            name="bybit-spot-market-collector",
+        )
+        if bybit_enabled else None
+    )
+    if bybit_enabled:
+        logger.warning(
+            "Bybit Spot evidence collector enabled for %s; data remains venue-local "
+            "and does not activate trading or venue failover",
+            [market[0] for market in bybit_markets],
+        )
     last_news_poll = 0.0
     logger.info(
         "Market collector started; interval=%s seconds; news_interval=%s seconds",
@@ -733,7 +821,11 @@ async def run_collector() -> None:
     finally:
         orderbook_task.cancel()
         trade_flow_task.cancel()
-        await asyncio.gather(orderbook_task, trade_flow_task, return_exceptions=True)
+        tasks_to_stop = [orderbook_task, trade_flow_task]
+        if bybit_task is not None:
+            bybit_task.cancel()
+            tasks_to_stop.append(bybit_task)
+        await asyncio.gather(*tasks_to_stop, return_exceptions=True)
         await store.close()
 
 
