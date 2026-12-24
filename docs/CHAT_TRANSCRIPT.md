@@ -3666,3 +3666,36 @@ Freqtrade, Hummingbot, NautilusTrader, QuantConnect LEAN, vn.py, WonderTrader, H
 - b2ab8769027d16a754154e2149d4c2de8e8beebd — link knowledge base from research README.
 
 Следующий этап: глубже проверить source/tests для skfolio, PyPortfolioOpt constraints/HRP, cvxportfolio transaction costs and simulator, Zipline Reloaded execution/commission/slippage, EarnForex Position Sizer MQL logic, then DEX/AMM execution safety (slippage, pool depth, route expiry and defensive MEV handling). Continue updating this transcript during active work at approximately 20-minute intervals. Independent backup of this research branch is not yet verified.
+
+
+### 25.12.2026 — portfolio source deep dive, THORChain quote safety and DEX research
+
+Продолжена работа в изолированной ветке `research/knowledge-base-expansion`.
+
+**Дополнен portfolio optimization source review:**
+- skfolio `src/skfolio/optimization/convex/_mean_risk.py`, upstream commit `f12502222bce8f38522a54537272beee593bdd20`, blob `56b2f3792b046537e548d99a6a18aef0f3f00e0f`, SPDX BSD-3-Clause. MeanRisk documents minimize-risk, maximize-return-under-risk-limit, maximize-utility and maximize-ratio objectives; supported risk measures include CVaR, EVaR, worst realization, CDaR, max/average drawdown, EDaR and Ulcer Index. Also supports weight/budget/long-short/cardinality/turnover/transaction-cost constraints.
+- skfolio backtesting guide, blob `004f72450629e7d93de521035ef92dca4d8a76a4`, distinguishes target weights vs drifted holdings and arithmetic vs compounded wealth. Reports must declare whether they measure allocation skill or realized strategy performance; drawdown convention changes accordingly.
+- cvxportfolio `costs.py`, blob `4477807cbf6d17cb9ed2a4925eeffaf7bfd9e246`: transaction cost model includes proportional traded value, volatility/volume nonlinear impact approximately `sigma * |x|^(3/2) / sqrt(V)`, and a bias term; optimization uses forecast volume, simulator uses realized volume; missing volume rejects impact calculation.
+- cvxportfolio `simulator.py`, blob `2db444754a937780764ed2974d972c57e0b6eed7`: separately supports max fraction of realized volume, minimum trade value rejection and trade rounding. These are not substitutes for order-book L2 or AMM pool depth. Source license GPL-3.0; ideas only, no code copied.
+- Zipline Reloaded current README snapshot says maintenance is limited to bug/security/compatibility fixes and new feature development moved to ML4T Backtest; Zipline itself downgraded as an active development candidate.
+
+**DEX / THORChain research:**
+- Official THORChain developer docs: asset notation CHAIN.SYMBOL, quote amounts at 1e8 base units, indicative quotes with expiry, quote endpoint rate limit 1 req/sec/IP, quote should be refreshed before a future user-confirmed transaction.
+- Fee breakdown: inbound network, liquidity/swap, affiliate and outbound; failed/refunded swap can still incur source-chain refund/outbound fee. Quote must include any affiliate parameters that a future integration would use. Validate `recommended_min_amount_in` and preserve fee asset/amount separately before conversion to common numeraire.
+- Streaming swaps split execution by interval and quantity to reduce pool slip but extend exposure/completion time; official docs state max stream length 14,400 blocks (up to 24h, network dependent).
+- Uniswap official docs: minimum output, maximum input, transaction deadline, route simulation, gas-aware routing, private swap protection and strict slippage limits are defensive integration patterns. Private submission is not a guarantee of zero MEV or successful execution.
+- Hummingbot ArbitrageExecutor source: `hummingbot/strategy_v2/executors/arbitrage_executor/arbitrage_executor.py`, blob `140b546dc5afdfbc421c1c8eeb3e233bde3ffa68`. It checks balances, fetches amount-aware buy/sell prices in parallel, normalizes quote assets via rate oracle, estimates fees and AMM gas, thresholds net profitability, then sends two market orders and tracks completion. This demonstrates leg risk: two concurrent legs are not atomic; one can fill while the other fails/partially fills. Not approved for integration; CEX remains read-only.
+
+**New file:** `docs/research/open_source_bots/knowledge_base/DEX_SWAP_SAFETY_AND_ARBITRAGE.md` plus updates to INDEX and source provenance ledger.
+
+**Exact prototype validation:** the committed `risk_budget.py` and corrected `test_risk_budget.py` were reconstructed in a temporary isolated directory and run with Python standard library. All 7 unit tests passed. No exchange/chain/network access, no secrets, no package install, no transaction execution.
+
+**Latest commits in research branch:**
+- fc656983c49a032873f30e4ddba134138beffa03 — expanded portfolio optimization source notes.
+- 4a50fa9e8d0a5640fb566044d4f8651de1af70c0 — execution-cost and turnover findings.
+- 95aa715e8ee46d64ac3347ba51db8a39bef86496 — source provenance updates.
+- 4b422b5bfec7c325e42386c21560b406f1df1f17 — DEX/THORChain safety document.
+- fddaedacabd78fc6d8fd05af2e6d335489b3c474 — index updated.
+- 8044c2c93ee0d8e9d9a497e54a81e2971bf177d7 — provenance updated for DEX and arbitrage.
+
+No production files, DB schema, Railway configuration, secrets, wallets or execution routes changed. No third-party code copied. Independent backup of this research branch remains unverified.
