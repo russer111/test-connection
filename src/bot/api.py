@@ -8,6 +8,7 @@ import json
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -482,6 +483,49 @@ def create_app(
                 and digest_valid(trade.normalized_payload_sha256)
                 and isinstance(trade.trade_payload, dict)
             )
+            if trade_integrity:
+                try:
+                    price = Decimal(str(trade.price))
+                    base_quantity = Decimal(str(trade.base_quantity))
+                    quote_quantity = (
+                        None if trade.quote_quantity is None
+                        else Decimal(str(trade.quote_quantity))
+                    )
+                    trade_event_time = utc(trade.event_time)
+                    canonical_trade = {
+                        "provider_id": trade.provider_id,
+                        "instrument": trade.instrument,
+                        "market_type": "spot",
+                        "venue_trade_id": trade.venue_trade_id,
+                        "side": trade.side,
+                        "price": format(price, "f"),
+                        "base_quantity": format(base_quantity, "f"),
+                        "quote_quantity": (
+                            None if quote_quantity is None
+                            else format(quote_quantity, "f")
+                        ),
+                        "event_time": trade_event_time.isoformat(),
+                    }
+                    expected_trade_digest = hashlib.sha256(json.dumps(
+                        canonical_trade,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                        ensure_ascii=False,
+                    ).encode("utf-8")).hexdigest()
+                    trade_integrity = (
+                        price.is_finite() and price > 0
+                        and base_quantity.is_finite() and base_quantity > 0
+                        and (
+                            quote_quantity is None
+                            or quote_quantity.is_finite() and quote_quantity > 0
+                        )
+                        and trade.side in {"buy", "sell"}
+                        and isinstance(trade.venue_trade_id, str)
+                        and bool(trade.venue_trade_id)
+                        and expected_trade_digest == trade.normalized_payload_sha256
+                    )
+                except (InvalidOperation, TypeError, ValueError, AttributeError):
+                    trade_integrity = False
             book_fresh = -1 <= book_age <= max_book_age_seconds
             trade_fresh = -1 <= trade_ingest_age <= max_trade_ingest_age_seconds
             roots_book = tuple(book.upstream_ids or ())
