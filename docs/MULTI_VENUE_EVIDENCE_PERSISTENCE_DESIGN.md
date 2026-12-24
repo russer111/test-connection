@@ -1,6 +1,6 @@
 # Multi-venue evidence persistence design
 
-Status: provider-neutral evidence storage and several read-only collectors are implemented. Kraken Spot v2 adapter/collector is wired behind an opt-in flag; Kraken and Coinbase remain disabled for automatic failover pending API-side integrity qualification and public-feed soak.
+Status: provider-neutral evidence storage, Coinbase Exchange and Kraken Spot v2 read-only collectors, provider-specific persisted-evidence integrity checks, and API-level fail-closed qualification tests are implemented. Both collectors remain opt-in and both providers remain disabled for automatic failover. A controlled public-feed soak has not yet been run.
 
 ## Scope and safety boundary
 
@@ -98,7 +98,7 @@ The existing deterministic priority policy remains: Binance, OKX Spot, Bybit Spo
 
 ## Coinbase Exchange and Kraken Spot protocol implementation notes
 
-These provider rules are based on the official public WebSocket documentation and are mandatory adapter acceptance criteria. They do not imply that either adapter or collector has already been implemented.
+These provider rules are based on the official public WebSocket documentation. The Coinbase Exchange and Kraken Spot v2 adapters and read-only collectors are now implemented; the rules below remain their protocol and review contract. Implementation and CI success do not establish live-feed reliability, which still requires a controlled public-feed soak.
 
 ### Coinbase Exchange
 
@@ -166,3 +166,40 @@ Official protocol references:
 - Coinbase remains disabled for failover. Its `matches` channel may drop events, and REST trade backfill/reconciliation is not implemented. The new heartbeat proof detects and rejects a gap; it does not repair it or turn the channel into a complete historical trade tape. A real public-feed soak and end-to-end live persistence qualification are still outstanding.
 - Kraken Spot v2 remains design-only. Its book checksum and trade channel require a separate native adapter/transport, persisted evidence, API integrity checks and isolated soak tests before it can qualify for failover.
 - This document is a design checkpoint, not a claim that multi-venue failover is operational.
+
+
+## Current Coinbase/Kraken soak readiness and rollout gate
+
+### Implemented and covered by CI
+
+- Coinbase Exchange: public `level2_batch`, `matches` and `heartbeat` transport; exact product binding; persisted heartbeat checkpoints; trade-cursor confirmation; fail-closed behavior on confirmed trade gaps; API validation of checkpoint chain and persisted trade evidence.
+- Kraken Spot v2: public book/trade transport; native CRC32 book checksum validation; persisted snapshot/update evidence chain; reconnect snapshot roots; API validation of the complete bounded persisted L2 history and trade evidence.
+- Both collectors persist book and trade evidence independently and are opt-in. The collector flags default to false:
+  - `COINBASE_EXCHANGE_SPOT_COLLECTOR_ENABLED=false`
+  - `KRAKEN_SPOT_COLLECTOR_ENABLED=false`
+- Coinbase and Kraken automatic failover quality policies remain disabled. Their data cannot become the active failover source merely because a collector is running.
+- The API venue selector is read-only and reports `execution_enabled=false`. It does not route orders.
+
+### What remains unproven
+
+No live public-feed soak has been completed yet. CI exercises deterministic fixtures and simulated transport behavior; it does not prove that the real endpoints remain connected, that persisted evidence stays fresh over time, or that reconnects and transient network failures behave correctly under real-world conditions.
+
+### Safe soak requirements
+
+Before starting a soak, create a dedicated isolated runner and disposable database. Do not reuse Railway, production databases/volumes, user funds, exchange credentials, or the normal trading/signal execution path. The runner must start only the Coinbase and Kraken public read-only collectors, keep their evidence stores separate by provider, and expose no order/execution capability.
+
+Use the same canonical market only where both venues support it (initial candidate: BTC/USD, with Coinbase product `BTC-USD` and Kraken symbol `BTC/USD`). Do not map USD to USDT or merge venue-local books/trades.
+
+Record, per provider and per market:
+- connection uptime, reconnect count, time spent in starting/healthy/degraded states;
+- latest book/trade event, receive and persistence ages;
+- Coinbase heartbeat sequence, last-trade cursor, cursor confirmations and any detected gaps;
+- Kraken checksum failures, snapshot resets and L2 history continuity failures;
+- persisted book/trade row counts, database errors, callback timeouts and process restarts;
+- CPU, memory, database growth and bounded-history behavior.
+
+Suggested staged observation windows are 15 minutes (smoke), 2 hours (short soak), then 12–24 hours (extended soak). Any checksum/cursor failure, unexplained gap, stale feed, persistence error, repeated reconnect loop, resource growth without bounds, or API integrity rejection resets the qualification clock and requires investigation. A clean soak is evidence for DEMO consideration only; it does not authorize automatic failover or production/Railway activation.
+
+### Next safe step
+
+Implement and test the isolated soak runner and its bounded telemetry first. Only after that review should an explicitly approved local public-feed soak be started. Keep both collector flags off in shared/production environments until then.
