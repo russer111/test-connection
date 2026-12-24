@@ -3699,3 +3699,12 @@ Freqtrade, Hummingbot, NautilusTrader, QuantConnect LEAN, vn.py, WonderTrader, H
 - 8044c2c93ee0d8e9d9a497e54a81e2971bf177d7 — provenance updated for DEX and arbitrage.
 
 No production files, DB schema, Railway configuration, secrets, wallets or execution routes changed. No third-party code copied. Independent backup of this research branch remains unverified.
+
+
+### 25.12.2026 — машинно-читаемый реестр базы знаний
+
+Добавлен `docs/research/open_source_bots/knowledge_base/catalog.json` — структурированный реестр исследованных компонентов: идентификатор, проект, категория, репозиторий, лицензия, уровень доказательности, ревизия, точные пути/Blob SHA, наблюдения, потенциальное применение, статус adoption и ограничения. В первой версии 8 записей: PyPortfolioOpt, skfolio, cvxportfolio, Hummingbot ArbitrageExecutor, THORChain quote/streaming, Uniswap swap safety, EA31337 и Zipline Reloaded.
+
+Индекс `knowledge_base/INDEX.md` обновлён ссылкой на JSON-реестр. JSON был повторно прочитан из GitHub и успешно разобран; в нём 8 записей, schema_version=1. Это делает базу пригодной для будущего поиска/автоматизированного аудита без повторного сбора одних и тех же сведений. Реестр не является allowlist на интеграцию.
+
+Commit реестра: `073d3ccf3c0b684760176ccff42ed2365e6a4195`. Commit обновления индекса: `7decee858d999627d276c384e905f9fd4798334d`.
