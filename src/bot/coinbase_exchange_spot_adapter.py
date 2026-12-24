@@ -58,7 +58,7 @@ class CoinbaseExchangeSpotAdapter:
 
     WS_URL = "wss://ws-feed.exchange.coinbase.com"
     BOOK_SOURCE_ID = "coinbase_exchange_spot_l2"
-    TRADE_SOURCE_ID = "coinbase_exchange_spot_matches"
+    TRADE_SOURCE_ID = "coinbase_exchange_spot_trades"
     ENDPOINT_ID = "coinbase_exchange_public_ws"
     BOOK_ENDPOINT = "/ws-feed.exchange.coinbase.com#level2_batch"
     TRADE_ENDPOINT = "/ws-feed.exchange.coinbase.com#matches"
