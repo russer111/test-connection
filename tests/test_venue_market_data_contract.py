@@ -7,6 +7,7 @@ from bot.venue_market_data_contract import (
     VenueL2Sample,
     VenueMarketIdentity,
     VenueTradeSample,
+    VenueMarketDataBundle,
 )
 
 
@@ -73,6 +74,7 @@ def test_bybit_l2_contract_requires_native_update_and_cross_sequence():
         event_time=NOW,
         received_at=NOW + timedelta(milliseconds=10),
         persisted_at=NOW + timedelta(milliseconds=20),
+        persistence_receipt_id=101,
         raw_payload_sha256=DIGEST,
         normalized_book_sha256="b" * 64,
         sequence_id="123",
@@ -90,6 +92,8 @@ def test_bybit_l2_rejects_mismatched_sequence_metadata():
             event_time=NOW,
             received_at=NOW,
             persisted_at=NOW,
+            persistence_receipt_id=202,
+        persistence_receipt_id=202,
             raw_payload_sha256=DIGEST,
             normalized_book_sha256="b" * 64,
             sequence_id="122",
@@ -105,6 +109,7 @@ def test_coinbase_requires_validated_sequence_continuity_marker():
         event_time=NOW,
         received_at=NOW,
         persisted_at=NOW,
+        persistence_receipt_id=202,
         raw_payload_sha256=DIGEST,
         normalized_book_sha256="b" * 64,
         sequence_id=None,
@@ -121,6 +126,7 @@ def test_kraken_requires_validated_checksum_marker():
         event_time=NOW,
         received_at=NOW,
         persisted_at=NOW,
+        persistence_receipt_id=202,
         raw_payload_sha256=DIGEST,
         normalized_book_sha256="b" * 64,
         sequence_id=None,
@@ -141,6 +147,7 @@ def test_trade_contract_is_provider_scoped_and_normalizes_decimals():
         event_time=NOW,
         received_at=NOW,
         persisted_at=NOW,
+        persistence_receipt_id=202,
         raw_payload_sha256=DIGEST,
         normalized_payload_sha256="c" * 64,
     )
@@ -185,6 +192,8 @@ def test_l2_rejects_persist_time_before_receive_time():
             event_time=NOW,
             received_at=NOW + timedelta(seconds=1),
             persisted_at=NOW,
+            persistence_receipt_id=202,
+        persistence_receipt_id=202,
             raw_payload_sha256=DIGEST,
             normalized_book_sha256="b" * 64,
             sequence_id="123",
@@ -206,3 +215,132 @@ def test_l2_rejects_persist_time_before_receive_time():
 def test_identity_rejects_noncanonical_assets_and_endpoint(kwargs):
     with pytest.raises(ValueError):
         identity(**kwargs)
+
+
+
+def _valid_bybit_book():
+    return VenueL2Sample(
+        identity=identity(),
+        source_id="bybit_spot_l2",
+        event_time=NOW,
+        received_at=NOW + timedelta(seconds=1),
+        persisted_at=NOW + timedelta(seconds=1, milliseconds=10),
+        persistence_receipt_id=101,
+        raw_payload_sha256=DIGEST,
+        normalized_book_sha256="b" * 64,
+        sequence_id="123",
+        sequence_semantics="bybit_update_id_and_cross_sequence",
+        sequence_metadata={"update_id": 123, "cross_sequence": 456},
+    )
+
+
+def _valid_bybit_trade():
+    return VenueTradeSample(
+        identity=identity(),
+        source_id="bybit_spot_trades",
+        venue_trade_id="123",
+        side="buy",
+        price="90000",
+        base_quantity="0.01",
+        event_time=NOW,
+        received_at=NOW + timedelta(seconds=1),
+        persisted_at=NOW + timedelta(seconds=1, milliseconds=10),
+        persistence_receipt_id=202,
+        raw_payload_sha256=DIGEST,
+        normalized_payload_sha256="c" * 64,
+    )
+
+
+def test_bundle_accepts_fresh_persisted_book_and_trade_from_same_venue():
+    bundle = VenueMarketDataBundle(
+        book=_valid_bybit_book(),
+        trade=_valid_bybit_trade(),
+        checked_at=NOW + timedelta(seconds=2),
+    )
+    assert bundle.book.identity.provider_id == "bybit_spot"
+
+
+def test_bundle_rejects_cross_venue_book_and_trade():
+    trade = VenueTradeSample(
+        identity=identity("okx_spot"),
+        source_id="okx_spot_trades",
+        venue_trade_id="123",
+        side="buy",
+        price="90000",
+        base_quantity="0.01",
+        event_time=NOW,
+        received_at=NOW + timedelta(seconds=1),
+        persisted_at=NOW + timedelta(seconds=1, milliseconds=10),
+        persistence_receipt_id=303,
+        raw_payload_sha256=DIGEST,
+        normalized_payload_sha256="c" * 64,
+    )
+    with pytest.raises(ValueError, match="exact same venue"):
+        VenueMarketDataBundle(
+            book=_valid_bybit_book(),
+            trade=trade,
+            checked_at=NOW + timedelta(seconds=2),
+        )
+
+
+def test_bundle_rejects_quote_currency_substitution():
+    trade = VenueTradeSample(
+        identity=identity("bybit_spot", "BTCUSDC", "BTC", "USDC"),
+        source_id="bybit_spot_trades",
+        venue_trade_id="123",
+        side="buy",
+        price="90000",
+        base_quantity="0.01",
+        event_time=NOW,
+        received_at=NOW + timedelta(seconds=1),
+        persisted_at=NOW + timedelta(seconds=1, milliseconds=10),
+        persistence_receipt_id=303,
+        raw_payload_sha256=DIGEST,
+        normalized_payload_sha256="c" * 64,
+    )
+    with pytest.raises(ValueError, match="exact same venue"):
+        VenueMarketDataBundle(
+            book=_valid_bybit_book(),
+            trade=trade,
+            checked_at=NOW + timedelta(seconds=2),
+        )
+
+
+def test_bundle_fails_closed_when_book_is_stale():
+    book = _valid_bybit_book()
+    stale_book = VenueL2Sample(
+        identity=book.identity,
+        source_id=book.source_id,
+        event_time=NOW,
+        received_at=NOW,
+        persisted_at=NOW + timedelta(milliseconds=1),
+        persistence_receipt_id=101,
+        raw_payload_sha256=book.raw_payload_sha256,
+        normalized_book_sha256=book.normalized_book_sha256,
+        sequence_id=book.sequence_id,
+        sequence_semantics=book.sequence_semantics,
+        sequence_metadata=book.sequence_metadata,
+    )
+    with pytest.raises(ValueError, match="stale"):
+        VenueMarketDataBundle(
+            book=stale_book,
+            trade=_valid_bybit_trade(),
+            checked_at=NOW + timedelta(seconds=20),
+        )
+
+
+def test_bundle_requires_database_persistence_receipt():
+    with pytest.raises(ValueError, match="receipt"):
+        VenueL2Sample(
+            identity=identity(),
+            source_id="bybit_spot_l2",
+            event_time=NOW,
+            received_at=NOW,
+            persisted_at=NOW,
+            persistence_receipt_id=0,
+            raw_payload_sha256=DIGEST,
+            normalized_book_sha256="b" * 64,
+            sequence_id="123",
+            sequence_semantics="bybit_update_id_and_cross_sequence",
+            sequence_metadata={"update_id": 123, "cross_sequence": 456},
+        )
