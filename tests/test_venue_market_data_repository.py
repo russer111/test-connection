@@ -120,6 +120,36 @@ async def test_trade_ids_are_scoped_by_venue_and_replay_is_idempotent(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_venue_trade_reads_are_bounded_per_provider_and_chronological(tmp_path):
+    store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'bounded-trades.db'}")
+    await store.initialize()
+    now = datetime.now(UTC)
+    for provider in ("bybit_spot", "okx_spot"):
+        for index in range(4):
+            observed_at = now + timedelta(seconds=index)
+            row = _trade(
+                observed_at,
+                provider=provider,
+                trade_id=f"{provider}-{index}",
+            )
+            row["received_at"] = observed_at + timedelta(milliseconds=1)
+            row["persisted_at"] = observed_at + timedelta(milliseconds=2)
+            await store.save_venue_spot_trade_evidence(row)
+
+    result = await store.get_venue_spot_trade_evidence(
+        "BTC-USDT", limit_per_provider=2,
+    )
+    assert set(result) == {"bybit_spot", "okx_spot"}
+    for provider, rows in result.items():
+        assert [row.venue_trade_id for row in rows] == [
+            f"{provider}-2", f"{provider}-3",
+        ]
+        assert len(rows) == 2
+        assert rows[0].event_time <= rows[1].event_time
+    await store.engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_trade_id_conflicting_payload_is_rejected(tmp_path):
     store = MarketStore(f"sqlite+aiosqlite:///{tmp_path / 'conflict.db'}")
     await store.initialize()
