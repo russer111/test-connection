@@ -4320,3 +4320,23 @@ Disposition: 1inch/0x/Uniswap/Chainflip — reference only; THORChain — protoc
 - Research branch HEAD at that verification: `11b3e487b52c941f6037e4eeb324487bdd26bd2f`; compare to `foundation/modular-bot`: 200 ahead, 0 behind, 50 changed files, zero changed paths outside `docs/`.
 - WD Blue test plan blob verified as `9bac7d289436f88f5f32d372000de0babc7bdc4e`; wording correctly identifies WD Blue as the designated test disk and excludes the primary personal-data SSD.
 - GitLab backup remains unverified/not performed in this session. No Windows preparation, installations, disk operations, database creation or tests were started.
+
+
+---
+
+## 2026-12-25 — Утверждение способа удалённой работы с Windows
+
+Пользователь рассмотрел альтернативу: установить Android-версию ChatGPT в BlueStacks на Windows, чтобы обойтись без телефона и получить изолированную среду. После сравнения вариантов утверждён основной путь: официальный ChatGPT Desktop на Windows 10 с Computer Use; при наличии доступа в аккаунте — официальный Remote Connections для подключения мобильного приложения ChatGPT как пульта управления.
+
+Решение и причины:
+- ChatGPT Desktop предпочтительнее BlueStacks для работы с Windows GUI, файлами проекта, Python и PostgreSQL.
+- BlueStacks/Android ChatGPT не даёт полноценного управления Windows и добавляет ненужный слой эмуляции и расход ресурсов.
+- Телефон не обязателен для всей работы; он используется как удалённый интерфейс/пульт при доступности Remote.
+- Сначала проверить доступность Computer Use и Remote для аккаунта и актуальность официального Windows-приложения.
+- Computer Use работает с видимым передним планом; не считать его фоновым администратором Windows. Он не должен обходить UAC или самостоятельно подтверждать системные административные запросы.
+- Не отключать UAC, не передавать пароли и не создавать постоянный неограниченный административный доступ.
+- Административные установки и потенциально опасные изменения — только после явного подтверждения пользователя.
+- Целевой стенд — только отдельный WD Blue SSD с существующей Windows 10 Pro x64. Не форматировать диск, не переразмечать, не переустанавливать Windows; основной SSD с личными данными полностью исключён.
+- BlueStacks не устанавливать.
+- Подготовка Windows, установка ChatGPT Desktop, Python/PostgreSQL и любые изменения системы пока НЕ начаты и остаются приостановленными до отдельной команды пользователя.
+- Реальные сделки/транзакции остаются запрещены без отдельного явного разрешения.
