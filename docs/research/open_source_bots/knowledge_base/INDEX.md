@@ -110,3 +110,5 @@ The library reduces repeated discovery work; it does not eliminate the need to r
 - [Conservative component adoption shortlist — 25 Dec 2026](COMPONENT_ADOPTION_SHORTLIST.md)
 
 - [Local Windows 10 + PostgreSQL test stand plan — 25 Dec 2026](WINDOWS_POSTGRESQL_TEST_STAND_PLAN.md)
+
+- [Multi-asset arbitrage research module — 25 Dec 2026](ARBITRAGE_RESEARCH_MODULE.md)
