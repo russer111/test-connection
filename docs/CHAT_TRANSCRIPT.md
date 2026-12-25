@@ -4340,3 +4340,65 @@ Disposition: 1inch/0x/Uniswap/Chainflip — reference only; THORChain — protoc
 - BlueStacks не устанавливать.
 - Подготовка Windows, установка ChatGPT Desktop, Python/PostgreSQL и любые изменения системы пока НЕ начаты и остаются приостановленными до отдельной команды пользователя.
 - Реальные сделки/транзакции остаются запрещены без отдельного явного разрешения.
+
+
+## 2026-12-25 — Утверждение отдельного направления Multi-Asset Arbitrage Research
+
+### Пользователь
+Пользователь предложил исследовать безналичный криптоарбитраж вместо наличной схемы из новости ЦБ: пары монета/стейблкоин и обратные обмены, а также схемы без стейблкоинов (монета A → монета B → монета A), треугольные маршруты и межплощадочные расхождения. Отдельно уточнил, что нативный BTC слишком медленный для частых DEX-циклов, поэтому для смарт-контрактных сетей следует исследовать обёрнутые/токенизированные представления BTC как отдельные активы. Подчеркнул необходимость быстрых, актуальных и проверенных данных и безопасного исполнения, иначе возникает риск потерь. Попросил обобщить всё как отдельный модуль/направление в исследовательской ветке и сохранить на будущее.
+
+### Ассистент — утверждённая концепция
+Создаётся отдельное направление **Multi-Asset Arbitrage Research** в knowledge base исследовательской ветки. Оно охватывает:
+- stablecoin-quoted spot arbitrage (например, SOL/USDC, ETH/USDC);
+- non-stablecoin pair round trips (A → B → A, например SOL/ETH), с измерением результата в исходном активе и независимой расчётной валюте;
+- triangular/multi-hop arbitrage (например USDC → SOL → ETH → USDC);
+- cross-DEX/cross-venue сравнение;
+- cross-chain возможности как отдельный более рискованный класс с учётом мостов, задержек, финальности и риска неполного завершения.
+
+Важное уточнение: простая последовательность A → B → A сама по себе не является арбитражем. Она должна вернуть больше исходного актива после всех комиссий и издержек либо быть отдельно определённой относительной стратегией с контролируемой инвентарной экспозицией.
+
+### Активы и сети
+- Нативный BTC в Bitcoin L1 не использовать для частых быстрых DEX-циклов, где каждый раз требуется межсетевой перевод. Сохранять его как отдельный актив хранения/оценки и источник рыночных данных.
+- Для смарт-контрактных DEX исследовать токенизированные BTC-представления (WBTC, cbBTC, tBTC; другие — только после отдельной проверки). Не считать их взаимозаменяемыми с BTC или друг с другом: проверять сеть и адрес контракта, эмитента/кастодиальную модель, обеспечение и погашение, freeze/blacklist полномочия, мосты, ликвидность, depeg и доступность по юрисдикции.
+- Первоначальные кандидаты для исследования: Solana (SOL/USDC, SOL/USDT, ликвидные SOL-пары), Base (ETH/USDC), Arbitrum (ETH/USDC), Ethereum (WETH и проверенные BTC-представления), TRON (экономика USDT-переводов и доступные рынки), THORChain (отдельная модель нативных межсетевых свопов с входящими/исходящими комиссиями, quote expiry, confirmation/refund states). Это исследовательский список, а не утверждение текущей доходности или юридической доступности.
+
+### Данные, скорость и целостность
+Обязательные требования:
+- WebSocket-потоки там, где доступны: стаканы, сделки, pool state/reserves и статусы площадок; REST — для начальных snapshot, восстановления, route discovery и независимой проверки.
+- Хранить exchange timestamp, local receive timestamp, источник, sequence/version, идентификатор рынка/пула и ссылку на raw evidence.
+- Проверять последовательности и checksum стаканов; при пропуске, stale data, mismatch или malformed update инвалидировать книгу и выполнять resnapshot.
+- Сравнивать действительно независимые источники; не считать агрегаторы, питающиеся одним и тем же пулом, независимым подтверждением.
+- Получать исполнимые DEX quotes на точный размер сделки; отличать indicative price, quote, simulation и confirmed execution.
+- Fail closed: устаревшие, отсутствующие, противоречивые или непроверенные данные блокируют сигнал/исполнение.
+- Измерять data latency, quote age/expiry, decision latency, execution latency и clock drift.
+
+### Экономика маршрута
+Для каждого размера рассчитывать фактический input/output, глубину, price impact, slippage, swap/trading fees, gas/network/priority fees, aggregator/protocol charges, bridge/deposit/withdrawal/rebalancing costs, expected completion time, partial/failure risk, capital utilization и opportunity cost. Показывать gross spread, net P&L в исходной монете и отдельно P&L в независимой расчётной валюте. Для балансов, fills, комиссий и P&L использовать exact decimal/fixed-point, не binary float.
+
+### Будущая безопасность исполнения
+- Приоритет раннего исследования — same-chain маршруты и заранее размещённая инвентаризация, но с явным учётом рисков распределённого капитала, площадки и ребалансировки.
+- Для маршрута нужна state machine: prepared → revalidated → submitted → partial/confirmed → completed/failed/expired/recovery-required.
+- Две независимые swap-операции не считать атомарными; моделировать исполнение первой ноги и отказ второй.
+- До любого будущего исполнения требуются свежая перепроверка котировки, точный risk authorization digest, лимиты ордера/экспозиции/убытка, idempotency и сверка состояния.
+- При stale feed, sequence gap, disconnect, unknown submission outcome, неожиданном fill или reconciliation mismatch — остановка новых маршрутов и безопасное восстановление.
+- CEX остаётся read-only; signing/broadcast и live execution не разрешены без отдельного явного разрешения пользователя.
+- Исключить наличные циклы, третьи банковские переводы, обход AML/KYC и сокрытие происхождения средств.
+
+### Метрики и этапы проверки
+Логировать все найденные, пропущенные и отклонённые сигналы: freshness, sequence/checksum, source dispersion, quote age, latency, expected vs actual output, slippage, fill/partial/failure rates, fees, liquidity consumed, inventory utilization, net P&L и версии моделей/данных. Этапы: проверка активов/контрактов → read-only capture → data-quality tests → offline replay → calibration fees/liquidity → forward shadow → paper execution → legal/security review → только затем возможное обсуждение ограниченного live pilot с отдельным разрешением.
+
+### Фактически выполнено в этой фиксации
+- Подготовлен отдельный документ `docs/research/open_source_bots/knowledge_base/ARBITRAGE_RESEARCH_MODULE.md`.
+- Документ добавлен в knowledge-base INDEX.
+- Выполняется ротация двух transcript-файлов: предыдущий полный `CHAT_TRANSCRIPT.md` копируется в `CHAT_TRANSCRIPT_PREVIOUS.md`, затем текущая версия пополняется этим подтверждённым решением и статусом записи.
+- Все изменения остаются только в `research/knowledge-base-expansion`; canonical `foundation/modular-bot` не меняется и merge не выполняется.
+- Это документация и исследовательская постановка задачи: сканер, WebSocket ingestion, API adapters, wallets, keys, orders, transactions, paper execution и live execution не создавались и не запускались.
+- GitLab backup актуального transcript не подтверждён и не заявляется.
+
+### Следующие исследовательские приоритеты
+1. Same-chain two-leg и triangular маршруты Solana.
+2. Сравнение Base и Arbitrum с учётом gas, ликвидности и исполнимых котировок.
+3. Cross-DEX сравнение quote/depth и integrity.
+4. Отдельная проверка WBTC/cbBTC/tBTC: контракты, эмитенты, обеспечение, freeze/redeem, мосты и ликвидность.
+5. THORChain economics как отдельный межсетевой маршрут.
+6. Межсетевые мосты и ребалансировка — после измерения same-chain методов.
