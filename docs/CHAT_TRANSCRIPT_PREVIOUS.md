@@ -4311,3 +4311,12 @@ Disposition: 1inch/0x/Uniswap/Chainflip — reference only; THORChain — protoc
 - `WINDOWS_POSTGRESQL_TEST_STAND_PLAN.md` проверен на research HEAD: blob `9bac7d289436f88f5f32d372000de0babc7bdc4e`; в нём корректно указано использовать существующую Windows на WD Blue и исключить primary personal-data SSD. План остаётся планом, установки и настройки не выполнялись.
 - Непосредственно сейчас: только зафиксировать документацию и transcript. Не начинать подготовку Windows, установку PostgreSQL/Python/Docker/WSL, не менять диски/службы/порты, не создавать базы и не запускать тесты до нового явного запроса пользователя.
 - Transcript rotation выполнена по правилу: полный прежний `CHAT_TRANSCRIPT.md` скопирован в `CHAT_TRANSCRIPT_PREVIOUS.md`, затем текущая версия пополнена этой записью. После commit проверить оба blob SHA, длину/хвост файлов и итоговый branch HEAD.
+
+
+### Verification record — 2026-12-25
+
+- Transcript rotation commit: `d97c2b16006e5e6f76a5e3b3f113a3524a3e96b4`; follow-up transcript commit: `11b3e487b52c941f6037e4eeb324487bdd26bd2f`.
+- At the first verification, current transcript blob was `fe40e8c267984575e9f484368b9f24e1fa056c49` (453,228 characters); previous snapshot blob was `d22395b2593a0cffedbcbdd8ae9dd611008c84ac` (449,665 characters). Current transcript contained the pause entry; previous ended at the prior WD Blue correction.
+- Research branch HEAD at that verification: `11b3e487b52c941f6037e4eeb324487bdd26bd2f`; compare to `foundation/modular-bot`: 200 ahead, 0 behind, 50 changed files, zero changed paths outside `docs/`.
+- WD Blue test plan blob verified as `9bac7d289436f88f5f32d372000de0babc7bdc4e`; wording correctly identifies WD Blue as the designated test disk and excludes the primary personal-data SSD.
+- GitLab backup remains unverified/not performed in this session. No Windows preparation, installations, disk operations, database creation or tests were started.
